@@ -14,6 +14,7 @@ public final class HopGoal {
     private static final double EDGE = 1.0e-9;
     private static final double FASTEST = 0.3;
     private static final double RIM = 0.75;
+    private static final int SINKING = 40;
 
     final double[] box;
     final double height;
@@ -110,12 +111,11 @@ public final class HopGoal {
         FastPlayer next = p.copy();
         Movement189 movement = Movement189.on(world);
         next.yaw = (float) Math.toDegrees(Math.atan2(p.posX - (box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0 - p.posZ));
-        boolean wet = true;
+        int tick = 0;
         do {
             movement.tick(next, FastMovement.W | FastMovement.JUMP);
-            wet &= next.inWater;
-        } while (wet && next.motionY < 0.0);
-        return wet;
+        } while (next.inWater && next.motionY < 0.0 && ++tick < SINKING);
+        return next.inWater;
     }
 
     private boolean carries(FastPlayer p) {
