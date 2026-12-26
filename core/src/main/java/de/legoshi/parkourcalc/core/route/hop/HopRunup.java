@@ -37,7 +37,7 @@ public final class HopRunup {
     private final AtomicReferenceArray<byte[]> soonest;
 
     private HopRunup(double length, double run, boolean low) {
-        this.fast = (int) Math.ceil(FAST * HopTree.scale(run));
+        this.fast = fast(run);
         this.speeds = 2 * fast + 1;
         this.soonest = new AtomicReferenceArray<byte[]>(speeds);
         this.places = (int) Math.round(length / PLACE) + 1 + OVER;
@@ -101,16 +101,26 @@ public final class HopRunup {
         return (int) Math.max(0, Math.min(speeds - 1, Math.round(w / SPEED) + fast));
     }
 
+    private static int fast(double run) {
+        return (int) Math.ceil(FAST * HopTree.scale(run));
+    }
+
     static Floors floors(double run) {
         return FLOORS.computeIfAbsent(run, Floors::new);
     }
 
     static final class Floors {
         private final double run;
+        private final int fast;
         private final AtomicReferenceArray<HopRunup> known = new AtomicReferenceArray<HopRunup>(2 * (int) (LONGEST / LENGTH) + 2);
 
         private Floors(double run) {
             this.run = run;
+            this.fast = fast(run);
+        }
+
+        int speed(double w) {
+            return (int) Math.max(0, Math.min(2 * fast, Math.round(w / SPEED) + fast));
         }
 
         HopRunup on(double length, boolean low) {
@@ -210,8 +220,12 @@ public final class HopRunup {
     }
 
     int at(byte[] ticks, double q, double w) {
+        return at(ticks, q, speed(w));
+    }
+
+    int at(byte[] ticks, double q, int speed) {
         int place = (int) Math.max(0L, Math.round(-q / PLACE) + OVER);
         int more = Math.max(0, place - places + 1);
-        return ticks[Math.min(place, places - 1) * speeds + speed(w)] + (int) (more * PLACE / 0.35);
+        return ticks[Math.min(place, places - 1) * speeds + speed] + (more == 0 ? 0 : (int) (more * PLACE / 0.35));
     }
 }
