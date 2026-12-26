@@ -13,15 +13,21 @@ public final class RouteSteps implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
-        StepBoard board = board(task, found);
-        if (board == null) {
-            return false;
-        }
-        if (task.tries.least() > 0.0) {
-            task.tries.blocks(new StepSight(board));
-        }
+        StepWider wider = new StepWider(task, found);
+        boolean shows = task.tries.least() > 0.0;
         try {
-            return run(board);
+            for (StepBoard board = wider.next(null); board != null; board = wider.next(board)) {
+                if (shows) {
+                    task.tries.blocks(new StepSight(board));
+                }
+                Thread looks = task.beside(wider::looks);
+                boolean lands = run(board);
+                wider.ends(looks);
+                if (lands) {
+                    return true;
+                }
+            }
+            return false;
         } finally {
             task.tries.blocks(null);
         }
@@ -33,11 +39,15 @@ public final class RouteSteps implements RouteEngine {
     }
 
     static StepBoard board(Task task, Found found) {
+        return board(task, found, StepScope.FIRST, null);
+    }
+
+    static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), task::over);
-        return task.over() ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
+        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
+        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
     }
 
     static boolean run(StepBoard board) {

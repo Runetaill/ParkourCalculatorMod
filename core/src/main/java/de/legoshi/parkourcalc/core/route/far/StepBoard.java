@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,7 @@ final class StepBoard {
     private static final double LOST_SHARE = 4.0;
     private static final long WILD_AFTER = 50_000_000L;
     private static final double WILD_SHARE = 0.5;
+    private static final long STUCK_AFTER = 4_000_000_000L;
 
     static final class Job {
         final StepArrival from;
@@ -143,6 +145,7 @@ final class StepBoard {
     private long gained;
     private int renewed;
     private long fresh;
+    private long newest;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
     final StepRoom room;
 
@@ -167,6 +170,32 @@ final class StepBoard {
 
     int best() {
         return best;
+    }
+
+    synchronized boolean stuck() {
+        return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > STUCK_AFTER);
+    }
+
+    synchronized void takesOver(StepBoard old) {
+        Map<StepArrival, StepArrival> now = new IdentityHashMap<StepArrival, StepArrival>();
+        List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
+        for (StepArrival from : old.arrivals()) {
+            if (from.node == old.map.start) {
+                now.put(from, known.get(now.size()));
+                continue;
+            }
+            StepArrival before = now.get(from.before);
+            StepLand.Node node = before == null ? null : ground.under(from.player, worlds.at(from.tick - 1));
+            if (node != null && !node.aim && steps.left(node) >= StepMap.NEVER && old.quirks.containsKey(from.node)) {
+                quirks(before.node, node, from.keys.length);
+            }
+            if (node != null && !node.aim && leads(node, from.tick)) {
+                StepArrival next = new StepArrival(before, node, from.player, from.keys, from.yaws);
+                now.put(from, next);
+                put(next);
+                learns(next);
+            }
+        }
     }
 
     synchronized int renewed() {
@@ -554,6 +583,7 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
+        newest = there.isEmpty() ? worked : newest;
         there.add(next);
         arrivals.add(next);
         wild.starts(next);
@@ -582,17 +612,21 @@ final class StepBoard {
         if (best < Integer.MAX_VALUE || steps.left(to) < StepMap.NEVER) {
             return;
         }
+        quirks(from, to, ticks);
+        ready.clear();
+        for (StepArrival known : arrivals) {
+            known.levels.remove(AIM);
+            known.levels.remove(BESIDE);
+        }
+    }
+
+    private void quirks(StepLand.Node from, StepLand.Node to, int ticks) {
         if (!to.expected()) {
             quirks.put(to, from);
         }
         map.joins(from, to, ticks, task::over);
         steps = new StepMap(map, task.goal.region());
         ground = new StepGround(map, false);
-        ready.clear();
-        for (StepArrival known : arrivals) {
-            known.levels.remove(AIM);
-            known.levels.remove(BESIDE);
-        }
     }
 
     synchronized void shows(StepSight sight) {
