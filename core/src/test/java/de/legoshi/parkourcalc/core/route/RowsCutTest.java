@@ -13,6 +13,8 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
@@ -54,5 +56,27 @@ public class RowsCutTest {
         assertFalse(early.get());
         assertTrue(cut.settled());
         assertTrue(calls.get() > 1);
+    }
+
+    @Test
+    public void aRouteThatIsReplacedByOneWithClicksStopsNoThread() {
+        FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
+        FastSimulator game = new FastSimulator(Movement189.on(worlds[0]));
+        game.setStartPosition(new Vec3dCore(-8.5, 0.0, 0.5));
+        game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
+        game.resetToStart();
+        FastPlayer start = game.player().copy();
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 6; i++) rows.add(new InputRow());
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds);
+        Queue<Throwable> thrown = new ConcurrentLinkedQueue<Throwable>();
+        long until = System.nanoTime() + SLOW_NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 4, () -> rows.size(), () -> System.nanoTime() > until, work -> {
+            Thread t = new Thread(work);
+            t.setUncaughtExceptionHandler((thread, e) -> thrown.add(e));
+            return t;
+        });
+        cut.spans(() -> null, task, () -> (part, found) -> false, (keys, yaws) -> false, 3, () -> { });
+        assertTrue(thrown.toString(), thrown.isEmpty());
     }
 }
