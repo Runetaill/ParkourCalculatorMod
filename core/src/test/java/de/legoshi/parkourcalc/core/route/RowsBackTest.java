@@ -131,6 +131,21 @@ public class RowsBackTest {
     }
 
     @Test
+    public void smoothKeepsTheConstraintsBehindTheEnd() {
+        FastPlayer place = RouteRows.play(rows, start, worlds).states[SPAN + 3];
+        List<InputRow> found = turned(3.0F);
+        RowsBack back = back();
+        for (int i = 0; i < 3; i++) back.ask.held.add(new ArrayList<Constraint>());
+        back.ask.held.get(2).add(Constraint.range(Constraint.Field.Z, place.posZ - 1.0e-4, place.posZ + 1.0e-4, true, true));
+        Played route = RouteRows.play(found, start, worlds);
+        RowsBack.Fit fit = back.fit(found, route, worlds, worlds, true, () -> false);
+        assertNotNull(fit);
+        back.ask.smooths = true;
+        fit = back.fit(found, route, worlds, worlds, true, () -> false);
+        assertTrue(fit == null || Math.abs(whole(fit).states[SPAN + 3].posZ - place.posZ) <= 1.0e-4);
+    }
+
+    @Test
     public void aRouteThatEndsFarAwayHasNoWayBack() {
         rows.subList(SPAN + 8, rows.size()).clear();
         assertNull(fit(turned(170.0F)));
