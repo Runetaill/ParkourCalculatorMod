@@ -170,18 +170,15 @@ final class RowsCut {
 
     private boolean asks(Piece piece, Span span, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         Known known = span.known;
-        long nanos = Math.max(1L, span.nanos - known.used);
-        known.used = span.nanos;
-        if (span.lead == null && span.isEasy()) {
-            known.wild = known.wild == null ? new RouteWild(Arrays.copyOfRange(piece.way.keys, piece.from, piece.to), Arrays.copyOfRange(piece.way.yaws, piece.from, piece.to), System.nanoTime()) : known.wild;
+        if (span.isWild()) {
+            known.runs = known.runs == null ? new RouteWild(Arrays.copyOfRange(piece.way.keys, piece.from, piece.to), Arrays.copyOfRange(piece.way.yaws, piece.from, piece.to), System.nanoTime()) : known.runs;
             piece.lets = false;
-            shorten(piece, nanos, now, task, known.wild, found);
-            piece.lets = true;
+            shorten(piece, span.nanos, now, task, known.runs, found);
+            return false;
         }
-        if (piece.taken || piece.gone) return false;
-        known.hops = known.hops == null ? engines.get() : known.hops;
-        shorten(piece, nanos, now, task, known.hops, found);
-        return known.hops.isSpent();
+        known.search = known.search == null ? engines.get() : known.search;
+        shorten(piece, span.nanos, now, task, known.search, found);
+        return known.search.isSpent();
     }
 
     private boolean joins(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {

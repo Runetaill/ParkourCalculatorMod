@@ -25,52 +25,74 @@ final class RowsSpans {
     private static final double ROUND = 1.0e4;
     private static final int LEAST = 2;
     private static final int EASY_LANDINGS = 3;
-    private static final int MOST_HARDER = 8;
-    private static final int LEAD_EASE = -2;
-    private static final int MOST_LEVEL = 24;
+    private static final double HARDER = 4.0;
+    private static final double LEAD_EASE = 0.25;
     private static final int MOST_RESTING = 60;
     private static final long MOST_NODES = Math.min(1_500_000L, Runtime.getRuntime().maxMemory() / 3_000L);
 
     static final class Known {
-        private int level;
         private boolean busy;
-        private boolean done;
-        long used;
+        final Asked hops;
+        final Asked wild = new Asked(0);
         private final List<RowsCut.Arrival> arrivals = new ArrayList<RowsCut.Arrival>();
-        RouteHops hops;
-        RouteWild wild;
+        RouteHops search;
+        RouteWild runs;
 
-        private long nanos(long whole) {
-            return level > MOST_LEVEL ? Long.MAX_VALUE : whole << level;
+        private Known(int level) {
+            hops = new Asked(level);
+        }
+
+        private void forgets() {
+            search = null;
+            runs = null;
+            hops.used = 0L;
+            wild.used = 0L;
+        }
+    }
+
+    static final class Asked {
+        private int level;
+        private boolean done;
+        private long used;
+
+        private Asked(int level) {
+            this.level = level;
+        }
+
+        private double nanos(double whole) {
+            return whole * Math.pow(2.0, level);
         }
     }
 
     static final class Span {
         final Known known;
+        final Asked asked;
         final int from;
         final int to;
         final RowsCut.Arrival lead;
-        private final int ease;
-        private final long whole;
+        private final double ease;
+        private final double whole;
         long nanos;
 
-        private Span(Known known, int from, int to, RowsCut.Arrival lead, int ticks, int landings) {
+        private Span(Known known, Asked asked, int from, int to, RowsCut.Arrival lead, int ticks, double ease) {
             this.known = known;
+            this.asked = asked;
             this.from = from;
             this.to = to;
             this.lead = lead;
-            ease = lead == null ? 2 * Math.min(MOST_HARDER, Math.max(0, landings - EASY_LANDINGS)) : LEAD_EASE;
+            this.ease = ease;
             double size = ticks / SPAN_TICKS;
-            whole = (long) (SPAN_NANOS * size * size);
+            whole = SPAN_NANOS * size * size;
         }
 
-        boolean isEasy() {
-            return ease <= 0;
+        boolean isWild() {
+            return asked == known.wild;
         }
 
-        private long rank() {
-            long rest = known.busy || known.done ? Long.MAX_VALUE : known.nanos(whole) - known.used;
-            return ease < 0 ? rest >> -ease : rest > Long.MAX_VALUE >> ease ? Long.MAX_VALUE : rest << ease;
+        private double rank() {
+            if (known.busy || asked.done) return Double.POSITIVE_INFINITY;
+            double rest = (asked.nanos(whole) - asked.used) * ease;
+            return lead == null && !isWild() ? rest : rest * Math.pow(2.0, asked.level);
         }
     }
 
@@ -90,16 +112,18 @@ final class RowsSpans {
             spans = spans(now);
         }
         Span out = null;
-        long least = Long.MAX_VALUE;
+        double least = Double.POSITIVE_INFINITY;
         for (Span span : spans) {
-            long rank = span.rank();
-            if (rank < least && span.known.nanos(span.whole) < most) {
+            double rank = span.rank();
+            if (rank < least && span.asked.nanos(span.whole) < most) {
                 least = rank;
                 out = span;
             }
         }
         if (out != null) {
-            out.nanos = out.known.nanos(out.whole);
+            long nanos = (long) out.asked.nanos(out.whole);
+            out.nanos = Math.max(1L, nanos - out.asked.used);
+            out.asked.used = nanos;
             out.known.busy = true;
             resting.remove(out.known);
         }
@@ -112,21 +136,15 @@ final class RowsSpans {
             way = next.joins(known.arrivals) ? null : way;
         }
         known.busy = false;
-        known.level++;
-        known.done |= done;
-        if (done) {
-            known.hops = null;
-            known.wild = null;
-            return;
-        }
+        span.asked.level++;
+        span.asked.done |= done;
+        if (known.hops.done) known.search = null;
         resting.add(known);
-        long nodes = resting.stream().mapToLong(one -> one.hops == null ? 0 : one.hops.size()).sum();
+        long nodes = resting.stream().mapToLong(one -> one.search == null ? 0 : one.search.size()).sum();
         for (Iterator<Known> oldest = resting.iterator(); oldest.hasNext() && (resting.size() > MOST_RESTING || nodes > MOST_NODES); ) {
             Known one = oldest.next();
-            nodes -= one.hops == null ? 0 : one.hops.size();
-            one.hops = null;
-            one.wild = null;
-            one.used = 0L;
+            nodes -= one.search == null ? 0 : one.search.size();
+            one.forgets();
             oldest.remove();
         }
     }
@@ -139,13 +157,16 @@ final class RowsSpans {
                 int from = joints.get(a);
                 int to = joints.get(b);
                 if (to - from < LEAST || hangs(way, to, worlds)) continue;
-                Known known = all.computeIfAbsent(name(way, from, to), key -> new Known());
-                out.add(new Span(known, from, to, null, to - from, b - a));
+                Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
+                double ease = Math.pow(HARDER, Math.max(0, b - a - EASY_LANDINGS));
+                out.add(new Span(known, known.hops, from, to, null, to - from, ease));
+                if (b - a <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
                 int then = b + 1;
                 while (then < joints.size() && (joints.get(then) - to < LEAST || hangs(way, joints.get(then), worlds))) then++;
                 for (RowsCut.Arrival lead : then < joints.size() ? known.arrivals : Collections.<RowsCut.Arrival>emptyList()) {
                     int onward = joints.get(then);
-                    out.add(new Span(all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known()), from, onward, lead, onward - from - lead.ticks(), 1));
+                    Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(0));
+                    out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), LEAD_EASE));
                 }
             }
         }
