@@ -55,6 +55,10 @@ public abstract class RouteBench implements RouteGame {
             play(row);
             return sim.saveCheckpoint();
         }, () -> { }, t -> { });
+        search.setPlaceAt(row -> {
+            TickState at = stateAt(row);
+            return at == null ? null : at.position;
+        });
         settings.viewRoute = true;
         span = new RouteSpan(inputs, state, search, settings, selection, this);
         keys = new RouteKeys(span, search, settings, selection, inputs::rowSignatureHash, this);

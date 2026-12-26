@@ -78,9 +78,7 @@ final class RouteTas {
         for (int i = first; i <= last; i++) {
             InputRow r = inputs.get(i);
             boolean button = r.isKeyActive(InputRow.Key.RIGHT_CLICK) && !pressedIn(i, i).isEmpty();
-            if (smooths && RouteRows.clicks(r)) {
-                return String.format(Locale.ROOT, "Tick %d has a click. Set Start after it or End before it", i + 1);
-            }
+            if (smooths && RouteRows.clicks(r)) return hasClick(i);
             if (button && !presses) {
                 return String.format(Locale.ROOT, "Tick %d clicks a button. Set Clicks to Allowed, or leave that tick out", i + 1);
             }
@@ -92,7 +90,11 @@ final class RouteTas {
                 return String.format(Locale.ROOT, "Tick %d changes effects or the hotbar slot. Set Start after it or End before it", i + 1);
             }
         }
-        return null;
+        return smooths && RouteRows.clicks(inputs.get(last + 1)) ? hasClick(last + 1) : null;
+    }
+
+    private static String hasClick(int row) {
+        return String.format(Locale.ROOT, "Tick %d has a click. Set Start after it or End before it", row + 1);
     }
 
     List<BlockOverride> pressedIn(int first, int last) {

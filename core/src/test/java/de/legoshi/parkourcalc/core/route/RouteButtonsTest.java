@@ -51,11 +51,12 @@ public class RouteButtonsTest extends RouteBench {
     @Test
     public void smoothOnlyCalmsTheTurnsOfTheRows() {
         wobble(24);
-        walk(40);
+        walk(80);
         double before = turning(2, 20);
         List<Vec3dCore> places = new ArrayList<Vec3dCore>();
-        for (int i = 24; i < 40; i++) places.add(stateAt(i).position);
+        for (int i = 0; i < 80; i++) places.add(stateAt(i).position);
         span.setSpan(2, 20);
+        span.setBudgetMs(10000);
         click(Run.SMOOTH);
         assertTrue(box(), search.isRunning());
         assertTrue(keys.panel().header, keys.panel().header.equals("Running · Smooth"));
@@ -65,11 +66,37 @@ public class RouteButtonsTest extends RouteBench {
         assertTrue(box(), box().contains("\nBefore: "));
         assertTrue(lastSaid(), lastSaid().equals("Route smoothed · 18 ticks"));
         assertTrue(before + " to " + turning(2, 20), turning(2, 20) < 0.5 * before);
-        assertEquals(40, inputs.size());
+        assertEquals(80, inputs.size());
         assertEquals(20, span.end());
-        TickState last = stateAt(39);
-        assertEquals(places.get(places.size() - 1).x, last.position.x, 0.2);
-        assertTrue(last.onGround);
+        int back = 20 + search.shown().back;
+        for (int i = back; i < 80; i++) {
+            TickState at = stateAt(i);
+            assertEquals("tick " + i + " after " + box(), places.get(i).x, at.position.x, 0.005);
+            assertEquals("tick " + i + " after " + box(), places.get(i).z, at.position.z, 0.005);
+            assertTrue(at.onGround);
+        }
+    }
+
+    @Test
+    public void smoothKeepsAClickBehindEndWhereItWas() {
+        wobble(24);
+        walk(40);
+        inputs.get(21).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        TickState before = stateAt(21);
+        span.setSpan(2, 21);
+        span.setBudgetMs(10000);
+        click(Run.SMOOTH);
+        assertFalse(search.isRunning());
+        assertTrue(box(), box().contains("Tick 22 has a click"));
+        span.setSpan(2, 20);
+        click(Run.SMOOTH);
+        assertTrue(box(), search.isRunning());
+        untilDone();
+        assertTrue(box(), box().startsWith("Smoothed · 18 ticks"));
+        TickState now = stateAt(21);
+        assertEquals(before.position.x, now.position.x, 0.005);
+        assertEquals(before.position.z, now.position.z, 0.005);
+        assertTrue(inputs.get(21).isKeyActive(InputRow.Key.RIGHT_CLICK));
     }
 
     @Test

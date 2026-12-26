@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.SlowSolverTests;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
@@ -293,10 +294,10 @@ public class RouteKeysTest extends RouteBench {
     public void aMissedGoalAtTheEndIsAMissedLanding() {
         walk(30);
         double x = stateAt(29).position.x;
-        state.tickConstraints(29).getConstraints().add(x(x - 0.97));
+        state.tickConstraints(29).getConstraints().add(Constraint.range(Constraint.Field.X, x - 1.0e-9, x + 1.0e-9, true, true));
         span.setSpan(2, 24);
         searchToTheEnd();
-        assertEquals(Tone.WARNING, panel().tone);
+        assertEquals(box(), Tone.WARNING, panel().tone);
         assertTrue(box(), box().contains("misses its landing\n"));
         assertTrue(lastSaid(), lastSaid().endsWith("misses its landing"));
     }
