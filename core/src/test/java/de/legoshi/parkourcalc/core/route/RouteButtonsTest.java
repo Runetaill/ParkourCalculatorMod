@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -97,6 +98,27 @@ public class RouteButtonsTest extends RouteBench {
         assertEquals(before.position.x, now.position.x, 0.005);
         assertEquals(before.position.z, now.position.z, 0.005);
         assertTrue(inputs.get(21).isKeyActive(InputRow.Key.RIGHT_CLICK));
+    }
+
+    @Test
+    public void smoothKeepsConstraintsBehindEndThatWereMet() {
+        wobble(40);
+        walk(60);
+        double before = turning(2, 20);
+        for (int row = 23; row < 60; row += 4) {
+            Vec3dCore place = stateAt(row).position;
+            state.tickConstraints(row).getConstraints().add(Constraint.range(Constraint.Field.X, place.x - 1.0e-4, place.x + 1.0e-4, true, true));
+            state.tickConstraints(row).getConstraints().add(Constraint.range(Constraint.Field.Z, place.z - 1.0e-4, place.z + 1.0e-4, true, true));
+        }
+        span.setSpan(2, 20);
+        span.setBudgetMs(10000);
+        click(Run.SMOOTH);
+        assertTrue(box(), search.isRunning());
+        untilDone();
+        assertTrue(before + " to " + turning(2, 20), turning(2, 20) < before);
+        for (int row = 23; row < 60; row += 4) {
+            for (Constraint c : state.tickConstraints(row).getConstraints()) assertTrue("tick " + row + " after " + box(), ConstraintShapes.satisfied(c, stateAt(row).position));
+        }
     }
 
     @Test

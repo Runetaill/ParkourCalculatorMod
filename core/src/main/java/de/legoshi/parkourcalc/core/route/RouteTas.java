@@ -161,6 +161,7 @@ final class RouteTas {
             if (place == null || inputs.get(i).isTeleportEnabled()) break;
             a.later.add(inputs.get(i).copy());
             a.places.add(place);
+            a.held.add(new ConstraintGoal(constraints(i + 1)).constraints());
         }
         List<BlockOverride> all = new ArrayList<BlockOverride>(inputs.getBlockOverrides().all());
         List<BlockOverride> pressed = first <= last ? pressedIn(first, last) : Collections.<BlockOverride>emptyList();
