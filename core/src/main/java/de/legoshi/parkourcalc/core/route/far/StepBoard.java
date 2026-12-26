@@ -582,7 +582,7 @@ final class StepBoard {
         if (best < Integer.MAX_VALUE || steps.left(to) < StepMap.NEVER) {
             return;
         }
-        if (!to.expected()) {
+        if (map.overlooked(from, to, ticks)) {
             quirks.put(to, from);
         }
         map.joins(from, to, ticks, task::over);

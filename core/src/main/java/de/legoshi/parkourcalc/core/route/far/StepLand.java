@@ -84,10 +84,6 @@ final class StepLand {
         boolean boosts() {
             return sides.length > 0;
         }
-
-        boolean expected() {
-            return there < Double.POSITIVE_INFINITY;
-        }
     }
 
     static final class Hop {
@@ -365,11 +361,15 @@ final class StepLand {
 
     private void offer(Node node, double there) {
         node.there = there;
+        open.add(new Object[]{there + onward(node), node, there});
+    }
+
+    private double onward(Node node) {
         double x = Math.max(0.0, Math.max(goal.min.x - node.x, node.x - goal.max.x));
         double z = Math.max(0.0, Math.max(goal.min.z - node.z, node.z - goal.max.z));
         double climb = (goal.min.y - node.height) / RISING;
         double fall = Math.sqrt(Math.max(0.0, node.height - goal.max.y) * 2.0 / MovementRules.GRAVITY);
-        open.add(new Object[]{there + Math.max(Far.of(x, z) / FASTEST, Math.max(climb, fall)), node, there});
+        return Math.max(Far.of(x, z) / FASTEST, Math.max(climb, fall));
     }
 
     private void begins(FastPlayer p) {
@@ -414,6 +414,10 @@ final class StepLand {
             flight.leaps(cells, p.posY, p.motionY, Math.max(BESIDE, Far.of(p.motionX, p.motionZ)), false);
         }
         reach(start);
+    }
+
+    boolean overlooked(Node from, Node to, int ticks) {
+        return to.there == Double.POSITIVE_INFINITY && (open.isEmpty() || from.there + ticks + onward(to) < (Double) open.peek()[0]);
     }
 
     private void spreads(BooleanSupplier stopped) {
