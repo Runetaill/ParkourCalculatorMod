@@ -317,7 +317,7 @@ final class HopTree {
         private void steps(HopShade from, double[][] over, double above, Consumer<HopNode> out) {
             for (List<HopPad> level : scene.floors(above + 0.001, node.y + MovementRules.STEP_HEIGHT)) {
                 for (HopPad pad : level) {
-                    HopShade after = scene.isGone(pad) ? null : from.moved(wide(), drag).within(HopRects.hull(pad.rects()));
+                    HopShade after = pad.past != null || scene.isGone(pad) ? null : from.moved(wide(), drag).within(HopRects.hull(pad.rects()));
                     if (after != null) {
                         HopNode next = next(HopNode.Kind.STEP, pad.height, fall(0.0), !jumps, jumps ? null : pad, after);
                         next.over = pool == null ? over : new double[][]{pool};
@@ -427,11 +427,13 @@ final class HopTree {
 
         private void child(HopNode.Kind kind, double y, double vy, boolean ground, HopPad pad, HopShade from, HopShade after, double[] room, double[][] over, Consumer<HopNode> out) {
             double damp = pad != null && pad.slime && Math.abs(vy) < 0.1 ? SOFT + Math.abs(vy) * 0.2 : pad != null && pad.slows ? SOFT : 1.0;
-            double[][] core = pad == null ? null : pad.core;
+            double[][] core = pad == null ? null : pad.ends();
             HopShade open = after.within(room);
             open = open == null || rung == null ? open : open.within(walled(y));
             if (core != null && open != null) {
-                open = open.within(HopRects.hull(core));
+                double[] box = open.box();
+                double[][] near = Arrays.stream(core).filter(rect -> HopRects.touch(rect, box)).toArray(double[][]::new);
+                open = near.length == 0 ? null : open.within(HopRects.hull(near));
             }
             HopNode next = next(kind, y, vy, ground, pad, open);
             next.over = over;
