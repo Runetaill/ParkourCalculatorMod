@@ -89,7 +89,7 @@ final class RouteJob {
     private final float turnBefore;
     private final RouteCalmed calmer = new RouteCalmed();
     private final RowsBack back;
-    private final RowsCut cut;
+    private volatile RowsCut cut;
     private final long began = System.nanoTime();
     private final RouteViewer viewer;
     private final Progress progress = new Progress();
@@ -97,7 +97,6 @@ final class RouteJob {
     private Path raw;
     private volatile int ticks;
     private volatile int hands;
-    private volatile int stepped = Integer.MAX_VALUE;
     private int quickFor;
     private volatile long gainedAt;
     private long searchedUntil;
@@ -121,15 +120,14 @@ final class RouteJob {
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         later = seen.later == null ? null : seen.later.timeline();
         back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline());
-        cut = !ask.shortens ? null : new RowsCut(ask.old, back == null ? Collections.<InputRow>emptyList() : back.behind(), origin, worlds, back == null ? worlds : later);
     }
 
     private long mostNanos() {
-        return ask.shortens ? Math.min(ask.budget, patience()) : ask.budget;
+        return ask.shortens ? Math.min(ask.budget, patience(ask.old.size())) : ask.budget;
     }
 
-    private long patience() {
-        long rows = Math.max(SHORTEN_NANOS, ask.old.size() * SHORTEN_ROW_NANOS);
+    private long patience(int size) {
+        long rows = Math.max(SHORTEN_NANOS, size * SHORTEN_ROW_NANOS);
         return ask.budget <= BUDGET_NANOS ? rows : (long) (rows * ((double) ask.budget / BUDGET_NANOS));
     }
 
@@ -303,7 +301,7 @@ final class RouteJob {
             Played known = RouteRows.play(ask.known, origin, worlds);
             if (goal.reached(known.probe(known.keys.length, worlds[0]))) lands(known.keys, known.yaws);
         }
-        Thread given = ask.shortens ? task(1, this::over).beside(this::shorten) : null;
+        Thread given = ask.shortens ? task(1, this::over).beside(() -> shorten(ask.old)) : null;
         BooleanSupplier ends = () -> over() || settled();
         hands = ask.threads;
         RouteEngine hops = new RouteHops(this::hands);
@@ -311,11 +309,15 @@ final class RouteJob {
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         hands = 1;
         if (given != null) given.join();
-        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0 && (ticks <= FAR_TICKS || ticks < stepped)), this::steps);
+        if (ticks == 0 && !over()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
             known = from.keys.length;
+            if (known > WHOLE_TICKS) {
+                shorten(rows(task(from), from));
+                break;
+            }
             new StepShorten().shorten(task(Math.max(1, ask.threads - hands), ends), seeds -> seeds.take(from.keys, from.yaws), this::lands);
         }
         first.join();
@@ -326,13 +328,16 @@ final class RouteJob {
         return presser.needsAll() ? 1 : hands;
     }
 
-    private void shorten() {
-        Played old = RouteRows.play(ask.old, origin, worlds);
-        BooleanSupplier over = () -> over() || cut.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(Math.max(SHORTEN_ENDS_NANOS, patience()), 0L, Long.MAX_VALUE);
+    private void shorten(List<InputRow> rows) {
+        RowsCut parts = new RowsCut(rows, back == null ? Collections.<InputRow>emptyList() : back.behind(), origin, worlds, back == null ? worlds : later);
+        Played old = RouteRows.play(rows, origin, worlds);
+        cut = parts;
+        long patience = Math.max(SHORTEN_ENDS_NANOS, patience(rows.size()));
+        BooleanSupplier over = () -> over() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
         for (Played way = old; way != null && cuts(way, over); way = played(path)) {
         }
         int half = Math.max(1, ask.threads / 2);
-        cut.spans(() -> ticks > 0 ? played(raw) : old, task(ask.threads, over), RouteHops::new, this::lands, ask.threads - half, () -> new StepShorten().shorten(task(half, over), seeds -> {
+        parts.spans(() -> ticks > 0 ? played(raw) : old, task(ask.threads, over), RouteHops::new, this::lands, ask.threads - half, () -> new StepShorten().shorten(task(half, over), seeds -> {
             Played now = ticks > 0 ? played(raw) : null;
             Played way = now == null ? old : now;
             return seeds.take(way.keys, way.yaws);
@@ -386,11 +391,6 @@ final class RouteJob {
         gains(size);
         told.route(route);
         return true;
-    }
-
-    private boolean steps(int[] keys, float[] yaws) {
-        stepped = keys.length;
-        return lands(keys, yaws);
     }
 
     private synchronized boolean lands(int[] keys, float[] yaws) {
