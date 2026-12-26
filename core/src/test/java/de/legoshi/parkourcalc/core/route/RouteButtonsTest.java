@@ -4,6 +4,11 @@ import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
+import de.legoshi.parkourcalc.core.route.button.ButtonRay;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -22,6 +27,8 @@ import static org.junit.Assert.assertTrue;
 
 @Category(SlowSolverTests.class)
 public class RouteButtonsTest extends RouteBench {
+
+    private static final int[][] BUTTONS = {{3, 1, 2}, {5, 2, 2}};
 
     private void wobble(int count) {
         walk(count);
@@ -88,7 +95,7 @@ public class RouteButtonsTest extends RouteBench {
         span.setBudgetMs(10000);
         click(Run.SMOOTH);
         assertFalse(search.isRunning());
-        assertTrue(box(), box().contains("Tick 22 has a click"));
+        assertTrue(box(), box().contains("Tick 22 has a click, so it can't be End. Set End before or after it"));
         span.setSpan(2, 20);
         click(Run.SMOOTH);
         assertTrue(box(), search.isRunning());
@@ -119,6 +126,78 @@ public class RouteButtonsTest extends RouteBench {
         for (int row = 23; row < 60; row += 4) {
             for (Constraint c : state.tickConstraints(row).getConstraints()) assertTrue("tick " + row + " after " + box(), ConstraintShapes.satisfied(c, stateAt(row).position));
         }
+    }
+
+    private int[] seenAt(int row) {
+        FastPlayer p = new FastPlayer();
+        TickState at = stateAt(row);
+        Movement189.on(world).setPosition(p, at.position.x, at.position.y, at.position.z);
+        int[] seen = null;
+        for (int[] button : BUTTONS) {
+            boolean hits = ButtonRay.hits(world, p, stateAt(row + 1).yaw, RouteRows.pitchAfter(0.0, inputs.getRows().subList(0, row + 1)), button);
+            seen = hits && ButtonRay.hits(world, p, at.yaw, RouteRows.pitchAfter(0.0, inputs.getRows().subList(0, row + 1)), button) ? button : seen;
+        }
+        return seen;
+    }
+
+    private void clickAt(int row, int[] button) {
+        TickState at = stateAt(row);
+        double x = button[0] + 0.5 - at.position.x;
+        double z = button[2] + 0.94 - at.position.z;
+        double y = button[1] + 0.5 - at.position.y - 1.62;
+        InputRow before = inputs.get(row - 1);
+        float yaw = (float) Math.toDegrees(Math.atan2(-x, z));
+        before.setYaw((before.getYaw() == null ? 0f : before.getYaw()) + yaw - at.yaw);
+        inputs.get(row).setYaw(null);
+        inputs.get(row).setPitchLocked(true);
+        inputs.get(row).setPitch((float) -Math.toDegrees(Math.atan2(y, Math.hypot(x, z))));
+        inputs.get(row).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        InputRow next = inputs.get(row + 1);
+        next.setYaw((next.getYaw() == null ? 0f : next.getYaw()) + at.yaw - yaw);
+    }
+
+    @Test
+    public void smoothKeepsEveryClickOnItsButton() {
+        for (int[] at : BUTTONS) {
+            ArrayWorldAccess.fill(world, at[0], at[1], at[2] + 1, at[0] + 1, at[1] + 1, at[2] + 2);
+            world.set(at[0], at[1], at[2], BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        }
+        wobble(40);
+        walk(60);
+        clickAt(9, BUTTONS[0]);
+        clickAt(18, BUTTONS[1]);
+        inputs.getBlockOverrides().add(new BlockOverride(10, 29, 9, 5, 0, "minecraft:iron_trapdoor[facing=west,half=top,open=true]", "minecraft:iron_trapdoor[facing=west,half=top,open=false]"));
+        List<BlockOverride> blocks = new ArrayList<BlockOverride>(inputs.getBlockOverrides().all());
+        assertArrayEquals(BUTTONS[0], seenAt(9));
+        assertArrayEquals(BUTTONS[1], seenAt(18));
+        double before = turning(2, 30);
+        TickState end = stateAt(50);
+        span.setSpan(2, 30);
+        span.setBudgetMs(10000);
+        click(Run.SMOOTH);
+        assertTrue(box(), search.isRunning());
+        untilDone();
+        assertTrue(box(), box().startsWith("Smoothed · 28 ticks"));
+        assertTrue(before + " to " + turning(2, 30), turning(2, 30) < 0.7 * before);
+        for (int row = 0; row < 60; row++) assertEquals("row " + row, row == 9 || row == 18, inputs.get(row).isKeyActive(InputRow.Key.RIGHT_CLICK));
+        assertArrayEquals(BUTTONS[0], seenAt(9));
+        assertArrayEquals(BUTTONS[1], seenAt(18));
+        assertEquals(blocks, inputs.getBlockOverrides().all());
+        assertEquals(end.position.x, stateAt(50).position.x, 0.005);
+        assertEquals(end.position.z, stateAt(50).position.z, 0.005);
+    }
+
+    @Test
+    public void smoothRefusesAClickThatHitsNoBlock() {
+        wobble(24);
+        walk(40);
+        inputs.get(9).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        List<InputRow> rows = RouteRows.copies(inputs.getRows());
+        span.setSpan(2, 20);
+        click(Run.SMOOTH);
+        untilDone();
+        assertTrue(box(), box().contains("Tick 10 clicks no block"));
+        for (int i = 0; i < rows.size(); i++) assertTrue("row " + i, RouteRows.same(rows.get(i), inputs.get(i)));
     }
 
     @Test

@@ -65,6 +65,12 @@ final class RouteRows {
         return now;
     }
 
+    static double[] pitches(double pitch, List<InputRow> rows) {
+        double[] out = new double[rows.size()];
+        for (int i = 0; i < out.length; i++) out[i] = pitchAfter(i == 0 ? pitch : out[i - 1], rows.subList(i, i + 1));
+        return out;
+    }
+
     static void press(InputRow row, int keys) {
         for (int i = 0; i < KEYS.length; i++) row.setKeyActive(KEYS[i], (keys & BITS[i]) != 0);
     }
