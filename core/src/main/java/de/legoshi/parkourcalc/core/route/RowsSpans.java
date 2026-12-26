@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -25,9 +26,9 @@ final class RowsSpans {
     private static final int LEAST = 2;
     private static final int EASY_LANDINGS = 3;
     private static final double HARDER = 4.0;
-    private static final double LEAD_EASE = 0.25;
+    private static final double LEAD_EASE = 4.0;
     private static final int MOST_RESTING = 60;
-    private static final long MOST_NODES = Math.min(1_500_000L, Runtime.getRuntime().maxMemory() / 3_000L);
+    private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
 
     static final class Known {
         private boolean busy;
@@ -91,7 +92,7 @@ final class RowsSpans {
         private double rank() {
             if (known.busy || asked.done) return Double.POSITIVE_INFINITY;
             double rest = (asked.nanos(whole) - asked.used) * ease;
-            return lead == null && !isWild() ? rest : rest * Math.pow(2.0, asked.level);
+            return isWild() ? rest * Math.pow(2.0, asked.level) : rest;
         }
     }
 
@@ -160,22 +161,24 @@ final class RowsSpans {
                 double ease = Math.pow(HARDER, Math.max(0, b - a - EASY_LANDINGS));
                 out.add(new Span(known, known.hops, from, to, null, to - from, ease));
                 if (b - a <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
-                goesOn(out, way, joints, known, from, b);
+                goesOn(out, way, joints, known, from, b, 1.0 / LEAD_EASE);
             }
         }
         return out;
     }
 
-    private void goesOn(List<Span> out, Played way, List<Integer> joints, Known known, int from, int b) {
+    private void goesOn(List<Span> out, Played way, List<Integer> joints, Known known, int from, int b, double ease) {
         int to = joints.get(b);
         int then = b + 1;
         while (then < joints.size() && (joints.get(then) - to < LEAST || hangs(way, joints.get(then), worlds))) then++;
         if (then == joints.size()) return;
         int onward = joints.get(then);
-        for (RowsCut.Arrival lead : known.arrivals) {
-            Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(0));
-            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), LEAD_EASE));
-            goesOn(out, way, joints, next, from, then);
+        known.arrivals.sort(Comparator.comparingInt(RowsCut.Arrival::ticks));
+        for (int i = 0; i < known.arrivals.size(); i++) {
+            RowsCut.Arrival lead = known.arrivals.get(i);
+            Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(Math.max(0, known.hops.level - 1)));
+            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (to - from - lead.ticks())));
+            goesOn(out, way, joints, next, from, then, ease * (i + 1));
         }
     }
 
