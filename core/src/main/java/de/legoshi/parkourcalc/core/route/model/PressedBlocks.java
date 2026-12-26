@@ -496,7 +496,7 @@ public final class PressedBlocks {
     }
 
     public FastWorld[] openFrom(FastWorld[] before, int tick) {
-        FastWorld[] out = timeline(before, tick + after, before.length);
+        FastWorld[] out = timeline(before, tick + delay, before.length);
         for (int t = tick; t < out.length; t++) {
             for (PistonMove piston : pistons) {
                 out[t] = piston.out(out[t]);
@@ -509,7 +509,7 @@ public final class PressedBlocks {
     }
 
     public FastWorld[] timeline(FastWorld[] before, int click) {
-        FastWorld[] out = timeline(before, click + after, click + ticks);
+        FastWorld[] out = timeline(before, click + delay, click + ticks);
         for (PistonMove piston : pistons) {
             for (int t = Math.max(0, click); t < out.length; t++) {
                 out[t] = piston.at(out[t], t - click, ticks);

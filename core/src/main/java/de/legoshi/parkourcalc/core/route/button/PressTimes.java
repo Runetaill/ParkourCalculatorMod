@@ -117,9 +117,10 @@ final class PressTimes {
     boolean run(BooleanSupplier over, IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
         List<List<double[]>> boxes = switches.stream().map(this::boxes).collect(Collectors.toList());
         int[] lasts = switches.stream().mapToInt(press -> press.stays() ? 0 : press.ticks).toArray();
+        int[] delays = switches.stream().mapToInt(press -> press.delay).toArray();
         boolean spent = false;
         while (!spent && !over.getAsBoolean()) {
-            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
+            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));
             spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew);
@@ -234,7 +235,7 @@ final class PressTimes {
             for (Click click : all) {
                 PressedBlocks press = switches.get(click.which);
                 int since = t + from - click.at;
-                mask ^= since >= 0 && since < press.ticks ? 1 << click.which : 0;
+                mask ^= since >= press.delay && since < press.ticks ? 1 << click.which : 0;
             }
             out[t] = moved(mask);
         }

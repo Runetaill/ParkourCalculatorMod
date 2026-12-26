@@ -240,7 +240,7 @@ final class PressWay {
 
     private static void blocks(Press p, List<BlockOverride> out) {
         PressedBlocks press = p.blocks;
-        int first = p.click + 1 + press.after;
+        int first = p.click + 1 + press.delay;
         int last = press.stays() ? BlockOverride.NO_END : p.click + press.ticks;
         for (int[] at : press.hatches) {
             BlockKind k = p.seen.at(at[0], at[1], at[2]);
@@ -259,7 +259,7 @@ final class PressWay {
         int[] at = press.button;
         BlockKind k = p.seen.at(at[0], at[1], at[2]);
         if (PressedBlocks.isLever(k)) {
-            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
+            out.add(new BlockOverride(p.click + 1, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
         }
     }
 }

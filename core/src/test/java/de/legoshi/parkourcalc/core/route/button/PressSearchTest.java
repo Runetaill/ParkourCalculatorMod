@@ -98,8 +98,10 @@ public class PressSearchTest {
         assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
         assertTrue(ButtonRay.hits(world, played[route.clicks[0]], route.yaws[route.clicks[0]], route.pitches[route.clicks[0]], new int[]{4, 2, 0}));
         assertEquals(6, timeline[route.clicks[0]].at(4, 3, 2).meta);
-        assertEquals(2, timeline[route.clicks[1]].at(4, 3, 2).meta);
-        assertEquals(6, timeline[route.clicks[2]].at(4, 3, 2).meta);
+        assertEquals(6, timeline[route.clicks[1]].at(4, 3, 2).meta);
+        assertEquals(2, timeline[route.clicks[1] + 1].at(4, 3, 2).meta);
+        assertEquals(2, timeline[route.clicks[2]].at(4, 3, 2).meta);
+        assertEquals(6, timeline[route.clicks[2] + 1].at(4, 3, 2).meta);
     }
 
     private void hang(int x, int y, int z) {
@@ -172,6 +174,27 @@ public class PressSearchTest {
         assertTrue(press.opens());
         assertFalse(back.opens());
         assertEquals(world.at(4, 1, 0).meta, back.opened(after[1]).at(4, 1, 0).meta);
+    }
+
+    @Test
+    public void aButtonOpensItsTrapdoorOneTickAfterTheClickAndAHandAtOnce() {
+        world.set(5, 0, 0, STONE);
+        world.set(5, 1, 0, STONE);
+        world.set(4, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(4, 1, 0, BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]));
+        hang(2, 1, 2);
+        FastWorld[] plain = new FastWorld[40];
+        Arrays.fill(plain, world);
+        int[] low = {-5, 0, -5};
+        int[] high = {8, 4, 8};
+        FastWorld[] button = PressedBlocks.findSwitches(world, low, high).get(0).timeline(plain, 5);
+        assertSame(world, button[5]);
+        assertEquals(6, button[6].at(4, 0, 0).meta);
+        assertEquals(6, button[34].at(4, 0, 0).meta);
+        assertSame(world, button[35]);
+        FastWorld[] hand = PressedBlocks.findByHand(world, low, high).get(0).timeline(plain, 5);
+        assertSame(world, hand[4]);
+        assertEquals(2, hand[5].at(2, 1, 2).meta);
     }
 
     @Test
