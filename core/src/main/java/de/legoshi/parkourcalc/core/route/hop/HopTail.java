@@ -160,10 +160,14 @@ public final class HopTail {
     }
 
     public HopTail pinned(FastPlayer[] states) {
+        return pinned(states, PINNED);
+    }
+
+    HopTail pinned(FastPlayer[] states, double wide) {
         int last = line.length - 1;
         HopNode[] cut = line.clone();
         for (int i = last - 1; i <= last; i++) {
-            double[] spot = {states[i].posX - PINNED, states[i].posX + PINNED, states[i].posZ - PINNED, states[i].posZ + PINNED};
+            double[] spot = {states[i].posX - wide, states[i].posX + wide, states[i].posZ - wide, states[i].posZ + wide};
             cut[i] = line[i].copy(line[i].shade);
             cut[i].shore = line[i].shore;
             cut[i].ends = i == last;
@@ -172,7 +176,7 @@ public final class HopTail {
                 return null;
             }
         }
-        HopGoal spot = HopGoal.stand(states[last].posX - PINNED, states[last].posX + PINNED, states[last].posZ - PINNED, states[last].posZ + PINNED, states[last].posY);
+        HopGoal spot = HopGoal.stand(states[last].posX - wide, states[last].posX + wide, states[last].posZ - wide, states[last].posZ + wide, states[last].posY);
         return new HopTail(start, cut, spot, new ConcurrentHashMap<Long, Double>());
     }
 

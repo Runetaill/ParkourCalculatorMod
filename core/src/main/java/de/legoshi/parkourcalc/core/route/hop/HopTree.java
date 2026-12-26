@@ -56,8 +56,12 @@ final class HopTree {
                 new HopShade(start.posX, start.posZ, start.motionX, start.motionZ).slowed(start.inWeb ? WEB : 1.0));
         out.hits = start.collidedHorizontally;
         out.caught = start.inWeb;
-        out.slow = start.jumpMovementFactor < 0.025F;
+        out.slow = isSlow(start);
         return out;
+    }
+
+    static boolean isSlow(FastPlayer player) {
+        return player.jumpMovementFactor < 0.025F;
     }
 
     private HopPad below(HopScene scene) {
