@@ -9,7 +9,6 @@ import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -132,7 +131,7 @@ final class RowsSpans {
 
     synchronized void ends(Span span, boolean done, List<RowsCut.Arrival> arrivals) {
         Known known = span.known;
-        for (RowsCut.Arrival next : span.lead == null ? arrivals : Collections.<RowsCut.Arrival>emptyList()) {
+        for (RowsCut.Arrival next : arrivals) {
             way = next.joins(known.arrivals) ? null : way;
         }
         known.busy = false;
@@ -161,16 +160,23 @@ final class RowsSpans {
                 double ease = Math.pow(HARDER, Math.max(0, b - a - EASY_LANDINGS));
                 out.add(new Span(known, known.hops, from, to, null, to - from, ease));
                 if (b - a <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
-                int then = b + 1;
-                while (then < joints.size() && (joints.get(then) - to < LEAST || hangs(way, joints.get(then), worlds))) then++;
-                for (RowsCut.Arrival lead : then < joints.size() ? known.arrivals : Collections.<RowsCut.Arrival>emptyList()) {
-                    int onward = joints.get(then);
-                    Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(0));
-                    out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), LEAD_EASE));
-                }
+                goesOn(out, way, joints, known, from, b);
             }
         }
         return out;
+    }
+
+    private void goesOn(List<Span> out, Played way, List<Integer> joints, Known known, int from, int b) {
+        int to = joints.get(b);
+        int then = b + 1;
+        while (then < joints.size() && (joints.get(then) - to < LEAST || hangs(way, joints.get(then), worlds))) then++;
+        if (then == joints.size()) return;
+        int onward = joints.get(then);
+        for (RowsCut.Arrival lead : known.arrivals) {
+            Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(0));
+            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), LEAD_EASE));
+            goesOn(out, way, joints, next, from, then);
+        }
     }
 
     private List<Object> name(Played way, int from, int to) {
