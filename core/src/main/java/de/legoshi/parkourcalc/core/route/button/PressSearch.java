@@ -13,6 +13,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -580,18 +581,19 @@ public final class PressSearch implements RoutePresser {
 
     private synchronized void forgets() {
         List<Job> paused = open.stream().filter(job -> job.leg != null || job.times != null).sorted((a, b) -> Double.compare(a.rank, b.rank)).collect(Collectors.toList());
+        long most = HeapFloor.room(mostNodes);
         long nodes = 0L;
         int steps = 0;
         for (Job job : paused) {
             if (job.leg == null) {
                 nodes += job.times.size();
-                job.times = nodes > mostNodes ? null : job.times;
+                job.times = nodes > most ? null : job.times;
                 continue;
             }
             nodes += job.leg.hop == null ? 0 : job.leg.hop.size();
             steps += job.leg.steps == null ? 0 : 1;
             job.leg.steps = steps > MOST_STEPS ? null : job.leg.steps;
-            job.leg.hop = nodes > mostNodes ? null : job.leg.hop;
+            job.leg.hop = nodes > most ? null : job.leg.hop;
         }
     }
 

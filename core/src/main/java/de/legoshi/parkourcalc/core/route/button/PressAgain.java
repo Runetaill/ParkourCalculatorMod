@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
@@ -136,7 +137,7 @@ final class PressAgain {
         long nodes = 0L;
         for (Source source : all) {
             nodes += source.times.size();
-            if (nodes > MOST_NODES && !source.busy && source != main) {
+            if (nodes > HeapFloor.room(MOST_NODES) && !source.busy && source != main) {
                 source.times = null;
             }
         }

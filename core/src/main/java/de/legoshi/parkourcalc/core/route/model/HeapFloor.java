@@ -7,8 +7,12 @@ public final class HeapFloor {
 
     private static final long WINDOW_NANOS = 2_000_000_000L;
     private static final double FULL = 0.85;
+    private static final double TIGHT = 0.8;
+    private static final int TIGHT_SHARE = 4;
     private static final double CHOKED = 0.5;
     private static final int MOST_CHOKED = 2;
+
+    private static volatile boolean tight;
 
     private long since = System.nanoTime();
     private long least = Long.MAX_VALUE;
@@ -31,8 +35,12 @@ public final class HeapFloor {
         return share;
     }
 
+    public static long room(long most) {
+        return tight ? most / TIGHT_SHARE : most;
+    }
+
     public synchronized boolean isFull() {
-        share();
+        tight = share() > TIGHT;
         return choked >= MOST_CHOKED;
     }
 
