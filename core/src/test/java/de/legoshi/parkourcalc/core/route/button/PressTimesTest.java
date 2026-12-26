@@ -3,16 +3,19 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -28,9 +31,11 @@ public class PressTimesTest {
     private static final BlockKind HATCH = BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
     private static final BlockKind BUTTON = BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]);
     private static final int MOST = 110;
+    private static final int WAITS = 16;
+    private static final int RUN = 80;
     private static final long SECONDS = 90L;
 
-    private final FastWorld world = new FastWorld(-10, -5, -10, 20, 20, 20);
+    private final FastWorld world = new FastWorld(-35, -5, -10, 45, 20, 20);
 
     private PressWay climb(PressWay from, ConstraintGoal goal, int limit) {
         return climb(from, goal, limit, new int[]{3, 0, 3});
@@ -44,6 +49,66 @@ public class PressTimesTest {
         assertTrue(from.presses() > 0 || times.helps());
         times.run(() -> found.get() != null || System.nanoTime() >= until, () -> 2, 2, Thread::new);
         return found.get();
+    }
+
+    private FastPlayer hatch() {
+        for (int y = 0; y <= 3; y++) {
+            for (int z = 3; z <= 6; z++) {
+                world.set(6, y, z, STONE);
+            }
+        }
+        world.set(5, 2, 4, HATCH);
+        world.set(5, 2, 5, BUTTON);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, 5.5, 2.1875, 4.5);
+        start.motionY = -0.0784000015258789;
+        start.onGround = true;
+        return start;
+    }
+
+    private static ConstraintGoal around(double x, double z, double near, double y) {
+        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - near, x + near, true, true),
+                Constraint.range(Constraint.Field.Z, z - near, z + near, true, true)), y);
+    }
+
+    @Test
+    public void aPartOfALongWayIsSearchedAgainWithItsClicks() {
+        FastPlayer start = hatch();
+        for (int x = -30; x <= 3; x++) {
+            world.set(x, 1, 4, STONE);
+            world.set(x, 1, 5, STONE);
+        }
+        FastWorld[] worlds = new FastWorld[2 * MOST + 1];
+        Arrays.fill(worlds, world);
+        PressWay whole = new PressWay(start, worlds);
+        PressWay climbed = climb(whole.walk(new int[WAITS], new float[WAITS]), new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 5.6, true, true), Constraint.range(Constraint.Field.Z, 3.7, 5.3, true, true)), 3.0), MOST);
+        assertNotNull(climbed);
+        AtomicReference<PressWay> down = new AtomicReference<PressWay>();
+        RouteEngine.Task leg = new RouteEngine.Task(world, climbed.worlds, climbed.player, around(2.5, 5.0, 0.3, 2.0), 1, () -> MOST, () -> down.get() != null, Thread::new);
+        new RouteHops().search(leg, (keys, yaws) -> down.compareAndSet(null, climbed.walk(keys, yaws)));
+        assertNotNull(down.get());
+        int[] keys = new int[RUN];
+        float[] yaws = new float[RUN];
+        Arrays.fill(keys, Movement189.W | Movement189.SPRINT);
+        Arrays.fill(yaws, 90.0F);
+        PressWay way = down.get().walk(keys, yaws);
+        assertTrue(way.player.onGround && way.keys.length > MOST);
+        ConstraintGoal goal = around(way.player.posX, way.player.posZ, 0.4, 2.0);
+
+        RouteEngine.Task task = new RouteEngine.Task(world, worlds, start, goal, 2, () -> way.keys.length, () -> false, Thread::new);
+        AtomicReference<PressWay> found = new AtomicReference<PressWay>();
+        PressShorten parts = new PressShorten(task, whole, () -> way, shorter -> found.compareAndSet(null, shorter));
+        PressShorten.Span span = parts.timed(way).values().stream().filter(part -> part.left() < climbed.keys.length + 2).max(Comparator.comparingInt(PressShorten.Span::clicks).thenComparingInt(PressShorten.Span::left)).get();
+        assertEquals(climbed.presses(), span.clicks());
+        AtomicReference<PressWay> stands = new AtomicReference<PressWay>();
+        long until = System.nanoTime() + SECONDS * 1_000_000_000L;
+        parts.times(span, () -> span, (at, player) -> PressedBlocks.findSwitches(at, new int[]{3, 0, 3}, new int[]{6, 8, 6}), stands::set)
+                .run(() -> found.get() != null || stands.get() != null || System.nanoTime() >= until, () -> 2, 2, Thread::new);
+
+        PressWay sooner = found.get() != null ? found.get() : stands.get();
+        assertNotNull(sooner);
+        assertTrue(sooner.keys.length < (found.get() != null ? way.keys.length : span.left()));
+        assertTrue(found.get() != null || !parts.onward(way, sooner).isEmpty());
     }
 
     @Test
@@ -95,17 +160,7 @@ public class PressTimesTest {
                 world.set(x, 1, z + 1, HATCH);
             }
         }
-        for (int y = 0; y <= 3; y++) {
-            for (int z = 3; z <= 6; z++) {
-                world.set(6, y, z, STONE);
-            }
-        }
-        world.set(5, 2, 4, HATCH);
-        world.set(5, 2, 5, BUTTON);
-        FastPlayer start = new FastPlayer();
-        Movement189.on(world).setPosition(start, 5.5, 2.1875, 4.5);
-        start.motionY = -0.0784000015258789;
-        start.onGround = true;
+        FastPlayer start = hatch();
         ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 5.6, true, true),
                 Constraint.range(Constraint.Field.Z, 3.7, 5.3, true, true)), 3.0);
         FastWorld[] worlds = new FastWorld[MOST + 1];

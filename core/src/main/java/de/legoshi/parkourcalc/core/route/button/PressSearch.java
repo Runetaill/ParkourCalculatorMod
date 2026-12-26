@@ -163,6 +163,7 @@ public final class PressSearch implements RoutePresser {
     private static final long SHARED_NANOS = 12_000_000_000L;
     private static final long LEAST_MORE_NANOS = 10_000_000_000L;
     private static final long KNOWN_LEAST_NANOS = 30_000_000_000L;
+    private static final long KNOWN_ROW_NANOS = 500_000_000L;
 
     private final PriorityQueue<Job> open = new PriorityQueue<Job>((a, b) -> Double.compare(a.rank, b.rank));
     private final Map<Object, List<Integer>> reached = new HashMap<Object, List<Integer>>();
@@ -173,6 +174,7 @@ public final class PressSearch implements RoutePresser {
     private final List<ButtonHint> hints;
     private int all;
     private volatile boolean timed;
+    private volatile boolean leads;
     private volatile PressAgain again;
     private final HopScenes scenes = new HopScenes();
     private RouteEngine.Task task;
@@ -230,12 +232,12 @@ public final class PressSearch implements RoutePresser {
             return false;
         }
         PressWay old = known == null ? null : way(known);
-        leastNanos = old == null ? 0L : KNOWN_LEAST_NANOS;
-        PressShorten shorter = old == null ? null : new PressShorten(task, start, () -> shortest(old), way -> landed(end, way));
+        leastNanos = old == null ? 0L : Math.max(KNOWN_LEAST_NANOS, old.keys.length * KNOWN_ROW_NANOS);
+        PressShorten shorter = new PressShorten(task, start, () -> old == null ? shortest() : shortest(old), way -> landed(end, way));
         List<PressedBlocks> near = buttons(plain[0], task.origin());
         PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way));
         List<Thread> crew = new ArrayList<Thread>();
-        int shortens = shorter == null ? 0 : Math.max(1, task.threads / (times.helps() ? 4 : 2));
+        int shortens = old == null ? 0 : Math.max(1, task.threads / (times.helps() ? 4 : 2));
         for (int i = 0; i < shortens; i++) {
             boolean stays = i == 0;
             crew.add(task.beside(() -> {
@@ -245,9 +247,10 @@ public final class PressSearch implements RoutePresser {
         }
         int beside = times.helps() ? Math.max(1, task.threads - 1 - shortens) : 0;
         timed = beside > 0;
+        leads = timed && old != null && old.keys.length > PressTimes.MOST_TICKS;
         if (timed) {
-            again = new PressAgain(task, start, () -> old == null ? shortest() : shortest(old), this::limit, (way, bySince) -> new PressTimes(way, task.goal, buttons(way.settled(), way.player), this::limit, bySince, whole -> landed(end, whole)));
-            int lanes = Math.max(1, old == null ? beside / LATER_SHARE : beside / 2);
+            again = new PressAgain(task, start, () -> old == null ? shortest() : shortest(old), this::limit, (way, bySince) -> new PressTimes(way, task.goal, buttons(way.settled(), way.player), this::limit, bySince, whole -> landed(end, whole)), shorter, this::buttons);
+            int lanes = Math.max(1, old == null ? beside / LATER_SHARE : leads ? Math.max(beside, all) : beside / 2);
             int groups = (lanes + GROUP - 1) / GROUP;
             for (int i = 0; i < groups; i++) {
                 int hands = lanes / groups + (i < lanes % groups ? 1 : 0);
@@ -270,7 +273,7 @@ public final class PressSearch implements RoutePresser {
                 crew.add(task.beside(this::goesOn));
             }
             crew.add(task.beside(() -> times.run(this::over, () -> shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside)));
-        } else if (timed) {
+        } else if (timed && !leads) {
             int hands = Math.max(1, beside - beside / 2);
             crew.add(task.beside(() -> times.run(this::over, () -> hands, hands, task::beside)));
         }
@@ -279,6 +282,7 @@ public final class PressSearch implements RoutePresser {
         }
         work();
         join(crew);
+        leads = false;
         if (failure != null) {
             throw failure;
         }
@@ -310,7 +314,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     public boolean needsAll() {
-        return timed && gainedAt == 0L && task.bestTicks() == 0 && System.nanoTime() - began > SHARED_NANOS;
+        return leads || timed && gainedAt == 0L && task.bestTicks() == 0 && System.nanoTime() - began > SHARED_NANOS;
     }
 
     private void again(int hands) {
