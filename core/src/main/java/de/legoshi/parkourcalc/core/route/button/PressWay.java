@@ -109,7 +109,7 @@ final class PressWay {
                 continue;
             }
             int from = out.keys.length;
-            if (!p.finds(out.worlds[Math.max(0, p.click - from - 1)])) {
+            if (!p.finds(PressLook.at(out.worlds, p.click - from))) {
                 return null;
             }
             out = out.press(p.blocks, p.click - from, Arrays.copyOfRange(keys, from, p.click + 1), Arrays.copyOfRange(yaws, from, p.click + 1));
@@ -159,7 +159,7 @@ final class PressWay {
         FastPlayer[] states = PressLook.play(now, player, keys, yaws);
         List<Press> all = new ArrayList<Press>(done);
         double pitch = PressLook.pitch(worlds, press, states, yaws, click);
-        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, worlds[Math.max(0, click - 1)]));
+        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, PressLook.at(worlds, click)));
         return next(now, press.flicked(later(now, keys.length)), keys, yaws, all);
     }
 

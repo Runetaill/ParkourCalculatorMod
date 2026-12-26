@@ -113,6 +113,29 @@ public class PressSearchTest {
     }
 
     @Test
+    public void aTrapdoorThatShutsInTheTickOfTheClickIsInTheWay() {
+        hang(3, 1, 0);
+        FastWorld shut = world.copy();
+        for (int y = 1; y <= 3; y++) {
+            shut.set(2, y, 0, STONE);
+        }
+        PressedBlocks press = PressedBlocks.findByHand(world, new int[]{3, 1, 0}, new int[]{3, 1, 0}).get(0);
+        FastWorld[] worlds = new FastWorld[12];
+        Arrays.fill(worlds, 0, 6, world);
+        Arrays.fill(worlds, 6, 12, shut);
+        FastPlayer[] still = new FastPlayer[12];
+        Arrays.fill(still, start());
+        float[] yaws = new float[12];
+        Arrays.fill(yaws, -90.0F);
+        assertFalse(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 5)));
+        assertTrue(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 6)));
+        Arrays.fill(worlds, 0, 6, shut);
+        Arrays.fill(worlds, 6, 12, world);
+        assertTrue(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 6)));
+        assertFalse(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 7)));
+    }
+
+    @Test
     public void onlyTheFlickThatHoldsThePlayerStays() {
         for (int y = 0; y <= 4; y++) {
             for (int z = -2; z <= 2; z++) {
