@@ -297,7 +297,7 @@ final class RowsCut {
         return new NearGoal(p.posX, p.posY, p.posZ, NEAR);
     }
 
-    private static boolean same(FastPlayer p, FastPlayer q) {
+    static boolean same(FastPlayer p, FastPlayer q) {
         return p.onGround == q.onGround && p.sprinting == q.sprinting && p.inWater == q.inWater && Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.abs(p.motionY - q.motionY) < SAME_HEIGHT;
     }
 

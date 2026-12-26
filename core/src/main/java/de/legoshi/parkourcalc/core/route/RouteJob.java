@@ -182,6 +182,7 @@ final class RouteJob {
         smoother.start();
         group.thread("pkc-route-memory", this::watch).start();
         if (views()) group.thread("pkc-route-view", this::view).start();
+        if (!ask.smooths && clicks == null) group.thread("pkc-route-swap", this::swap).start();
         try {
             if (ask.smooths) given();
             else search();
@@ -419,6 +420,35 @@ final class RouteJob {
         pressed = false;
         gains(keys.length);
         return true;
+    }
+
+    private void swap() {
+        for (Path tried = null; ; ) {
+            Path now;
+            synchronized (this) {
+                while (searchedUntil == 0L && stops == 0 && (ticks == 0 || pressed || raw == tried)) {
+                    try {
+                        wait(LOOK_MILLIS);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                now = raw;
+            }
+            if (searchedUntil != 0L || stops > 0) return;
+            Played way = played(now);
+            int[] size = {now.keys.length};
+            if (way != null) new RowsSwap(worlds, goal, () -> over() || searchedUntil != 0L || ticks < size[0], (keys, yaws) -> {
+                boolean taken = swapped(keys, yaws);
+                if (taken) size[0] = keys.length;
+                return taken;
+            }).swap(way);
+            tried = now;
+        }
+    }
+
+    private synchronized boolean swapped(int[] keys, float[] yaws) {
+        return searchedUntil == 0L && lands(keys, yaws);
     }
 
     private void joins(Path refused) {
