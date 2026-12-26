@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.Far;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -34,6 +35,7 @@ final class RowsCut {
     private static final long QUIET_NANOS = 1_500_000_000L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int AGAIN = 6;
+    private static final int LATE = 6;
     private static final double CARRIED = 0.5;
     private static final long CARRY_NANOS = 200_000_000L;
 
@@ -163,15 +165,17 @@ final class RowsCut {
 
     private boolean asks(Piece piece, Span span, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         Known known = span.known;
-        known.hops = known.hops == null ? engines.get() : known.hops;
         long nanos = Math.max(1L, span.nanos - known.used);
         known.used = span.nanos;
-        shorten(piece, nanos, now, task, known.hops, found);
-        boolean done = known.hops.isSpent();
+        known.wild = known.wild == null ? new RouteWild(Arrays.copyOfRange(piece.way.keys, piece.from, piece.to), Arrays.copyOfRange(piece.way.yaws, piece.from, piece.to), System.nanoTime()) : known.wild;
+        piece.lets = false;
+        shorten(piece, nanos, now, task, known.wild, found);
+        piece.lets = true;
         if (!piece.taken && !piece.gone) {
-            known.wild = known.wild == null ? new RouteWild(Arrays.copyOfRange(piece.way.keys, piece.from, piece.to), Arrays.copyOfRange(piece.way.yaws, piece.from, piece.to), System.nanoTime()) : known.wild;
-            shorten(piece, nanos, now, task, known.wild, found);
+            known.hops = known.hops == null ? engines.get() : known.hops;
+            shorten(piece, nanos, now, task, known.hops, found);
         }
+        boolean done = known.hops != null && known.hops.isSpent();
         known.next = piece.next == null || known.next != null && known.next.keys.length <= piece.next.keys.length ? known.next : piece.next;
         piece.next = known.next;
         follow(piece, span.nanos, now, task, found);
@@ -221,6 +225,7 @@ final class RowsCut {
         private final FastPlayer last;
         private Arrival next;
         private boolean taken;
+        private boolean lets = true;
         private volatile boolean gone;
         private Played seen;
 
@@ -298,30 +303,57 @@ final class RowsCut {
         int at = piece.from + keys.length;
         int saved = piece.to - at;
         if (saved <= 0) return false;
-        int[] allKeys = Arrays.copyOf(way.keys, n - saved);
-        float[] allYaws = Arrays.copyOf(way.yaws, n - saved);
-        System.arraycopy(keys, 0, allKeys, piece.from, keys.length);
-        System.arraycopy(yaws, 0, allYaws, piece.from, keys.length);
+        int[] some = keys;
+        RowsReturn.Result back = null;
         if (piece.to < n) {
-            FastPlayer p = way.states[piece.from].copy();
-            Movement189 movement = Movement189.on(before[0]);
-            for (int i = piece.from; i < at; i++) {
-                p.yaw = allYaws[i];
-                movement.world(before[Math.min(i, before.length - 1)]);
-                movement.tick(p, allKeys[i]);
-            }
+            FastPlayer p = played(piece, keys, yaws);
             if (!same(p, way.states[piece.to])) return false;
-            RowsReturn.Result back = RowsReturn.back(worlds(at, n - saved, n), p, Arrays.copyOfRange(way.keys, piece.to, n), Arrays.copyOfRange(way.yaws, piece.to, n), Arrays.copyOfRange(way.states, piece.to, n + 1), 1, n);
+            back = returns(piece, at, p);
+            for (int late = 0; back.keys == null && piece.lets && p.sprinting && !way.states[piece.to].sprinting && late < Math.min(LATE, 2 * keys.length); late++) {
+                some = lets(keys, late / 2 + 1, late % 2 == 1);
+                FastPlayer q = played(piece, some, yaws);
+                back = same(q, way.states[piece.to]) && !q.sprinting ? returns(piece, at, q) : back;
+            }
             if (back.keys == null) {
                 if (piece.next == null || keys.length < piece.next.keys.length) piece.next = new Arrival(keys, yaws, p);
                 return false;
             }
-            for (int i = at; i < n - saved; i++) {
-                allKeys[i] = way.keys[i + saved];
-                allYaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + saved];
-            }
+        }
+        int[] allKeys = Arrays.copyOf(way.keys, n - saved);
+        float[] allYaws = Arrays.copyOf(way.yaws, n - saved);
+        System.arraycopy(some, 0, allKeys, piece.from, keys.length);
+        System.arraycopy(yaws, 0, allYaws, piece.from, keys.length);
+        for (int i = at; i < n - saved; i++) {
+            allKeys[i] = way.keys[i + saved];
+            allYaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + saved];
         }
         return found.take(allKeys, allYaws);
+    }
+
+    private FastPlayer played(Piece piece, int[] keys, float[] yaws) {
+        FastPlayer p = piece.way.states[piece.from].copy();
+        Movement189 movement = Movement189.on(before[0]);
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            movement.world(before[Math.min(piece.from + i, before.length - 1)]);
+            movement.tick(p, keys[i]);
+        }
+        return p;
+    }
+
+    private RowsReturn.Result returns(Piece piece, int at, FastPlayer p) {
+        Played way = piece.way;
+        int n = way.keys.length;
+        return RowsReturn.back(worlds(at, n - piece.to + at, n), p.copy(), Arrays.copyOfRange(way.keys, piece.to, n), Arrays.copyOfRange(way.yaws, piece.to, n), Arrays.copyOfRange(way.states, piece.to, n + 1), 1, n);
+    }
+
+    private static int[] lets(int[] keys, int late, boolean walks) {
+        int[] out = keys.clone();
+        out[keys.length - late] &= ~FastMovement.W;
+        for (int i = keys.length - late + 1; walks && i < keys.length; i++) {
+            out[i] &= ~FastMovement.SPRINT;
+        }
+        return out;
     }
 
     boolean carries(Played way, Played base, Supplier<Played> now, RouteEngine.Found found) {
@@ -374,7 +406,7 @@ final class RowsCut {
     }
 
     static boolean same(FastPlayer p, FastPlayer q) {
-        return p.onGround == q.onGround && p.sprinting == q.sprinting && p.inWater == q.inWater && Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.abs(p.motionY - q.motionY) < SAME_HEIGHT;
+        return p.onGround == q.onGround && p.inWater == q.inWater && Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.abs(p.motionY - q.motionY) < SAME_HEIGHT;
     }
 
     private static double rough(float from, float[] yaws) {
