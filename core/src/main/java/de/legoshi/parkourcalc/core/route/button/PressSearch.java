@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -144,6 +145,7 @@ public final class PressSearch implements RoutePresser {
     private static final long QUICK_NANOS = 40_000_000L;
     private static final long CALM_NANOS = 300_000_000L;
     private static final double APART = 1.0e-3;
+    private static final double ELSEWHERE = 0.3;
     private static final long AGAIN_NANOS = 100_000_000L;
     private static final long FIRST_NANOS = 50_000_000L;
     private static final long LONG_NANOS = 15_000_000_000L;
@@ -231,7 +233,8 @@ public final class PressSearch implements RoutePresser {
             List<Target> tops = tops(times.shut(), plain[0], near);
             AtomicInteger busy = new AtomicInteger(tops.size());
             for (Target top : tops) {
-                PressTimes onto = new PressTimes(plain, task.origin(), top.goal, near, () -> over() || known(top, MOST_TICKS), this::limit, way -> landed(top, way));
+                List<PressWay> stood = new CopyOnWriteArrayList<PressWay>();
+                PressTimes onto = new PressTimes(plain, task.origin(), top.goal, near, () -> over() || known(top, MOST_TICKS), this::limit, way -> stood.stream().noneMatch(other -> beside(other, way)) && landed(top, way) && stood.add(way));
                 crew.add(task.beside(() -> {
                     onto.run(() -> Math.max(1, beside / 2 / tops.size()), beside, task::beside);
                     busy.decrementAndGet();
@@ -706,6 +709,10 @@ public final class PressSearch implements RoutePresser {
         double z = (r.min.z + r.max.z) / 2.0;
         return Arrays.asList(new Target(on(r.min.x, x, r.min.z, r.max.z, r.min.y), PART), new Target(on(x, r.max.x, r.min.z, r.max.z, r.min.y), PART),
                 new Target(on(r.min.x, r.max.x, r.min.z, z, r.min.y), PART), new Target(on(r.min.x, r.max.x, z, r.max.z, r.min.y), PART));
+    }
+
+    private static boolean beside(PressWay some, PressWay other) {
+        return some.keys.length <= other.keys.length && Math.hypot(some.player.posX - other.player.posX, some.player.posZ - other.player.posZ) < ELSEWHERE;
     }
 
     private static boolean same(FastPlayer p, FastPlayer q) {
