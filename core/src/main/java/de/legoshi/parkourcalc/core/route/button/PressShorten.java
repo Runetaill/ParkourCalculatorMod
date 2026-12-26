@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 
@@ -15,11 +16,16 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 final class PressShorten {
 
@@ -30,11 +36,14 @@ final class PressShorten {
     private static final double SAME_HEIGHT = 1.0e-9;
     private static final int[] SHIFTS = {1, 4, 8};
     private static final double[] NEAR = {0.4, 0.1};
+    private static final double WIDE = 0.8;
     private static final int CLICKS = 8;
     private static final double SOONER = 5.0;
     private static final double LATER = 60.0;
     private static final double APART = 0.03;
     private static final int WIDTH = 3;
+    private static final int SHORT_TICKS = 30;
+    static final int PART_TICKS = 85;
 
     private final RouteEngine.Task task;
     private final PressWay start;
@@ -65,6 +74,18 @@ final class PressShorten {
             return way.joints(states);
         }
 
+        private List<Integer> stands() {
+            return joints().stream().filter(row -> row == size || states[row].motionY <= 0.0).collect(Collectors.toList());
+        }
+
+        private Set<Integer> after(int from, int ticks) {
+            List<Integer> ahead = stands();
+            ahead.removeIf(row -> row < from + 2 || row - ticks > PART_TICKS);
+            Set<Integer> out = ahead.stream().filter(row -> row - ticks <= SHORT_TICKS).collect(Collectors.toCollection(LinkedHashSet::new));
+            ahead.stream().max(Comparator.naturalOrder()).ifPresent(out::add);
+            return out;
+        }
+
         private List<Object> name(int from, int to) {
             FastPlayer p = states[from];
             FastPlayer q = states[to];
@@ -84,7 +105,7 @@ final class PressShorten {
         }
     }
 
-    private static final class Span {
+    static final class Span {
         private final Rows rows;
         private final PressWay before;
         private final int from;
@@ -94,6 +115,14 @@ final class PressShorten {
         private final double near;
         private final List<PressWay> next = new ArrayList<PressWay>();
         private boolean taken;
+
+        int left() {
+            return to - before.keys.length;
+        }
+
+        int clicks() {
+            return rows.presses(from, to).size();
+        }
 
         private Span(Rows rows, PressWay before, int from, int to, long nanos, int shift, double near) {
             this.rows = rows;
@@ -128,6 +157,50 @@ final class PressShorten {
                 return;
             }
         }
+    }
+
+    Map<List<Object>, Span> timed(PressWay way) {
+        Rows all = new Rows(way);
+        Map<List<Object>, Span> out = new HashMap<List<Object>, Span>();
+        for (int from : all.stands()) {
+            PressWay before = from == all.size ? null : way.cut(start, from);
+            for (int to : all.after(from, from)) {
+                if (to < all.size && !all.presses(from, to).isEmpty()) {
+                    List<Object> name = all.name(from, to);
+                    name.add(from);
+                    name.addAll(before.clicks());
+                    out.put(name, new Span(all, before, from, to, (long) (SPAN_NANOS * (to - from) * (to - from) / SPAN_TICKS / SPAN_TICKS), 0, WIDE));
+                }
+            }
+        }
+        return out;
+    }
+
+    List<Span> onward(PressWay way, PressWay before) {
+        Rows all = new Rows(way);
+        List<Span> out = new ArrayList<Span>();
+        for (int from : all.stands()) {
+            if (from <= before.keys.length || !same(before.player, all.states[from]) || !GoalReach.of(all.goal(from, WIDE)).reached(before.player)) {
+                continue;
+            }
+            for (int to : all.after(from, before.keys.length)) {
+                out.add(new Span(all, before, from, to, 0L, 0, WIDE));
+            }
+        }
+        return out;
+    }
+
+    PressTimes times(Span span, Supplier<Span> now, BiFunction<FastWorld, FastPlayer, List<PressedBlocks>> buttons, Consumer<PressWay> stands) {
+        PressWay before = span.before;
+        return new PressTimes(before, span.rows.goal(span.to, span.near), buttons.apply(before.settled(), before.player), () -> span.to, false, way -> {
+            Span at = now.get();
+            boolean arrives = arrives(at, way);
+            boolean joins = arrives && joins(at, way);
+            if (arrives && !joins && at.to < at.rows.size) {
+                stands.accept(way);
+            }
+            return joins;
+        });
     }
 
     private synchronized Span next(long most) {
@@ -168,32 +241,29 @@ final class PressShorten {
             float[] allYaws = Arrays.copyOfRange(span.before.yaws, pressed, at + keys.length);
             System.arraycopy(keys, 0, allKeys, at - pressed, keys.length);
             System.arraycopy(yaws, 0, allYaws, at - pressed, keys.length);
-            boolean takes = saved > 0 && place(base, ahead, span.to, allKeys, allYaws, saved, way -> joins(span, way));
+            boolean takes = saved > 0 && place(base, ahead, span.to, allKeys, allYaws, saved, way -> arrives(span, way) && (joins(span, way) || later(span, way)));
             span.taken |= takes;
             return takes;
         });
     }
 
+    private static boolean arrives(Span span, PressWay way) {
+        return way.clear && way.keys.length < span.to && GoalReach.of(span.rows.goal(span.to, span.near)).reached(way.player);
+    }
+
     private boolean joins(Span span, PressWay way) {
-        Rows rows = span.rows;
-        if (!way.clear || !GoalReach.of(rows.goal(span.to, span.near)).reached(way.player)) {
-            return false;
-        }
-        if (span.to == rows.size) {
-            return found.test(way);
-        }
-        return same(way.player, rows.states[span.to]) && steersBack(span, way) || later(span, way);
+        return span.to == span.rows.size ? found.test(way) : same(way.player, span.rows.states[span.to]) && steersBack(span, way);
     }
 
     private static boolean later(Span span, PressWay way) {
-        if (span.next.stream().noneMatch(other -> other.keys.length <= way.keys.length && apart(other.player, way.player) < APART)) {
+        if (span.to < span.rows.size && span.next.stream().noneMatch(other -> other.keys.length <= way.keys.length && apart(other.player, way.player) < APART)) {
             span.next.add(way);
             span.next.sort(Comparator.comparingInt(other -> other.keys.length));
         }
         return false;
     }
 
-    private static double apart(FastPlayer p, FastPlayer q) {
+    static double apart(FastPlayer p, FastPlayer q) {
         return Math.abs(p.posX - q.posX) + Math.abs(p.posZ - q.posZ) + Math.abs(p.motionX - q.motionX) + Math.abs(p.motionZ - q.motionZ);
     }
 
