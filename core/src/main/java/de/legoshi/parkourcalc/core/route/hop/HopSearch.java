@@ -601,7 +601,7 @@ public final class HopSearch {
                 twins.clear();
                 return take();
             }
-            if (!wide && (limit == MOST || tail != null)) {
+            if (!wide) {
                 wide = true;
                 widened = checked;
                 effort = null;
