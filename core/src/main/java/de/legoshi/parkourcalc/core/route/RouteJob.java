@@ -94,6 +94,7 @@ final class RouteJob {
     private volatile RowsCut cut;
     private final long began = System.nanoTime();
     private final RouteViewer viewer;
+    private final Object looking = new Object();
     private final Progress progress = new Progress();
     private Path path;
     private Path raw;
@@ -245,13 +246,17 @@ final class RouteJob {
     }
 
     private void sees() {
-        synchronized (viewer) {
+        synchronized (looking) {
             try {
-                if (ticks == 0) told.sight(viewer.looks(presser.trying()));
+                if (ticks == 0) shows(viewer.looks(presser.trying()));
             } catch (RuntimeException e) {
                 e.printStackTrace();
             }
         }
+    }
+
+    private synchronized void shows(RouteSight sight) {
+        if (ticks == 0) told.sight(sight);
     }
 
     private interface Work<T> {
