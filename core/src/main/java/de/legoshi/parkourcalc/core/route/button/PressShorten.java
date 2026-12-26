@@ -228,7 +228,7 @@ final class PressShorten {
         List<Press> rest = ahead.subList(1, ahead.size());
         FastWorld[] worlds = assumed(from, ahead, saved);
         List<PressLook.Start> starts = PressLook.along(from.worlds, worlds, press.blocks, from.player, keys, yaws, 1, keys.length - 1);
-        starts.removeIf(look -> from.keys.length + look.click <= from.free(press.blocks.button) || !press.finds(from.worlds[look.click - 1]));
+        starts.removeIf(look -> from.keys.length + look.click <= from.free(press.blocks.button) || !press.finds(PressLook.at(from.worlds, look.click)));
         int wanted = wanted(from, press, saved) - from.keys.length;
         starts.sort(Comparator.comparingDouble(look -> look.loss + (look.click > wanted ? LATER : SOONER) * Math.abs(look.click - wanted)));
         for (PressLook.Start look : starts.subList(0, Math.min(CLICKS, starts.size()))) {

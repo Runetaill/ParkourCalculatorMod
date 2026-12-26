@@ -338,7 +338,7 @@ public final class PressSearch implements RoutePresser {
             }
             int[] keys = Arrays.copyOfRange(known.keys, from, click + 1);
             float[] yaws = Arrays.copyOfRange(known.yaws, from, click + 1);
-            FastWorld seen = way.worlds[Math.max(0, click - from - 1)];
+            FastWorld seen = PressLook.at(way.worlds, click - from);
             FastPlayer player = PressLook.play(way.worlds, way.player, keys, yaws)[click - from];
             for (PressedBlocks press : buttons(seen, player)) {
                 if (click >= way.free(press.button) && ButtonRay.hits(seen, player, known.yaws[click], known.pitches[click], press.button)) {
