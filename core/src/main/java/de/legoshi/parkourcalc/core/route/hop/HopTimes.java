@@ -20,6 +20,7 @@ public final class HopTimes {
     private static final double ROOM = 0.05;
     private static final int PER_CLICK = 2;
     private static final int APART = 5;
+    private static final int SINCE = 4;
 
     public static final class Click {
         public final int which;
@@ -63,9 +64,15 @@ public final class HopTimes {
     private final int[] lasts;
     private final Near near;
     private final List<Click> only;
+    final State[] start;
+    final boolean bySince;
 
-    public HopTimes(List<List<double[]>> boxes, int[] lasts, IntFunction<FastWorld> moved, Near near, List<Click> only) {
+    public HopTimes(List<List<double[]>> boxes, int[] lasts, IntFunction<FastWorld> moved, Near near, List<Click> only, List<Click> held, boolean bySince) {
+        this.bySince = bySince;
         this.only = only;
+        this.start = new State[lasts.length];
+        Arrays.setAll(start, i -> lasts[i] == 0 ? new State(false, 0, 0, null) : new State(false, 1, Integer.MAX_VALUE, null));
+        held.forEach(click -> start[click.which] = new State(true, click.at, click.at, null));
         this.boxes = boxes;
         this.lasts = lasts;
         this.near = near;
@@ -73,9 +80,11 @@ public final class HopTimes {
         Arrays.setAll(worlds, moved);
     }
 
-    State[] still() {
-        State[] out = new State[lasts.length];
-        Arrays.setAll(out, i -> lasts[i] == 0 ? new State(false, 0, 0, null) : new State(false, 1, Integer.MAX_VALUE, null));
+    List<Integer> since(State[] states) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < states.length; i++) {
+            out.add(lasts[i] > 0 && states[i].moved ? Math.floorDiv(states[i].first, SINCE) : null);
+        }
         return out;
     }
 
@@ -202,12 +211,13 @@ public final class HopTimes {
         for (int i = 0; i < lasts.length; i++) {
             int ticks = lasts[i];
             State held = null;
-            State was = still()[i];
+            State was = start[i];
             for (int t = 0; t < end.tick; t++) {
                 State now = line[t].times[i];
                 if (ticks == 0 && was.moved != now.moved) {
                     State click = pressed(line[t], i, was.first + 1, t);
-                    out.add(new Click(i, click.first, click.last));
+                    int[] span = click == null ? now.click : click.click;
+                    out.add(new Click(i, span[0], span[1]));
                 } else if (ticks > 0) {
                     boolean fresh = now.moved && was.moved && now.first >= was.first + ticks;
                     if (held != null && (fresh || !now.moved)) {
@@ -221,6 +231,7 @@ public final class HopTimes {
                 out.add(new Click(i, held.first, held.last));
             }
         }
+        out.removeIf(click -> click.last < 1);
         out.sort(Comparator.comparingInt((Click click) -> click.first + click.last));
         return Collections.unmodifiableList(out);
     }

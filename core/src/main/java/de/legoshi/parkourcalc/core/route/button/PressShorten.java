@@ -62,14 +62,7 @@ final class PressShorten {
         }
 
         private List<Integer> joints() {
-            List<Integer> out = new ArrayList<Integer>(Arrays.asList(0));
-            for (int t = 1; t < size; t++) {
-                if (states[t].onGround && !states[t - 1].onGround) {
-                    out.add(t);
-                }
-            }
-            out.add(size);
-            return out;
+            return way.joints(states);
         }
 
         private List<Object> name(int from, int to) {
@@ -89,17 +82,6 @@ final class PressShorten {
             out.removeIf(press -> press.click < from || press.click >= to);
             return out;
         }
-    }
-
-    private PressWay cut(PressWay way, int row) {
-        PressWay out = start;
-        for (Press press : way.done) {
-            int from = out.keys.length;
-            if (press.click < row) {
-                out = out.press(press.blocks, press.click - from, Arrays.copyOfRange(way.keys, from, press.click + 1), Arrays.copyOfRange(way.yaws, from, press.click + 1), press.pitch);
-            }
-        }
-        return out.walk(Arrays.copyOfRange(way.keys, out.keys.length, row), Arrays.copyOfRange(way.yaws, out.keys.length, row));
     }
 
     private static final class Span {
@@ -168,7 +150,7 @@ final class PressShorten {
             return null;
         }
         int times = tried.merge(rows.name(at[0], at[1]), 1, Integer::sum);
-        return new Span(rows, cut(way, at[0]), at[0], at[1], least, SHIFTS[times % SHIFTS.length], NEAR[times % NEAR.length]);
+        return new Span(rows, way.cut(start, at[0]), at[0], at[1], least, SHIFTS[times % SHIFTS.length], NEAR[times % NEAR.length]);
     }
 
     private void shorten(Span span, BooleanSupplier over) {
@@ -179,7 +161,7 @@ final class PressShorten {
         FastWorld[] worlds = assumed(span.before, ahead, span.from - at + span.shift);
         RouteEngine.Task part = task.to(rows.goal(span.to, span.near), worlds, span.before.player, () -> span.to - at, () -> over.getAsBoolean() || System.nanoTime() > until);
         int pressed = span.before.done.stream().mapToInt(press -> press.click + 1).max().orElse(0);
-        PressWay base = cut(span.before, pressed);
+        PressWay base = span.before.cut(start, pressed);
         new RouteHops().search(part, (keys, yaws) -> {
             int saved = span.to - at - keys.length;
             int[] allKeys = Arrays.copyOfRange(span.before.keys, pressed, at + keys.length);

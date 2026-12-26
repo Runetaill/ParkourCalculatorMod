@@ -120,6 +120,32 @@ final class PressWay {
         return out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
     }
 
+    FastWorld settled() {
+        return worlds[worlds.length - 1];
+    }
+
+    PressWay cut(PressWay start, int row) {
+        PressWay out = start;
+        for (Press press : done) {
+            int from = out.keys.length;
+            if (press.click < row) {
+                out = out.press(press.blocks, press.click - from, Arrays.copyOfRange(keys, from, press.click + 1), Arrays.copyOfRange(yaws, from, press.click + 1), press.pitch);
+            }
+        }
+        return out.walk(Arrays.copyOfRange(keys, out.keys.length, row), Arrays.copyOfRange(yaws, out.keys.length, row));
+    }
+
+    List<Integer> joints(FastPlayer[] states) {
+        List<Integer> out = new ArrayList<Integer>(Arrays.asList(0));
+        for (int t = 1; t < keys.length; t++) {
+            if (states[t].onGround && !states[t - 1].onGround) {
+                out.add(t);
+            }
+        }
+        out.add(keys.length);
+        return out;
+    }
+
     PressWay walk(int[] keys, float[] yaws) {
         return next(worlds, worlds, keys, yaws, done);
     }

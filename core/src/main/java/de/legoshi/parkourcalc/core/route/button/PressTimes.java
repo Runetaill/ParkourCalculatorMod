@@ -36,63 +36,83 @@ final class PressTimes {
     private static final double GRID = 0.05;
     private static final long WAY_NANOS = 2_000_000_000L;
 
-    private final FastWorld[] plain;
+    private final PressWay from;
+    private final int past;
+    private final FastWorld plain;
     private final FastPlayer origin;
     private final RouteGoal goal;
-    private final BooleanSupplier over;
     private final IntSupplier limit;
     private final Predicate<PressWay> lands;
     private final List<PressedBlocks> switches = new ArrayList<PressedBlocks>();
     private final Map<List<Object>, Boolean> seen = new ConcurrentHashMap<List<Object>, Boolean>();
     private final Set<List<List<Integer>>> failed = ConcurrentHashMap.newKeySet();
+    private final List<Click> held = new ArrayList<Click>();
+    private final boolean bySince;
+    private HopSearch search;
+    private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
 
-    PressTimes(FastWorld[] plain, FastPlayer origin, RouteGoal goal, List<PressedBlocks> near, BooleanSupplier over, IntSupplier limit, Predicate<PressWay> lands) {
-        this.plain = plain;
-        this.origin = origin;
+    PressTimes(PressWay from, RouteGoal goal, List<PressedBlocks> near, IntSupplier limit, boolean bySince, Predicate<PressWay> lands) {
+        this.bySince = bySince;
+        this.from = from;
+        this.past = from.keys.length;
+        this.plain = from.settled();
+        this.origin = from.player;
         this.goal = goal;
-        this.over = over;
         this.limit = limit;
         this.lands = lands;
         for (PressedBlocks press : near) {
-            if (switches.size() < MOST && press.after == 0 && press.pistons.isEmpty() && press.hints.isEmpty() && !press.opened(plain[0]).equals(plain[0]) && switches.stream().noneMatch(other -> meet(other, press))) {
+            if (switches.size() < MOST && press.after == 0 && press.pistons.isEmpty() && press.hints.isEmpty() && !press.opened(plain).equals(plain) && switches.stream().noneMatch(other -> meet(other, press))) {
+                int click = from.free(press.button) - press.busy();
+                if (from.holds(press.button) && click + press.ticks > past) {
+                    held.add(new Click(switches.size(), click - past, click - past, click - past));
+                }
                 switches.add(press);
             }
         }
     }
 
     boolean helps() {
-        return switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(plain).allMatch(world -> world == plain[0]);
+        return switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(from.worlds).allMatch(world -> world == plain);
     }
 
     List<int[]> shut() {
-        return switches.stream().filter(press -> !press.stays()).flatMap(press -> press.hatches.stream()).filter(at -> plain[0].at(at[0], at[1], at[2]).boxCount == 1).collect(Collectors.toList());
+        return switches.stream().filter(press -> !press.stays()).flatMap(press -> press.hatches.stream()).filter(at -> plain.at(at[0], at[1], at[2]).boxCount == 1).collect(Collectors.toList());
     }
 
     private static boolean meet(PressedBlocks one, PressedBlocks other) {
         return one.hatches.stream().anyMatch(a -> other.hatches.stream().anyMatch(b -> Arrays.equals(a, b)));
     }
 
-    void run(IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
+    int least() {
+        return search == null ? 0 : search.provenTicks();
+    }
+
+    boolean run(BooleanSupplier over, IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
         List<List<double[]>> boxes = switches.stream().map(this::boxes).collect(Collectors.toList());
         int[] lasts = switches.stream().mapToInt(press -> press.stays() ? 0 : press.ticks).toArray();
-        List<Click> only = Collections.emptyList();
-        for (boolean spent = false; !spent && !over.getAsBoolean(); ) {
-            found = null;
-            HopSearch search = new HopSearch(new HopTimes(boxes, lasts, this::moved, this::sees, only), origin.copy(), goal(), (keys, yaws, way) ->
-                    finishes(way, new PressWay(origin, plain), way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
-            search.shorterThan(limit.getAsInt());
+        boolean spent = false;
+        while (!spent && !over.getAsBoolean()) {
+            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
+                    finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
+            search.shorterThan(Math.max(1, limit.getAsInt() - past));
             spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew);
+            if (found == null) {
+                return spent;
+            }
             only = new ArrayList<Click>();
-            for (Click click : found == null ? Collections.<Click>emptyList() : found) {
+            for (Click click : found) {
                 only.add(new Click(click.which, click.at - SOONER, click.at + 1, click.at));
             }
-            spent &= found == null;
+            found = null;
+            search = null;
+            spent = false;
         }
+        return spent;
     }
 
     private boolean finishes(HopSearch.Way way, PressWay at, List<Click> plan, int next, int[] keys, float[] yaws, long until) {
-        int past = at.keys.length;
+        int past = at.keys.length - this.past;
         if (next == plan.size()) {
             PressWay last = at.walk(keys, yaws);
             boolean lands = GoalReach.of(goal).reached(last.player) && this.lands.test(last);
@@ -148,7 +168,7 @@ final class PressTimes {
     }
 
     private Click wider(PressWay at, List<Click> plan, int next, int[] keys, float[] yaws) {
-        int past = at.keys.length;
+        int past = at.keys.length - this.past;
         Click click = plan.get(next);
         int[] ends = {click.first, click.last};
         for (int side = 0; side < 2; side++) {
@@ -167,7 +187,9 @@ final class PressTimes {
     private boolean fits(List<Click> plan, int which) {
         Click click = plan.get(which);
         boolean out = which + 1 >= plan.size() || click.at < plan.get(which + 1).first - 1;
-        for (Click other : plan) {
+        List<Click> all = new ArrayList<Click>(held);
+        all.addAll(plan);
+        for (Click other : all) {
             out &= other == click || other.which != click.which || switches.get(click.which).stays() || Math.abs(other.at - click.at) >= switches.get(click.which).ticks;
         }
         return out;
@@ -178,10 +200,12 @@ final class PressTimes {
     }
 
     private FastWorld[] worlds(List<Click> plan, int from) {
-        FastWorld[] out = new FastWorld[plain.length - from];
+        List<Click> all = new ArrayList<Click>(held);
+        all.addAll(plan);
+        FastWorld[] out = new FastWorld[this.from.worlds.length - from];
         for (int t = 0; t < out.length; t++) {
             int mask = 0;
-            for (Click click : plan) {
+            for (Click click : all) {
                 PressedBlocks press = switches.get(click.which);
                 int since = t + from - click.at;
                 mask ^= since >= 0 && since < press.ticks ? 1 << click.which : 0;
@@ -198,7 +222,7 @@ final class PressTimes {
     }
 
     private FastWorld moved(int mask) {
-        FastWorld out = plain[0];
+        FastWorld out = plain;
         for (int i = 0; i < switches.size(); i++) {
             out = (mask & 1 << i) == 0 ? out : switches.get(i).opened(out);
         }
@@ -207,7 +231,7 @@ final class PressTimes {
 
     private List<double[]> boxes(PressedBlocks press) {
         List<double[]> out = new ArrayList<double[]>();
-        for (FastWorld world : new FastWorld[]{plain[0], press.opened(plain[0])}) {
+        for (FastWorld world : new FastWorld[]{plain, press.opened(plain)}) {
             for (int[] at : press.hatches) {
                 BlockKind k = world.at(at[0], at[1], at[2]);
                 for (int i = 0; i < k.boxCount; i++) {

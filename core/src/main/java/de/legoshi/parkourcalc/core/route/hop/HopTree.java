@@ -300,7 +300,18 @@ final class HopTree {
             if (box[1] < pad.hull[0] + flush || box[0] > pad.hull[1] - flush || box[3] < pad.hull[2] + flush || box[2] > pad.hull[3] - flush) {
                 return null;
             }
-            return shade.within(pad.hull);
+            double[] free = node.times == null || node.pad == pad ? pad.hull : free(pad);
+            return free == null ? null : shade.within(free);
+        }
+
+        private double[] free(HopPad pad) {
+            List<double[]> out = Arrays.asList(pad.tops);
+            for (HopScene around : node.before == null ? new HopScene[]{scene} : new HopScene[]{scene, node.before.scene}) {
+                for (double[] body : around.body(node.y)) {
+                    out = HopRects.without(out, body);
+                }
+            }
+            return out.isEmpty() ? null : HopRects.hull(out.toArray(new double[0][]));
         }
 
         private void steps(HopShade from, double[][] over, double above, Consumer<HopNode> out) {

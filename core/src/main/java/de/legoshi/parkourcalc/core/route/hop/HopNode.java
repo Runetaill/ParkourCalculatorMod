@@ -138,6 +138,15 @@ final class HopNode {
         return before == null || touches && place() != before.home.place() ? this : before.home;
     }
 
+    boolean hung() {
+        for (HopNode at = this; at != null && at != home; at = at.before) {
+            if (at.caught) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     boolean stays() {
         return rung != null && before != null && before.rung != null && before.rung.id == rung.id;
     }

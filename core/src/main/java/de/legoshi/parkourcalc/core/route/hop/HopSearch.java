@@ -62,14 +62,62 @@ public final class HopSearch {
     private static final int CROWDED = 300_000;
     private static final int STRIKES = 2;
     private static final double LINGERS = 16.0;
+    private static final double HUNG = 16.0;
+    private static final int STUCK = 2;
     private static final int AGAIN = 2;
     private static final int MOST_ENDS = 16;
     private static final int AFRESH = 3;
 
     private static final class Lane {
+        private double weight;
         private final PriorityQueue<HopNode> open = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode node) -> node.score + node.late).thenComparingInt(node -> -node.tick));
         private int place;
         private double spent;
+    }
+
+    private final class Lanes {
+        private final Map<List<Object>, Lane> all = new HashMap<List<Object>, Lane>();
+        private final boolean bySince;
+        private Lane lane;
+        private int burst;
+
+        private Lanes(boolean bySince) {
+            this.bySince = bySince;
+        }
+
+        private void clear() {
+            all.values().forEach(one -> one.open.clear());
+            lane = null;
+        }
+
+        private Lane of(HopNode node) {
+            int place = node.home.place();
+            boolean hung = node.hung();
+            nearest.merge(place, node.home.far, Math::min);
+            Lane out = all.computeIfAbsent(Arrays.<Object>asList(place, hung, node.tick / SPAN, HopTimes.moved(node.times), bySince ? doors.since(node.times) : null), key -> new Lane());
+            out.spent = out.spent == 0.0 ? PRIOR * Math.pow(SHARE, luck.nextGaussian()) : out.spent;
+            out.weight = hung ? HUNG : 1.0;
+            out.place = place;
+            return out;
+        }
+
+        private HopNode fair() {
+            while (true) {
+                if (lane == null || burst-- <= 0 || lane.open.isEmpty()) {
+                    int[] ranked = nearest.values().stream().mapToInt(far -> far).distinct().sorted().toArray();
+                    lane = all.values().stream().filter(one -> !one.open.isEmpty())
+                            .min(Comparator.comparingDouble(one -> one.weight * one.spent * Math.pow(SHARE, Arrays.binarySearch(ranked, nearest.get(one.place)) + (one.open.peek().score - least) / LINGERS))).orElse(null);
+                    burst = BURST;
+                }
+                if (lane == null) {
+                    return null;
+                }
+                HopNode node = lane.open.poll();
+                if (!node.taken && node.score < limit && !node.isShut()) {
+                    return node;
+                }
+            }
+        }
     }
 
     public interface Found {
@@ -152,10 +200,8 @@ public final class HopSearch {
     private final Set<HopNode> busy = new HashSet<HopNode>();
     @SuppressWarnings("unchecked")
     private final PriorityQueue<HopNode>[] near = new PriorityQueue[HopDesk.MOST + 1];
-    private final Map<List<Object>, Lane> lanes = new HashMap<List<Object>, Lane>();
+    private final List<Lanes> lanes = new ArrayList<Lanes>();
     private final Map<Integer, Integer> nearest = new HashMap<Integer, Integer>();
-    private Lane lane;
-    private int burst;
     private int most;
     private int level;
     private int turn;
@@ -209,6 +255,10 @@ public final class HopSearch {
     private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
         this.whole = whole;
         this.doors = doors;
+        lanes.add(new Lanes(false));
+        if (doors != null && doors.bySince) {
+            lanes.add(new Lanes(true));
+        }
         this.worlds = worlds;
         this.known = known;
         this.start = start;
@@ -264,21 +314,20 @@ public final class HopSearch {
         twins.clear();
         size = 0;
         finished.clear();
-        lanes.values().forEach(one -> one.open.clear());
+        lanes.forEach(Lanes::clear);
         nearest.clear();
-        lane = null;
         strikes.clear();
         proven.clear();
         Arrays.fill(near, null);
         HopNode root = tree.root(scene(0));
-        root.times = doors == null ? null : doors.still();
+        root.times = doors == null ? null : doors.start;
         root.far = root.ends ? 0 : guide.left(root);
         least = root.far;
         put(root);
     }
 
     private HopScene scene(int tick) {
-        return scenes.get(worlds[Math.min(tick, worlds.length - 1)]);
+        return scenes.get(worlds[doors == null ? Math.min(tick, worlds.length - 1) : HopTimes.moved(doors.start)]);
     }
 
     public int size() {
@@ -331,6 +380,7 @@ public final class HopSearch {
             }
             return;
         }
+        node.late += doors != null && node.caught ? STUCK : 0;
         node.late += same >= TWINS ? (same - TWINS + 1) * WAITS : 0;
         line(node);
     }
@@ -346,7 +396,7 @@ public final class HopSearch {
             learned.push(node);
         }
         if (doors != null) {
-            lane(node).open.add(node);
+            lanes.forEach(all -> all.of(node).open.add(node));
             return;
         }
         int at = Math.min(HopDesk.MOST, node.far + node.doubt);
@@ -397,7 +447,7 @@ public final class HopSearch {
 
     private HopNode queued() {
         turn++;
-        HopNode node = doors != null && turn % 4 != 0 ? fair() : turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
+        HopNode node = doors != null && turn % 4 != 0 ? lanes.get(turn / BURST % lanes.size()).fair() : turn % DIVES == 1 ? dive(turn % TIE_DIVES == 1 ? bar() : limit) : null;
         if (node == null && wide && turn > PLAIN_FROM && turn % DIVES >= DIVES - PLAIN) {
             node = plain.poll(bar());
         }
@@ -421,33 +471,6 @@ public final class HopSearch {
 
     private static void blames(HopNode node, int by) {
         node.before.home.tight += by;
-    }
-
-    private Lane lane(HopNode node) {
-        int place = node.home.place();
-        nearest.merge(place, node.home.far, Math::min);
-        Lane out = lanes.computeIfAbsent(Arrays.<Object>asList(place, node.tick / SPAN, HopTimes.moved(node.times)), key -> new Lane());
-        out.spent = out.spent == 0.0 ? PRIOR * Math.pow(SHARE, luck.nextGaussian()) : out.spent;
-        out.place = place;
-        return out;
-    }
-
-    private HopNode fair() {
-        while (true) {
-            if (lane == null || burst-- <= 0 || lane.open.isEmpty()) {
-                int[] ranked = nearest.values().stream().mapToInt(far -> far).distinct().sorted().toArray();
-                lane = lanes.values().stream().filter(one -> !one.open.isEmpty())
-                        .min(Comparator.comparingDouble(one -> one.spent * Math.pow(SHARE, Arrays.binarySearch(ranked, nearest.get(one.place)) + (one.open.peek().score - least) / LINGERS))).orElse(null);
-                burst = BURST;
-            }
-            if (lane == null) {
-                return null;
-            }
-            HopNode node = lane.open.poll();
-            if (!node.taken && node.score < limit && !node.isShut()) {
-                return node;
-            }
-        }
     }
 
     private HopNode dive(int bar) {
@@ -593,7 +616,7 @@ public final class HopSearch {
         Way way = new Way(node);
         boolean out = timed.take(keys, yaws, way);
         synchronized (this) {
-            lane(node).spent += way.solves;
+            lanes.forEach(all -> all.of(node).spent += way.solves);
             if (!out) {
                 node.line()[way.stuck].home.tight += ENDS_BLAME;
                 strikes(node, way.stuck);
@@ -679,7 +702,7 @@ public final class HopSearch {
                         synchronized (HopSearch.this) {
                             worked += path.solves - before;
                             if (doors != null) {
-                                lane(node).spent += 3 + path.solves - before;
+                                lanes.forEach(all -> all.of(node).spent += 3 + path.solves - before);
                             }
                             finishing += node.ends ? path.solves - before : 0;
                             if (worked > RECENT) {
