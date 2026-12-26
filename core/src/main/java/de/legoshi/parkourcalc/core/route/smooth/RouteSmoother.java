@@ -24,7 +24,7 @@ public interface RouteSmoother {
     }
 
     interface Check {
-        boolean holds(FastPlayer[] states, float[] yaws);
+        boolean holds(int[] keys, FastPlayer[] states, float[] yaws);
     }
 
     final class Task {
@@ -52,7 +52,7 @@ public interface RouteSmoother {
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped) {
-            this(world, worlds, origin, goal, rect, via == null ? new int[0] : new int[]{viaTick}, via == null ? new double[0][] : new double[][]{via}, keys, yaws, threads, coreNanos, stopped, null, (states, turned) -> true);
+            this(world, worlds, origin, goal, rect, via == null ? new int[0] : new int[]{viaTick}, via == null ? new double[0][] : new double[][]{via}, keys, yaws, threads, coreNanos, stopped, null, (pressed, states, turned) -> true);
         }
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int viaTick, double[] via, int[] keys, float[] yaws, long coreNanos, BooleanSupplier stopped) {
@@ -86,8 +86,8 @@ public interface RouteSmoother {
             System.arraycopy(views.ticks(), 0, ticks, viaTicks.length, ticks.length - viaTicks.length);
             double[][] spots = Arrays.copyOf(vias, ticks.length);
             System.arraycopy(views.spots(played), 0, spots, vias.length, ticks.length - vias.length);
-            return new Task(world, worlds, origin, goal, rect, ticks, spots, keys, yaws, threads, coreNanos, stopped, looks, (states, turned) -> {
-                boolean holds = views.holds(states, turned);
+            return new Task(world, worlds, origin, goal, rect, ticks, spots, keys, yaws, threads, coreNanos, stopped, looks, (pressed, states, turned) -> {
+                boolean holds = views.holds(pressed, states, turned);
                 if (!holds) views.aims(looks, states, turned);
                 return holds;
             });
@@ -107,8 +107,8 @@ public interface RouteSmoother {
             return off > room ? off - room : off < -room ? off + room : 0.0;
         }
 
-        boolean holds(FastPlayer[] states, float[] yaws) {
-            return check.holds(states, yaws);
+        boolean holds(int[] keys, FastPlayer[] states, float[] yaws) {
+            return check.holds(keys, states, yaws);
         }
 
         static double[] rect(AABB r, FastPlayer from) {
@@ -153,7 +153,7 @@ public interface RouteSmoother {
 
         public boolean lands(int[] keys, float[] yaws) {
             FastPlayer[] states = play(keys, yaws);
-            return goal.reached(states[keys.length]) && passes(states) && holds(states, yaws);
+            return goal.reached(states[keys.length]) && passes(states) && holds(keys, states, yaws);
         }
 
         public double worth(int[] keys, float[] yaws) {
