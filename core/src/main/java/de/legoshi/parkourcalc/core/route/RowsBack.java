@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
@@ -36,7 +38,7 @@ final class RowsBack {
     private static final int[] ROOMS = {0, 15};
     private static final double CLEARLY = 0.6;
 
-    private final RouteAsk ask;
+    final RouteAsk ask;
     private final RouteGoal goal;
     private final FastPlayer from;
     private final Played old;
@@ -88,14 +90,28 @@ final class RowsBack {
             if (lead == tried) continue;
             tried = lead;
             Fit fit = new Joined(rows, route, before, later, lead).fit(late);
-            if (fit != null && (best == null || fit.turn < best.turn)) best = fit;
+            if (fit != null && fit.beats(best)) best = fit;
         }
-        return best == null && ends(route.end(), old.states[0]) ? new Fit(rows, turned(route), 0.0) : best;
+        return best == null && ends(route.end(), old.states[0]) ? new Fit(rows, turned(route), 0.0, 0) : best;
     }
 
     private static boolean ends(FastPlayer p, FastPlayer q) {
         return near(p, q, SAME) && Math.abs(p.motionX - q.motionX) <= SAME && Math.abs(p.motionZ - q.motionZ) <= SAME
                 && Math.abs(p.posY - q.posY) <= SAME && p.sprinting == q.sprinting;
+    }
+
+    private int broken(FastPlayer[] states, int lead) {
+        int broken = 0;
+        for (int i = 0; i < Math.min(ask.held.size(), states.length - lead - 1); i++) {
+            for (Constraint c : ask.held.get(i)) {
+                if (meets(c, old.states[i + 1]) && !meets(c, states[lead + i + 1])) broken++;
+            }
+        }
+        return broken;
+    }
+
+    private static boolean meets(Constraint c, FastPlayer p) {
+        return ConstraintShapes.satisfied(c, new Vec3dCore(p.posX, p.posY, p.posZ));
     }
 
     private static boolean near(FastPlayer p, FastPlayer q, double within) {
@@ -114,7 +130,7 @@ final class RowsBack {
         Path all = new Path(now.keys, now.yaws, turnBefore, n, goal.region());
         double[] best = {RouteCalmed.worth(task, all)};
         if (ask.smooths) {
-            Played were = whole(new Fit(ask.old, ask.later.subList(0, 1), 0.0), whole.worlds);
+            Played were = whole(new Fit(ask.old, ask.later.subList(0, 1), 0.0, 0), whole.worlds);
             best[0] = Math.min(best[0], RouteCalmed.worth(task, all.with(were.keys, were.yaws)));
         }
         for (int room : ROOMS) {
@@ -124,7 +140,7 @@ final class RowsBack {
             RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
             calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region()), (keys, yaws) -> {
                 Fit next = whole.closed(keys, yaws, task::over);
-                if (next == null) return false;
+                if (next == null || next.broken > fit.broken) return false;
                 Played then = whole(next, whole.worlds);
                 double worth = RouteCalmed.worth(task, all.with(then.keys, then.yaws));
                 if (worth >= Math.min(best[0], bar * tight) || !found.test(next)) return false;
@@ -163,15 +179,21 @@ final class RowsBack {
         final List<InputRow> route;
         final List<InputRow> after;
         final double turn;
+        private final int broken;
 
-        private Fit(List<InputRow> route, List<InputRow> after, double turn) {
+        private Fit(List<InputRow> route, List<InputRow> after, double turn, int broken) {
             this.route = route;
             this.after = after;
             this.turn = turn;
+            this.broken = broken;
         }
 
         boolean calm() {
-            return turn <= CALM;
+            return turn <= CALM && broken == 0;
+        }
+
+        private boolean beats(Fit other) {
+            return other == null || broken < other.broken || broken == other.broken && turn < other.turn;
         }
 
         int ticks() {
@@ -218,8 +240,8 @@ final class RowsBack {
                 if (back.keys == null) break;
                 least = back.ticks - lead + 1 + 2 * again;
                 Fit fit = written(back.keys, back.yaws, back.ticks);
-                if (fit == null) continue;
-                if (best == null || fit.turn < best.turn) best = fit;
+                if (fit == null || ask.smooths && fit.broken > 0) continue;
+                if (fit.beats(best)) best = fit;
                 if (best.calm()) break;
             }
             return best;
@@ -248,7 +270,7 @@ final class RowsBack {
                 System.arraycopy(back.keys, 0, allKeys, s, back.ticks);
                 System.arraycopy(back.yaws, 0, allYaws, s, back.ticks);
                 Fit fit = written(allKeys, allYaws, s + back.ticks);
-                if (fit != null) return fit;
+                if (fit != null && fit.broken == 0) return fit;
                 System.arraycopy(newKeys, 0, allKeys, 0, n);
                 System.arraycopy(newYaws, 0, allYaws, 0, n);
             }
@@ -275,7 +297,7 @@ final class RowsBack {
             }
             List<InputRow> route = new ArrayList<InputRow>(rows.subList(0, skipped));
             route.addAll(all.subList(0, lead));
-            return new Fit(route, all.subList(lead, Math.min(all.size(), ticks + 1)), largest);
+            return new Fit(route, all.subList(lead, Math.min(all.size(), ticks + 1)), largest, broken(played.states, lead));
         }
     }
 }
