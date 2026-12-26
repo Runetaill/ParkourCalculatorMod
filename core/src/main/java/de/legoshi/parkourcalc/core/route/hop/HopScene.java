@@ -247,6 +247,9 @@ final class HopScene {
             part.removeIf(first::alike);
             if (!first.plain()) {
                 pads.add(new HopPad(height, tops, HopRects.joined(core), first.slip, first.slime, first.slows()));
+                if (first.slows()) {
+                    pads.add(new HopPad(height, tops, HopRects.joined(core), BlockKind.EMPTY.slipperiness, false, world.rules().longAxisFirst, past(tops, core)));
+                }
                 plain |= !first.slows();
             } else {
                 plain = true;
@@ -255,6 +258,15 @@ final class HopScene {
         if (plain) {
             pads.add(new HopPad(height, tops, null, BlockKind.EMPTY.slipperiness, false, false));
         }
+    }
+
+    private static double[][] past(double[][] tops, List<double[]> slows) {
+        double[] all = HopRects.hull(tops);
+        List<double[]> out = Collections.singletonList(new double[]{all[0] - 1.0, all[1] + 1.0, all[2] - 1.0, all[3] + 1.0});
+        for (double[] rect : slows) {
+            out = HopRects.without(out, new double[]{rect[0] + SKIN, rect[1] - SKIN, rect[2] + SKIN, rect[3] - SKIN});
+        }
+        return out.toArray(new double[0][]);
     }
 
     private static double[] middle(Box box) {
