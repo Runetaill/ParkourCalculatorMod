@@ -9,14 +9,10 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
-import java.util.stream.DoubleStream;
 
 final class HopPath {
 
@@ -215,7 +211,7 @@ final class HopPath {
         }
         long from = solves;
         boolean out = false;
-        Set<List<Double>> seen = new HashSet<List<Double>>();
+        List<double[]> seen = new ArrayList<double[]>();
         List<double[]> dead = new ArrayList<double[]>();
         for (int ways = 0; !open.isEmpty() && !stopped.getAsBoolean(); ways++) {
             if (ways >= most || solves - from > cap) {
@@ -231,7 +227,7 @@ final class HopPath {
                 continue;
             }
             double[] room = room();
-            if (isShut() || isInside(room, dead) || !seen.add(DoubleStream.of(room).boxed().collect(Collectors.toList()))) {
+            if (isShut() || isInside(room, dead) || isKnown(room, seen)) {
                 ways--;
                 continue;
             }
@@ -350,6 +346,16 @@ final class HopPath {
                 }
             }
         }
+        return false;
+    }
+
+    private static boolean isKnown(double[] room, List<double[]> seen) {
+        for (double[] other : seen) {
+            if (Arrays.equals(room, other)) {
+                return true;
+            }
+        }
+        seen.add(room);
         return false;
     }
 
