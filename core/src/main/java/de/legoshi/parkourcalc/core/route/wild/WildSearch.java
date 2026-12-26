@@ -81,15 +81,16 @@ public final class WildSearch {
     private WildWay whole = new WildWay();
     private int picks;
 
-    public WildSearch(FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Route route, IntSupplier best, BooleanSupplier over) {
+    public WildSearch(FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int room, Route route, IntSupplier best, BooleanSupplier over) {
         this.worlds = worlds;
         this.route = route;
         this.best = best;
         this.over = over;
         this.ends = GoalReach.of(goal);
         this.goal = GoalArea.closed(goal.region(), origin);
-        this.low = new double[]{Math.min(origin.posX, this.goal.min.x) - SIDE, Math.min(origin.posY, this.goal.min.y) - BELOW, Math.min(origin.posZ, this.goal.min.z) - SIDE};
-        this.high = new double[]{Math.max(origin.posX, this.goal.max.x) + SIDE, Math.max(origin.posY, this.goal.max.y) + ABOVE, Math.max(origin.posZ, this.goal.max.z) + SIDE};
+        double side = SIDE + room;
+        this.low = new double[]{Math.min(origin.posX, this.goal.min.x) - side, Math.min(origin.posY, this.goal.min.y) - BELOW - room, Math.min(origin.posZ, this.goal.min.z) - side};
+        this.high = new double[]{Math.max(origin.posX, this.goal.max.x) + side, Math.max(origin.posY, this.goal.max.y) + ABOVE + room, Math.max(origin.posZ, this.goal.max.z) + side};
         FastWorld[] seen = worlds.length == 1 ? worlds : new FastWorld[]{worlds[0], worlds[worlds.length - 1]};
         this.tops = new WildTops(seen, this.goal, floor(low), floor(high));
         for (int i = 0; i < LANES; i++) {

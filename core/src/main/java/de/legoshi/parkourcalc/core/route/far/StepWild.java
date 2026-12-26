@@ -44,7 +44,7 @@ final class StepWild implements WildSearch.Route {
         synchronized (board) {
             if (search == null) {
                 ground = new StepGround(board.map, true);
-                search = new WildSearch(board.worlds.from(0), board.task.origin(), board.task.goal, this, board::best, board.task::over);
+                search = new WildSearch(board.worlds.from(0), board.task.origin(), board.task.goal, board.map.scope.room, this, board::best, board.task::over);
                 board.arrivals().forEach(this::starts);
                 ends(board.last());
             }
