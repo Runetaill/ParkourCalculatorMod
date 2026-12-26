@@ -6,7 +6,7 @@ import java.util.List;
 
 final class HopDesk {
 
-    static final int MOST = 100;
+    static final int MOST = 240;
     private static final double[] PARTS = {0.3, 0.15, 0.07, 0.03, 0.01, 0.003};
     private static final double START = 0.1;
     private static final double INSIDE = 0.97;
@@ -191,6 +191,21 @@ final class HopDesk {
         }
         sum += atX * at[0][0] + speedX * speed[0][0] + atZ * at[1][0] + speedZ * speed[1][0];
         return all > 0.0 ? sum / all : NONE;
+    }
+
+    double[] weight() {
+        double[] out = new double[ticks + 1];
+        double top = 0.0;
+        for (int i = 0; i <= ticks; i++) {
+            for (int k = first[i]; k < first[i + 1]; k++) {
+                out[i] += rows[k].force;
+            }
+            top = Math.max(top, out[i]);
+        }
+        for (int i = 0; i <= ticks; i++) {
+            out[i] /= top;
+        }
+        return out;
     }
 
     double[][] proof(double least) {

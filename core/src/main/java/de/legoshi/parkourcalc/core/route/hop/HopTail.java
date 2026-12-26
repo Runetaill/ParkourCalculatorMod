@@ -1,0 +1,318 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
+
+public final class HopTail {
+
+    private static final double SAME_Y = 1.0e-5;
+    private static final double SAME_SPEED = 1.0e-3;
+    private static final double BESIDE = 1.0e-3;
+    private static final double NEAR = 0.02;
+    private static final double WIDER = 0.02;
+    private static final double WIDE = 1.0;
+    private static final double PINNED = 1.0e-5;
+    private static final int MOST = 24;
+    private static final int[] AROUND = {8, 4, 8};
+
+    private final HopNode[] line;
+    final FastPlayer start;
+    public final HopGoal goal;
+    private int stuck;
+    private final Map<Long, Double> misses;
+
+    private HopTail(FastPlayer start, HopNode[] line, HopGoal goal, Map<Long, Double> misses) {
+        this.start = start;
+        this.line = line;
+        this.goal = goal;
+        this.misses = misses;
+    }
+
+    public static HopTail of(FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
+        FastPlayer from = states[0];
+        int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+        int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (FastPlayer p : states) {
+            double[] at = {p.posX, p.posY, p.posZ};
+            for (int k = 0; k < 3; k++) {
+                low[k] = Math.min(low[k], (int) Math.floor(at[k]) - AROUND[k]);
+                high[k] = Math.max(high[k], (int) Math.ceil(at[k]) + AROUND[k]);
+            }
+        }
+        HopScene scene = new HopScene(new HopScenes(), 1, world, low, high, from);
+        HopTree tree = new HopTree(goal, from);
+        HopNode root = tree.root(scene);
+        root.home = root.home();
+        List<HopNode> now = Collections.singletonList(root);
+        HopPath path = new HopPath(from, goal, over);
+        int n = states.length - 1;
+        for (int i = 0; i < n; i++) {
+            FastPlayer to = states[i + 1];
+            boolean last = i == n - 1;
+            double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
+            Map<List<Object>, HopNode> next = new LinkedHashMap<List<Object>, HopNode>();
+            for (HopNode node : now) {
+                tree.grow(node, scene, child -> {
+                    if (child.ends != last || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
+                            || child.hits != to.collidedHorizontally || HopRects.gap(child.shade.box(), spot) > BESIDE) {
+                        return;
+                    }
+                    child.bumps = 0;
+                    child.home = child.home();
+                    List<Object> key = new ArrayList<Object>(child.state());
+                    key.add(System.identityHashCode(child.before));
+                    key.addAll(sign(child));
+                    next.putIfAbsent(key, child);
+                });
+            }
+            List<HopNode> close = new ArrayList<HopNode>(next.values());
+            for (HopNode node : close.isEmpty() ? now : Collections.<HopNode>emptyList()) {
+                tree.grow(node, scene, child -> {
+                    if (close.isEmpty() && child.ends == last && Math.abs(child.y - to.posY) < SAME_Y && Math.abs(child.vy - to.motionY) < SAME_SPEED && child.ground == to.onGround) {
+                        HopNode held = held(child, states[node.tick], to);
+                        if (held != null) {
+                            held.bumps = 0;
+                            held.home = held.home();
+                            close.add(held);
+                        }
+                    }
+                });
+            }
+            List<HopNode> open = close;
+            if (open.isEmpty()) {
+                HopTail out = new HopTail(from, null, goal, null);
+                out.stuck = i + 1;
+                return out;
+            }
+            open.sort(Comparator.comparingInt((HopNode node) -> node.late).thenComparingInt(node -> node.odd));
+            if (open.size() > MOST || last) {
+                List<HopNode> kept = new ArrayList<HopNode>();
+                for (HopNode node : open) {
+                    if (kept.size() < (last ? 1 : MOST / 2) && (path.opens(node, null) || path.miss < NEAR)) {
+                        kept.add(node);
+                    }
+                }
+                if (kept.isEmpty()) {
+                    HopTail out = new HopTail(from, null, goal, null);
+                    out.stuck = i + 1;
+                    return out;
+                }
+                open = kept;
+            }
+            now = open;
+        }
+        return new HopTail(from, now.get(0).line(), goal, new ConcurrentHashMap<Long, Double>());
+    }
+
+    private static HopNode held(HopNode like, FastPlayer was, FastPlayer to) {
+        double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
+        boolean x = to.motionX == 0.0;
+        boolean z = to.motionZ == 0.0;
+        if (!to.collidedHorizontally || !x && !z) {
+            return to.collidedHorizontally == like.hits && HopRects.gap(like.shade.box(), spot) <= WIDER ? like : null;
+        }
+        double turned = Math.toRadians(to.yaw);
+        z = z && (!x || Math.abs(Math.cos(turned)) > Math.abs(Math.sin(turned)));
+        int axis = z ? 1 : 0;
+        double wall = z ? to.posZ : to.posX;
+        double way = z ? to.posZ - was.posZ : to.posX - was.posX;
+        double push = z ? Math.cos(Math.toRadians(to.yaw)) : -Math.sin(Math.toRadians(to.yaw));
+        boolean up = Math.abs(way) > SAME_SPEED ? way > 0.0 : push > 0.0;
+        HopNode out = new HopNode(like.before, HopNode.Kind.PRESS, like.y, like.vy, like.ground, like.pad, like.rung, new HopShade(to.posX, to.posZ, to.motionX, to.motionZ));
+        copy(like, out);
+        out.side = axis * 2 + (up ? 1 : 0);
+        out.wall = wall;
+        out.hits = true;
+        out.fresh = true;
+        out.ends = like.ends;
+        double[] into = {to.posX - 1.0, to.posX + 1.0, to.posZ - 1.0, to.posZ + 1.0};
+        double[][] ends = like.into == null ? new double[][]{into} : HopRects.meet(like.into, into);
+        out.into = ends;
+        out.home = out.home();
+        return ends == null ? null : out;
+    }
+
+    private static List<Object> sign(HopNode node) {
+        return Arrays.<Object>asList(node.kind, node.side, node.jumps, node.holds, Arrays.deepToString(node.over), Arrays.deepToString(node.into));
+    }
+
+    public boolean works() {
+        return line != null;
+    }
+
+    public int stuck() {
+        return stuck;
+    }
+
+    public String text() {
+        return line[line.length - 1].text();
+    }
+
+    public HopTail pinned(FastPlayer[] states) {
+        int last = line.length - 1;
+        HopNode[] cut = line.clone();
+        for (int i = last - 1; i <= last; i++) {
+            double[] spot = {states[i].posX - PINNED, states[i].posX + PINNED, states[i].posZ - PINNED, states[i].posZ + PINNED};
+            cut[i] = line[i].copy(line[i].shade);
+            cut[i].shore = line[i].shore;
+            cut[i].ends = i == last;
+            cut[i].into = line[i].into == null ? new double[][]{spot} : HopRects.meet(line[i].into, spot);
+            if (cut[i].into == null) {
+                return null;
+            }
+        }
+        HopGoal spot = HopGoal.stand(states[last].posX - PINNED, states[last].posX + PINNED, states[last].posZ - PINNED, states[last].posZ + PINNED, states[last].posY);
+        return new HopTail(start, cut, spot, new ConcurrentHashMap<Long, Double>());
+    }
+
+    boolean touches(HopNode node, int from, int to) {
+        boolean press = node.kind == HopNode.Kind.PRESS;
+        if (!press && !(node.ground && node.pad != null) && node.rung == null) {
+            return true;
+        }
+        for (int i = Math.max(0, from); i <= Math.min(to, line.length - 1); i++) {
+            HopNode old = line[i];
+            if (press ? old.side == node.side && Math.abs(old.wall - node.wall) < BESIDE
+                    : node.rung != null ? old.rung != null && HopRects.gap(old.shade.box(), node.shade.box()) < WIDE
+                    : old.ground && old.pad != null && old.pad.height == node.pad.height && touch(old.pad, node.pad)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean touch(HopPad a, HopPad b) {
+        if (a == b) {
+            return true;
+        }
+        for (double[] one : a.tops) {
+            for (double[] two : b.tops) {
+                if (HopRects.gap(one, two) <= WIDE) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    boolean misses(long mark, double slack) {
+        return misses.getOrDefault(mark, Double.NEGATIVE_INFINITY) >= slack;
+    }
+
+    void missed(long mark, double slack) {
+        misses.merge(mark, slack, Math::max);
+    }
+
+    HopTail like(HopNode end) {
+        return new HopTail(start, end.line(), goal, misses);
+    }
+
+    HopTail eased(double slack) {
+        HopNode old = line[0];
+        HopNode root = new HopNode(null, HopNode.Kind.START, old.y, old.vy, old.ground, old.pad, old.rung, new HopShade(start.posX, start.posZ, start.motionX, start.motionZ, slack));
+        root.hits = old.hits;
+        root.slow = old.slow;
+        root.scene = old.scene;
+        root.home = root;
+        HopNode last = after(root, 0);
+        return last == null ? null : like(last);
+    }
+
+    static long mark(HopNode end) {
+        long out = 1L;
+        for (HopNode node = end; node != null; node = node.before) {
+            out = 1099511628211L * out + Arrays.hashCode(new Object[]{node.kind, node.side, node.jumps, node.holds, node.wall, (float) node.y});
+            out = 1099511628211L * out + 31L * Arrays.deepHashCode(node.over) + Arrays.deepHashCode(node.into);
+        }
+        return out;
+    }
+
+    HopNode end() {
+        return line[line.length - 1];
+    }
+
+    HopNode root(HopScene scene, FastPlayer state, int at) {
+        HopNode old = line[at];
+        HopNode before = old.before == null ? null : old.before.copy(old.before.shade);
+        if (before != null) {
+            before.scene = scene;
+            before.home = old.before.home;
+        }
+        double[] spot = {state.posX, state.posX, state.posZ, state.posZ};
+        HopPad best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (HopPad pad : scene.pads) {
+            for (double[] rect : pad.height == old.y ? pad.rects() : new double[0][]) {
+                if (HopRects.gap(rect, spot) < least) {
+                    least = HopRects.gap(rect, spot);
+                    best = pad;
+                }
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        HopNode out = new HopNode(before, old.kind, old.y, old.vy, old.ground, best, null, old.shade);
+        copy(old, out);
+        out.home = out;
+        return out;
+    }
+
+    private static void copy(HopNode next, HopNode made) {
+        made.scene = next.scene;
+        made.over = next.over;
+        made.into = next.into;
+        made.push = next.push;
+        made.calm = next.calm;
+        made.drag = next.drag;
+        made.wall = next.wall;
+        made.side = next.side;
+        made.clamps = next.clamps;
+        made.jumps = next.jumps;
+        made.holds = next.holds;
+        made.rises = next.rises;
+        made.shore = next.shore;
+        made.flow = next.flow;
+        made.caught = next.caught;
+        made.hits = next.hits;
+        made.slow = next.slow;
+        made.left = next.left;
+    }
+
+    HopNode after(HopNode node, int from) {
+        HopNode old = line[from];
+        if (node.hits != old.hits || node.slow != old.slow || node.ground != old.ground) {
+            return null;
+        }
+        HopNode at = node.copy(node.shade);
+        at.scene = old.scene;
+        at.into = node.into;
+        for (int i = from + 1; i < line.length; i++) {
+            HopNode next = line[i];
+            HopShade shade = next.over == null ? at.shade : at.shade.within(HopRects.hull(next.over));
+            shade = shade == null ? null : next.clamps ? shade.clamped(next.push, next.drag, MovementRules.LADDER_SPEED) : shade.moved(next.flow == null ? next.push : next.push + HopWater.FLOW, next.drag);
+            shade = shade == null || next.into == null ? shade : shade.within(HopRects.hull(next.into));
+            shade = shade == null || next.side < 0 ? shade : shade.pinned(next.side / 2, next.wall);
+            if (shade == null) {
+                return null;
+            }
+            HopNode made = new HopNode(at, next.kind, next.y, next.vy, next.ground, next.pad, next.rung, shade);
+            copy(next, made);
+            made.ends = next.ends;
+            made.home = at.home;
+            at = made;
+        }
+        return at;
+    }
+}

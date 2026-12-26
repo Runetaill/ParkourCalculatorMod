@@ -137,7 +137,7 @@ final class HopWater {
 
     static int rises(double y, double vy, int wall, double high, double to) {
         int out = 0;
-        while (y < to && out < HopDesk.MOST) {
+        while (y < to && out < HopSearch.MOST) {
             boolean wet = y <= high;
             y += wet ? vy + LIFT : vy;
             vy = wet ? sinks(vy + LIFT) : (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;

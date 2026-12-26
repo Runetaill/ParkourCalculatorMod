@@ -17,8 +17,15 @@ public final class HopShade {
     private final double[][] at = new double[WAYS][];
     private final double[][] speed = new double[WAYS][];
     private double[] span;
+    private double slack;
 
-    private HopShade() {
+    private HopShade(double slack) {
+        this.slack = slack;
+    }
+
+    HopShade(double x, double z, double vx, double vz, double slack) {
+        this(x, z, vx, vz);
+        this.slack = slack;
     }
 
     HopShade(double x, double z, double vx, double vz) {
@@ -218,8 +225,9 @@ public final class HopShade {
                 : first > high ? HopRunup.least(front - first, lead, first - high - push, most, run, dips) : 0;
     }
 
-    HopShade within(double[] box) {
-        HopShade out = new HopShade();
+    HopShade within(double[] rect) {
+        double[] box = slack == 0.0 ? rect : new double[]{rect[0] - slack, rect[1] + slack, rect[2] - slack, rect[3] + slack};
+        HopShade out = new HopShade(slack);
         for (int way = 0; way < WAYS; way++) {
             double low = low(way, box);
             double high = high(way, box);
@@ -267,7 +275,7 @@ public final class HopShade {
     }
 
     HopShade moved(double push, double drag) {
-        HopShade out = new HopShade();
+        HopShade out = new HopShade(slack);
         for (int way = 0; way < WAYS; way++) {
             moved(out, way, way < 2 ? push : push * DIAGONAL, drag);
         }
@@ -317,7 +325,7 @@ public final class HopShade {
     }
 
     HopShade slowed(double part) {
-        HopShade out = new HopShade();
+        HopShade out = new HopShade(slack);
         for (int way = 0; way < WAYS; way++) {
             out.at[way] = at[way];
             out.speed[way] = new double[speed[way].length];
@@ -329,7 +337,7 @@ public final class HopShade {
     }
 
     HopShade clamped(double push, double drag, double limit) {
-        HopShade out = new HopShade();
+        HopShade out = new HopShade(slack);
         double[] slow = new double[WAYS];
         double[] fast = new double[WAYS];
         for (int way = 0; way < 2; way++) {
@@ -365,7 +373,7 @@ public final class HopShade {
         if (cut.length == 0) {
             return null;
         }
-        HopShade out = new HopShade();
+        HopShade out = new HopShade(slack);
         for (int i = 0; i < WAYS; i++) {
             out.at[i] = at[i];
             out.speed[i] = speed[i];
@@ -379,7 +387,7 @@ public final class HopShade {
     }
 
     HopShade pinned(int axis, double wall) {
-        HopShade out = new HopShade();
+        HopShade out = new HopShade(slack);
         out.at[axis] = new double[]{wall};
         out.speed[axis] = new double[]{0.0};
         out.at[1 - axis] = at[1 - axis];

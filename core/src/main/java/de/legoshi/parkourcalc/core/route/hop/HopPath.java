@@ -26,6 +26,8 @@ final class HopPath {
     private static final double LEAST = 2.0e-7;
     private static final double NEARLY = -2.0e-3;
     private static final double ALMOST = -1.0e-2;
+    private static final double EASED = 1.3;
+    private static final double CORNER = Math.sqrt(2.0);
     private static final double[] KEPT = {0.3, 0.8};
     private static final double FINE = 1.0e-7;
     private static final double TINY = 1.0e-9;
@@ -105,6 +107,10 @@ final class HopPath {
     private HopNode[] line;
     private int ticks;
     double miss;
+    double margin;
+    private double nearly = NEARLY;
+    private double almost = ALMOST;
+    private boolean eased;
     long solves;
     long cap = Long.MAX_VALUE;
     long landings;
@@ -113,6 +119,25 @@ final class HopPath {
         this.origin = new HopNode.Anchor(start, new int[0], new float[0]);
         this.goal = goal;
         this.stopped = stopped;
+    }
+
+    void eases(double slack) {
+        eased = true;
+        nearly = -slack;
+        almost = Math.min(ALMOST, -EASED * slack);
+    }
+
+    double[] weight() {
+        return desk.weight();
+    }
+
+    double[][][] spots() {
+        double[][][] out = new double[2][2][];
+        for (int axis = 0; axis < 2; axis++) {
+            out[0][axis] = Arrays.copyOf(desk.at[axis], ticks + 1);
+            out[1][axis] = Arrays.copyOf(desk.speed[axis], ticks + 1);
+        }
+        return out;
     }
 
     boolean opens(HopNode end, Landed landed) {
@@ -182,6 +207,7 @@ final class HopPath {
         Arrays.fill(flowed, null);
         leans = exact;
         miss = Double.POSITIVE_INFINITY;
+        margin = Double.NEGATIVE_INFINITY;
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
         open.add(new Way(known, 0.0));
         if (known != null) {
@@ -226,6 +252,7 @@ final class HopPath {
                 continue;
             }
             miss = 0.0;
+            margin = desk.margin;
             if (!fresh) {
                 end.sides = way.sides;
             }
@@ -279,7 +306,7 @@ final class HopPath {
                 return;
             }
         }
-        double[][] proof = desk.proof(ALMOST);
+        double[][] proof = desk.proof(almost);
         if (proof == null) {
             return;
         }
@@ -316,6 +343,9 @@ final class HopPath {
         for (int axis = 0; axis < 2; axis++) {
             for (int i = 1; i <= ticks; i++) {
                 if (!pinned(axis, i - 1) && desk.high[axis][i] - desk.low[axis][i] < 2.0 * LEAST) {
+                    return true;
+                }
+                if (eased && pinned(axis, i - 1) && Math.min(desk.high[axis][i] - desk.pin[axis][i - 1], desk.pin[axis][i - 1] - desk.low[axis][i]) < LEAST) {
                     return true;
                 }
             }
@@ -393,9 +423,9 @@ final class HopPath {
 
     private boolean solve() {
         if (!leans) {
-            return solve(false) || desk.margin > ALMOST && cuts();
+            return solve(false) || desk.margin > almost && cuts();
         }
-        return solve(true) && isTrue() || desk.margin > ALMOST && (forks() || cuts() && settle());
+        return solve(true) && isTrue() || desk.margin > almost && (forks() || cuts() && settle());
     }
 
     private boolean solve(boolean stills) {
@@ -407,7 +437,7 @@ final class HopPath {
             }
         }
         for (int round = 0; round < CLAMPS; round++) {
-            boolean solved = solveOnce(ALMOST);
+            boolean solved = solveOnce(almost);
             boolean flows = round < CLAMPS - 1 && flows();
             boolean clamped = (solved || flows || desk.margin > -DEEP) && clamps();
             if (!solved && !flows) {
@@ -421,7 +451,7 @@ final class HopPath {
                 break;
             }
         }
-        return desk.margin >= (leans ? LEAST : NEARLY);
+        return desk.margin >= (leans ? LEAST : nearly);
     }
 
     private boolean forks() {
@@ -471,7 +501,7 @@ final class HopPath {
             desk.drag[axis][i] = one[0];
             desk.edge[axis][i] = one[1] / line[i + 1].drag;
             desk.side[axis][i] = one[2];
-            if (solveOnce(ALMOST) && desk.margin >= LEAST && fork()) {
+            if (solveOnce(almost) && desk.margin >= LEAST && fork()) {
                 return true;
             }
             forks--;
@@ -485,9 +515,9 @@ final class HopPath {
     private boolean cuts() {
         boolean exact = leans;
         leans = false;
-        boolean out = (!exact || solveOnce(ALMOST)) && cuts(exact ? LEAST : NEARLY);
+        boolean out = (!exact || solveOnce(almost)) && cuts(exact ? LEAST : nearly);
         leans = exact;
-        return out && (!exact || solveOnce(ALMOST));
+        return out && (!exact || solveOnce(almost));
     }
 
     private boolean cuts(double least) {
@@ -522,14 +552,14 @@ final class HopPath {
             desk.drag[axis][at] = 0.0;
             desk.side[axis][at] = side;
             desk.edge[axis][at] = -side * SLOW / line[at + 1].drag;
-            boolean solved = solveOnce(ALMOST);
+            boolean solved = solveOnce(almost);
             if (solved && desk.margin >= least) {
                 return true;
             }
             if (!solved || desk.margin <= was) {
                 desk.drag[axis][at] = keeps(at);
                 desk.edge[axis][at] = Double.NaN;
-                if (!solveOnce(ALMOST)) {
+                if (!solveOnce(almost)) {
                     return false;
                 }
             }
@@ -778,7 +808,7 @@ final class HopPath {
     }
 
     private boolean stands(double[][] rects, int i) {
-        double out = TINY + Math.max(0.0, -desk.margin);
+        double out = TINY + (eased ? CORNER : 1.0) * Math.max(0.0, -desk.margin);
         double[] at = {desk.at[0][i], desk.at[0][i], desk.at[1][i], desk.at[1][i]};
         for (double[] r : rects) {
             if (HopRects.gap(r, at) <= out) {
