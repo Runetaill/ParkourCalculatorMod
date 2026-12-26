@@ -120,6 +120,7 @@ public final class PressSearch implements RoutePresser {
     private static final long MOST_NODES = 200_000L;
     private static final int MOST_PRESSES = 6;
     private static final int MOST_EACH = 10;
+    private static final int MOST_TOPS = 2;
     private static final int AROUND = 16;
     private static final int HANDS = 4;
     private static final double OVER = 0.5;
@@ -222,11 +223,22 @@ public final class PressSearch implements RoutePresser {
                 work();
             }));
         }
-        PressTimes times = new PressTimes(plain, task.origin(), task.goal, buttons(plain[0], task.origin()), this::over, this::limit, way -> landed(end, way));
+        List<PressedBlocks> near = buttons(plain[0], task.origin());
+        PressTimes times = new PressTimes(plain, task.origin(), task.goal, near, this::over, this::limit, way -> landed(end, way));
         int beside = times.helps() ? Math.max(1, task.threads - 1 - shortens) : 0;
         timed = beside > 0;
         if (beside > 0) {
-            crew.add(task.beside(() -> times.run(() -> needsAll() ? all : beside, Math.max(all, beside), task::beside)));
+            List<Target> tops = tops(times.shut(), plain[0], near);
+            AtomicInteger busy = new AtomicInteger(tops.size());
+            for (Target top : tops) {
+                PressTimes onto = new PressTimes(plain, task.origin(), top.goal, near, () -> over() || known(top, MOST_TICKS), this::limit, way -> landed(top, way));
+                crew.add(task.beside(() -> {
+                    onto.run(() -> Math.max(1, beside / 2 / tops.size()), beside, task::beside);
+                    busy.decrementAndGet();
+                    work();
+                }));
+            }
+            crew.add(task.beside(() -> times.run(() -> needsAll() ? all : Math.max(1, busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside)));
         }
         for (int i = shortens + Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
@@ -401,6 +413,23 @@ public final class PressSearch implements RoutePresser {
             }
         }
         return all;
+    }
+
+    private List<Target> tops(List<int[]> hatches, FastWorld world, List<PressedBlocks> presses) {
+        List<Target> out = new ArrayList<Target>();
+        for (int[] hatch : hatches) {
+            BlockKind shut = world.at(hatch[0], hatch[1], hatch[2]);
+            out.add(new Target(top(hatch, shut.boxes, null), Arrays.asList(hatch[0], hatch[1], hatch[2], shut.meta, states(world, presses))));
+        }
+        out.removeIf(top -> inside(top.goal.region()));
+        out.sort((a, b) -> Double.compare(beyond(a), beyond(b)));
+        return out.subList(0, Math.min(MOST_TOPS, out.size()));
+    }
+
+    private double beyond(Target top) {
+        AABB r = top.goal.region();
+        FastPlayer from = start.player;
+        return over(from, (r.min.x + r.max.x) / 2.0, r.max.y, (r.min.z + r.max.z) / 2.0, end);
     }
 
     private static double[] highest(double[] boxes) {

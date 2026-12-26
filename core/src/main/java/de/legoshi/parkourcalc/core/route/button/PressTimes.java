@@ -65,6 +65,10 @@ final class PressTimes {
         return switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(plain).allMatch(world -> world == plain[0]);
     }
 
+    List<int[]> shut() {
+        return switches.stream().filter(press -> !press.stays()).flatMap(press -> press.hatches.stream()).filter(at -> plain[0].at(at[0], at[1], at[2]).boxCount == 1).collect(Collectors.toList());
+    }
+
     private static boolean meet(PressedBlocks one, PressedBlocks other) {
         return one.hatches.stream().anyMatch(a -> other.hatches.stream().anyMatch(b -> Arrays.equals(a, b)));
     }
