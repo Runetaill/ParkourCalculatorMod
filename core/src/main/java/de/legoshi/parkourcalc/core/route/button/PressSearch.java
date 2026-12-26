@@ -873,9 +873,6 @@ public final class PressSearch implements RoutePresser {
             if (to != end) {
                 reached.computeIfAbsent(to.spot, spot -> new ArrayList<Integer>()).add(way.keys.length);
                 depths.putIfAbsent(to.spot, depths.size());
-                if (again != null && way.presses() > 0) {
-                    again.adds(way);
-                }
             } else if (this.found.take(way.pressed(pitch, goesOn))) {
                 best = way;
                 alike.clear();
@@ -884,6 +881,9 @@ public final class PressSearch implements RoutePresser {
             } else {
                 return false;
             }
+        }
+        if (again != null && way.presses() > 0) {
+            again.adds(way);
         }
         if (!GoalReach.of(end.goal).reached(way.player) || !landed(end, way)) {
             Job job = new Job(way, null, null, end, way.keys.length + PER_PRESS * way.presses() + ahead(way.player.posX, way.player.posY, way.player.posZ), 0);
