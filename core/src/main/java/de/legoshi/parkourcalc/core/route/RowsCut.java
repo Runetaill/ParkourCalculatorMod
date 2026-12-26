@@ -18,6 +18,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -36,6 +37,9 @@ final class RowsCut {
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
+    private static final int MOST_ARRIVALS = 8;
+    private static final double LIKE = 0.1;
+    private static final double LIKE_SPEED = 0.03;
     private static final double CARRIED = 0.5;
     private static final long CARRY_NANOS = 200_000_000L;
 
@@ -154,10 +158,11 @@ final class RowsCut {
             settled = false;
             busy.incrementAndGet();
             boolean done = false;
+            Piece piece = span.lead == null ? new Piece(way, span.from, span.to) : new Piece(way, span.from, span.to, span.lead);
             try {
-                done = asks(new Piece(way, span.from, span.to), span, now, task, found);
+                done = asks(piece, span, now, task, found);
             } finally {
-                spans.ends(span, done);
+                spans.ends(span, done, piece.arrivals);
                 busy.decrementAndGet();
             }
         }
@@ -167,19 +172,16 @@ final class RowsCut {
         Known known = span.known;
         long nanos = Math.max(1L, span.nanos - known.used);
         known.used = span.nanos;
-        known.wild = known.wild == null ? new RouteWild(Arrays.copyOfRange(piece.way.keys, piece.from, piece.to), Arrays.copyOfRange(piece.way.yaws, piece.from, piece.to), System.nanoTime()) : known.wild;
-        piece.lets = false;
-        shorten(piece, nanos, now, task, known.wild, found);
-        piece.lets = true;
-        if (!piece.taken && !piece.gone) {
-            known.hops = known.hops == null ? engines.get() : known.hops;
-            shorten(piece, nanos, now, task, known.hops, found);
+        if (span.lead == null && span.isEasy()) {
+            known.wild = known.wild == null ? new RouteWild(Arrays.copyOfRange(piece.way.keys, piece.from, piece.to), Arrays.copyOfRange(piece.way.yaws, piece.from, piece.to), System.nanoTime()) : known.wild;
+            piece.lets = false;
+            shorten(piece, nanos, now, task, known.wild, found);
+            piece.lets = true;
         }
-        boolean done = known.hops != null && known.hops.isSpent();
-        known.next = piece.next == null || known.next != null && known.next.keys.length <= piece.next.keys.length ? known.next : piece.next;
-        piece.next = known.next;
-        follow(piece, span.nanos, now, task, found);
-        return done;
+        if (piece.taken || piece.gone) return false;
+        known.hops = known.hops == null ? engines.get() : known.hops;
+        shorten(piece, nanos, now, task, known.hops, found);
+        return known.hops.isSpent();
     }
 
     private boolean joins(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -188,19 +190,6 @@ final class RowsCut {
             return joined != null && joined.next(now, task, found);
         } finally {
             busy.decrementAndGet();
-        }
-    }
-
-    private void follow(Piece first, long nanos, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
-        double each = nanos / (double) (first.to - first.from) / (first.to - first.from);
-        for (Piece piece = first; !piece.taken && !piece.gone && piece.next != null && !task.over(); ) {
-            Piece to = null;
-            for (int joint : RowsSpans.joints(piece.way, before)) {
-                if (to == null && joint > piece.to + 1 && !RowsSpans.hangs(piece.way, joint, before)) to = piece.onward(joint);
-            }
-            if (to == null) return;
-            shorten(to, (long) (each * (to.to - piece.to) * (to.to - piece.to)), now, task, engines.get(), found);
-            piece = to;
         }
     }
 
@@ -214,6 +203,25 @@ final class RowsCut {
             this.yaws = yaws;
             this.player = player;
         }
+
+        int ticks() {
+            return keys.length;
+        }
+
+        boolean joins(List<Arrival> all) {
+            if (all.stream().anyMatch(this::isLike)) return false;
+            if (all.size() == MOST_ARRIVALS) {
+                Arrival last = Collections.max(all, Comparator.comparingInt(Arrival::ticks));
+                if (last.ticks() <= ticks()) return false;
+                all.remove(last);
+            }
+            return all.add(this);
+        }
+
+        private boolean isLike(Arrival other) {
+            return keys.length >= other.keys.length && Far.of(player.posX - other.player.posX, player.posZ - other.player.posZ) < LIKE
+                    && Far.of(player.motionX - other.player.motionX, player.motionZ - other.player.motionZ) < LIKE_SPEED;
+        }
     }
 
     private static final class Piece {
@@ -223,7 +231,7 @@ final class RowsCut {
         private final Arrival lead;
         private final FastPlayer first;
         private final FastPlayer last;
-        private Arrival next;
+        private final List<Arrival> arrivals = new ArrayList<Arrival>();
         private boolean taken;
         private boolean lets = true;
         private volatile boolean gone;
@@ -241,10 +249,6 @@ final class RowsCut {
             first = way.states[from];
             last = to == way.keys.length ? null : way.states[to];
             seen = way;
-        }
-
-        private Piece onward(int joint) {
-            return new Piece(way, from, joint, next);
         }
 
         private boolean moves(Played now) {
@@ -315,8 +319,8 @@ final class RowsCut {
                 back = same(q, way.states[piece.to]) && !q.sprinting ? returns(piece, at, q) : back;
             }
             if (back.keys == null) {
-                if (piece.next == null || keys.length < piece.next.keys.length) piece.next = new Arrival(keys, yaws, p);
-                return false;
+                boolean fresh = new Arrival(keys, yaws, p).joins(piece.arrivals);
+                return fresh && piece.lets && bends(piece, keys, yaws, p, found);
             }
         }
         int[] allKeys = Arrays.copyOf(way.keys, n - saved);
@@ -328,6 +332,28 @@ final class RowsCut {
             allYaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + saved];
         }
         return found.take(allKeys, allYaws);
+    }
+
+    private boolean bends(Piece piece, int[] keys, float[] yaws, FastPlayer came, RouteEngine.Found found) {
+        Played way = piece.way;
+        int n = way.keys.length;
+        int[] allKeys = joined(keys, Arrays.copyOfRange(way.keys, piece.to, n));
+        float[] allYaws = joined(yaws, Arrays.copyOfRange(way.yaws, piece.to, n));
+        FastPlayer[] states = new FastPlayer[allKeys.length + 1];
+        FastPlayer p = way.states[piece.from].copy();
+        FastWorld[] worlds = worlds(piece.from, way.keys.length - piece.to + piece.from + keys.length, allKeys.length);
+        Movement189 movement = Movement189.on(worlds[0]);
+        for (int i = 0; i < keys.length; i++) {
+            states[i] = p.copy();
+            p.yaw = yaws[i];
+            movement.world(worlds[i]);
+            movement.tick(p, keys[i]);
+        }
+        System.arraycopy(way.states, piece.to, states, keys.length, n - piece.to + 1);
+        RowsReturn.Result back = RowsReturn.back(worlds, way.states[piece.from].copy(), allKeys, allYaws, states, keys.length, came, keys.length + 1, allKeys.length, () -> false);
+        if (back.keys == null) return false;
+        System.arraycopy(back.yaws, 0, allYaws, 0, back.ticks);
+        return found.take(joined(Arrays.copyOf(way.keys, piece.from), allKeys), joined(Arrays.copyOf(way.yaws, piece.from), allYaws));
     }
 
     private FastPlayer played(Piece piece, int[] keys, float[] yaws) {
