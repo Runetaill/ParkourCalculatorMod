@@ -209,6 +209,10 @@ public final class PressedBlocks {
         return k != null && k.id.endsWith("fence_gate");
     }
 
+    public static boolean isClicked(BlockKind k) {
+        return isButton(k) || isLever(k) || isMoving(k) && !name(k).startsWith("iron_");
+    }
+
     private static boolean isMoving(BlockKind k) {
         return isTrapdoor(k) || isDoor(k) || isGate(k);
     }

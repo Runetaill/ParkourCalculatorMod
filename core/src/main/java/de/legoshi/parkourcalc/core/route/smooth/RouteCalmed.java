@@ -101,7 +101,8 @@ public final class RouteCalmed implements RouteCalmer {
         FastWorld[] worlds = task.worlds;
         ModelReplay.dropIdleJumps(task.world, worlds, origin, keys, path.yaws);
         double[] via = path.middle == null ? null : RouteSmoother.Task.rect(path.middle, origin);
-        return new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
+        RouteSmoother.Task out = new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
                 (long) (nanos * Math.max(1.0, keys.length / TICKS)), task::over);
+        return path.views == null || nanos == 0L ? out : out.keeping(path.views);
     }
 }

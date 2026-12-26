@@ -162,8 +162,8 @@ public final class RouteCalm implements RouteSmoother {
             this.yaws = yaws;
             this.trace = trace;
             model = new PlanCalmModel(task.world, task.worlds, trace, keys, yaws, task.rect, guessed, keeps);
-            model.viaTick = task.viaTick;
-            model.via = task.via;
+            model.viaTicks = task.viaTicks;
+            model.vias = task.vias;
             step = new ThrustStep(model, origin.yaw, origin.turnRate);
             step.looks = task.looks == null ? null : task;
             path = model.new Path();
@@ -450,7 +450,7 @@ public final class RouteCalm implements RouteSmoother {
         }
 
         private boolean lands(FastPlayer[] played, float[] turned) {
-            return task.goal.reached(played[n]) && model.breaks(played) == 0 && model.passesVia(played) && task.holds(played, turned);
+            return task.goal.reached(played[n]) && model.breaks(played) == 0 && task.passes(played) && task.holds(played, turned);
         }
 
         private FastPlayer[] rounded(Way at, int[] pressed, float[] turned, int[] leader) {

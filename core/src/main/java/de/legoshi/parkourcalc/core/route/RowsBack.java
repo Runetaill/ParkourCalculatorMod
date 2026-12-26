@@ -43,8 +43,14 @@ final class RowsBack {
     private final FastPlayer from;
     private final Played old;
     private final int most;
+    private final RowsClicks clicks;
 
     RowsBack(RouteAsk ask, RouteGoal goal, FastPlayer from, FastWorld[] now) {
+        this(ask, goal, from, now, null);
+    }
+
+    RowsBack(RouteAsk ask, RouteGoal goal, FastPlayer from, FastWorld[] now, RowsClicks clicks) {
+        this.clicks = clicks;
         this.ask = ask;
         this.goal = goal;
         this.from = from;
@@ -85,7 +91,7 @@ final class RowsBack {
         Fit best = null;
         int tried = -1;
         for (int wanted : patient ? MORE_LEADS : LEADS) {
-            int lead = Math.min(wanted, rows.size());
+            int lead = Math.min(wanted, clicks == null ? rows.size() : clicks.behind);
             if (late.getAsBoolean() || best != null && (best.calm() || System.nanoTime() - began > LOOK_NANOS)) break;
             if (lead == tried) continue;
             tried = lead;
@@ -138,7 +144,7 @@ final class RowsBack {
             double bar = room == 0 ? 1.0 : CLEARLY;
             double tight = best[0];
             RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
-            calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region()), (keys, yaws) -> {
+            calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region(), clicks == null ? null : clicks.views), (keys, yaws) -> {
                 Fit next = whole.closed(keys, yaws, task::over);
                 if (next == null || next.broken > fit.broken) return false;
                 Played then = whole(next, whole.worlds);
@@ -292,6 +298,7 @@ final class RowsBack {
             }
             Played played = RouteRows.play(all, start, worlds);
             if (lead > 0 && !goal.reached(played.probe(lead, worlds[0]))) return null;
+            if (skipped == 0 && clicks != null && !clicks.aims(all, played)) return null;
             for (int i = lead + 1; i < played.states.length; i++) {
                 if (!near(played.states[i], states[i], i < ticks ? Double.POSITIVE_INFINITY : STAYS) || Math.abs(played.states[i].posY - states[i].posY) > SAME) return null;
             }

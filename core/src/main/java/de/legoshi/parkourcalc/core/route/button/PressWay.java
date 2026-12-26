@@ -184,10 +184,6 @@ final class PressWay {
         return true;
     }
 
-    boolean sees(FastPlayer[] states, float[] yaws) {
-        return turned(states, keys, yaws) != null;
-    }
-
     PressWay turned(FastPlayer[] states, int[] keys, float[] yaws) {
         List<Press> all = new ArrayList<Press>();
         for (Press p : done) {

@@ -129,6 +129,35 @@ public final class PistonMove {
         return whole && !ODD.contains(name) && Arrays.stream(PressedBlocks.SIDES).noneMatch(step -> PressedBlocks.hangsOn(world, PressedBlocks.plus(at, step), at)) ? true : null;
     }
 
+    public static boolean movesWith(BlockOverride piston, BlockOverride o) {
+        int same = (piston.x == o.x ? 1 : 0) + (piston.y == o.y ? 1 : 0) + (piston.z == o.z ? 1 : 0);
+        return !o.player && same >= 2 && (o.startTick == piston.startTick || o.startTick == piston.endTick + 1);
+    }
+
+    public static FastWorld[] moving(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+        FastWorld[] out = worlds;
+        for (BlockOverride piston : rows) {
+            for (BlockOverride o : PressedBlocks.isPiston(piston.block) && !piston.waits() ? rows : Collections.<BlockOverride>emptyList()) {
+                if (o.startTick == piston.startTick && movesWith(piston, o)) {
+                    out = busy(busy(out, o, piston.startTick - OUT - first, OUT - 1), o, piston.endTick == BlockOverride.NO_END ? out.length : piston.endTick - first, MOVING + 1);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static FastWorld[] busy(FastWorld[] worlds, BlockOverride o, int from, int count) {
+        FastWorld[] out = worlds.clone();
+        for (int t = Math.max(0, from); t < Math.min(out.length, from + count); t++) {
+            out[t] = out[t].changed(Arrays.asList(o.x, o.y, o.z, "busy"), world -> {
+                FastWorld to = world.copy();
+                put(to, new int[]{o.x, o.y, o.z}, BUSY);
+                return to;
+            });
+        }
+        return out;
+    }
+
     FastWorld out(FastWorld world) {
         return with(world, "out", out);
     }

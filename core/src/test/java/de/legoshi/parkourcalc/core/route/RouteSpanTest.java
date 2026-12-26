@@ -459,9 +459,10 @@ public class RouteSpanTest extends RouteBench {
         span.setStart(7);
         assertEquals("Ready\n3 ticks now.", box());
         span.setStart(2);
+        inputs.get(5).setKeyActive(InputRow.Key.CLOSE_INVENTORY, true);
         span.begin(Run.SMOOTH);
         assertEquals("Can't smooth these ticks", panel().header);
-        assertTrue(box(), box().contains("Tick 6 has a click"));
+        assertTrue(box(), box().contains("Tick 6 has a click Route can't redo"));
     }
 
     @Test
