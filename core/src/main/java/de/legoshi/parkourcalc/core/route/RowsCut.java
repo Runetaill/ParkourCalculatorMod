@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -39,6 +40,7 @@ final class RowsCut {
     private final Played old;
     private final Map<List<Object>, Integer> tried = new HashMap<List<Object>, Integer>();
     private final Set<List<Object>> close = Collections.newSetFromMap(new ConcurrentHashMap<List<Object>, Boolean>());
+    private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private final int size;
     private final FastWorld[] before;
@@ -114,12 +116,13 @@ final class RowsCut {
     private void work(Supplier<Played> now, RouteEngine.Task task, Supplier<RouteEngine> engines, BooleanSupplier ends, long most, RouteEngine.Found found) {
         while (!task.over() && !ends.getAsBoolean()) {
             Span span = next(now.get(), most);
-            settled = span == null && most == STAYS_MOST_NANOS;
+            settled = span == null && most == STAYS_MOST_NANOS && busy.get() == 0;
             if (span == null) {
                 if (most != STAYS_MOST_NANOS) return;
                 LockSupport.parkNanos(IDLE_NANOS);
                 continue;
             }
+            busy.incrementAndGet();
             boolean done = shorten(span, task, engines.get(), found);
             if (!span.taken) {
                 shorten(span, task, new RouteWild(Arrays.copyOfRange(span.way.keys, span.from, span.to), Arrays.copyOfRange(span.way.yaws, span.from, span.to), System.nanoTime()), found);
@@ -135,6 +138,7 @@ final class RowsCut {
                     tried.remove(span.name());
                 }
             }
+            busy.decrementAndGet();
         }
     }
 

@@ -328,7 +328,7 @@ final class RouteJob {
 
     private void shorten() {
         Played old = RouteRows.play(ask.old, origin, worlds);
-        BooleanSupplier over = () -> over() || cut.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(SHORTEN_ENDS_NANOS, 0L, SHORTEN_ENDS_NANOS);
+        BooleanSupplier over = () -> over() || cut.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(Math.max(SHORTEN_ENDS_NANOS, patience()), 0L, Long.MAX_VALUE);
         for (Played way = old; way != null && cuts(way, over); way = played(path)) {
         }
         int half = Math.max(1, ask.threads / 2);
