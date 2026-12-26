@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -23,9 +24,13 @@ public final class WildRuns {
     private static final float NUDGE = 0.4F;
     private static final double SMOOTH = 0.05;
     private static final double STIFF = 1.0e-6;
-    private static final double INSIDE = 1.0e-5;
     private static final double MOST_TURN = 40.0;
-    private static final double FAR = 9.0;
+    private static final double BLIPS = 0.25;
+    private static final double LOST_BLIPS = 0.5;
+    private static final int CLIMBS = 400;
+    private static final int SPEEDS = 4000;
+    private static final double COASTS = 7.0;
+    static final double FAR = 9.0;
 
     private final WildSearch search;
     private final SplittableRandom random;
@@ -34,12 +39,16 @@ public final class WildRuns {
     private final FastPlayer[] at = new FastPlayer[WildWay.MOST + 1];
     private final WildWay way = new WildWay();
     private final WildWay next = new WildWay();
-    private final double[] off = new double[2];
+    private final double[] ends = new double[WildTops.AXES];
+    private final double[] off = new double[WildTops.AXES];
+    private final WildBlips blips;
+    private final FastPlayer before = new FastPlayer();
 
     public WildRuns(WildSearch search, long seed) {
         this.search = search;
         this.random = new SplittableRandom(seed);
         this.movement = Movement189.on(search.world(0));
+        this.blips = new WildBlips(search.tops, movement);
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
         }
@@ -48,6 +57,16 @@ public final class WildRuns {
     public void run(long nanos) {
         long until = System.nanoTime() + nanos;
         while (System.nanoTime() < until && !search.over()) {
+            WildArrival given = search.given();
+            if (given != null) {
+                replays(given);
+                continue;
+            }
+            WildClimb climb = random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb() : null;
+            if (climb != null) {
+                climbs(climb);
+                continue;
+            }
             double dice = random.nextDouble();
             WildSearch.Pick pick = dice < EVOLVES || dice > EVOLVES + REPAIRS ? null : search.miss();
             if (pick != null) {
@@ -77,6 +96,15 @@ public final class WildRuns {
         }
         p.yaw = way.yaws[i];
         movement.tick(p, way.keys[i]);
+    }
+
+    private void replays(WildArrival given) {
+        p.copyFrom(given.before.player);
+        next.size = 0;
+        next.adds(given.keys, given.yaws, given.keys.length);
+        for (int i = 0; i < next.size && plays(given.before, i); ) {
+            i++;
+        }
     }
 
     private void explores(WildArrival from) {
@@ -120,17 +148,32 @@ public final class WildRuns {
             return false;
         }
         for (WildTops.Top top : p.posY < y ? search.tops.around(x, z) : new WildTops.Top[0]) {
-            if (!top.reached && top.crossed(y, p)) {
-                double off = top.off(x, z, p);
-                if (off < top.worst && !top.holds(p)) {
-                    search.misses(top, from, next, i + 1, off);
-                }
+            if (!top.crossed(y, p)) {
+                continue;
+            }
+            double off = top.reached ? top.worst : top.off(x, z, p);
+            if (off < top.worst && !top.holds(p)) {
+                search.misses(top, from, next, i + 1, off);
+            }
+            if (search.tops.lifts(top, top.height, y)) {
+                blips(from, top, i);
             }
         }
         if (p.onGround || p.inWater || (p.medium & Movement189.MEDIUM_LADDER) != 0) {
             search.lands(from, p, tick + 1, next, i + 1);
         }
         return !search.ends(p);
+    }
+
+    private void blips(WildArrival from, WildTops.Top floor, int last) {
+        before.copyFrom(from.player);
+        for (int i = 0; i < last; i++) {
+            tick(before, from, next, i);
+        }
+        WildBlip blip = blips.nearest(floor, before, next.yaws[last], next.keys[last]);
+        if (blip != null) {
+            search.misses(blip, from, next, last + 1, blip.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[last], next.keys[last])));
+        }
     }
 
     private void evolves(WildArrival last) {
@@ -209,6 +252,7 @@ public final class WildRuns {
                 double x = p.posX;
                 double y = p.posY;
                 double z = p.posZ;
+                before.copyFrom(p);
                 if (!plays(from, i)) {
                     if (top.holds(p)) {
                         return;
@@ -218,7 +262,7 @@ public final class WildRuns {
                 if (!top.crossed(y, p)) {
                     continue;
                 }
-                double now = top.off(x, z, p);
+                double now = top.misses(ends, off, x, z, p, blips.free(before, next.yaws[i], next.keys[i]));
                 if (now < least || top.holds(p)) {
                     least = now;
                     way.size = 0;
@@ -234,36 +278,104 @@ public final class WildRuns {
         }
     }
 
+    private void climbs(WildClimb climb) {
+        WildBlip blip = climb.blip;
+        way.takes(climb.way);
+        states(climb.from, 0);
+        for (int run = 0; run < CLIMBS; run++) {
+            next.takes(way);
+            int since = next.bends(random);
+            since = random.nextInt(2) == 0 ? since : Math.min(since, next.bends(random));
+            next.ends(Math.min(climb.most, way.size + LATER));
+            double off = crosses(climb.from, blip, since);
+            if (blip.holds(p)) {
+                speeds(climb);
+                return;
+            }
+            if (climb.takes(off, random)) {
+                way.takes(next);
+                states(climb.from, since);
+            }
+        }
+        if (climb.nears()) {
+            double least = steps(climb.from, blip, climb.now());
+            if (blip.holds(at[way.size])) {
+                next.takes(way);
+                p.copyFrom(at[way.size]);
+                speeds(climb);
+                return;
+            }
+            climb.steps(least);
+        }
+        climb.way.takes(way);
+        search.rests(climb);
+    }
+
+    private void speeds(WildClimb climb) {
+        WildTops.Top onto = climb.blip.onto(search.tops);
+        double least = Double.POSITIVE_INFINITY;
+        for (int run = 0; run < SPEEDS && onto != null && least > 0.0; run++) {
+            double left = climb.blip.holds(p) ? onto.off(p.posX + COASTS * p.motionX, p.posZ + COASTS * p.motionZ) : FAR;
+            if (left < least) {
+                least = left;
+                way.takes(next);
+                states(climb.from, 0);
+                search.lands(climb.from, p, climb.from.tick + way.size, way, way.size);
+            }
+            next.takes(way);
+            crosses(climb.from, climb.blip, next.bends(random));
+        }
+    }
+
+    private double crosses(WildArrival from, WildBlip blip, int since) {
+        p.copyFrom(at[since]);
+        for (int i = since; i < next.size; i++) {
+            before.copyFrom(p);
+            tick(p, from, next, i);
+            if (blip.crossed(before.posY, p)) {
+                next.size = i + 1;
+                return blip.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[i], next.keys[i]));
+            }
+            if (search.leaves(p, from.tick + i + 1)) {
+                return FAR;
+            }
+        }
+        return FAR;
+    }
+
     private double steps(WildArrival from, WildTops.Top top, double least) {
-        double[] x = new double[way.size];
-        double[] z = new double[way.size];
-        for (int step = 0; step < STEPS && misses(from, top, way, 0) < FAR && (off[0] != 0.0 || off[1] != 0.0); step++) {
-            double offX = off[0];
-            double offZ = off[1];
-            double xx = STIFF;
-            double xz = 0.0;
-            double zz = STIFF;
+        double[][] by = new double[way.size][WildTops.AXES];
+        for (int step = 0; step < STEPS && misses(from, top, way, 0) < FAR && Arrays.stream(off).anyMatch(one -> one != 0.0); step++) {
+            double[] was = ends.clone();
+            double[] lacks = off.clone();
+            double[][] sums = new double[WildTops.AXES][WildTops.AXES];
+            for (int a = 0; a < WildTops.AXES; a++) {
+                sums[a][a] = STIFF;
+            }
             for (int i = 0; i < way.size; i++) {
-                x[i] = z[i] = 0.0;
                 next.takes(way);
                 next.yaws[i] += NUDGE;
-                boolean steady = way.keys[i] % FastMovement.JUMP != 0 && misses(from, top, next, i) < FAR && Math.abs(off[0] - offX) < SMOOTH && Math.abs(off[1] - offZ) < SMOOTH;
-                if (steady) {
-                    x[i] = (off[0] - offX) / NUDGE;
-                    z[i] = (off[1] - offZ) / NUDGE;
-                    xx += x[i] * x[i];
-                    xz += x[i] * z[i];
-                    zz += z[i] * z[i];
+                boolean steady = way.keys[i] % FastMovement.JUMP != 0 && misses(from, top, next, i) < FAR;
+                for (int a = 0; a < WildTops.AXES; a++) {
+                    steady &= Math.abs(ends[a] - was[a]) < SMOOTH;
+                }
+                for (int a = 0; a < WildTops.AXES; a++) {
+                    by[i][a] = steady ? (ends[a] - was[a]) / NUDGE : 0.0;
+                    for (int b = 0; b <= a; b++) {
+                        sums[a][b] += by[i][a] * by[i][b];
+                    }
                 }
             }
-            double det = xx * zz - xz * xz;
-            double byX = (zz * offX - xz * offZ) / det;
-            double byZ = (xx * offZ - xz * offX) / det;
+            solves(sums, lacks);
             double now = least;
             for (double size = 1.05; size > 0.01 && now >= least; size *= 0.45) {
                 next.takes(way);
                 for (int i = 0; i < way.size; i++) {
-                    next.yaws[i] -= (float) Math.max(-MOST_TURN, Math.min(MOST_TURN, (x[i] * byX + z[i] * byZ) * size));
+                    double turn = 0.0;
+                    for (int a = 0; a < WildTops.AXES; a++) {
+                        turn += by[i][a] * lacks[a];
+                    }
+                    next.yaws[i] -= (float) Math.max(-MOST_TURN, Math.min(MOST_TURN, turn * size));
                 }
                 now = misses(from, top, next, 0);
             }
@@ -280,6 +392,28 @@ public final class WildRuns {
         return least;
     }
 
+    private static void solves(double[][] sums, double[] out) {
+        for (int a = 0; a < out.length; a++) {
+            for (int b = 0; b <= a; b++) {
+                double left = sums[a][b];
+                for (int c = 0; c < b; c++) {
+                    left -= sums[a][c] * sums[b][c];
+                }
+                sums[a][b] = a == b ? Math.sqrt(Math.max(left, STIFF * STIFF)) : left / sums[b][b];
+            }
+            for (int c = 0; c < a; c++) {
+                out[a] -= sums[a][c] * out[c];
+            }
+            out[a] /= sums[a][a];
+        }
+        for (int a = out.length - 1; a >= 0; a--) {
+            for (int c = a + 1; c < out.length; c++) {
+                out[a] -= sums[c][a] * out[c];
+            }
+            out[a] /= sums[a][a];
+        }
+    }
+
     private double misses(WildArrival from, WildTops.Top top, WildWay way, int since) {
         p.copyFrom(at[since]);
         double x = p.posX;
@@ -289,21 +423,13 @@ public final class WildRuns {
             x = p.posX;
             y = p.posY;
             z = p.posZ;
+            before.copyFrom(p);
             tick(p, from, way, i);
         }
         if (!top.crossed(y, p) || search.leaves(p, from.tick + way.size)) {
             return FAR;
         }
-        boolean over = top.off(x, z) > 0.0;
-        off[0] = outside(over ? x : p.posX, top.rect[0], top.rect[1]);
-        off[1] = outside(over ? z : p.posZ, top.rect[2], top.rect[3]);
-        if (!over && !top.goal) {
-            off[0] = off[1] = 0.0;
-        }
-        return top.off(x, z, p);
-    }
-
-    private static double outside(double at, double low, double high) {
-        return at < low ? at - low - INSIDE : at > high ? at - high + INSIDE : 0.0;
+        int last = way.size - 1;
+        return top.misses(ends, off, x, z, p, blips.free(before, way.yaws[last], way.keys[last]));
     }
 }

@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -15,7 +17,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
@@ -36,6 +40,7 @@ public final class WildSearch {
     private static final double CROWD = 0.5;
     private static final double UNSEEN = 1.5;
     private static final double OFF = 20.0;
+    private static final double TIRED = 8.0;
     private static final double VISITED = 0.3;
     private static final int LANES = 2;
     private static final int MOST_OPEN = 60000;
@@ -78,6 +83,8 @@ public final class WildSearch {
     final AABB goal;
     final WildTops tops;
     private volatile Map<WildPlace, Integer> passed = Collections.emptyMap();
+    private final Queue<WildArrival> given = new ConcurrentLinkedQueue<WildArrival>();
+    private final List<WildClimb> climbs = new ArrayList<WildClimb>();
     private WildWay whole = new WildWay();
     private int picks;
 
@@ -92,10 +99,18 @@ public final class WildSearch {
         this.low = new double[]{Math.min(origin.posX, this.goal.min.x) - side, Math.min(origin.posY, this.goal.min.y) - BELOW - room, Math.min(origin.posZ, this.goal.min.z) - side};
         this.high = new double[]{Math.max(origin.posX, this.goal.max.x) + side, Math.max(origin.posY, this.goal.max.y) + ABOVE + room, Math.max(origin.posZ, this.goal.max.z) + side};
         FastWorld[] seen = worlds.length == 1 ? worlds : new FastWorld[]{worlds[0], worlds[worlds.length - 1]};
-        this.tops = new WildTops(seen, this.goal, floor(low), floor(high));
+        this.tops = new WildTops(seen, this.goal, floor(low), floor(high), springs(origin.jumpBoost));
         for (int i = 0; i < LANES; i++) {
             open.add(new PriorityQueue<Turn>(Comparator.comparingDouble((Turn turn) -> turn.worth)));
         }
+    }
+
+    private static double springs(int jumpBoost) {
+        double height = 0.0;
+        for (double up = Movement189.jumpMotion(jumpBoost); up > 0.0; up = (up - MovementRules.GRAVITY) * MovementRules.FALL_DRAG) {
+            height += up;
+        }
+        return height;
     }
 
     private static int[] floor(double[] at) {
@@ -134,6 +149,9 @@ public final class WildSearch {
         WildArrival next = new WildArrival(before, player, tick, keys, yaws, known, left);
         synchronized (this) {
             puts(next, places.computeIfAbsent(WildPlace.of(player), k -> new WildPlace()));
+            if (before != null && keys.length <= WildWay.LONGEST) {
+                given.add(next);
+            }
         }
         return next;
     }
@@ -227,6 +245,10 @@ public final class WildSearch {
         return at.tick + left + TRIED * at.tries + CROWD * at.place.tries;
     }
 
+    WildArrival given() {
+        return given.poll();
+    }
+
     synchronized WildArrival next() {
         int lane = picks++ % LANES;
         PriorityQueue<Turn> turns = open.get(lane);
@@ -258,13 +280,61 @@ public final class WildSearch {
         tops.misses(top, new WildTops.Miss(at, whole.keys(whole.size), whole.yaws(whole.size), off));
     }
 
+    synchronized void misses(WildBlip blip, WildArrival from, WildWay way, int size, double off) {
+        WildBlip known = tops.known(blip);
+        if (known != null && !known.reached && off < known.worst) {
+            misses((WildTops.Top) known, from, way, size, off);
+        }
+    }
+
+    synchronized WildClimb climb() {
+        climbs.removeIf(WildClimb::ends);
+        WildClimb out = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (WildClimb climb : climbs) {
+            double worth = worth(climb.blip, climb.miss, climb.off()) + TIRED * climb.spent();
+            if (worth < least) {
+                least = worth;
+                out = climb;
+            }
+        }
+        WildBlip fresh = null;
+        WildTops.Miss from = null;
+        for (WildBlip blip : tops.blips) {
+            for (WildTops.Miss miss : blip.misses) {
+                double worth = worth(blip, miss, miss.off) + TRIED * miss.tries + VISITED * blip.visits;
+                if (worth < least) {
+                    least = worth;
+                    fresh = blip;
+                    from = miss;
+                }
+            }
+        }
+        if (fresh != null) {
+            fresh.visits++;
+            from.tries++;
+            return new WildClimb(fresh, from);
+        }
+        climbs.remove(out);
+        return out;
+    }
+
+    private double worth(WildBlip blip, WildTops.Miss miss, double off) {
+        double ends = miss.ends() + left(blip.rect[0], blip.rect[1], blip.rect[2], blip.rect[3]);
+        return ends < best.getAsInt() && blip.onto(tops) != null ? ends + OFF * off : Double.POSITIVE_INFINITY;
+    }
+
+    synchronized void rests(WildClimb climb) {
+        climbs.add(climb);
+    }
+
     synchronized Pick miss() {
         Pick out = null;
         double least = Double.POSITIVE_INFINITY;
         for (WildTops.Top top : tops.open) {
             double left = top.misses.isEmpty() ? 0.0 : left(top.rect[0], top.rect[1], top.rect[2], top.rect[3]);
             for (WildTops.Miss miss : top.misses) {
-                double ends = miss.from.tick + miss.keys.length + left;
+                double ends = miss.ends() + left;
                 double worth = ends + OFF * miss.off + miss.tries + VISITED * top.visits;
                 if (worth < least && ends < best.getAsInt()) {
                     least = worth;

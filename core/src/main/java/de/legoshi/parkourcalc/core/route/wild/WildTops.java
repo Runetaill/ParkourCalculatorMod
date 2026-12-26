@@ -12,7 +12,12 @@ import java.util.List;
 final class WildTops {
 
     static final double NEAR = 1.2;
+    static final int AXES = 4;
     private static final double SAME = 1.0e-6;
+    private static final double INSIDE = 1.0e-5;
+    private static final double LEAP = 4.5;
+    private static final double HIGHEST = 1.6;
+    private static final int MOST_BLIPS = 64;
     private static final int BESIDE = 3;
     private static final int MISSES = 6;
 
@@ -29,18 +34,23 @@ final class WildTops {
             this.yaws = yaws;
             this.off = off;
         }
+
+        int ends() {
+            return from.tick + keys.length;
+        }
     }
 
-    static final class Top {
+    static class Top {
         final double height;
         final double[] rect;
         final boolean goal;
         final List<Miss> misses = new ArrayList<Miss>();
         volatile double worst = NEAR;
         volatile boolean reached;
+        private volatile Top[] above;
         int visits;
 
-        private Top(double height, double[] rect, boolean goal) {
+        Top(double height, double[] rect, boolean goal) {
             this.height = height;
             this.rect = rect;
             this.goal = goal;
@@ -52,6 +62,19 @@ final class WildTops {
 
         double off(double x, double z, FastPlayer p) {
             return off(x, z) + (goal ? off(p.posX, p.posZ) : 0.0);
+        }
+
+        double misses(double[] at, double[] off, double x, double z, FastPlayer p, FastPlayer free) {
+            boolean over = off(x, z) > 0.0;
+            off[0] = over || goal ? outside(over ? x : p.posX, rect[0], rect[1]) : 0.0;
+            off[1] = over || goal ? outside(over ? z : p.posZ, rect[2], rect[3]) : 0.0;
+            off[2] = off[3] = 0.0;
+            System.arraycopy(off, 0, at, 0, AXES);
+            return off(x, z, p);
+        }
+
+        static double outside(double at, double low, double high) {
+            return at < low ? at - low - INSIDE : at > high ? at - high + INSIDE : 0.0;
         }
 
         boolean crossed(double y, FastPlayer p) {
@@ -67,9 +90,13 @@ final class WildTops {
     private final int wide;
     private final int deep;
     private final Top[][] cells;
+    private final List<Top> all = new ArrayList<Top>();
+    final List<WildBlip> blips = new ArrayList<WildBlip>();
+    private final double springs;
     final List<Top> open = new ArrayList<Top>();
 
-    WildTops(FastWorld[] worlds, AABB goal, int[] low, int[] high) {
+    WildTops(FastWorld[] worlds, AABB goal, int[] low, int[] high, double springs) {
+        this.springs = springs;
         this.low = low;
         this.wide = high[0] - low[0] + 1;
         this.deep = high[2] - low[2] + 1;
@@ -113,6 +140,7 @@ final class WildTops {
 
     private void add(Top top) {
         open.add(top);
+        all.add(top);
         for (int x = Math.max(0, (int) Math.floor(top.rect[0] - NEAR) - low[0]); x <= Math.min(wide - 1, (int) Math.floor(top.rect[1] + NEAR) - low[0]); x++) {
             for (int z = Math.max(0, (int) Math.floor(top.rect[2] - NEAR) - low[2]); z <= Math.min(deep - 1, (int) Math.floor(top.rect[3] + NEAR) - low[2]); z++) {
                 Top[] old = cells[x * deep + z];
@@ -130,7 +158,44 @@ final class WildTops {
         return i < 0 || k < 0 || i >= wide || k >= deep ? new Top[0] : cells[i * deep + k];
     }
 
+    boolean lifts(Top floor, double from, double to) {
+        return lifted(floor, from, to) != null;
+    }
+
+    Top lifted(Top floor, double from, double to) {
+        Top[] above = floor.above;
+        if (above == null) {
+            floor.above = above = all.stream().filter(top -> top.height > floor.height + springs && top.height <= floor.height + springs + HIGHEST && apart(top.rect, floor.rect) < LEAP).toArray(Top[]::new);
+        }
+        for (Top top : above) {
+            if (!top.reached && top.height > from + springs && top.height <= to + springs) {
+                return top;
+            }
+        }
+        return null;
+    }
+
+    private static double apart(double[] a, double[] b) {
+        return Math.hypot(Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1])), Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3])));
+    }
+
+    WildBlip known(WildBlip blip) {
+        for (WildBlip known : blips) {
+            if (known.same(blip)) {
+                return known;
+            }
+        }
+        if (blips.size() >= MOST_BLIPS) {
+            return null;
+        }
+        blips.add(blip);
+        return blip;
+    }
+
     void reached(FastPlayer p) {
+        for (WildBlip blip : blips) {
+            blip.reached |= blip.holds(p);
+        }
         for (Top top : around(p.posX, p.posZ)) {
             if (!top.goal && !top.reached && top.holds(p)) {
                 reached(top, BESIDE);

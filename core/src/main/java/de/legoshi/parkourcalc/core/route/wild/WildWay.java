@@ -10,6 +10,7 @@ final class WildWay {
 
     static final int LONGEST = 48;
     static final int MOST = 200;
+    private static final float SIDEWAYS = 45.0F;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int[] HELD = {RUN, RUN, RUN, RUN, RUN, RUN, FastMovement.W, 0, FastMovement.S, RUN | FastMovement.A};
 
@@ -59,7 +60,7 @@ final class WildWay {
 
     int changes(SplittableRandom random) {
         int at = random.nextInt(size);
-        float turn = (float) ((random.nextDouble() * 2.0 - 1.0) * Math.pow(10.0, random.nextDouble() * 3.0 - 1.0));
+        float turn = turn(random);
         switch (random.nextInt(10)) {
             case 0:
             case 1:
@@ -96,6 +97,35 @@ final class WildWay {
                 }
         }
         return at;
+    }
+
+    int bends(SplittableRandom random) {
+        if (random.nextInt(8) < 5) {
+            return changes(random);
+        }
+        int at = random.nextInt(size);
+        int wide = 3 + random.nextInt(18);
+        float turn = turn(random);
+        for (int i = Math.max(0, at - wide + 1); i < end(at, wide); i++) {
+            yaws[i] += turn * (1.0F - Math.abs(i - at) / (float) wide);
+        }
+        if (random.nextInt(3) == 0) {
+            strafes(at, end(at, 2 + random.nextInt(10)), random.nextInt(3) > 0);
+        }
+        return Math.max(0, at - wide + 1);
+    }
+
+    private void strafes(int from, int to, boolean on) {
+        for (int i = from; i < to; i++) {
+            if ((keys[i] & (FastMovement.JUMP | FastMovement.W)) == FastMovement.W && (keys[i] & FastMovement.A) != 0 != on) {
+                keys[i] ^= FastMovement.A;
+                yaws[i] += on ? SIDEWAYS : -SIDEWAYS;
+            }
+        }
+    }
+
+    private static float turn(SplittableRandom random) {
+        return (float) ((random.nextDouble() * 2.0 - 1.0) * Math.pow(10.0, random.nextDouble() * 3.0 - 1.0));
     }
 
     private int end(int at, int count) {

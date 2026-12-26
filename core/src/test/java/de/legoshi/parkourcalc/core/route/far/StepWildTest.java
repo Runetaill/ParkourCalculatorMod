@@ -130,6 +130,31 @@ public class StepWildTest {
         assertEquals(1.5, hop[hop.length - 2], 1.0e-3);
     }
 
+    private static BlockKind stone(double... boxes) {
+        return Movement263.kind("minecraft:stone", 0, 0.6F, boxes, false);
+    }
+
+    private static FastWorld narrowBlip() {
+        FastWorld world = floor();
+        world.play(MovementRules.V1_8_9);
+        world.set(0, 0, 3, stone(0, 0, 0, 1, 0.25, 1));
+        world.set(-1, 0, 4, stone(0.25, 0, 0.25, 0.75, 0.375, 0.75, 0.875, 0, 0, 1, 1, 0.125));
+        for (int y = 0; y < 5; y++) {
+            world.set(0, y, 4, stone(0, 0, 0, 1, 1, 0.125));
+            if (y > 0) {
+                world.set(-1, y, 4, stone(0.875, 0, 0, 1, 1, 0.125));
+            }
+        }
+        world.set(0, 1, 6, stone(0, 0, 0, 1, 0.6875, 1));
+        return world;
+    }
+
+    @Test
+    public void aBlipAcrossAThinGapIsAimedAt() {
+        FastWorld world = narrowBlip();
+        assertTrue(search(new RouteSteps(), world, start(world, 0.5, -3.5), goal(-0.29, 1.29, 5.71, 7.29, 1.6875), 0)[0] != null);
+    }
+
     @Test
     public void aKnownWayGetsShorter() {
         FastWorld world = floor();
