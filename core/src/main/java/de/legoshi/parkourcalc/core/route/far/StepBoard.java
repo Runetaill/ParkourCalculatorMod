@@ -134,6 +134,7 @@ final class StepBoard {
     private final Deque<Job> ready = new ArrayDeque<Job>();
     private volatile int best = Integer.MAX_VALUE;
     private StepArrival last;
+    private Runnable shorter;
     private int picks;
     private long worked;
     private long waded;
@@ -173,6 +174,17 @@ final class StepBoard {
         return best;
     }
 
+    void follows(Runnable shorter) {
+        this.shorter = shorter;
+    }
+
+    private void follows() {
+        int known = shorter == null ? 0 : task.bestTicks();
+        if (known > 0 && known < best) {
+            shorter.run();
+        }
+    }
+
     synchronized boolean stuck() {
         return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > STUCK_AFTER);
     }
@@ -209,6 +221,7 @@ final class StepBoard {
 
     synchronized Job next() {
         while (!task.over()) {
+            follows();
             boolean full = active > 0 && active >= Math.min(task.hands(), room.crew());
             Job job = full ? null : chosen();
             if (job != null) {
@@ -681,6 +694,11 @@ final class StepBoard {
         if (last.tick >= best || !found.take(last.allKeys(), last.allYaws())) {
             return false;
         }
+        ends(last);
+        return true;
+    }
+
+    private void ends(StepArrival last) {
         best = last.tick;
         gained = strayed;
         renewed = 0;
@@ -688,7 +706,6 @@ final class StepBoard {
         ready.clear();
         this.last = last;
         wild.ends(last);
-        return true;
     }
 
     synchronized void seeds(StepArrival next, boolean ends) {
@@ -697,8 +714,7 @@ final class StepBoard {
             step.lands(next.keys.length);
         }
         if (ends) {
-            best = next.tick;
-            last = next;
+            ends(next);
         } else {
             put(next);
         }

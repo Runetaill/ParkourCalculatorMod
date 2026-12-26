@@ -56,6 +56,7 @@ final class RouteJob {
     private static final long STOP_MILLIS = 1000L;
     private static final long LOOK_MILLIS = 10L;
     private static final int PRESS_SHARE = 2;
+    private static final int STEP_SHARE = 4;
     private static final int CALMERS = 3;
     private static final long CUT_NANOS = 200_000_000L;
     private static final long JOINT_NANOS = 6_000_000_000L;
@@ -322,7 +323,8 @@ final class RouteJob {
         BooleanSupplier ends = () -> over() || settled();
         hands = ask.threads;
         RouteEngine hops = new RouteHops(this::hands);
-        Thread first = task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
+        boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
+        Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         hands = 1;
         if (given != null) given.join();
@@ -353,11 +355,14 @@ final class RouteJob {
         BooleanSupplier over = () -> over() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
         for (Played way = old; way != null && cuts(way, over); way = now(old)) {
         }
-        int half = Math.max(1, ask.threads / 2);
-        parts.spans(() -> now(old), task(ask.threads, over), this::lands, ask.threads - half, () -> {
-            Played now = now(old);
-            Played[] way = {now == null ? old : now};
-            new StepShorten().shorten(task(half, over), seeds -> seeds.take(way[0].keys, way[0].yaws), (keys, yaws) -> {
+        int steps = Math.max(1, ask.threads / STEP_SHARE);
+        parts.spans(() -> now(old), task(ask.threads, over), this::lands, ask.threads - steps, () -> {
+            Played[] way = new Played[1];
+            new StepShorten().shorten(task(steps, over), seeds -> {
+                Played now = now(old);
+                way[0] = now == null ? old : now;
+                return seeds.take(way[0].keys, way[0].yaws);
+            }, (keys, yaws) -> {
                 Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
                 Played next = played(fresh);
                 if (next == null || !lands(keys, yaws) && !parts.carries(next, way[0], () -> now(old), this::lands)) return false;
