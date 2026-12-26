@@ -147,6 +147,7 @@ public class PressTimesTest {
 
         assertNotNull(rest);
         assertEquals(way.done.get(0).click, rest.done.get(0).click);
+        assertTrue(rest.keys.length <= 60);
         assertTrue(GoalReach.of(goal).reached(rest.player));
     }
 
