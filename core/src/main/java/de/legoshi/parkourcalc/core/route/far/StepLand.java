@@ -48,6 +48,7 @@ final class StepLand {
         boolean near;
         boolean aim;
         int[] sides = new int[0];
+        boolean kicks;
         int deep;
         Node dip;
         private double there = Double.POSITIVE_INFINITY;
@@ -84,7 +85,6 @@ final class StepLand {
         boolean boosts() {
             return sides.length > 0;
         }
-
     }
 
     static final class Hop {
@@ -108,13 +108,13 @@ final class StepLand {
     private static final double HIGHER = 0.05;
     private static final double OVER = 0.3;
     private static final double SAME = 1.0e-6;
-    private static final int SPARE = 60;
     private static final int SWIM_GAIN = 12;
     private static final int UP = 9;
     private static final int DOWN = 7;
     private static final int STROKE = 10;
     private static final int STEPS_OFF = 3;
     private static final double OUT = 0.3;
+    private static final double BOBS = 0.13;
     private static final double BESIDE = 0.15;
     private static final double CARRIED = 0.3;
     private static final double BLIP = 3.0;
@@ -127,10 +127,12 @@ final class StepLand {
     private static final double IN = 0.001;
     private static final double WEAKER = 0.05;
 
+    final StepScope scope;
     final StepBlocks blocks;
     final List<Node> nodes = new ArrayList<Node>();
     final Node start;
-    final List<Node> aims;
+    List<Node> aims;
+    private final List<Node> ends;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
@@ -142,11 +144,16 @@ final class StepLand {
     final double apex;
 
     StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, BooleanSupplier stopped) {
+        this(world, timeline, origin, goal, StepScope.FIRST, stopped);
+    }
+
+    StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, StepScope scope, BooleanSupplier stopped) {
+        this.scope = scope;
         this.goal = goal;
         this.jump = Movement189.jumpMotion(origin.jumpBoost);
         this.apex = StepFlight.apex(jump);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
-        this.blocks = new StepBlocks(world, timeline, origin, goal);
+        this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         for (int i = 0; i < blocks.surfaces.size(); i++) {
@@ -160,14 +167,33 @@ final class StepLand {
             cells.put(Arrays.asList(rung[0], rung[1], rung[2]), node);
             ladders.computeIfAbsent(rung[1], k -> new ArrayList<Node>()).add(node);
         }
-        List<Node> ends = on(goal);
+        this.ends = on(goal);
         if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
             ends.add(air());
         }
         start.there = 0.0;
         begins(origin);
-        spreads(ends, stopped);
-        this.aims = ends.stream().anyMatch(node -> node.there < Double.POSITIVE_INFINITY) ? ends : closest();
+        aims(stopped);
+    }
+
+    void joins(Node from, Node to, int ticks, BooleanSupplier stopped) {
+        hop(from, to, ticks, false, 0.0);
+        reach(from);
+        aims(stopped);
+    }
+
+    boolean leadsFurtherThan(StepLand other) {
+        return leads() && (!other.leads() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count());
+    }
+
+    boolean leads() {
+        return ends.stream().anyMatch(node -> node.there < Double.POSITIVE_INFINITY);
+    }
+
+    private void aims(BooleanSupplier stopped) {
+        spreads(stopped);
+        nodes.forEach(node -> node.near = node.aim = false);
+        this.aims = leads() ? ends : closest();
         Deque<Node> due = new ArrayDeque<Node>(aims);
         aims.forEach(node -> node.near = node.aim = true);
         while (!due.isEmpty()) {
@@ -289,6 +315,8 @@ final class StepLand {
         return cells.computeIfAbsent(Arrays.asList(at[0], at[1], at[2]), k -> {
             double[] cell = {at[0], at[0] + 1.0, at[2], at[2] + 1.0};
             Node node = add(Kind.SWIM, at[1], new double[][]{cell}, cell);
+            node.floor = StepBlocks.around(at[0], at[2]);
+            node.kicks = blocks.kicks(at[0], at[1], at[2]);
             node.sides = blocks.boosts(at[0], at[1], at[2]);
             node.dip = dip(at);
             return node;
@@ -317,7 +345,7 @@ final class StepLand {
         if (to.dip != null && !from.dips() && !(from.swims() && from.dip == to.dip)) {
             hop(from, to.dip, ticks, swims, bounce);
             hop(to.dip, to, 1, true, 0.0);
-            if (from != start || ticks > 1) {
+            if ((from != start || ticks > 1) && !to.boosts()) {
                 return;
             }
         }
@@ -346,11 +374,15 @@ final class StepLand {
 
     private void offer(Node node, double there) {
         node.there = there;
+        open.add(new Object[]{there + onward(node), node, there});
+    }
+
+    private double onward(Node node) {
         double x = Math.max(0.0, Math.max(goal.min.x - node.x, node.x - goal.max.x));
         double z = Math.max(0.0, Math.max(goal.min.z - node.z, node.z - goal.max.z));
         double climb = (goal.min.y - node.height) / RISING;
         double fall = Math.sqrt(Math.max(0.0, node.height - goal.max.y) * 2.0 / MovementRules.GRAVITY);
-        open.add(new Object[]{there + Math.max(Far.of(x, z) / FASTEST, Math.max(climb, fall)), node, there});
+        return Math.max(Far.of(x, z) / FASTEST, Math.max(climb, fall));
     }
 
     private void begins(FastPlayer p) {
@@ -397,19 +429,24 @@ final class StepLand {
         reach(start);
     }
 
-    private void spreads(List<Node> ends, BooleanSupplier stopped) {
+    boolean overlooked(Node from, Node to, int ticks) {
+        return to.there == Double.POSITIVE_INFINITY && (open.isEmpty() || from.there + ticks + onward(to) < (Double) open.peek()[0]);
+    }
+
+    private void spreads(BooleanSupplier stopped) {
         double most = Double.POSITIVE_INFINITY;
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
             Object[] top = open.poll();
             Node node = (Node) top[1];
             if ((Double) top[0] > most) {
+                open.add(top);
                 return;
             }
             if ((Double) top[2] > node.there) {
                 continue;
             }
             if (ends.contains(node)) {
-                most = Math.min(most, node.there + SPARE);
+                most = Math.min(most, node.there + scope.spare);
             }
             launch(node);
             reach(node);
@@ -465,7 +502,7 @@ final class StepLand {
                 hop(node, pool(new int[]{x + side[0], y + side[1], z + side[2]}), STROKE, true, 0.0);
             }
         }
-        leaves(flight, node, new double[]{y + 1.0 - StepBlocks.WET, y}, OUT);
+        leaves(flight, node, new double[]{y + 1.0 - StepBlocks.WET, y}, node.kicks ? OUT : BOBS);
     }
 
     private void climb(Node node, int x, int y, int z, int ticks) {
@@ -476,11 +513,14 @@ final class StepLand {
     }
 
     private void leaves(StepFlight flight, Node node, double[] heights, double vy) {
-        for (double y : heights) {
-            StepPatch free = new StepPatch(blocks.grid).add(node.rects[0], false).drop(blocks.walls(y, y + StepBlocks.TALL));
-            if (!free.empty()) {
-                flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims());
-                return;
+        double[] wet = StepBlocks.around((int) Math.floor(node.x), (int) Math.floor(node.z));
+        for (double[] from : node.swims() ? new double[][]{node.rects[0], wet} : node.rects) {
+            for (double y : heights) {
+                StepPatch free = new StepPatch(blocks.grid).add(from, false).drop(blocks.walls(y, y + StepBlocks.TALL));
+                if (!free.empty()) {
+                    flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims());
+                    return;
+                }
             }
         }
     }

@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -29,9 +31,10 @@ final class PressWay {
             this.seen = seen;
         }
 
-        private boolean finds(FastWorld world) {
+        boolean finds(FastWorld world) {
             return Stream.of(Collections.singletonList(blocks.button), blocks.hatches, blocks.closedLater()).flatMap(List::stream)
-                    .allMatch(at -> world.at(at[0], at[1], at[2]).meta == seen.at(at[0], at[1], at[2]).meta);
+                    .allMatch(at -> world.at(at[0], at[1], at[2]).meta == seen.at(at[0], at[1], at[2]).meta) && blocks.pistons.stream().allMatch(piston -> piston.finds(world, seen))
+                    && blocks.hints.stream().allMatch(hint -> hint.finds(world, seen));
         }
     }
 
@@ -42,12 +45,14 @@ final class PressWay {
     final int[] keys;
     final float[] yaws;
     final List<Press> done;
+    final boolean clear;
 
     PressWay(FastPlayer player, FastWorld[] worlds) {
-        this(player, worlds, new int[0], new float[0], Collections.<Press>emptyList());
+        this(player, worlds, new int[0], new float[0], Collections.<Press>emptyList(), true);
     }
 
-    private PressWay(FastPlayer player, FastWorld[] worlds, int[] keys, float[] yaws, List<Press> done) {
+    private PressWay(FastPlayer player, FastWorld[] worlds, int[] keys, float[] yaws, List<Press> done, boolean clear) {
+        this.clear = clear;
         this.player = player;
         this.worlds = worlds;
         this.keys = keys;
@@ -67,20 +72,29 @@ final class PressWay {
         return out;
     }
 
+    boolean isSeen() {
+        return done.stream().noneMatch(press -> Double.isNaN(press.pitch));
+    }
+
     boolean holds(int[] button) {
+        return free(button) > keys.length;
+    }
+
+    int free(int[] button) {
+        int out = 0;
         for (Press p : done) {
-            if (!p.blocks.stays() && Arrays.equals(p.blocks.button, button) && p.click + p.blocks.ticks > keys.length) {
-                return true;
+            if (!p.blocks.stays() && Arrays.equals(p.blocks.button, button)) {
+                out = Math.max(out, p.click + p.blocks.busy());
             }
         }
-        return false;
+        return out;
     }
 
     PressWay needed(PressWay start, Predicate<FastPlayer> lands) {
         for (Press one : done) {
             for (Press other : done) {
                 PressWay out = other != one && !Arrays.equals(other.blocks.button, one.blocks.button) ? null : without(start, one, other);
-                if (out != null && lands.test(out.player)) {
+                if (out != null && out.clear && lands.test(out.player)) {
                     return out.needed(start, lands);
                 }
             }
@@ -95,7 +109,7 @@ final class PressWay {
                 continue;
             }
             int from = out.keys.length;
-            if (!p.finds(out.worlds[Math.max(0, p.click - from - 1)])) {
+            if (!p.finds(PressLook.at(out.worlds, p.click - from))) {
                 return null;
             }
             out = out.press(p.blocks, p.click - from, Arrays.copyOfRange(keys, from, p.click + 1), Arrays.copyOfRange(yaws, from, p.click + 1));
@@ -106,15 +120,46 @@ final class PressWay {
         return out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
     }
 
+    FastWorld settled() {
+        return worlds[worlds.length - 1];
+    }
+
+    PressWay cut(PressWay start, int row) {
+        PressWay out = start;
+        for (Press press : done) {
+            int from = out.keys.length;
+            if (press.click < row) {
+                out = out.press(press.blocks, press.click - from, Arrays.copyOfRange(keys, from, press.click + 1), Arrays.copyOfRange(yaws, from, press.click + 1), press.pitch);
+            }
+        }
+        return out.walk(Arrays.copyOfRange(keys, out.keys.length, row), Arrays.copyOfRange(yaws, out.keys.length, row));
+    }
+
+    List<Integer> joints(FastPlayer[] states) {
+        List<Integer> out = new ArrayList<Integer>(Arrays.asList(0));
+        for (int t = 1; t < keys.length; t++) {
+            if (states[t].onGround && !states[t - 1].onGround) {
+                out.add(t);
+            }
+        }
+        out.add(keys.length);
+        return out;
+    }
+
     PressWay walk(int[] keys, float[] yaws) {
         return next(worlds, worlds, keys, yaws, done);
     }
 
     PressWay press(PressedBlocks press, int click, int[] keys, float[] yaws) {
+        return press(press, click, keys, yaws, Double.NaN);
+    }
+
+    PressWay press(PressedBlocks press, int click, int[] keys, float[] yaws, double known) {
         FastWorld[] now = press.timeline(worlds, click);
         FastPlayer[] states = PressLook.play(now, player, keys, yaws);
         List<Press> all = new ArrayList<Press>(done);
-        all.add(new Press(press, this.keys.length + click, PressLook.pitch(worlds, press, states, yaws, click), worlds[Math.max(0, click - 1)]));
+        double pitch = PressLook.pitch(worlds, press, states, yaws, click);
+        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, PressLook.at(worlds, click)));
         return next(now, press.flicked(later(now, keys.length)), keys, yaws, all);
     }
 
@@ -123,11 +168,20 @@ final class PressWay {
         float[] allYaws = Arrays.copyOf(this.yaws, allKeys.length);
         System.arraycopy(keys, 0, allKeys, this.keys.length, keys.length);
         System.arraycopy(yaws, 0, allYaws, this.keys.length, keys.length);
-        return new PressWay(PressLook.play(now, player, keys, yaws)[keys.length], later == now ? later(now, keys.length) : later, allKeys, allYaws, done);
+        FastPlayer[] states = PressLook.play(now, player, keys, yaws);
+        return new PressWay(states[keys.length], later == now ? later(now, keys.length) : later, allKeys, allYaws, done, clear && isClear(now, states, done));
     }
 
-    boolean sees(FastPlayer[] states, float[] yaws) {
-        return turned(states, keys, yaws) != null;
+    static boolean isClear(FastWorld[] worlds, FastPlayer[] states, List<Press> done) {
+        if (done.stream().allMatch(press -> press.blocks.pistons.isEmpty())) {
+            return true;
+        }
+        for (int t = 0; t + 1 < states.length; t++) {
+            if (PistonMove.touches(worlds[Math.min(t, worlds.length - 1)], states[t], states[t + 1])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     PressWay turned(FastPlayer[] states, int[] keys, float[] yaws) {
@@ -139,7 +193,7 @@ final class PressWay {
             }
             all.add(new Press(p.blocks, p.click, pitch, p.seen));
         }
-        return new PressWay(states[keys.length], worlds, keys, yaws, all);
+        return new PressWay(states[keys.length], worlds, keys, yaws, all, clear);
     }
 
     FastWorld[] over(FastWorld[] worlds, int firstTick) {
@@ -182,7 +236,7 @@ final class PressWay {
 
     private static void blocks(Press p, List<BlockOverride> out) {
         PressedBlocks press = p.blocks;
-        int first = p.click + 1 + press.after;
+        int first = p.click + 1 + press.delay;
         int last = press.stays() ? BlockOverride.NO_END : p.click + press.ticks;
         for (int[] at : press.hatches) {
             BlockKind k = p.seen.at(at[0], at[1], at[2]);
@@ -192,10 +246,16 @@ final class PressWay {
             BlockKind k = p.seen.at(at[0], at[1], at[2]);
             out.add(new BlockOverride(last + 1, BlockOverride.NO_END, at[0], at[1], at[2], PressedBlocks.spec(k, false), PressedBlocks.spec(k, true)));
         }
+        for (PistonMove piston : press.pistons) {
+            out.addAll(piston.rows(p.click, press.ticks));
+        }
+        for (ButtonHint hint : press.hints) {
+            out.add(hint.row(p.click));
+        }
         int[] at = press.button;
         BlockKind k = p.seen.at(at[0], at[1], at[2]);
         if (PressedBlocks.isLever(k)) {
-            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
+            out.add(new BlockOverride(p.click + 1, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
         }
     }
 }

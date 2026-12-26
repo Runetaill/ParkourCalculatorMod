@@ -1,0 +1,94 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import org.junit.Test;
+
+import java.util.Arrays;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class StepWiderTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final long MOST_NANOS = 15_000_000_000L;
+
+    private final FastWorld world = new FastWorld(-70, -24, -70, 110, 40, 80);
+
+    private void fill(BlockKind kind, int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    world.set(x, y, z, kind);
+                }
+            }
+        }
+    }
+
+    private void block(int x, int y, int z) {
+        world.set(x, y, z, STONE);
+    }
+
+    private FastPlayer start() {
+        FastPlayer player = new FastPlayer();
+        Movement189.on(world).reset(player, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        return player.following();
+    }
+
+    private static RouteGoal on(int x, int y, int z) {
+        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true),
+                Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true)), y + 1.0);
+    }
+
+    private void lands(RouteGoal goal) {
+        int[][] keys = new int[1][];
+        long until = System.nanoTime() + MOST_NANOS;
+        FastPlayer start = start();
+        assertFalse(new StepLand(world, null, start, goal.region(), () -> false).leads());
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 2, () -> keys[0] == null ? 0 : keys[0].length, () -> keys[0] != null || System.nanoTime() > until, Thread::new);
+        new RouteSteps().search(task, (found, yaws) -> {
+            FastPlayer p = start.copy();
+            Movement189 movement = Movement189.on(world);
+            for (int i = 0; i < found.length; i++) {
+                p.yaw = yaws[i];
+                movement.tick(p, found[i]);
+            }
+            assertTrue(GoalReach.of(goal).reached(p));
+            keys[0] = found;
+            return true;
+        });
+        assertTrue(keys[0] != null);
+    }
+
+    @Test
+    public void aCourseThatLeavesTheGoalFirstIsFound() {
+        fill(STONE, -1, 0, -1, 1, 0, 1);
+        for (int i = 1; i <= 8; i++) {
+            block(1 + 3 * i, i, 0);
+            block(25 - 3 * i, 8 + (i + 3) / 4, i == 1 ? 3 : 4);
+        }
+        lands(on(1, 10, 4));
+    }
+
+    @Test
+    public void aLongWalkOnOneFloorIsFound() {
+        fill(STONE, -2, 0, -1, 30, 0, 1);
+        fill(STONE, -2, 4, -1, 26, 4, 1);
+        fill(STONE, -3, 1, -2, 30, 7, -2);
+        fill(STONE, -3, 1, 2, 30, 7, 2);
+        fill(STONE, -3, 1, -1, -3, 7, 1);
+        fill(STONE, 30, 1, 0, 30, 4, 0);
+        fill(LADDER, 29, 1, 0, 29, 4, 0);
+        lands(on(0, 4, 0));
+    }
+}

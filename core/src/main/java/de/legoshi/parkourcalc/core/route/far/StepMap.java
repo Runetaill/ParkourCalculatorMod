@@ -20,6 +20,8 @@ final class StepMap {
     static final double UNKNOWN = 1.0e9;
     static final double STRONGER = 0.05;
     private static final double WIDEST = 70.0;
+    private static final double STROLL = 30.0;
+    private static final double LONGEST_STROLL = 45.0;
     private static final double SHARED = 0.7;
     private static final double FAILED = 3.0;
     private static final double SURELY = 0.8;
@@ -101,6 +103,10 @@ final class StepMap {
         private double price() {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
             return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
+        }
+
+        int failures() {
+            return failures;
         }
 
         double cost(double speed) {
@@ -253,6 +259,7 @@ final class StepMap {
     private volatile double[] late;
     private volatile float[][] guessed;
     private volatile float[][] able;
+    private boolean strolls;
     private Step[] lines;
     private int[] starts;
     private volatile long spreadAt;
@@ -262,6 +269,18 @@ final class StepMap {
         this.map = map;
         this.wide = wide(map, goal);
         this.there = there();
+        connects();
+        if (left[map.start.id] >= NEVER) {
+            strolls = true;
+            steps.clear();
+            alike.clear();
+            back.clear();
+            connects();
+        }
+        plain = left.clone();
+    }
+
+    private void connects() {
         for (int i = 0; i < map.nodes.size(); i++) {
             back.add(new ArrayList<Step>());
         }
@@ -282,7 +301,6 @@ final class StepMap {
             starts = first.stream().mapToInt(Integer::intValue).toArray();
         }
         spread();
-        plain = left.clone();
     }
 
     private static boolean alongside(StepLand.Node a, StepLand.Node b) {
@@ -357,6 +375,10 @@ final class StepMap {
         return at;
     }
 
+    List<Step> known(StepLand.Node node) {
+        return steps.getOrDefault(node, Collections.<Step>emptyList());
+    }
+
     List<Step> from(StepLand.Node node) {
         List<Step> known = steps.get(node);
         if (known == null) {
@@ -400,6 +422,9 @@ final class StepMap {
                 if (wide.contains(at)) {
                     out.add(new Step(from, at, way, new Alike(), true));
                 }
+            }
+            if (strolls && at != from && same && at.stands() && way.ticks > STROLL && way.ticks < LONGEST_STROLL) {
+                out.add(new Step(from, at, way, new Alike(), false));
             }
             if (at != from && at.dips()) {
                 continue;

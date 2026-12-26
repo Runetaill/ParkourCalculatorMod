@@ -65,6 +65,12 @@ final class RouteRows {
         return now;
     }
 
+    static double[] pitches(double pitch, List<InputRow> rows) {
+        double[] out = new double[rows.size()];
+        for (int i = 0; i < out.length; i++) out[i] = pitchAfter(i == 0 ? pitch : out[i - 1], rows.subList(i, i + 1));
+        return out;
+    }
+
     static void press(InputRow row, int keys) {
         for (int i = 0; i < KEYS.length; i++) row.setKeyActive(KEYS[i], (keys & BITS[i]) != 0);
     }
@@ -121,6 +127,10 @@ final class RouteRows {
         int after = last + 2;
         List<BlockOverride> next = new ArrayList<BlockOverride>(rows.size());
         for (BlockOverride o : rows) {
+            if (o.waits()) {
+                next.add(o);
+                continue;
+            }
             int s = o.startTick;
             int e = o.endTick;
             boolean inside = s >= keptEnd + 1 && s < after && e != BlockOverride.NO_END && e < after;

@@ -13,16 +13,41 @@ public final class RouteSteps implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
+        StepWider wider = new StepWider(task, found);
+        boolean shows = task.tries.least() > 0.0;
+        try {
+            for (StepBoard board = wider.next(null); board != null; board = wider.next(board)) {
+                if (shows) {
+                    task.tries.blocks(new StepSight(board));
+                }
+                Thread looks = task.beside(wider::looks);
+                boolean lands = run(board);
+                wider.ends(looks);
+                if (lands) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            task.tries.blocks(null);
+        }
+    }
+
+    public static Runnable paused(Task task, Found found) {
         StepBoard board = board(task, found);
-        return board != null && run(board);
+        return board == null ? () -> {} : new Crew(board)::work;
     }
 
     static StepBoard board(Task task, Found found) {
+        return board(task, found, StepScope.FIRST, null);
+    }
+
+    static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
         int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), task::over);
-        return task.over() ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
+        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
+        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
     }
 
     static boolean run(StepBoard board) {
@@ -50,6 +75,7 @@ public final class RouteSteps implements RouteEngine {
         private final StepWebs webs;
         private final StepWalks walks;
         private final StepSwims swims;
+        private final StepKicks kicks;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -58,11 +84,13 @@ public final class RouteSteps implements RouteEngine {
             this.webs = new StepWebs(board);
             this.walks = new StepWalks(board);
             this.swims = new StepSwims(board);
+            this.kicks = new StepKicks(board);
         }
 
         private void work() {
             for (StepBoard.Job job = board.next(); job != null; job = board.next()) {
                 try {
+                    kicks.searchSoaked();
                     work(job);
                 } finally {
                     board.done(job);
@@ -75,7 +103,12 @@ public final class RouteSteps implements RouteEngine {
                 board.windows.search(steps, job.window);
                 return;
             }
+            if (job.wild()) {
+                board.wild.search();
+                return;
+            }
             if (!job.drifts()) {
+                kicks.search(job.from);
                 runs.search(job.from);
                 walks.search(job.from);
                 swims.search(job.from);

@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,11 @@ final class StepBoard {
     private static final double LEAST_BOUNCE = 0.1;
     private static final double BOUNCES = 0.6;
     private static final long LOOK_MILLIS = 100L;
+    private static final long WILD_QUIET = 2_000_000_000L;
+    private static final double LOST_SHARE = 4.0;
+    private static final long WILD_AFTER = 50_000_000L;
+    private static final double WILD_SHARE = 0.5;
+    private static final long STUCK_AFTER = 4_000_000_000L;
 
     static final class Job {
         final StepArrival from;
@@ -59,6 +65,10 @@ final class StepBoard {
         private long began;
         private int level;
         private double worth;
+
+        private Job() {
+            this(null, null);
+        }
 
         private Job(StepArrival from, StepMap.Step step) {
             this.from = from;
@@ -78,8 +88,12 @@ final class StepBoard {
             this.window = window;
         }
 
+        boolean wild() {
+            return from == null && window == null;
+        }
+
         boolean drifts() {
-            return step == null && window == null;
+            return from != null && step == null;
         }
     }
 
@@ -102,17 +116,19 @@ final class StepBoard {
 
     final RouteEngine.Task task;
     final StepLand map;
-    final StepMap steps;
-    final StepGround ground;
+    volatile StepMap steps;
+    volatile StepGround ground;
     final StepWorlds worlds;
     final HopScenes scenes = new HopScenes();
     final StepWindows windows;
+    final StepWild wild;
     final StepArrival start;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new HashMap<StepLand.Node, List<StepArrival>>();
+    private final Map<StepLand.Node, StepLand.Node> quirks = new HashMap<StepLand.Node, StepLand.Node>();
     private final List<Owed> owed = new ArrayList<Owed>();
     private final Deque<Job> due = new ArrayDeque<Job>();
     private final Deque<Job> ready = new ArrayDeque<Job>();
@@ -124,9 +140,14 @@ final class StepBoard {
     private int turns;
     private int active;
     private int narrowing;
+    private int straying;
+    private long strayed;
+    private long gained;
     private int renewed;
     private long fresh;
+    private long newest;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
+    private final Deque<StepArrival> soaked = new ArrayDeque<StepArrival>();
     final StepRoom room;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
@@ -138,8 +159,9 @@ final class StepBoard {
         this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
         this.steps = new StepMap(map, task.goal.region());
-        this.ground = new StepGround(map);
+        this.ground = new StepGround(map, false);
         this.windows = new StepWindows(this);
+        this.wild = new StepWild(this);
         this.start = new StepArrival(map.start, task.origin());
         put(start);
         if (out != null) {
@@ -151,19 +173,51 @@ final class StepBoard {
         return best;
     }
 
+    synchronized boolean stuck() {
+        return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > STUCK_AFTER);
+    }
+
+    synchronized void takesOver(StepBoard old) {
+        Map<StepArrival, StepArrival> now = new IdentityHashMap<StepArrival, StepArrival>();
+        List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
+        for (StepArrival from : old.arrivals()) {
+            if (from.node == old.map.start) {
+                now.put(from, known.get(now.size()));
+                continue;
+            }
+            StepArrival before = now.get(from.before);
+            StepLand.Node node = before == null ? null : ground.under(from.player, worlds.at(from.tick - 1));
+            if (node != null && !node.aim && steps.left(node) >= StepMap.NEVER && old.quirks.containsKey(from.node)) {
+                quirks(before.node, node, from.keys.length);
+            }
+            if (node != null && !node.aim && leads(node, from.tick)) {
+                StepArrival next = new StepArrival(before, node, from.player, from.keys, from.yaws);
+                now.put(from, next);
+                put(next);
+                learns(next);
+            }
+        }
+    }
+
+    synchronized StepArrival soaked() {
+        return soaked.poll();
+    }
+
     synchronized int renewed() {
         return Math.min(MOST_RENEWED, renewed);
     }
 
     synchronized Job next() {
         while (!task.over()) {
-            boolean full = active > 0 && active >= room.crew();
+            boolean full = active > 0 && active >= Math.min(task.hands(), room.crew());
             Job job = full ? null : chosen();
             if (job != null) {
                 active++;
                 job.began = StepClock.nanos();
                 if (job.window != null) {
                     narrowing++;
+                } else if (job.wild()) {
+                    return strays(job);
                 } else if (job.drifts()) {
                     job.from.drifting = true;
                 } else {
@@ -172,12 +226,16 @@ final class StepBoard {
                 }
                 return job;
             }
-            if (!full && active == narrowing && (active == 0 || renewed < MOST_RENEWED)) {
-                if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED) {
+            if (!full && active == narrowing + straying && (active == straying || renewed < MOST_RENEWED)) {
+                if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED && strayed - gained >= WILD_QUIET) {
                     notifyAll();
                     return null;
                 }
                 renew();
+            }
+            if (!full) {
+                active++;
+                return strays(new Job());
             }
             try {
                 wait(LOOK_MILLIS);
@@ -193,6 +251,12 @@ final class StepBoard {
         active--;
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
+        if (job.wild()) {
+            straying--;
+            strayed += nanos;
+            notifyAll();
+            return;
+        }
         worked += nanos;
         steps.worked(worked);
         waded += job.drifts() && dry(job.from) ? nanos : 0L;
@@ -200,11 +264,25 @@ final class StepBoard {
     }
 
     private Job chosen() {
+        if (strays()) {
+            return new Job();
+        }
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
         Job job = narrow ? window() : null;
         job = job == null ? overdue() : job;
         job = job == null ? pick() : job;
         return job == null && !narrow ? window() : job;
+    }
+
+    private Job strays(Job job) {
+        straying++;
+        job.began = StepClock.nanos();
+        return job;
+    }
+
+    private boolean strays() {
+        boolean lost = best == Integer.MAX_VALUE && !map.leads();
+        return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
     }
 
     private Job window() {
@@ -291,7 +369,7 @@ final class StepBoard {
                     continue;
                 }
                 int opens = opens(from, step);
-                double there = Math.max(opens, from.tick + Math.max(Math.max(step.cost(from.player.motionY, from.expected.getOrDefault(slot, 0)) - (from.runsUp && level <= FRESH || from.crowd == 0 && level < FRESH ? step.paid() : 0.0), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
+                double there = Math.max(opens, from.tick + caught(from, step) + Math.max(Math.max(step.cost(from.player.motionY, from.expected.getOrDefault(slot, 0)) - (from.runsUp && level <= FRESH || from.crowd == 0 && level < FRESH ? step.paid() : 0.0), step.flies(from.player.motionY)), from.possible.getOrDefault(slot, 0)));
                 double ends = steps.ends(step, there);
                 double tries = again(from, step, level) + CROWD * from.crowd + TRIED * from.tried;
                 double worth = near ? there - from.tick + steps.left(step.to) + tries
@@ -303,6 +381,10 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    private int caught(StepArrival from, StepMap.Step step) {
+        return from.player.inWeb ? from.caught.computeIfAbsent(slot(step), k -> StepWebs.leaves(from, step.to, worlds)) : 0;
     }
 
     private double least(PriorityQueue<Job> known) {
@@ -426,11 +508,26 @@ final class StepBoard {
         return out;
     }
 
+    synchronized List<StepMap.Step> leading(StepLand.Node pool) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>(steps.from(pool));
+        out.sort(Comparator.comparingDouble(step -> step.cost() + steps.left(step.to)));
+        return out;
+    }
+
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
+        if (from.asked == null && from.node.bounce > 0.0 && from.before != null) {
+            StepMap.Step into = step(from.before.node, from.node);
+            if (into != null) {
+                from.asks(from.before, into);
+            }
+        }
         if (from.asked == null || soonest(step) < Integer.MAX_VALUE) {
             return;
         }
         Job job = new Job(from.askedFrom, from.asked);
+        if (from.node.bounce > 0.0 && (job.from.missed == null || steps.left(step.to) < steps.left(job.from.missed.to))) {
+            job.from.missed = step;
+        }
         int slot = slot(job.step);
         if (job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
             job.from.levels.put(slot, FIRST_PART);
@@ -438,6 +535,12 @@ final class StepBoard {
         int level = job.from.levels.getOrDefault(slot, 0);
         if (level >= FIRST_PART && open(job.step, level) && due.stream().noneMatch(known -> known.from == job.from && known.step == job.step)) {
             due.add(job);
+        }
+    }
+
+    synchronized void triesAgain(StepArrival landing) {
+        if (landing.node.bounce > 0.0 && landing.before.missed != null && at.getOrDefault(landing.node, Collections.<StepArrival>emptyList()).contains(landing)) {
+            due.add(new Job(landing, landing.before.missed));
         }
     }
 
@@ -506,8 +609,13 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
+        newest = there.isEmpty() ? worked : newest;
         there.add(next);
         arrivals.add(next);
+        wild.starts(next);
+        if (next.node.dips()) {
+            soaked.add(next);
+        }
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
             Owed one = all.next();
             if (one.sooner(next)) {
@@ -517,15 +625,69 @@ final class StepBoard {
         }
     }
 
+    synchronized List<StepArrival> arrivals() {
+        return new ArrayList<StepArrival>(arrivals);
+    }
+
+    synchronized StepArrival last() {
+        return last;
+    }
+
+    synchronized boolean ends(StepArrival from, int[] keys, float[] yaws) {
+        return finishes(new StepArrival(from, map.aims.get(0), worlds.plays(from, keys, yaws), keys, yaws));
+    }
+
+    synchronized void joins(StepLand.Node from, StepLand.Node to, int ticks) {
+        if (best < Integer.MAX_VALUE || steps.left(to) < StepMap.NEVER) {
+            return;
+        }
+        quirks(from, to, ticks);
+        ready.clear();
+        for (StepArrival known : arrivals) {
+            known.levels.remove(AIM);
+            known.levels.remove(BESIDE);
+        }
+    }
+
+    private void quirks(StepLand.Node from, StepLand.Node to, int ticks) {
+        if (map.overlooked(from, to, ticks)) {
+            quirks.put(to, from);
+        }
+        map.joins(from, to, ticks, task::over);
+        steps = new StepMap(map, task.goal.region());
+        ground = new StepGround(map, false);
+    }
+
+    synchronized void shows(StepSight sight) {
+        for (Map.Entry<StepLand.Node, List<StepArrival>> there : at.entrySet()) {
+            StepArrival first = Collections.min(there.getValue(), Comparator.comparingInt((StepArrival known) -> known.tick));
+            sight.reaches(first, steps.left(first.node), first.before != null && quirks.get(first.node) == first.before.node);
+            for (StepMap.Step step : steps.known(first.node)) {
+                if (!at.containsKey(step.to)) {
+                    sight.misses(first, step, steps.left(step.to));
+                }
+            }
+        }
+        for (StepArrival from : arrivals) {
+            for (StepMap.Step step : from.busy.isEmpty() ? Collections.<StepMap.Step>emptyList() : steps.known(from.node)) {
+                if (from.busy.contains(slot(step))) {
+                    sight.tries(from, step);
+                }
+            }
+        }
+    }
+
     private boolean finishes(StepArrival last) {
         if (last.tick >= best || !found.take(last.allKeys(), last.allYaws())) {
             return false;
         }
         best = last.tick;
+        gained = strayed;
         renewed = 0;
         fresh = worked;
         ready.clear();
         this.last = last;
+        wild.ends(last);
         return true;
     }
 

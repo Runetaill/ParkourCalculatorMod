@@ -87,10 +87,10 @@ final class PressLook {
         return Math.abs(a.posX - b.posX) + Math.abs(a.posY - b.posY) + Math.abs(a.posZ - b.posZ) > SAME;
     }
 
-    static List<Start> along(FastWorld[] plain, FastWorld[] open, PressedBlocks press, FastPlayer from, int[] keys, float[] yaws) {
+    static List<Start> along(FastWorld[] plain, FastWorld[] open, PressedBlocks press, FastPlayer from, int[] keys, float[] yaws, int first, int last) {
         FastPlayer[] old = play(open, from, keys, yaws);
         List<Start> out = new ArrayList<Start>();
-        for (int click = 1; click < keys.length; click++) {
+        for (int click = first; click <= Math.min(last, keys.length - 1); click++) {
             if (!ButtonRay.near(old[click], press.button, 0.0)) {
                 continue;
             }
@@ -103,7 +103,7 @@ final class PressLook {
             }
             Start best = holds(plain, press, states, y, click) ? new Start(click, k, y, 0.0) : null;
             if (best == null) {
-                double[] seen = seen(plain[click - 1], states[click], press.button);
+                double[] seen = seen(at(plain, click), states[click], press.button);
                 List<Look> now = looks(seen, states[click], keys[click], yaws[click]);
                 for (Look b : looks(seen, states[click - 1], keys[click - 1], yaws[click - 1])) {
                     for (Look c : now) {
@@ -147,7 +147,7 @@ final class PressLook {
                     }
                     FastPlayer[] played = play(press.timeline(plain, click), from, keys, yaws);
                     for (int again = 0; again < 2; again++) {
-                        double yaw = nearest(plain[click - 1], played[click], press.button, from.yaw);
+                        double yaw = nearest(at(plain, click), played[click], press.button, from.yaw);
                         if (!Double.isNaN(yaw)) {
                             Arrays.fill(yaws, FacingTurn.follow(from.yaw, (float) yaw));
                             played = play(press.timeline(plain, click), from, keys, yaws);
@@ -163,7 +163,16 @@ final class PressLook {
     }
 
     static double pitch(FastWorld[] plain, PressedBlocks press, FastPlayer[] states, float[] yaws, int click) {
-        return ButtonRay.pitch(plain[Math.max(0, click - 1)], states[click], press.button, click == 0 ? states[0].yaw : yaws[click - 1], yaws[click]);
+        float before = click == 0 ? states[0].yaw : yaws[click - 1];
+        double pitch = ButtonRay.pitch(at(plain, click), states[click], press.button, before, yaws[click]);
+        FastWorld old = at(plain, Math.max(0, click - 1));
+        boolean steady = Double.isNaN(pitch) || old == at(plain, click)
+                || ButtonRay.hits(old, states[click], before, pitch, press.button) && ButtonRay.hits(old, states[click], yaws[click], pitch, press.button);
+        return steady ? pitch : Double.NaN;
+    }
+
+    static FastWorld at(FastWorld[] worlds, int tick) {
+        return worlds[Math.min(tick, worlds.length - 1)];
     }
 
     private static boolean holds(FastWorld[] plain, PressedBlocks press, FastPlayer[] states, float[] yaws, int click) {

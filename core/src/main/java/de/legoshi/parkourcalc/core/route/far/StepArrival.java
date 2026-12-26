@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,6 +27,7 @@ final class StepArrival {
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
     final Map<Integer, Integer> possible = new ConcurrentHashMap<Integer, Integer>();
     final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
+    final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
     int crowd;
     int tried;
@@ -38,8 +40,10 @@ final class StepArrival {
     Boolean wet;
     List<StepLand.Node> around;
     List<StepArrival> pieces;
+    WildArrival wild;
     StepArrival askedFrom;
     StepMap.Step asked;
+    StepMap.Step missed;
     Set<StepMap.Step> toward;
 
     StepArrival(StepLand.Node node, FastPlayer player) {
@@ -85,7 +89,14 @@ final class StepArrival {
     }
 
     boolean leadsTo(StepMap.Step step) {
-        return toward == null || toward.stream().anyMatch(onward -> onward.to == step.to);
+        return (toward == null || toward.stream().anyMatch(onward -> onward.to == step.to)) && (!node.swims() || swims() || StepFlight.reaches(player, step.to));
+    }
+
+    private boolean swims() {
+        double[] around = StepBlocks.around((int) Math.floor(node.x), (int) Math.floor(node.z));
+        double x = player.posX + player.motionX;
+        double z = player.posZ + player.motionZ;
+        return x > around[0] && x < around[1] && z > around[2] && z < around[3];
     }
 
     boolean covers(StepArrival later) {

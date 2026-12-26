@@ -12,6 +12,7 @@ public final class RowsReturn {
     }
 
     public static final double SAME = 1.0e-6;
+    public static final double CLOSE = 2.0e-5;
     private static final double NEARLY = 2.0e-4;
     private static final int ENDS = 4;
     private static final int ROWS = 20;
@@ -38,6 +39,7 @@ public final class RowsReturn {
     private final FastPlayer[] old;
     private final int joint;
     private final FastPlayer came;
+    private final double same;
     private final BooleanSupplier stopped;
     private final Movement189 movement;
     private final FastPlayer ahead = new FastPlayer();
@@ -78,7 +80,7 @@ public final class RowsReturn {
     private final double[] step = new double[ROWS];
     private final double[][] square = new double[ROWS][ROWS];
 
-    private RowsReturn(FastWorld[] timeline, FastPlayer from, int[] keys, float[] oldYaws, FastPlayer[] old, int joint, FastPlayer came, int end, BooleanSupplier stopped) {
+    private RowsReturn(FastWorld[] timeline, FastPlayer from, int[] keys, float[] oldYaws, FastPlayer[] old, int joint, FastPlayer came, int end, double same, BooleanSupplier stopped) {
         this.end = end;
         this.timeline = timeline;
         this.from = from;
@@ -87,6 +89,7 @@ public final class RowsReturn {
         this.old = old;
         this.joint = came == null ? 0 : joint;
         this.came = came;
+        this.same = same;
         this.stopped = stopped;
         movement = Movement189.on(timeline[0]);
         sim = new FastPlayer[end + 1];
@@ -111,9 +114,14 @@ public final class RowsReturn {
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
                               int least, int most, BooleanSupplier stopped) {
+        return back(timeline, from, oldKeys, oldYaws, oldStates, joint, came, least, most, SAME, stopped);
+    }
+
+    public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
+                              int least, int most, double same, BooleanSupplier stopped) {
         int end = Math.min(Math.min(most, oldKeys.length), Math.min(timeline.length, oldStates.length - 1));
         if (Math.max(1, least) > end) return new Result();
-        return new RowsReturn(timeline, from, oldKeys, oldYaws, oldStates, joint, came, end, stopped).run(Math.max(1, least));
+        return new RowsReturn(timeline, from, oldKeys, oldYaws, oldStates, joint, came, end, same, stopped).run(Math.max(1, least));
     }
 
     private Result run(int least) {
@@ -441,7 +449,7 @@ public final class RowsReturn {
                     }
                     off = off(m);
                 }
-                if (off <= SAME) return lands(m);
+                if (off <= same) return lands(m);
                 wanted(m);
             }
             if (off == before || it > 2 && off > 0.5 * before) return false;
@@ -453,7 +461,7 @@ public final class RowsReturn {
     private boolean lands(int m) {
         if (!flags(sim[m], old[m])) return false;
         for (int k = 0; k < 5; k++) {
-            if (off(m) <= SAME && runs(m)) return true;
+            if (off(m) <= same && runs(m)) return true;
             join(m, (k & 1) == 0 ? AWAY : -AWAY, (k & 2) == 0 ? AWAY : -AWAY);
             if (!replay(m)) return false;
         }
