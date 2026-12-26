@@ -29,11 +29,16 @@ public final class GlowPen {
     private final BoxRenderer faces;
     private final double[] eye;
     private final double mostSq;
+    private double seen = 1.0;
 
     public GlowPen(BoxRenderer faces, double camX, double camY, double camZ, double maxDistanceSq) {
         this.faces = faces;
         eye = new double[]{camX, camY, camZ};
         mostSq = maxDistanceSq;
+    }
+
+    public void fades(double share) {
+        seen = share;
     }
 
     public static int mix(int a, int b, double share) {
@@ -79,8 +84,8 @@ public final class GlowPen {
         return out;
     }
 
-    private static int argb(int rgb, double alpha) {
-        return (int) Math.round(255.0 * clamp(alpha)) << 24 | rgb & WHITE;
+    private int argb(int rgb, double alpha) {
+        return (int) Math.round(255.0 * seen * clamp(alpha)) << 24 | rgb & WHITE;
     }
 
     private boolean isNear(double x, double y, double z) {

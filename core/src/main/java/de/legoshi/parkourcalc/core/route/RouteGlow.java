@@ -39,6 +39,7 @@ public final class RouteGlow implements WorldMarks.Glow {
     private static final double GAIN_SECONDS = 1.0;
     private static final double RING_SECONDS = 0.9;
     private static final double BACK_SECONDS = 0.6;
+    private static final double LAST_SECONDS = 3.0;
     private static final double PAD_SECONDS = 0.35;
     private static final double REACH_SECONDS = 1.0;
     private static final double FULL_TURN_TONE = 45.0;
@@ -190,7 +191,12 @@ public final class RouteGlow implements WorldMarks.Glow {
     }
 
     private boolean isSearching() {
-        return sight != null && search.foundTicks() == 0 && (search.isRunning() || settings.viewRoute && !search.wasStopped() && phase == RouteSearchController.Phase.FAILED);
+        return sight != null && search.foundTicks() == 0 && (search.isRunning() || phase == RouteSearchController.Phase.FAILED && lastLook() > 0.0);
+    }
+
+    private double lastLook() {
+        double stays = search.wasStopped() || search.wasEdited() ? 0.0 : LAST_SECONDS;
+        return search.isRunning() ? 1.0 : 1.0 - GlowPen.ease((since(foundAt) - stays) / BACK_SECONDS);
     }
 
     private double foundSeconds() {
@@ -230,7 +236,11 @@ public final class RouteGlow implements WorldMarks.Glow {
 
     @Override
     public void render(GlowPen pen) {
-        if (isSearching()) searching(pen);
+        if (isSearching()) {
+            pen.fades(lastLook());
+            searching(pen);
+            pen.fades(1.0);
+        }
         if (now == null || !isWorking() && !isFinding()) return;
         if (isFinding()) found(pen);
         else if (span.stage() == RouteSpan.SMOOTH) smooth(pen);

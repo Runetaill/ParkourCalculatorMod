@@ -27,6 +27,19 @@ public class RouteGlowTest extends RouteBench {
         glow.setClock(() -> now);
     }
 
+    private void noWayUp() {
+        settings.routeBudgetMs = 1500;
+        int goal = mark(6.0);
+        state.tickConstraints(goal).getConstraints().add(de.legoshi.parkourcalc.core.anglesolver.Constraint.range(
+                de.legoshi.parkourcalc.core.anglesolver.Constraint.Field.Y, 3.0, 3.0, true, true));
+    }
+
+    private int strongest() {
+        Triangles faces = new Triangles();
+        glow.render(new GlowPen(faces, 0.0, 4.0, 6.0, Double.POSITIVE_INFINITY));
+        return faces.corners.stream().mapToInt(corner -> corner >>> 24).max().orElse(0);
+    }
+
     private boolean draws(float[] color) {
         Triangles faces = new Triangles();
         glow.render(new GlowPen(faces, 0.0, 4.0, 6.0, Double.POSITIVE_INFINITY));
@@ -63,18 +76,82 @@ public class RouteGlowTest extends RouteBench {
     }
 
     @Test
-    public void theLastLookStaysWhenNoRouteIsFound() {
-        settings.routeBudgetMs = 1500;
-        int goal = mark(6.0);
-        state.tickConstraints(goal).getConstraints().add(de.legoshi.parkourcalc.core.anglesolver.Constraint.range(
-                de.legoshi.parkourcalc.core.anglesolver.Constraint.Field.Y, 3.0, 3.0, true, true));
+    public void theLastLookFadesWhenNoRouteIsFound() {
+        noWayUp();
         searchToTheEnd();
-        now += SECOND;
         assertTrue(box(), glow.shown());
+        now += 2 * SECOND;
+        assertTrue(glow.shown());
         assertTrue(draws(settings.routeSearch));
         assertArrayEquals(NOTHING, glow.hidden());
+        int full = strongest();
+        now += 13 * SECOND / 10;
+        assertTrue(glow.shown());
+        assertTrue(strongest() < full);
+        now += SECOND;
+        assertFalse(glow.shown());
+    }
+
+    @Test
+    public void anEditTakesTheLastLookAway() {
+        noWayUp();
+        searchToTheEnd();
+        assertTrue(box(), glow.shown());
         walk(inputs.size() + 1);
         now += SECOND;
+        assertFalse(glow.shown());
+    }
+
+    @Test
+    public void theLastLookFadesAfterStop() throws InterruptedException {
+        noWayUp();
+        settings.routeBudgetMs = 60_000;
+        now += 10 * SECOND;
+        keys.press();
+        while (search.isRunning() && search.sight() == null) {
+            search.poll();
+            Thread.sleep(5L);
+        }
+        assertTrue(box(), glow.shown());
+        search.cancel();
+        untilDone();
+        assertTrue(glow.shown());
+        now += SECOND;
+        assertFalse(glow.shown());
+    }
+
+    @Test
+    public void theLastLookFadesWithTheWindowClosed() {
+        noWayUp();
+        settings.viewRoute = false;
+        searchToTheEnd();
+        assertTrue(glow.shown());
+        now += 4 * SECOND;
+        assertFalse(glow.shown());
+    }
+
+    @Test
+    public void anotherTasTakesTheLastLookAway() {
+        noWayUp();
+        searchToTheEnd();
+        assertTrue(box(), glow.shown());
+        search.onDocumentReplaced();
+        now += SECOND / 5;
+        assertFalse(glow.shown());
+    }
+
+    @Test
+    public void anotherWorldTakesARunningLookAway() throws InterruptedException {
+        noWayUp();
+        settings.routeBudgetMs = 60_000;
+        now += 10 * SECOND;
+        keys.press();
+        while (search.isRunning() && search.sight() == null) {
+            search.poll();
+            Thread.sleep(5L);
+        }
+        assertTrue(box(), glow.shown());
+        search.onWorldChange();
         assertFalse(glow.shown());
     }
 }
