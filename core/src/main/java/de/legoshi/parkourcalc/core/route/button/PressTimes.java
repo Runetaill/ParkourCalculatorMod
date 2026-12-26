@@ -62,7 +62,7 @@ final class PressTimes {
     }
 
     boolean helps() {
-        return switches.size() > 1 && switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(plain).allMatch(world -> world == plain[0]);
+        return switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(plain).allMatch(world -> world == plain[0]);
     }
 
     private static boolean meet(PressedBlocks one, PressedBlocks other) {
