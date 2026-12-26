@@ -335,6 +335,10 @@ public class RouteSearchTest {
         assertTrue(rig.search.pressesIn(1, 4));
         assertFalse(rig.search.pressesIn(4, 5));
         rig.inputs.getBlockOverrides().clear();
+        rig.inputs.getBlockOverrides().add(hatch.withTicks(5, BlockOverride.NO_END));
+        rig.inputs.getBlockOverrides().add(lever);
+        assertTrue(rig.search.pressesIn(1, 4));
+        rig.inputs.getBlockOverrides().clear();
         String shut = "minecraft:trapdoor[facing=north,half=top,open=false]";
         String open = "minecraft:trapdoor[facing=north,half=top,open=true]";
         rig.inputs.getBlockOverrides().add(new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, shut, open, true));
