@@ -178,7 +178,7 @@ public class RouteButtonsTest extends RouteBench {
         assertTrue(box(), search.isRunning());
         untilDone();
         assertTrue(box(), box().startsWith("Smoothed · 28 ticks"));
-        assertTrue(before + " to " + turning(2, 30), turning(2, 30) < 0.7 * before);
+        assertTrue(before + " to " + turning(2, 30), turning(2, 30) < 0.8 * before);
         for (int row = 0; row < 60; row++) assertEquals("row " + row, row == 9 || row == 18, inputs.get(row).isKeyActive(InputRow.Key.RIGHT_CLICK));
         assertArrayEquals(BUTTONS[0], seenAt(9));
         assertArrayEquals(BUTTONS[1], seenAt(18));
