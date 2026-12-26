@@ -8,5 +8,5 @@ public interface HeldViews {
 
     void aims(double[][] looks, FastPlayer[] states, float[] yaws);
 
-    boolean holds(FastPlayer[] states, float[] yaws);
+    boolean holds(int[] keys, FastPlayer[] states, float[] yaws);
 }

@@ -109,7 +109,7 @@ public final class RouteShake implements RouteSmoother {
             movement.world(task.worldAt(t));
             movement.tick(p, nextKeys[t]);
         }
-        return task.goal.reached(seen[n]) && task.passes(seen) && task.holds(seen, nextYaws);
+        return task.goal.reached(seen[n]) && task.passes(seen) && task.holds(nextKeys, seen, nextYaws);
     }
 
     private void swaps(int from) {

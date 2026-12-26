@@ -61,6 +61,7 @@ public final class ClickViews implements HeldViews {
 
     private final List<Click> clicks = new ArrayList<Click>();
     private final FastWorld[] moving;
+    private LateBlocks late;
 
     ClickViews(List<PressWay.Press> done) {
         moving = null;
@@ -120,13 +121,34 @@ public final class ClickViews implements HeldViews {
     }
 
     @Override
-    public boolean holds(FastPlayer[] states, float[] yaws) {
+    public boolean holds(int[] keys, FastPlayer[] states, float[] yaws) {
         for (int t = 0; moving != null && t + 1 < states.length; t++) {
             if (PistonMove.touches(moving[Math.min(t, moving.length - 1)], states[t], states[t + 1])) {
                 return false;
             }
         }
-        return Arrays.stream(pitches(states, yaws)).noneMatch(Double::isNaN);
+        double[] pitches = pitches(states, yaws);
+        return Arrays.stream(pitches).noneMatch(Double::isNaN) && survives(keys, states, yaws, pitches);
+    }
+
+    public void keeps(LateBlocks blocks, int[] keys, FastPlayer[] states, float[] yaws, double[] pitches) {
+        blocks.keep(keys, states, yaws, played -> sees(played, yaws, pitches));
+        late = blocks;
+    }
+
+    public boolean survives(int[] keys, FastPlayer[] states, float[] yaws, double[] pitches) {
+        return late == null || late.survives(keys, states, yaws, played -> sees(played, yaws, pitches));
+    }
+
+    private boolean sees(FastPlayer[] states, float[] yaws, double[] pitches) {
+        for (int i = 0; i < pitches.length; i++) {
+            Click click = clicks.get(i);
+            float now = yaws[click.tick];
+            if (click.tick > 0 && !click.hits(states[click.tick], click.follows ? yaws[click.tick - 1] : now, now, pitches[i])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

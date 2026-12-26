@@ -2,12 +2,14 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.button.ClickViews;
+import de.legoshi.parkourcalc.core.route.button.LateBlocks;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -36,6 +38,9 @@ final class RowsClicks {
             }
         }
         behind = old.size() - 1 - last;
+        if (lost == null && ask.blocks.stream().noneMatch(o -> PressedBlocks.isPiston(o.block))) {
+            views.keeps(new LateBlocks(worlds, ask.blocks, ask.first, old.size(), ask.goal()), played.keys, played.states, played.yaws, Arrays.stream(views.ticks()).mapToDouble(tick -> pitches[tick]).toArray());
+        }
     }
 
     private static FastWorld[] seen(RouteAsk ask, FastWorld[] worlds, int tick) {

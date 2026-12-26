@@ -433,7 +433,7 @@ public final class RouteCalm implements RouteSmoother {
                     turned[t] = still ? t == 0 ? origin.yaw : turned[t - 1] : (float) at.yaw[t];
                 }
                 FastPlayer[] played = rounded(at, pressed, turned, leader);
-                lands = lands(played, turned);
+                lands = lands(pressed, played, turned);
                 breaks = model.strays(played, path);
                 if (lands) {
                     offer(pressed, turned, at);
@@ -449,8 +449,8 @@ public final class RouteCalm implements RouteSmoother {
             return lands;
         }
 
-        private boolean lands(FastPlayer[] played, float[] turned) {
-            return task.goal.reached(played[n]) && model.breaks(played) == 0 && task.passes(played) && task.holds(played, turned);
+        private boolean lands(int[] pressed, FastPlayer[] played, float[] turned) {
+            return task.goal.reached(played[n]) && model.breaks(played) == 0 && task.passes(played) && task.holds(pressed, played, turned);
         }
 
         private FastPlayer[] rounded(Way at, int[] pressed, float[] turned, int[] leader) {
@@ -464,7 +464,7 @@ public final class RouteCalm implements RouteSmoother {
                     break;
                 }
                 played = task.play(pressed, turned);
-                if (lands(played, turned)) {
+                if (lands(pressed, played, turned)) {
                     break;
                 }
             }
