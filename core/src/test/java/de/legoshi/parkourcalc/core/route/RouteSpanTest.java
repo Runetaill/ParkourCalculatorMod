@@ -388,6 +388,27 @@ public class RouteSpanTest extends RouteBench {
     }
 
     @Test
+    public void theGoalKeyLeavesAStartSetByHandAlone() {
+        ConstraintKeyController key = constraintKey();
+        rows(20);
+        selection.selectRows(14, 1);
+        span.markStart();
+        key.onGoalKey();
+        int goal = inputs.size() - 1;
+        assertEquals(14, span.start());
+        assertEquals(goal, span.end());
+        assertEquals(Run.SEARCH, span.primary());
+        assertTrue(state.tickConstraints(14).getConstraints().isEmpty());
+        key.onGoalKey();
+        assertEquals(14, span.start());
+        assertEquals("the goal is marked on the same row", goal, inputs.size() - 1);
+        assertEquals("X, Z and the block's height", 3, state.tickConstraints(goal).getConstraints().size());
+        span.setSpan(4, goal);
+        key.onGoalKey();
+        assertFalse("a marked stretch does not hold the start", span.isRange());
+    }
+
+    @Test
     public void improveNeedsRowsBetweenStartAndEnd() {
         twentyRows();
         span.setStart(9);

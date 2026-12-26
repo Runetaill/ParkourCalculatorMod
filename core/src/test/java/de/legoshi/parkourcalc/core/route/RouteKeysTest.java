@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -46,26 +47,142 @@ public class RouteKeysTest extends RouteBench {
     }
 
     @Test
-    public void withoutASelectionTheKeysWalkOverTheSeams() {
+    public void withoutASelectionTheKeysMoveStartOverTheSeamsAndEndStays() {
         rows(100);
         seams(20, 20, 50, 30, 80, 10);
         span.markStart();
-        assertEquals("Route · T76-T86 · seam 3 of 3", lastSaid());
-        assertSpan(75, 85);
+        assertEquals("Route · T76-T100 · seam 3 of 3", lastSaid());
+        assertSpan(75, 99);
         span.markStart();
-        assertEquals("Route · T36-T66 · seam 2 of 3", lastSaid());
+        assertEquals("Route · T36-T100 · seam 2 of 3", lastSaid());
         span.markStart();
         span.markStart();
-        assertEquals("Route · T11-T31 · seam 1 of 3 · no earlier one", lastSaid());
+        assertEquals("Route · T11-T100 · seam 1 of 3 · no earlier one", lastSaid());
         span.markEnd();
-        assertEquals("Route · T36-T66 · seam 2 of 3", lastSaid());
+        assertEquals("Route · T36-T100 · seam 2 of 3", lastSaid());
         span.markEnd();
         span.markEnd();
-        assertEquals("Route · T76-T86 · seam 3 of 3 · no later one", lastSaid());
+        assertEquals("Route · T76-T100 · seam 3 of 3 · no later one", lastSaid());
         span.markStart();
         span.onUndo();
         span.markStart();
-        assertEquals("Route · T76-T86 · seam 3 of 3", lastSaid());
+        assertEquals("Route · T76-T100 · seam 3 of 3", lastSaid());
+    }
+
+    @Test
+    public void aChosenEndStaysUntilStartPassesIt() {
+        rows(100);
+        seams(20, 20, 50, 30, 80, 10);
+        selection.selectRows(90, 1);
+        span.markEnd();
+        selection.clear();
+        span.markStart();
+        assertSpan(75, 90);
+        span.markStart();
+        assertSpan(35, 90);
+        selection.selectRows(60, 1);
+        span.markEnd();
+        selection.clear();
+        span.markStart();
+        assertSpan(75, 99);
+    }
+
+    @Test
+    public void theSeamKeysKeepAGoalWithoutARoute() {
+        route(3.0);
+        route(7.0);
+        int goal = mark(12.0);
+        span.markStart();
+        assertTrue(lastSaid(), lastSaid().matches("Route · T\\d+ to the goal · seam 2 of 2"));
+        assertEquals(goal, span.end());
+        assertEquals(Run.SEARCH, span.primary());
+    }
+
+    @Test
+    public void aStartSetByHandStaysWhenTheGoalIsMarked() {
+        route(3.0);
+        route(7.0);
+        int landing = inputs.size() - 1;
+        int start = landing - 5;
+        List<InputRow> kept = new ArrayList<InputRow>(inputs.getRows().subList(0, start));
+        selection.selectRows(start, 1);
+        span.markStart();
+        assertSpan(start, landing);
+        int goal = mark(10.0);
+        span.marked(true, goal);
+        assertEquals("Route goal · T" + (start + 1) + " to the goal", lastSaid());
+        assertSpan(start, goal);
+        assertEquals(Run.SEARCH, span.primary());
+        assertEquals("another block moves the same goal", goal, span.rowForMark(NOTHING, true));
+        state.tickConstraints(goal).getConstraints().clear();
+        state.tickConstraints(goal).getConstraints().add(x(11.0));
+        assertSpan(start, goal);
+        searchToTheEnd();
+        assertEquals(box(), Tone.OK, panel().tone);
+        assertSpan(start, inputs.size() - 1);
+        assertEquals(kept, inputs.getRows().subList(0, start));
+        for (int i = 0; i < inputs.size() - 1; i++) assertTrue("tick " + (i + 1), state.tickConstraints(i).getConstraints().isEmpty());
+        int next = inputs.size() - 1;
+        mark(14.0);
+        assertFalse("the search has used the start", span.isRange());
+        assertEquals(next, span.start());
+    }
+
+    @Test
+    public void aStartSetByHandStaysWhileThePathIsNotSimulatedYet() {
+        route(3.0);
+        int start = inputs.size() - 4;
+        span.setStart(start);
+        simulated = false;
+        int goal = mark(7.0);
+        assertSpan(start, goal);
+        simulated = true;
+        assertSpan(start, goal);
+        assertTrue(span.can(Run.SEARCH));
+    }
+
+    @Test
+    public void aStartSetByHandStaysOnTheBlockTheRouteAlreadyReaches() {
+        route(3.0);
+        int start = inputs.size() - 4;
+        span.setStart(start);
+        int goal = mark(3.0);
+        assertSpan(start, goal);
+        assertEquals(goal, mark(3.0));
+        assertSpan(start, goal);
+        assertTrue(span.can(Run.SEARCH));
+    }
+
+    @Test
+    public void anUndoBringsTheStartBack() {
+        route(3.0);
+        int landing = inputs.size() - 1;
+        int start = landing - 3;
+        span.setStart(start);
+        List<InputRow> before = new ArrayList<InputRow>();
+        for (InputRow row : inputs.getRows()) before.add(row.copy());
+        int goal = mark(7.0);
+        List<InputRow> marked = new ArrayList<InputRow>();
+        for (InputRow row : inputs.getRows()) marked.add(row.copy());
+        searchToTheEnd();
+        assertEquals(box(), Tone.OK, panel().tone);
+        state.clearConstraintsInRange(0, inputs.size() - 1);
+        inputs.clear();
+        inputs.getRows().addAll(marked);
+        state.tickConstraints(landing).getConstraints().add(x(3.0));
+        state.tickConstraints(goal).getConstraints().add(x(7.0));
+        state.setRouteStartTick(start);
+        state.setRouteEndTick(goal);
+        span.onUndo();
+        assertSpan(start, goal);
+        assertEquals(Run.SEARCH, span.primary());
+        state.clearConstraintsInRange(goal, goal);
+        inputs.clear();
+        inputs.getRows().addAll(before);
+        state.setRouteEndTick(landing);
+        span.onUndo();
+        assertSpan(start, landing);
+        assertTrue(span.isRange());
     }
 
     @Test
@@ -257,8 +374,10 @@ public class RouteKeysTest extends RouteBench {
         span.markStart();
         assertTrue(lastSaid(), lastSaid().endsWith("seam 1 of 2"));
         int rows = inputs.size();
-        assertEquals("B goes on at the end", rows, mark(12.0));
-        assertFalse(span.isRange());
+        int from = span.start();
+        assertEquals(rows, mark(12.0));
+        assertSpan(from, rows);
+        assertEquals("the start of the seam stays", Run.SEARCH, span.primary());
     }
 
     @Test
