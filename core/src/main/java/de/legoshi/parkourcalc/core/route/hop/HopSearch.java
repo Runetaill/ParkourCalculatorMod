@@ -65,6 +65,7 @@ public final class HopSearch {
     private static final int AGAIN = 2;
     private static final int MOST_ENDS = 16;
     private static final int AFRESH = 3;
+    private static final int CLINGS = 30;
 
     private static final class Lane {
         private final PriorityQueue<HopNode> open = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode node) -> node.score + node.late).thenComparingInt(node -> -node.tick));
@@ -821,6 +822,9 @@ public final class HopSearch {
                 landed[0] |= lands(node, keys, yaws, end);
             }));
             path.cap = Long.MAX_VALUE;
+            if (opens && !landed[0] && goal.climbs && !goal.swims && node.holds) {
+                landed[0] = clings(node);
+            }
             tight = doors == null && tight == null && passes && !landed[0] && node.tick < limit && !stopped.getAsBoolean() ? culprit(node, true) : tight;
             if (!opens && stopped.getAsBoolean()) {
                 again(node);
@@ -842,6 +846,29 @@ public final class HopSearch {
                     culprit.shut |= !stopped.getAsBoolean();
                 }
             }
+        }
+
+        private boolean clings(HopNode caught) {
+            boolean[] landed = {false};
+            HopNode[] hangs = {caught};
+            for (int i = 0; i < CLINGS && hangs[0] != null && hangs[0].tick + 1 < limit && !landed[0] && !stopped.getAsBoolean(); i++) {
+                HopNode from = hangs[0];
+                hangs[0] = null;
+                List<HopNode> touches = new ArrayList<HopNode>();
+                tree.grow(from, scene(from.tick), to -> {
+                    hangs[0] = to.kind == HopNode.Kind.HANG && !to.ends ? to : hangs[0];
+                    if (to.kind == HopNode.Kind.CLIMB && to.ends) {
+                        touches.add(to);
+                    }
+                });
+                for (HopNode touch : touches) {
+                    if (!landed[0]) {
+                        path.opens(touch, (keys, yaws, end) -> landed[0] |= lands(touch, keys, yaws, end));
+                    }
+                }
+                hangs[0] = hangs[0] != null && path.opens(hangs[0], null) ? hangs[0] : null;
+            }
+            return landed[0];
         }
 
         private HopNode stiff(HopNode node) {
