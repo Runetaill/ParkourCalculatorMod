@@ -5,11 +5,13 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.HeldViews;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
@@ -35,8 +37,8 @@ public interface RouteSmoother {
         public final FastWorld[] worlds;
         public final GoalReach goal;
         public final double[] rect;
-        public final int viaTick;
-        public final double[] via;
+        public final int[] viaTicks;
+        public final double[][] vias;
         public final int threads;
         public final long coreNanos;
         public final double[][] looks;
@@ -50,14 +52,14 @@ public interface RouteSmoother {
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped) {
-            this(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, null, (states, turned) -> true);
+            this(world, worlds, origin, goal, rect, via == null ? new int[0] : new int[]{viaTick}, via == null ? new double[0][] : new double[][]{via}, keys, yaws, threads, coreNanos, stopped, null, (states, turned) -> true);
         }
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int viaTick, double[] via, int[] keys, float[] yaws, long coreNanos, BooleanSupplier stopped) {
             this(world, worlds, origin, GoalReach.of(goal), rect(goal.region(), origin), viaTick, via, keys, yaws, 1, coreNanos, stopped);
         }
 
-        private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
+        private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int[] viaTicks, double[][] vias,
                      int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped, double[][] looks, Check check) {
             this.looks = looks;
             this.check = check;
@@ -66,8 +68,8 @@ public interface RouteSmoother {
             this.origin = origin.copy();
             this.goal = goal;
             this.rect = rect;
-            this.viaTick = viaTick;
-            this.via = via;
+            this.viaTicks = viaTicks;
+            this.vias = vias;
             this.keys = keys.clone();
             this.yaws = yaws.clone();
             this.threads = Math.max(1, threads);
@@ -76,8 +78,26 @@ public interface RouteSmoother {
             meter.get();
         }
 
-        public Task looking(double[][] looks, Check check) {
-            return new Task(world, worlds, origin, goal, rect, viaTick, via, keys, yaws, threads, coreNanos, stopped, looks, check);
+        public Task keeping(HeldViews views) {
+            FastPlayer[] played = play(keys, yaws);
+            double[][] looks = new double[keys.length][];
+            views.aims(looks, played, yaws);
+            int[] ticks = Arrays.copyOf(viaTicks, viaTicks.length + views.ticks().length);
+            System.arraycopy(views.ticks(), 0, ticks, viaTicks.length, ticks.length - viaTicks.length);
+            double[][] spots = Arrays.copyOf(vias, ticks.length);
+            System.arraycopy(views.spots(played), 0, spots, vias.length, ticks.length - vias.length);
+            return new Task(world, worlds, origin, goal, rect, ticks, spots, keys, yaws, threads, coreNanos, stopped, looks, (states, turned) -> {
+                boolean holds = views.holds(states, turned);
+                if (!holds) views.aims(looks, states, turned);
+                return holds;
+            });
+        }
+
+        boolean passes(FastPlayer[] states) {
+            for (int i = 0; i < vias.length; i++) {
+                if (!within(states[viaTicks[i]], vias[i])) return false;
+            }
+            return true;
         }
 
         double astray(int tick, double yaw) {
@@ -133,7 +153,7 @@ public interface RouteSmoother {
 
         public boolean lands(int[] keys, float[] yaws) {
             FastPlayer[] states = play(keys, yaws);
-            return goal.reached(states[keys.length]) && (via == null || within(states[viaTick], via)) && holds(states, yaws);
+            return goal.reached(states[keys.length]) && passes(states) && holds(states, yaws);
         }
 
         public double worth(int[] keys, float[] yaws) {
@@ -154,7 +174,7 @@ public interface RouteSmoother {
             return out;
         }
 
-        static boolean within(FastPlayer p, double[] rect) {
+        private static boolean within(FastPlayer p, double[] rect) {
             return p.posX >= rect[0] && p.posX <= rect[1] && p.posZ >= rect[2] && p.posZ <= rect[3];
         }
 

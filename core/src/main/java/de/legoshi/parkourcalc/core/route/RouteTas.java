@@ -78,11 +78,10 @@ final class RouteTas {
         for (int i = first; i <= last; i++) {
             InputRow r = inputs.get(i);
             boolean button = r.isKeyActive(InputRow.Key.RIGHT_CLICK) && !pressedIn(i, i).isEmpty();
-            if (smooths && RouteRows.clicks(r)) return hasClick(i);
-            if (button && !presses) {
+            if (button && !presses && !smooths) {
                 return String.format(Locale.ROOT, "Tick %d clicks a button. Set Clicks to Allowed, or leave that tick out", i + 1);
             }
-            if (RouteRows.clicks(r) && !(button && !r.isKeyActive(InputRow.Key.LEFT_CLICK) && !r.isKeyActive(InputRow.Key.CLOSE_INVENTORY))) {
+            if (smooths ? r.isKeyActive(InputRow.Key.CLOSE_INVENTORY) : RouteRows.clicks(r) && !(button && !r.isKeyActive(InputRow.Key.LEFT_CLICK) && !r.isKeyActive(InputRow.Key.CLOSE_INVENTORY))) {
                 return String.format(Locale.ROOT, "Tick %d has a click Route can't redo. Set Start after it or End before it", i + 1);
             }
             if (r.isTeleportEnabled()) return String.format(Locale.ROOT, "Tick %d teleports. Set Start after it or End before it", i + 1);
@@ -90,11 +89,7 @@ final class RouteTas {
                 return String.format(Locale.ROOT, "Tick %d changes effects or the hotbar slot. Set Start after it or End before it", i + 1);
             }
         }
-        return smooths && RouteRows.clicks(inputs.get(last + 1)) ? hasClick(last + 1) : null;
-    }
-
-    private static String hasClick(int row) {
-        return String.format(Locale.ROOT, "Tick %d has a click. Set Start after it or End before it", row + 1);
+        return smooths && RouteRows.clicks(inputs.get(last + 1)) ? String.format(Locale.ROOT, "Tick %d has a click, so it can't be End. Set End before or after it", last + 2) : null;
     }
 
     List<BlockOverride> pressedIn(int first, int last) {
@@ -110,7 +105,7 @@ final class RouteTas {
                 if (!o.waits() && clickedAt(first, last, o.startTick)) out.add(o);
                 continue;
             }
-            if (pistons.stream().anyMatch(piston -> movedWith(piston, o))) out.add(o);
+            if (pistons.stream().anyMatch(piston -> PistonMove.movesWith(piston, o))) out.add(o);
             if (!PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
             boolean cutOff = o.block.contains("open=true") && o.startTick + PressedBlocks.WOODEN_TICKS > inputs.size();
             boolean atTheClick = o.endTick != BlockOverride.NO_END || cutOff || o.player || levers.contains(o.startTick);
@@ -118,11 +113,6 @@ final class RouteTas {
                     : clickedAt(first, last, o.startTick - PressedBlocks.STONE_TICKS) || clickedAt(first, last, o.startTick - PressedBlocks.WOODEN_TICKS)) out.add(o);
         }
         return out;
-    }
-
-    private static boolean movedWith(BlockOverride piston, BlockOverride o) {
-        int same = (piston.x == o.x ? 1 : 0) + (piston.y == o.y ? 1 : 0) + (piston.z == o.z ? 1 : 0);
-        return !o.player && same >= 2 && (o.startTick == piston.startTick || o.startTick == piston.endTick + 1);
     }
 
     private boolean clickedAt(int first, int last, int startTick) {
@@ -147,8 +137,9 @@ final class RouteTas {
         return own;
     }
 
-    RouteAsk read(int first, int last, IntFunction<Vec3dCore> placeAt) {
+    RouteAsk read(int first, int last, boolean smooths, IntFunction<Vec3dCore> placeAt) {
         RouteAsk a = new RouteAsk();
+        a.smooths = smooths;
         int next = last + 1;
         a.first = first;
         a.template = inputs.get(last >= first ? first : Math.max(0, first - 1)).copy();
@@ -164,7 +155,7 @@ final class RouteTas {
             a.held.add(new ConstraintGoal(constraints(i + 1)).constraints());
         }
         List<BlockOverride> all = new ArrayList<BlockOverride>(inputs.getBlockOverrides().all());
-        List<BlockOverride> pressed = first <= last ? pressedIn(first, last) : Collections.<BlockOverride>emptyList();
+        List<BlockOverride> pressed = first <= last && !smooths ? pressedIn(first, last) : Collections.<BlockOverride>emptyList();
         a.blocksNow = all;
         a.blocksLater = new ArrayList<BlockOverride>();
         for (BlockOverride o : all) a.blocksLater.add(pressed.contains(o) ? o.withTicks(BlockOverride.WAITS, BlockOverride.WAITS) : o);

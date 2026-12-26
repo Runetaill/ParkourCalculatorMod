@@ -40,11 +40,12 @@ public abstract class RouteBench implements RouteGame {
     RouteSearchController search;
     RouteSpan span;
     RouteKeys keys;
+    FastWorld world;
     private FastSimulator sim;
 
     @Before
     public void twoIdleTicksOnAFloor() {
-        FastWorld world = ArrayWorldAccess.floor(30);
+        world = ArrayWorldAccess.floor(30);
         sim = new FastSimulator(Movement189.on(world));
         sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
         sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
