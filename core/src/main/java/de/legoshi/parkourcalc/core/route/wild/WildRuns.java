@@ -12,8 +12,11 @@ import java.util.SplittableRandom;
 
 public final class WildRuns {
 
+    private static final double TRIMS = 0.3;
     private static final double EVOLVES = 0.3;
     private static final double REPAIRS = 0.35;
+    private static final double KNOWN_EVOLVES = 0.1;
+    private static final double KNOWN_REPAIRS = 0.5;
     private static final int STARTS = 32;
     private static final int SHORTEST = 10;
     private static final int SPREAD = 21;
@@ -62,13 +65,19 @@ public final class WildRuns {
                 replays(given);
                 continue;
             }
-            WildClimb climb = random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb() : null;
+            WildArrival passed = search.knows && random.nextDouble() < TRIMS ? search.passes(random) : null;
+            if (passed != null) {
+                evolves(passed);
+                continue;
+            }
+            WildClimb climb = !search.knows && random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb() : null;
             if (climb != null) {
                 climbs(climb);
                 continue;
             }
             double dice = random.nextDouble();
-            WildSearch.Pick pick = dice < EVOLVES || dice > EVOLVES + REPAIRS ? null : search.miss();
+            double evolves = search.knows ? KNOWN_EVOLVES : EVOLVES;
+            WildSearch.Pick pick = dice < evolves || dice > evolves + (search.knows ? KNOWN_REPAIRS : REPAIRS) ? null : search.miss();
             if (pick != null) {
                 repairs(pick);
                 continue;
@@ -77,7 +86,7 @@ public final class WildRuns {
             if (from == null) {
                 return;
             }
-            if (dice < EVOLVES && from.before != null) {
+            if (dice < evolves && from.before != null) {
                 evolves(from);
             } else {
                 explores(from);

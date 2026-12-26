@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
+import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
@@ -82,13 +83,20 @@ public final class WildSearch {
     private final double[] high;
     final AABB goal;
     final WildTops tops;
+    final boolean knows;
     private volatile Map<WildPlace, Integer> passed = Collections.emptyMap();
     private final Queue<WildArrival> given = new ConcurrentLinkedQueue<WildArrival>();
     private final List<WildClimb> climbs = new ArrayList<WildClimb>();
     private WildWay whole = new WildWay();
     private int picks;
+    private final List<WildArrival> chain = new ArrayList<WildArrival>();
 
     public WildSearch(FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int room, Route route, IntSupplier best, BooleanSupplier over) {
+        this(worlds, origin, goal, room, route, best, over, false);
+    }
+
+    WildSearch(FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int room, Route route, IntSupplier best, BooleanSupplier over, boolean knows) {
+        this.knows = knows;
         this.worlds = worlds;
         this.route = route;
         this.best = best;
@@ -99,7 +107,7 @@ public final class WildSearch {
         this.low = new double[]{Math.min(origin.posX, this.goal.min.x) - side, Math.min(origin.posY, this.goal.min.y) - BELOW - room, Math.min(origin.posZ, this.goal.min.z) - side};
         this.high = new double[]{Math.max(origin.posX, this.goal.max.x) + side, Math.max(origin.posY, this.goal.max.y) + ABOVE + room, Math.max(origin.posZ, this.goal.max.z) + side};
         FastWorld[] seen = worlds.length == 1 ? worlds : new FastWorld[]{worlds[0], worlds[worlds.length - 1]};
-        this.tops = new WildTops(seen, this.goal, floor(low), floor(high), springs(origin.jumpBoost));
+        this.tops = new WildTops(seen, this.goal, floor(low), floor(high), springs(origin.jumpBoost), knows);
         for (int i = 0; i < LANES; i++) {
             open.add(new PriorityQueue<Turn>(Comparator.comparingDouble((Turn turn) -> turn.worth)));
         }
@@ -172,6 +180,16 @@ public final class WildSearch {
         }
         whole = way;
         passed = out;
+        chain.clear();
+        for (WildArrival at : all) {
+            if (at != last && at.place != null) {
+                chain.add(at);
+            }
+        }
+    }
+
+    synchronized WildArrival passes(SplittableRandom random) {
+        return chain.isEmpty() ? null : chain.get(random.nextInt(chain.size()));
     }
 
     synchronized boolean onward(WildArrival from, WildWay way) {

@@ -56,7 +56,7 @@ public final class RouteWild implements RouteEngine {
                     taken |= found.take(way.keys(way.size), way.yaws(way.size));
                 }
             }
-        }, () -> task.bestTicks(), () -> task.over());
+        }, () -> task.bestTicks(), () -> task.over(), true);
         follows(search, worlds, task.origin());
         return new WildRuns(search, seed);
     }

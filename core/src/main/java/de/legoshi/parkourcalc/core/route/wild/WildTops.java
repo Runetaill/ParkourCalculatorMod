@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.wild;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
@@ -57,7 +58,7 @@ final class WildTops {
         }
 
         double off(double x, double z) {
-            return Math.hypot(Math.max(0.0, Math.max(rect[0] - x, x - rect[1])), Math.max(0.0, Math.max(rect[2] - z, z - rect[3])));
+            return Far.of(Math.max(0.0, Math.max(rect[0] - x, x - rect[1])), Math.max(0.0, Math.max(rect[2] - z, z - rect[3])));
         }
 
         double off(double x, double z, FastPlayer p) {
@@ -93,9 +94,11 @@ final class WildTops {
     private final List<Top> all = new ArrayList<Top>();
     final List<WildBlip> blips = new ArrayList<WildBlip>();
     private final double springs;
+    private final boolean knows;
     final List<Top> open = new ArrayList<Top>();
 
-    WildTops(FastWorld[] worlds, AABB goal, int[] low, int[] high, double springs) {
+    WildTops(FastWorld[] worlds, AABB goal, int[] low, int[] high, double springs, boolean knows) {
+        this.knows = knows;
         this.springs = springs;
         this.low = low;
         this.wide = high[0] - low[0] + 1;
@@ -129,7 +132,9 @@ final class WildTops {
         double[] rect = {x + box[at] - wider, x + box[at + 3] + wider, z + box[at + 2] - wider, z + box[at + 5] + wider};
         double[] on = {Math.max(rect[0], goal.min.x), Math.min(rect[1], goal.max.x), Math.max(rect[2], goal.min.z), Math.min(rect[3], goal.max.z)};
         boolean ends = height > goal.min.y - 0.01 && height < goal.max.y + 0.01 && on[0] <= on[1] && on[2] <= on[3];
-        add(new Top(height, ends ? on : rect, ends));
+        if (ends || !knows) {
+            add(new Top(height, ends ? on : rect, ends));
+        }
         return ends;
     }
 
@@ -163,6 +168,9 @@ final class WildTops {
     }
 
     Top lifted(Top floor, double from, double to) {
+        if (knows) {
+            return null;
+        }
         Top[] above = floor.above;
         if (above == null) {
             floor.above = above = all.stream().filter(top -> top.height > floor.height + springs && top.height <= floor.height + springs + HIGHEST && apart(top.rect, floor.rect) < LEAP).toArray(Top[]::new);
@@ -176,7 +184,7 @@ final class WildTops {
     }
 
     private static double apart(double[] a, double[] b) {
-        return Math.hypot(Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1])), Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3])));
+        return Far.of(Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1])), Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3])));
     }
 
     WildBlip known(WildBlip blip) {
