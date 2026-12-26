@@ -442,6 +442,11 @@ final class HopPath {
                 desk.drag[axis][i] = keeps(i);
             }
         }
+        if (hangs()) {
+            Arrays.fill(desk.input[0], 0, ticks, 0.0);
+            Arrays.fill(desk.input[1], 0, ticks, 0.0);
+            clamps();
+        }
         for (int round = 0; round < CLAMPS; round++) {
             boolean solved = solveOnce(almost);
             boolean flows = round < CLAMPS - 1 && flows();
@@ -568,6 +573,15 @@ final class HopPath {
                 if (!solveOnce(almost)) {
                     return false;
                 }
+            }
+        }
+        return false;
+    }
+
+    private boolean hangs() {
+        for (int i = 1; i <= ticks; i++) {
+            if (line[i].clamps) {
+                return true;
             }
         }
         return false;
