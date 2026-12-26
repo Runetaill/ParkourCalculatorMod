@@ -29,8 +29,9 @@ final class RowsBack {
     private static final double CALM = 60.0;
     private static final long LOOK_NANOS = 250_000_000L;
     private static final long PATIENT_NANOS = 1_800_000_000L;
-    private static final double SAME_HEIGHT = 1.0e-6;
+    private static final double SAME = 1.0e-6;
     private static final double NEAR = 1.0e-3;
+    private static final double STAYS = 2.0 * NEAR;
     private static final int[] WINDOWS = {10, 20, 35};
     private static final int[] ROOMS = {0, 15};
     private static final double CLEARLY = 0.6;
@@ -89,7 +90,16 @@ final class RowsBack {
             Fit fit = new Joined(rows, route, before, later, lead).fit(late);
             if (fit != null && (best == null || fit.turn < best.turn)) best = fit;
         }
-        return best;
+        return best == null && ends(route.end(), old.states[0]) ? new Fit(rows, turned(route), 0.0) : best;
+    }
+
+    private static boolean ends(FastPlayer p, FastPlayer q) {
+        return near(p, q, SAME) && Math.abs(p.motionX - q.motionX) <= SAME && Math.abs(p.motionZ - q.motionZ) <= SAME
+                && Math.abs(p.posY - q.posY) <= SAME && p.sprinting == q.sprinting;
+    }
+
+    private static boolean near(FastPlayer p, FastPlayer q, double within) {
+        return p.onGround == q.onGround && Math.abs(p.posX - q.posX) <= within && Math.abs(p.posZ - q.posZ) <= within;
     }
 
     interface Calmer {
@@ -229,7 +239,7 @@ final class RowsBack {
             for (int window : WINDOWS) {
                 int s = Math.max(0, n - window);
                 RowsReturn.Result back = RowsReturn.back(Arrays.copyOfRange(worlds, s, worlds.length), s == n ? p.copy() : all[s].copy(), Arrays.copyOfRange(allKeys, s, allKeys.length),
-                        Arrays.copyOfRange(allYaws, s, allYaws.length), Arrays.copyOfRange(all, s, all.length), n - s, p, n - s, lead + most - s, late);
+                        Arrays.copyOfRange(allYaws, s, allYaws.length), Arrays.copyOfRange(all, s, all.length), n - s, p, n - s, lead + most - s, RowsReturn.CLOSE, late);
                 if (back.keys == null) continue;
                 System.arraycopy(back.keys, 0, allKeys, s, back.ticks);
                 System.arraycopy(back.yaws, 0, allYaws, s, back.ticks);
@@ -257,7 +267,7 @@ final class RowsBack {
             Played played = RouteRows.play(all, start, worlds);
             if (lead > 0 && !goal.reached(played.probe(lead, worlds[0]))) return null;
             for (int i = lead + 1; i < played.states.length; i++) {
-                if (played.states[i].onGround != states[i].onGround || Math.abs(played.states[i].posY - states[i].posY) > SAME_HEIGHT) return null;
+                if (!near(played.states[i], states[i], i < ticks ? Double.POSITIVE_INFINITY : STAYS) || Math.abs(played.states[i].posY - states[i].posY) > SAME) return null;
             }
             List<InputRow> route = new ArrayList<InputRow>(rows.subList(0, skipped));
             route.addAll(all.subList(0, lead));

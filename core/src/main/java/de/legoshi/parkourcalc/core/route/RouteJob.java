@@ -485,8 +485,8 @@ final class RouteJob {
         boolean shorter = plain.size() < ticks;
         boolean improves = ask.most < ask.old.size();
         RowsBack.Fit now = back.fit(plain, played, before, changes.apply(later), improves || ask.smooths || fit != null && shorter, this::stopped);
-        if (fit != null && ticks > 0 && now == null) return null;
-        if ((improves || ask.smooths) && now == null && !back.lands(played, changes.apply(later))) {
+        if (now == null && (ask.smooths || fit != null && ticks > 0)) return null;
+        if (improves && now == null && !back.lands(played, changes.apply(later))) {
             progress.missed = progress.missed == 0 ? plain.size() : Math.min(progress.missed, plain.size());
             return null;
         }

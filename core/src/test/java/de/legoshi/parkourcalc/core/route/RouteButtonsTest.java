@@ -56,6 +56,7 @@ public class RouteButtonsTest extends RouteBench {
         List<Vec3dCore> places = new ArrayList<Vec3dCore>();
         for (int i = 24; i < 40; i++) places.add(stateAt(i).position);
         span.setSpan(2, 20);
+        span.setBudgetMs(10000);
         click(Run.SMOOTH);
         assertTrue(box(), search.isRunning());
         assertTrue(keys.panel().header, keys.panel().header.equals("Running · Smooth"));
@@ -68,8 +69,31 @@ public class RouteButtonsTest extends RouteBench {
         assertEquals(40, inputs.size());
         assertEquals(20, span.end());
         TickState last = stateAt(39);
-        assertEquals(places.get(places.size() - 1).x, last.position.x, 0.2);
+        assertEquals("the rows behind End meet their old places again", places.get(places.size() - 1).x, last.position.x, 0.005);
+        assertEquals(places.get(places.size() - 1).z, last.position.z, 0.005);
         assertTrue(last.onGround);
+    }
+
+    @Test
+    public void smoothKeepsAClickBehindEndWhereItWas() {
+        wobble(24);
+        walk(40);
+        inputs.get(21).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        TickState before = stateAt(21);
+        span.setSpan(2, 21);
+        span.setBudgetMs(10000);
+        click(Run.SMOOTH);
+        assertFalse(search.isRunning());
+        assertTrue(box(), box().contains("Tick 22 has a click"));
+        span.setSpan(2, 20);
+        click(Run.SMOOTH);
+        assertTrue(box(), search.isRunning());
+        untilDone();
+        assertTrue(box(), box().startsWith("Smoothed · 18 ticks"));
+        TickState now = stateAt(21);
+        assertEquals(before.position.x, now.position.x, 0.005);
+        assertEquals(before.position.z, now.position.z, 0.005);
+        assertTrue(inputs.get(21).isKeyActive(InputRow.Key.RIGHT_CLICK));
     }
 
     @Test
