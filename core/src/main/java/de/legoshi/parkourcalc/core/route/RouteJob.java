@@ -367,10 +367,14 @@ final class RouteJob {
 
     private void press() {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, () -> over() || !pressed && settled(),
-                work -> group.thread("pkc-route-press", work));
+        RouteEngine.Task task = pressing(plain, () -> over() || !pressed && settled());
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
+        presser.calm(pressing(plain, () -> stops > 0 || System.nanoTime() - began > ask.budget));
         pressEnds = pressed;
+    }
+
+    private RouteEngine.Task pressing(FastWorld[] plain, BooleanSupplier over) {
+        return new RouteEngine.Task(plain[0], plain, origin, goal, (ask.threads + 1) / PRESS_SHARE, this::bound, over, work -> group.thread("pkc-route-press", work));
     }
 
     private RoutePresser.Known known() {

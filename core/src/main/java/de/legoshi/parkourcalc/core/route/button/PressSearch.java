@@ -287,10 +287,14 @@ public final class PressSearch implements RoutePresser {
         if (failure != null) {
             throw failure;
         }
-        if (best != null && best.presses() > 0) {
-            calms(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), plain);
-        }
         return true;
+    }
+
+    @Override
+    public void calm(RouteEngine.Task task) {
+        if (best != null && best.presses() > 0) {
+            calms(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), start.worlds);
+        }
     }
 
     private int shared(int hands) {

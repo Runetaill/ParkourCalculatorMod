@@ -211,7 +211,6 @@ final class PressWay {
     RoutePresser.Pressed pressed(float rest, boolean goesOn) {
         Float[] pitches = new Float[keys.length];
         int[] clicks = new int[done.size()];
-        List<BlockOverride> blocks = new ArrayList<BlockOverride>();
         float now = rest;
         int from = -1;
         for (int i = 0; i < clicks.length; i++) {
@@ -222,9 +221,8 @@ final class PressWay {
             now = soon ? (float) p.pitch : rest;
             from = soon ? click : i + 1 == clicks.length && goesOn ? Math.max(click, Math.min(click + RAMP, keys.length - 1)) : click + RAMP;
             look(pitches, click, (float) p.pitch, from, now);
-            blocks(p, blocks);
         }
-        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks, this::over);
+        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks(), this::over);
     }
 
     private static void look(Float[] pitches, int from, float before, int to, float after) {
@@ -232,6 +230,12 @@ final class PressWay {
             float share = (t - from) / (float) (to - from);
             pitches[t] = before + (after - before) * share * share * (3.0F - 2.0F * share);
         }
+    }
+
+    List<BlockOverride> blocks() {
+        List<BlockOverride> out = new ArrayList<BlockOverride>();
+        done.forEach(p -> blocks(p, out));
+        return out;
     }
 
     private static void blocks(Press p, List<BlockOverride> out) {
