@@ -33,9 +33,13 @@ public class PressTimesTest {
     private final FastWorld world = new FastWorld(-10, -5, -10, 20, 20, 20);
 
     private PressWay climb(PressWay from, ConstraintGoal goal, int limit) {
+        return climb(from, goal, limit, new int[]{3, 0, 3});
+    }
+
+    private PressWay climb(PressWay from, ConstraintGoal goal, int limit, int[] low) {
         long until = System.nanoTime() + SECONDS * 1_000_000_000L;
         AtomicReference<PressWay> found = new AtomicReference<PressWay>();
-        List<PressedBlocks> near = PressedBlocks.findSwitches(world, new int[]{3, 0, 3}, new int[]{6, 8, 6});
+        List<PressedBlocks> near = PressedBlocks.findSwitches(world, low, new int[]{6, 8, 6});
         PressTimes times = new PressTimes(from, goal, near, () -> limit, true, way -> found.compareAndSet(null, way));
         assertTrue(from.presses() > 0 || times.helps());
         times.run(() -> found.get() != null || System.nanoTime() >= until, () -> 2, 2, Thread::new);
@@ -79,5 +83,39 @@ public class PressTimesTest {
         assertNotNull(rest);
         assertEquals(way.done.get(0).click, rest.done.get(0).click);
         assertTrue(GoalReach.of(goal).reached(rest.player));
+    }
+
+    @Test
+    public void theNearestButtonsCountWhenThereAreMany() {
+        for (int x = -6; x <= -2; x += 4) {
+            for (int z = -7; z <= 1; z += 4) {
+                world.set(x + 1, 1, z, STONE);
+                world.set(x + 1, 1, z + 1, STONE);
+                world.set(x, 1, z, BUTTON);
+                world.set(x, 1, z + 1, HATCH);
+            }
+        }
+        for (int y = 0; y <= 3; y++) {
+            for (int z = 3; z <= 6; z++) {
+                world.set(6, y, z, STONE);
+            }
+        }
+        world.set(5, 2, 4, HATCH);
+        world.set(5, 2, 5, BUTTON);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, 5.5, 2.1875, 4.5);
+        start.motionY = -0.0784000015258789;
+        start.onGround = true;
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 5.6, true, true),
+                Constraint.range(Constraint.Field.Z, 3.7, 5.3, true, true)), 3.0);
+        FastWorld[] worlds = new FastWorld[MOST + 1];
+        Arrays.fill(worlds, world);
+        assertTrue(PressedBlocks.findSwitches(world, new int[]{-10, 0, -10}, new int[]{6, 8, 6}).size() > 5);
+
+        PressWay way = climb(new PressWay(start, worlds), goal, MOST, new int[]{-10, 0, -10});
+
+        assertNotNull(way);
+        assertEquals(1, way.presses());
+        assertTrue(GoalReach.of(goal).reached(way.player));
     }
 }

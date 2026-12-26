@@ -17,6 +17,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +32,7 @@ import java.util.stream.Collectors;
 final class PressTimes {
 
     private static final int MOST = 5;
+    private static final int MOST_TICKS = 110;
     private static final int LOOKS = 3;
     private static final int SOONER = 12;
     private static final int WIDER = 12;
@@ -61,8 +64,15 @@ final class PressTimes {
         this.goal = goal;
         this.limit = limit;
         this.lands = lands;
+        List<PressedBlocks> fitting = new ArrayList<PressedBlocks>();
         for (PressedBlocks press : near) {
-            if (switches.size() < MOST && press.after == 0 && press.pistons.isEmpty() && press.hints.isEmpty() && !press.opened(plain).equals(plain) && switches.stream().noneMatch(other -> meet(other, press))) {
+            if (press.after == 0 && press.pistons.isEmpty() && press.hints.isEmpty() && !press.opened(plain).equals(plain) && fitting.stream().noneMatch(other -> meet(other, press))) {
+                fitting.add(press);
+            }
+        }
+        Set<PressedBlocks> nearest = fitting.stream().sorted(Comparator.comparingDouble(this::detour)).limit(MOST).collect(Collectors.toCollection(() -> Collections.newSetFromMap(new IdentityHashMap<PressedBlocks, Boolean>())));
+        for (PressedBlocks press : fitting) {
+            if (nearest.contains(press)) {
                 int click = from.free(press.button) - press.busy();
                 if (from.holds(press.button) && click + press.ticks > past) {
                     held.add(new Click(switches.size(), click - past, click - past, click - past));
@@ -70,6 +80,18 @@ final class PressTimes {
                 switches.add(press);
             }
         }
+    }
+
+    private double detour(PressedBlocks press) {
+        AABB r = goal.region();
+        double x = press.button[0] + 0.5;
+        double y = press.button[1] + 0.5;
+        double z = press.button[2] + 0.5;
+        return apart(origin.posX - x, origin.posY - y, origin.posZ - z) + apart((r.min.x + r.max.x) / 2.0 - x, r.max.y - y, (r.min.z + r.max.z) / 2.0 - z);
+    }
+
+    private static double apart(double x, double y, double z) {
+        return Math.sqrt(x * x + y * y + z * z);
     }
 
     boolean helps() {
@@ -84,6 +106,10 @@ final class PressTimes {
         return one.hatches.stream().anyMatch(a -> other.hatches.stream().anyMatch(b -> Arrays.equals(a, b)));
     }
 
+    long size() {
+        return search == null ? 0L : search.size();
+    }
+
     int least() {
         return search == null ? 0 : search.provenTicks();
     }
@@ -95,7 +121,7 @@ final class PressTimes {
         while (!spent && !over.getAsBoolean()) {
             search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
-            search.shorterThan(Math.max(1, limit.getAsInt() - past));
+            search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));
             spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew);
             if (found == null) {
                 return spent;

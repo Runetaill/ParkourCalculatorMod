@@ -102,13 +102,18 @@ final class StepSearch {
         if (trial.landsBest()) {
             return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
-        if (level == QUICK - 1) {
+        if (level == QUICK - 1 || level < QUICK && falls(via, step, trial.possible() - lead)) {
             board.wantsParts(via, step);
             if (board.latest(step.to) < Integer.MAX_VALUE && board.soonest(step) == Integer.MAX_VALUE) {
                 board.owes(via, step);
             }
         }
         return level + 1;
+    }
+
+    private static boolean falls(StepArrival via, StepMap.Step step, int possible) {
+        int flies = via.node.slime ? step.flies(via.player.motionY) : 0;
+        return flies > 0 && possible > flies;
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step) {
@@ -183,6 +188,7 @@ final class StepSearch {
             landing.runsUp = runsUp;
         });
         takes(via, trial);
+        trial.landings.forEach(board::triesAgain);
     }
 
     private void rests(List<Object> place, StepTrial trial) {

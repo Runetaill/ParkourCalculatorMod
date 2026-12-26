@@ -64,6 +64,7 @@ public final class HopSearch {
     private static final double LINGERS = 16.0;
     private static final double HUNG = 16.0;
     private static final int STUCK = 2;
+    private static final int ENTERS = 8;
     private static final int AGAIN = 2;
     private static final int MOST_ENDS = 16;
     private static final int AFRESH = 3;
@@ -381,7 +382,7 @@ public final class HopSearch {
             }
             return;
         }
-        node.late += doors != null && node.caught ? STUCK : 0;
+        node.late += doors != null && node.caught ? STUCK : node.caught && node.before != null && !node.before.caught ? ENTERS : 0;
         node.late += same >= TWINS ? (same - TWINS + 1) * WAITS : 0;
         line(node);
     }

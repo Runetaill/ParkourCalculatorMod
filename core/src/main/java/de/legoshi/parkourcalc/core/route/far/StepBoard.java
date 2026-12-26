@@ -515,10 +515,19 @@ final class StepBoard {
     }
 
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
+        if (from.asked == null && from.node.bounce > 0.0 && from.before != null) {
+            StepMap.Step into = step(from.before.node, from.node);
+            if (into != null) {
+                from.asks(from.before, into);
+            }
+        }
         if (from.asked == null || soonest(step) < Integer.MAX_VALUE) {
             return;
         }
         Job job = new Job(from.askedFrom, from.asked);
+        if (from.node.bounce > 0.0 && (job.from.missed == null || steps.left(step.to) < steps.left(job.from.missed.to))) {
+            job.from.missed = step;
+        }
         int slot = slot(job.step);
         if (job.from.levels.getOrDefault(slot, 0) < FIRST_PART && !job.from.busy.contains(slot)) {
             job.from.levels.put(slot, FIRST_PART);
@@ -526,6 +535,12 @@ final class StepBoard {
         int level = job.from.levels.getOrDefault(slot, 0);
         if (level >= FIRST_PART && open(job.step, level) && due.stream().noneMatch(known -> known.from == job.from && known.step == job.step)) {
             due.add(job);
+        }
+    }
+
+    synchronized void triesAgain(StepArrival landing) {
+        if (landing.node.bounce > 0.0 && landing.before.missed != null && at.getOrDefault(landing.node, Collections.<StepArrival>emptyList()).contains(landing)) {
+            due.add(new Job(landing, landing.before.missed));
         }
     }
 
