@@ -6,7 +6,6 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class RouteWild implements RouteEngine {
 
@@ -15,6 +14,10 @@ public final class RouteWild implements RouteEngine {
     private final int[] keys;
     private final float[] yaws;
     private final long seed;
+    private WildRuns runs;
+    private Task task;
+    private Found found;
+    private boolean taken;
 
     public RouteWild(int[] keys, float[] yaws, long seed) {
         this.keys = keys;
@@ -27,7 +30,17 @@ public final class RouteWild implements RouteEngine {
         if (keys.length > WildWay.MOST) {
             return false;
         }
-        AtomicBoolean taken = new AtomicBoolean();
+        this.task = task;
+        this.found = found;
+        taken = false;
+        runs = runs == null ? begins() : runs;
+        while (!task.over()) {
+            runs.run(SLICE);
+        }
+        return taken;
+    }
+
+    private WildRuns begins() {
         FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
         WildSearch search = new WildSearch(worlds, task.origin(), task.goal, 0, new WildSearch.Route() {
             @Override
@@ -40,18 +53,12 @@ public final class RouteWild implements RouteEngine {
                 if (ends) {
                     WildWay way = new WildWay();
                     WildSearch.back(next, next.tick).forEach(at -> way.adds(at.keys, at.yaws, at.keys.length));
-                    if (found.take(way.keys(way.size), way.yaws(way.size))) {
-                        taken.set(true);
-                    }
+                    taken |= found.take(way.keys(way.size), way.yaws(way.size));
                 }
             }
-        }, task::bestTicks, task::over);
+        }, () -> task.bestTicks(), () -> task.over());
         follows(search, worlds, task.origin());
-        WildRuns runs = new WildRuns(search, seed);
-        while (!task.over()) {
-            runs.run(SLICE);
-        }
-        return taken.get();
+        return new WildRuns(search, seed);
     }
 
     private void follows(WildSearch search, FastWorld[] worlds, FastPlayer origin) {

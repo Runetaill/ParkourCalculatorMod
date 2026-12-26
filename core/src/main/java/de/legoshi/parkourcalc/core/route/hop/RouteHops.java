@@ -10,7 +10,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.function.IntSupplier;
 
-public final class RouteHops implements RouteEngine {
+public class RouteHops implements RouteEngine {
 
     private static final double WIDEST = 16.0;
     private static final double LEVEL = 1.0e-3;
