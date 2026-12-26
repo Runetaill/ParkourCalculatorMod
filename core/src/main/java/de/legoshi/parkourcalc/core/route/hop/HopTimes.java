@@ -156,7 +156,7 @@ public final class HopTimes {
     }
 
     private static boolean fits(State[] states) {
-        int free = 0;
+        int free = Integer.MIN_VALUE;
         for (int[] click : Arrays.stream(states).map(state -> state.click).filter(Objects::nonNull).sorted(Comparator.comparingInt((int[] click) -> click[1])).toArray(int[][]::new)) {
             free = Math.max(free, click[0]);
             if (free > click[1]) {
