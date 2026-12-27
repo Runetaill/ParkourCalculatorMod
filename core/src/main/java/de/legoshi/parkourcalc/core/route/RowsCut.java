@@ -153,7 +153,7 @@ final class RowsCut {
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads > FEW && joined != null && i == 1;
             crew.add(task.beside(() -> {
-                work(now, task, () -> joins, found);
+                work(now, task, joins ? begins : () -> false, found);
                 while (!task.over()) {
                     if (!joins(now, task, found)) {
                         LockSupport.parkNanos(IDLE_NANOS);
