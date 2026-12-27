@@ -43,6 +43,7 @@ public final class SaveFile {
         public int jumpCooldown;
         public Float airSprintFactor;
         public double[] stuck;
+        public double[] hitbox;
         public List<String> heldLastTick;
     }
 

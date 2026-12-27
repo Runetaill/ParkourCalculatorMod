@@ -248,6 +248,7 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
         }
         if (carry != null) {
             de.legoshi.parkourcalc.forge.sim.SimulatorEntity.applyCheckpoint(client, carry);
+            de.legoshi.parkourcalc.forge.sim.SimulatorEntity.applyHitbox(client, carry);
         } else {
             client.onGround = true;
             client.fallDistance = 0.0F;

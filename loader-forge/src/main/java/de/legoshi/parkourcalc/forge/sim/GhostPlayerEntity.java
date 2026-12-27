@@ -39,6 +39,7 @@ public class GhostPlayerEntity extends AbstractClientPlayer {
     public void applyCarry(de.legoshi.parkourcalc.core.sim.Checkpoint carry) {
         SimulatorEntity.Checkpoint c = de.legoshi.parkourcalc.forge.sim.paired.PairedCheckpoint.clientPart(carry);
         SimulatorEntity.applyCheckpoint(this, carry);
+        SimulatorEntity.applyHitbox(this, carry);
         if (c != null) {
             this.sprintState = c.sprintState;
         }

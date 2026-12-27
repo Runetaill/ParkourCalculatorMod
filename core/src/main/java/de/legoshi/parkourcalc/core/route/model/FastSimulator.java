@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -190,6 +191,7 @@ public final class FastSimulator implements Simulator {
         r.jumpCooldown = p.jumpTicks;
         r.airSprintFactor = p.jumpMovementFactor;
         if (p.inWeb) r.stuckMultiplier = new Vec3dCore(0.25, 0.05, 0.25);
+        r.hitbox = new Hitbox(p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
         r.sprintWindow = p.sprintToggleTimer;
         r.sprintTicksLeft = p.sprintingTicksLeft;
         if (p.prevSneak) r.heldLastTick.add(InputRow.Key.SNEAK);
