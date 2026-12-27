@@ -74,8 +74,8 @@ public final class HopScenes {
         double run = Movement189.sprintSpeed(first.speed, first.slowness);
         first.posY = NOWHERE;
         whole = new HopScene(this, made.getAndIncrement(), ground, lowest, highest, first);
-        map(jump, run, HopRunup.PAST).fills();
-        map(jump, run, 0.0).fills();
+        map(jump, run, HopRunup.PAST);
+        map(jump, run, 0.0);
         mapped = true;
     }
 
