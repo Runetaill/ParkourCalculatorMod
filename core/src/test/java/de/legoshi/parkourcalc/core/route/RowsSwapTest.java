@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -31,7 +32,7 @@ public class RowsSwapTest {
         FastPlayer end = way.end();
         NearGoal goal = new NearGoal(end.posX, end.posY, end.posZ, NEAR);
         int[] size = {rows.size()};
-        new RowsSwap(worlds, goal, () -> false, (keys, yaws) -> {
+        new RowsSwap(worlds, goal, new HashSet<Long>(), () -> false, (keys, yaws) -> {
             assertTrue(keys.length < size[0]);
             assertEquals(keys.length, yaws.length);
             size[0] = keys.length;
@@ -59,7 +60,7 @@ public class RowsSwapTest {
         FastPlayer end = way.end();
         int[] keys = way.keys.clone();
         int[] calls = {0};
-        new RowsSwap(worlds, new NearGoal(end.posX, end.posY, end.posZ, NEAR), () -> false, (k, y) -> {
+        new RowsSwap(worlds, new NearGoal(end.posX, end.posY, end.posZ, NEAR), new HashSet<Long>(), () -> false, (k, y) -> {
             assertTrue(k.length < rows.size());
             calls[0]++;
             return false;

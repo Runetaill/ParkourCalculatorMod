@@ -6,15 +6,21 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.SplittableRandom;
 
 public final class RouteWild implements RouteEngine {
 
-    private static final long SLICE = 20_000_000L;
+    private static final long SLICE = 5_000_000L;
 
     private final int[] keys;
     private final float[] yaws;
     private final long seed;
+    private WildRuns runs;
+    private WildTrim trim;
+    private boolean trims;
+    private Task task;
+    private Found found;
+    private boolean taken;
 
     public RouteWild(int[] keys, float[] yaws, long seed) {
         this.keys = keys;
@@ -27,8 +33,24 @@ public final class RouteWild implements RouteEngine {
         if (keys.length > WildWay.MOST) {
             return false;
         }
-        AtomicBoolean taken = new AtomicBoolean();
+        this.task = task;
+        this.found = found;
+        taken = false;
+        runs = runs == null ? begins() : runs;
+        while (!task.over()) {
+            trims = !trims && trim.fits();
+            if (trims) {
+                trim.run(SLICE);
+            } else {
+                runs.run(SLICE);
+            }
+        }
+        return taken;
+    }
+
+    private WildRuns begins() {
         FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
+        trim = new WildTrim(task, worlds, keys, yaws, () -> task.bestTicks(), () -> task.over(), this::offers, new SplittableRandom(seed));
         WildSearch search = new WildSearch(worlds, task.origin(), task.goal, 0, new WildSearch.Route() {
             @Override
             public double left(FastPlayer p) {
@@ -40,18 +62,20 @@ public final class RouteWild implements RouteEngine {
                 if (ends) {
                     WildWay way = new WildWay();
                     WildSearch.back(next, next.tick).forEach(at -> way.adds(at.keys, at.yaws, at.keys.length));
-                    if (found.take(way.keys(way.size), way.yaws(way.size))) {
-                        taken.set(true);
+                    if (!offers(way.keys(way.size), way.yaws(way.size))) {
+                        trim.adds(way.keys(way.size), way.yaws(way.size));
                     }
                 }
             }
-        }, task::bestTicks, task::over);
+        }, () -> task.bestTicks(), () -> task.over(), true);
         follows(search, worlds, task.origin());
-        WildRuns runs = new WildRuns(search, seed);
-        while (!task.over()) {
-            runs.run(SLICE);
-        }
-        return taken.get();
+        return new WildRuns(search, seed);
+    }
+
+    private boolean offers(int[] keys, float[] yaws) {
+        boolean fits = found.take(keys, yaws);
+        taken |= fits;
+        return fits;
     }
 
     private void follows(WildSearch search, FastWorld[] worlds, FastPlayer origin) {

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.wild;
 
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.util.Arrays;
@@ -75,7 +76,7 @@ final class WildPlace {
     }
 
     private static int way(FastPlayer p) {
-        double speed = Math.hypot(p.motionX, p.motionZ);
+        double speed = Far.of(p.motionX, p.motionZ);
         if (speed < STILL) {
             return 0;
         }
