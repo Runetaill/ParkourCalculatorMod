@@ -234,7 +234,7 @@ public final class PressSearch implements RoutePresser {
     private long leastNanos;
     private volatile PressedBlocks trying;
     private final PressSight sight = new PressSight();
-    private RuntimeException failure;
+    private volatile RuntimeException failure;
 
     public PressSearch() {
         this(MOST_NODES);
@@ -470,7 +470,7 @@ public final class PressSearch implements RoutePresser {
     private boolean over() {
         long now = System.nanoTime();
         long gained = gainedAt;
-        return task.over() || isThrough(now, gained) || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
+        return failure != null || task.over() || isThrough(now, gained) || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
     }
 
     private boolean isThrough(long now, long gained) {

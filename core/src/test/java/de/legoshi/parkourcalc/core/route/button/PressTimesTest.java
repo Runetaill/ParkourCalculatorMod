@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
@@ -23,6 +24,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
@@ -40,6 +42,7 @@ public class PressTimesTest {
     private static final int MOST = 110;
     private static final int WAITS = 16;
     private static final int RUN = 80;
+    private static final int REFUSED = 60;
     private static final long SECONDS = 90L;
     private static final long ALONE_MILLIS = 13_000L;
 
@@ -170,6 +173,27 @@ public class PressTimesTest {
         assertEquals(way.done.get(0).click, rest.done.get(0).click);
         assertTrue(rest.keys.length <= 60);
         assertTrue(GoalReach.of(goal).reached(rest.player));
+    }
+
+    @Test
+    public void searchesThatShareTheirScenesFindTheWayInEveryCopyOfTheWorld() {
+        twoHatches();
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, 5.5, 2.1875, 4.5);
+        start.motionY = -0.0784000015258789;
+        start.onGround = true;
+        ConstraintGoal goal = around(5.5, 4.5, 0.5, 4.1875);
+        HopScenes scenes = new HopScenes();
+        for (FastWorld copy : new FastWorld[]{world, world.copy(), world.copy()}) {
+            FastWorld[] worlds = new FastWorld[MOST + 1];
+            Arrays.fill(worlds, copy);
+            long until = System.nanoTime() + SECONDS * 1_000_000_000L;
+            AtomicInteger refused = new AtomicInteger();
+            AtomicReference<PressWay> found = new AtomicReference<PressWay>();
+            PressTimes times = new PressTimes(new PressWay(start, worlds), goal, PressedBlocks.findSwitches(copy, new int[]{3, 0, 3}, new int[]{6, 8, 6}), () -> MOST, true, way -> refused.incrementAndGet() > REFUSED && found.compareAndSet(null, way)).on(scenes);
+            times.run(() -> found.get() != null || System.nanoTime() >= until, () -> 1, 1, Thread::new);
+            assertNotNull(found.get());
+        }
     }
 
     private void twoHatches() {
