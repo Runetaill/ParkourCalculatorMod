@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer;
+
 import java.util.Arrays;
 
 final class ThrustStep {
@@ -47,14 +49,22 @@ final class ThrustStep {
     private final double[] wanted;
     private final double[][] half;
     private double[] known;
+    private boolean[] wants = new boolean[0];
+    private int ready;
+    private final boolean[] crossed;
+    private final double[] held;
     private final PlanCalmModel.Path path;
     private final PlanCalmModel.Path other;
     private ThrustFlow flow;
     private final boolean[][] guard;
     double pin;
+    boolean straight = true;
     private double give = GIVE;
     private int from;
     private int to;
+    private boolean follows;
+    private double after;
+    private double turnAfter;
     RouteSmoother.Task looks;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
@@ -72,6 +82,8 @@ final class ThrustStep {
         row = new int[most];
         chosen = new int[most];
         wanted = new double[most];
+        crossed = new boolean[most];
+        held = new double[n];
         half = new double[most][most];
         d = new double[n];
         diagonal = new double[n];
@@ -92,6 +104,13 @@ final class ThrustStep {
             line[k] = new double[n];
             solved[k] = new double[n];
         }
+    }
+
+    void follows(RouteCalmer.Behind behind) {
+        follows = behind != null && behind.yaws.length > 1 && n > 1;
+        if (!follows) return;
+        after = behind.yaws[0];
+        turnAfter = RouteStyle.wrap(behind.yaws[1] - behind.yaws[0]);
     }
 
     void window(int from, int to) {
@@ -146,6 +165,14 @@ final class ThrustStep {
             }
             double change = d[t] - (t > 0 ? d[t - 1] : lead);
             if (t > 0 || lead != 0.0) {
+                out += RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
+            }
+        }
+        if (follows) {
+            double turn = RouteStyle.wrap(after - yaw[n - 1]);
+            double size = Math.abs(turn);
+            out += RouteStyle.SQUARE * size * size + RouteStyle.TRAVEL * (Math.sqrt(size * size + SOFT * SOFT) - SOFT) + RouteStyle.HEAVY_WORTH * Math.max(0.0, size - RouteStyle.HEAVY);
+            for (double change : new double[]{turn - d[n - 1], turnAfter - turn}) {
                 out += RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
             }
         }
@@ -207,6 +234,28 @@ final class ThrustStep {
                 slope[t - 2] += pull;
             }
         }
+        if (follows) {
+            joins();
+        }
+    }
+
+    private void joins() {
+        double turn = RouteStyle.wrap(after - faced[n - 1]);
+        double size = Math.abs(turn);
+        double weight = 2.0 * RouteStyle.SQUARE + RouteStyle.TRAVEL / Math.sqrt(size * size + SOFT * SOFT) + (size > RouteStyle.HEAVY ? RouteStyle.HEAVY_WORTH / size : 0.0);
+        diagonal[n - 1] += weight;
+        slope[n - 1] -= weight * turn;
+        double change = turnAfter - turn;
+        weight = 2.0 * RouteStyle.JERK + RouteStyle.CHANGE / Math.sqrt(change * change + SOFT * SOFT);
+        diagonal[n - 1] += weight;
+        slope[n - 1] += weight * change;
+        change = turn - d[n - 1];
+        weight = 2.0 * RouteStyle.JERK + RouteStyle.CHANGE / Math.sqrt(change * change + SOFT * SOFT);
+        diagonal[n - 1] += 4.0 * weight;
+        slope[n - 1] -= 2.0 * weight * change;
+        first[n - 1] -= 2.0 * weight;
+        diagonal[n - 2] += weight;
+        slope[n - 2] += weight * change;
     }
 
     private void factor() {
@@ -228,12 +277,14 @@ final class ThrustStep {
         }
     }
 
-    private int gather() {
+    private void lean(boolean[] wants) {
         if (flow == null) {
             flow = new ThrustFlow(model, path, false);
-        } else {
-            flow.lean(model, path);
         }
+        flow.lean(model, path, wants);
+    }
+
+    private int gather() {
         double bar = -NEAR;
         int count;
         do {
@@ -244,15 +295,17 @@ final class ThrustStep {
             bar *= 0.6;
         } while (count > most && bar < -1.0e-6);
         bar /= 0.6;
+        wants = wants.length < model.count ? new boolean[model.count] : wants;
+        for (int k = 0; k < model.count; k++) {
+            wants[k] = (path.miss[k] > bar || known[k] > 0.0) && model.end(k) > from;
+        }
+        lean(wants);
         int kept = 0;
         for (int i = 0; i < 2; i++) {
             double[] turned = path.thrust[1 - i];
             double by = i == 0 ? -RAD : RAD;
             for (int r = 0; r < flow.rows(i) && kept < most; r++) {
                 int k = flow.row(i, r);
-                if (!(path.miss[k] > bar || known[k] > 0.0)) {
-                    continue;
-                }
                 double[] gain = flow.line(i, r);
                 int since = flow.from(i, r);
                 double[] own = line[kept];
@@ -317,7 +370,7 @@ final class ThrustStep {
 
     private void bending() {
         for (int t = 0; t < n; t++) {
-            bends[t] = model.jumps[t] && flick[t] && flick[t + 1] && RouteStyle.bends(n, t) != null && RouteStyle.straightens(path.place, t);
+            bends[t] = straight && model.jumps[t] && flick[t] && flick[t + 1] && RouteStyle.bends(n, t) != null && RouteStyle.straightens(path.place, t);
         }
     }
 
@@ -391,34 +444,14 @@ final class ThrustStep {
     }
 
     private void prices(int count) {
-        for (int j = 0; j < count; j++) {
-            solve(line[j], solved[j]);
-        }
         for (int t = from; t < to; t++) {
             plain[t] = -slope[t];
         }
         Arrays.fill(move, 0.0);
         solve(plain, move);
-        for (int j = 0; j < count; j++) {
-            for (int k = j; k < count; k++) {
-                double sum = 0.0;
-                double[] a = line[k];
-                double[] b = solved[j];
-                for (int t = from; t < to; t++) {
-                    sum += a[t] * b[t];
-                }
-                cross[j][k] = sum;
-                cross[k][j] = sum;
-            }
-        }
         double[] left = new double[count];
         for (int j = 0; j < count; j++) {
-            double sum = over[j];
-            double[] a = line[j];
-            for (int t = from; t < to; t++) {
-                sum += a[t] * move[t];
-            }
-            left[j] = sum;
+            left[j] = over[j] + along(line[j], move);
         }
         weigh(count, left);
         for (int j = 0; j < count; j++) {
@@ -435,11 +468,37 @@ final class ThrustStep {
         }
     }
 
+    private double along(double[] a, double[] b) {
+        double sum = 0.0;
+        for (int t = from; t < to; t++) {
+            sum += a[t] * b[t];
+        }
+        return sum;
+    }
+
+    private int choose(int j, int size, int count) {
+        if (!crossed[j]) {
+            solve(line[j], solved[j]);
+            crossed[j] = true;
+            for (int k = 0; k < count; k++) {
+                if (crossed[k]) {
+                    double sum = along(line[k], solved[j]);
+                    cross[j][k] = sum;
+                    cross[k][j] = sum;
+                }
+            }
+        }
+        chosen[size] = j;
+        return size + 1;
+    }
+
     private void weigh(int count, double[] left) {
         int size = 0;
+        ready = 0;
+        Arrays.fill(crossed, false);
         for (int j = 0; j < count; j++) {
             if (price[j] > 0.0) {
-                chosen[size++] = j;
+                size = choose(j, size, count);
             }
         }
         for (int round = 0; round < ROUNDS; round++) {
@@ -458,6 +517,7 @@ final class ThrustStep {
                     price[j] += part * (wanted[a] - price[j]);
                     if (part < 1.0 && (price[j] <= 1.0e-12 || wanted[a] <= 0.0 && price[j] < 1.0e-9)) {
                         price[j] = 0.0;
+                        ready = Math.min(ready, kept);
                     } else {
                         chosen[kept++] = j;
                     }
@@ -469,15 +529,19 @@ final class ThrustStep {
             }
             int worst = -1;
             double most = 1.0e-7;
+            Arrays.fill(held, from, to, 0.0);
+            for (int a = 0; a < size; a++) {
+                double[] b = solved[chosen[a]];
+                double by = price[chosen[a]];
+                for (int t = from; t < to; t++) {
+                    held[t] += by * b[t];
+                }
+            }
             for (int j = 0; j < count; j++) {
                 if (price[j] > 0.0) {
                     continue;
                 }
-                double sum = left[j];
-                for (int a = 0; a < size; a++) {
-                    sum -= cross[j][chosen[a]] * price[chosen[a]];
-                }
-                double far = sum;
+                double far = left[j] - along(line[j], held);
                 if (far > most) {
                     most = far;
                     worst = j;
@@ -486,12 +550,12 @@ final class ThrustStep {
             if (worst < 0 || size == most) {
                 return;
             }
-            chosen[size++] = worst;
+            size = choose(worst, size, count);
         }
     }
 
     private void direct(int size, double[] left) {
-        for (int a = 0; a < size; a++) {
+        for (int a = ready; a < size; a++) {
             double[] c = cross[chosen[a]];
             for (int b = 0; b <= a; b++) {
                 double sum = c[chosen[b]] + (a == b ? give + 1.0e-9 * c[chosen[a]] : 0.0);
@@ -501,6 +565,7 @@ final class ThrustStep {
                 half[a][b] = a == b ? Math.sqrt(Math.max(1.0e-14, sum)) : sum / half[b][b];
             }
         }
+        ready = size;
         for (int a = 0; a < size; a++) {
             double sum = left[chosen[a]];
             for (int k = 0; k < a; k++) {
@@ -520,11 +585,7 @@ final class ThrustStep {
     double[][] pull(double[] yaw, int[] set) {
         double[][] out = new double[2][n];
         model.run(yaw, set, path);
-        if (flow == null) {
-            flow = new ThrustFlow(model, path, false);
-        } else {
-            flow.lean(model, path);
-        }
+        lean(null);
         flow.pullOf(known, out);
         return out;
     }

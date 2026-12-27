@@ -40,6 +40,7 @@ final class RouteJob {
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
+    private static final int SMOOTH_ROUNDS = 4;
     private static final long LATE_CALM_NANOS = 2_000_000_000L;
     private static final long LATE_ROW_NANOS = 60_000_000L;
     private static final long FIRST_VIEW_MILLIS = 300L;
@@ -309,7 +310,7 @@ final class RouteJob {
             return;
         }
         Played old = RouteRows.play(ask.old, origin, worlds);
-        Path way = new Path(old.keys, FacingTurn.followed(origin.yaw, old.yaws), turnBefore, 0, null, clicks == null ? null : clicks.views);
+        Path way = new Path(old.keys, FacingTurn.followed(origin.yaw, old.yaws), turnBefore, 0, null, clicks == null ? null : clicks.views, null);
         List<InputRow> rows = rows(way);
         Offer offer = rows == null ? null : offer(rows, worlds, UnaryOperator.identity());
         if (offer == null) return;
@@ -651,6 +652,7 @@ final class RouteJob {
 
     private void smooth() {
         int fullFor = 0;
+        int round = 0;
         while (true) {
             Path now;
             boolean quick;
@@ -672,7 +674,8 @@ final class RouteJob {
                 }
                 now = path;
                 quickFor = ticks;
-                if (!quick) fullFor = ticks;
+                calmer.round(round);
+                if (!quick) fullFor = ask.smooths && ++round < SMOOTH_ROUNDS ? 0 : ticks;
             }
             calm(now, quick);
         }
@@ -684,8 +687,9 @@ final class RouteJob {
         BooleanSupplier over = () -> stops > 0 || ticks != size || calmed(size);
         try {
             RowsBack.Fit joined = fit;
-            if (joined == null) calmer.calm(task(quick ? 1 : Math.min(CALMERS, ask.threads), over), from, quick, (keys, yaws) -> calms(size, from.with(keys, yaws)));
-            else back.calm(joined, task(1, over), turnBefore, later, (task, way, found) -> calmer.calm(task, way, quick, found), next -> calms(size, next));
+            int threads = quick ? 1 : ask.smooths ? ask.threads : Math.min(CALMERS, ask.threads);
+            if (joined == null) calmer.calm(task(threads, over), from, quick, (keys, yaws) -> calms(size, from.with(keys, yaws)));
+            else back.calm(joined, task(threads, over), turnBefore, later, (task, way, found) -> calmer.calm(task, way, quick, found), next -> calms(size, next));
         } catch (CancellationException stopped) {
             throw stopped;
         } catch (RuntimeException e) {

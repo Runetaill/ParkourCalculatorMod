@@ -94,12 +94,14 @@ public final class RouteCalm implements RouteSmoother {
     private static final double HOLD_LOW = 1.5;
     private static final double HOLD_MORE = 2.0;
     private static final double SURVEY = 0.25;
+    private static final double BENT = 0.02;
 
     private Task task;
     private Better better;
     private FastPlayer origin;
     private int n;
     private final int turn;
+    private final boolean bends;
     private final Random random;
     private final List<Way> landed = new ArrayList<Way>();
     private final List<Way> pool = new ArrayList<Way>();
@@ -115,11 +117,12 @@ public final class RouteCalm implements RouteSmoother {
     private boolean again;
 
     public RouteCalm() {
-        this(0);
+        this(0, false);
     }
 
-    RouteCalm(int turn) {
+    RouteCalm(int turn, boolean bends) {
         this.turn = turn;
+        this.bends = bends;
         random = new Random(5 + turn);
     }
 
@@ -128,6 +131,7 @@ public final class RouteCalm implements RouteSmoother {
         int[] set;
         double style;
         double missed;
+        boolean bent;
         double[][] place;
         Course course;
 
@@ -140,6 +144,7 @@ public final class RouteCalm implements RouteSmoother {
             out.yaw = yaw.clone();
             out.set = set.clone();
             out.course = course;
+            out.bent = bent;
             return out;
         }
     }
@@ -165,6 +170,7 @@ public final class RouteCalm implements RouteSmoother {
             model.viaTicks = task.viaTicks;
             model.vias = task.vias;
             step = new ThrustStep(model, origin.yaw, origin.turnRate);
+            step.follows(task.behind);
             step.looks = task.looks == null ? null : task;
             path = model.new Path();
             next = model.new Path();
@@ -202,7 +208,7 @@ public final class RouteCalm implements RouteSmoother {
                 pressed[t] = keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, way.set[t]);
             }
             double[] bent = new double[1];
-            way.style = RouteStyle.near(origin.yaw, origin.turnRate, way.yaw, pressed, way.place, bent);
+            way.style = RouteStyle.near(origin.yaw, origin.turnRate, way.yaw, pressed, way.place, way.bent ? null : bent, task.behind);
             way.missed = at.missed + bent[0];
             for (int t = 0; t < n && task.looks != null; t++) {
                 way.style += ThrustStep.ASTRAY * ThrustStep.square(task.astray(t, way.yaw[t]));
@@ -393,6 +399,7 @@ public final class RouteCalm implements RouteSmoother {
         }
 
         void refine(Way way, int steps) {
+            step.straight = !way.bent;
             step.shape(way.yaw, way.set);
             rate(way, step.refine(way.yaw, way.set, steps));
         }
@@ -518,6 +525,7 @@ public final class RouteCalm implements RouteSmoother {
                     continue;
                 }
             } else {
+                way.bent ^= bends && random.nextDouble() < BENT;
                 change(way);
                 aim(way);
                 around(way, now);
@@ -690,7 +698,7 @@ public final class RouteCalm implements RouteSmoother {
     }
 
     private Way chain(Way start) {
-        Way way = start;
+        Way way = bends && random.nextBoolean() ? bent(start) : start;
         for (int turn = 0; turn < SWEEPS && !over(); turn++) {
             way = sweep(way, HIGH - turn * LOWER);
             if (landed.isEmpty() && way.style < best) {
@@ -698,6 +706,14 @@ public final class RouteCalm implements RouteSmoother {
             }
         }
         return way;
+    }
+
+    private Way bent(Way from) {
+        Way out = from.copy();
+        out.bent = !from.bent;
+        out.course.model.freeze(from.place);
+        out.course.judge(out);
+        return out;
     }
 
     private Way breed(Way from, List<Way> others, long nanos) {

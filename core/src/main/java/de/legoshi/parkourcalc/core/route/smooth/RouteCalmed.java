@@ -19,6 +19,7 @@ public final class RouteCalmed implements RouteCalmer {
     private static final long LAST_NANOS = 13_000_000_000L;
 
     private final List<Path> raws = new ArrayList<Path>();
+    private volatile int round;
 
     @Override
     public void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer) {
@@ -46,17 +47,19 @@ public final class RouteCalmed implements RouteCalmer {
                 return true;
             }
         };
+        int first = round * task.threads;
+        boolean bends = round % 2 == 1;
         AtomicInteger next = new AtomicInteger();
         Runnable lane = () -> {
             for (int at = next.getAndIncrement(); at < Math.max(starts.size(), task.threads); at = next.getAndIncrement()) {
                 Path start = starts.get(at % starts.size());
-                new RouteCalm(at).smooth(on(task, start, LAST_NANOS), start == path ? null : path, better);
+                new RouteCalm(first + at, bends).smooth(on(task, start, LAST_NANOS), start == path ? null : path, better);
                 Path from;
                 synchronized (best) {
                     from = calmest[0];
                 }
-                shakes(task, from, 1L + at, better);
-                shakes(task, start, 1L + at, better);
+                shakes(task, from, 1L + first + at, better);
+                shakes(task, start, 1L + first + at, better);
             }
         };
         List<Thread> beside = new ArrayList<Thread>();
@@ -71,6 +74,10 @@ public final class RouteCalmed implements RouteCalmer {
 
     private static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
         new RouteShake(seed).smooth(on(task, path, SHAKE_NANOS), better);
+    }
+
+    public void round(int round) {
+        this.round = round;
     }
 
     public void also(Path path) {
@@ -103,6 +110,8 @@ public final class RouteCalmed implements RouteCalmer {
         double[] via = path.middle == null ? null : RouteSmoother.Task.rect(path.middle, origin);
         RouteSmoother.Task out = new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
                 (long) (nanos * Math.max(1.0, keys.length / TICKS)), task::over);
-        return path.views == null || nanos == 0L ? out : out.keeping(path.views);
+        if (path.behind != null) out = out.ending(path.behind, nanos == 0L ? null : RouteSmoother.Task.rect(path.behind.before, origin));
+        if (nanos == 0L) return out;
+        return path.views == null ? out : out.keeping(path.views);
     }
 }

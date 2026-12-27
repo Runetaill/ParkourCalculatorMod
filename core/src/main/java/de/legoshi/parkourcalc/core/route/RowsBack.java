@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Behind;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
@@ -36,8 +37,11 @@ final class RowsBack {
     private static final double NEAR = 1.0e-3;
     private static final double STAYS = 2.0 * NEAR;
     private static final int[] WINDOWS = {10, 20, 35};
-    private static final int[] ROOMS = {0, 15};
-    private static final double CLEARLY = 0.6;
+    private static final int[] NUDGED = {20, 40, 10, 80};
+    private static final int[] ROOMS = {0, 15, 30};
+    private static final double CLEARLY = 0.1;
+    private static final double AIMED = 3.0e-5;
+    private static final int SEEN_BEHIND = 12;
 
     final RouteAsk ask;
     private final RouteGoal goal;
@@ -142,19 +146,30 @@ final class RowsBack {
         }
         for (int room : ROOMS) {
             int rest = Math.min(most, Math.max(1, fit.ticks()) + room);
-            double bar = room == 0 ? 1.0 : CLEARLY;
-            double tight = best[0];
-            RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
-            calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), FacingTurn.unwound(from.yaw, Arrays.copyOf(now.yaws, n + rest)), turnBefore, n, goal.region(), clicks == null ? null : clicks.views), (keys, yaws) -> {
+            RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false).on(task.threads);
+            Path way = new Path(Arrays.copyOf(now.keys, n + rest), FacingTurn.unwound(from.yaw, Arrays.copyOf(now.yaws, n + rest)), turnBefore, n, goal.region(), clicks == null ? null : clicks.views, behind(now, n, rest));
+            double bar = best[0] - (room == 0 ? 0.0 : CLEARLY * RouteCalmed.worth(on, way));
+            calmer.calm(on, way, (keys, yaws) -> {
                 Fit next = whole.closed(keys, yaws, task::over);
                 if (next == null || next.broken > fit.broken) return false;
                 Played then = whole(next, whole.worlds);
                 double worth = RouteCalmed.worth(task, all.with(then.keys, then.yaws));
-                if (worth >= Math.min(best[0], bar * tight) || !found.test(next)) return false;
+                if (worth >= Math.min(best[0], bar) || !found.test(next)) return false;
                 best[0] = worth;
                 return true;
             });
         }
+    }
+
+    private Behind behind(Played now, int n, int rest) {
+        int from = n + rest;
+        int to = Math.min(now.keys.length, from + SEEN_BEHIND);
+        double[][] place = new double[2][to - from];
+        for (int t = from; t < to; t++) {
+            place[0][t - from] = now.states[t + 1].posX;
+            place[1][t - from] = now.states[t + 1].posZ;
+        }
+        return new Behind(new Spot(old.states[rest - 1]).region(), Arrays.copyOfRange(now.keys, from, to), Arrays.copyOfRange(now.yaws, from, to), place);
     }
 
     private Played whole(Fit fit, FastWorld[] worlds) {
@@ -173,12 +188,12 @@ final class RowsBack {
 
         @Override
         public boolean reached(RouteProbe probe) {
-            return probe.onGround == p.onGround && Math.abs(probe.position.x - p.posX) <= NEAR && Math.abs(probe.position.z - p.posZ) <= NEAR;
+            return probe.onGround == p.onGround && Math.abs(probe.position.x - p.posX) <= Path.LOOSE && Math.abs(probe.position.z - p.posZ) <= Path.LOOSE;
         }
 
         @Override
         public AABB region() {
-            return new AABB(new Vec3dCore(p.posX - NEAR, p.posY, p.posZ - NEAR), new Vec3dCore(p.posX + NEAR, p.posY, p.posZ + NEAR));
+            return new AABB(new Vec3dCore(p.posX - AIMED, p.posY, p.posZ - AIMED), new Vec3dCore(p.posX + AIMED, p.posY, p.posZ + AIMED));
         }
     }
 
@@ -264,10 +279,19 @@ final class RowsBack {
             FastPlayer[] played = ModelReplay.states(worlds, 0, start, newKeys, newYaws);
             FastPlayer p = played[n];
             System.arraycopy(played, 0, all, 0, n);
-            for (int window : WINDOWS) {
+            Fit plain = written(newKeys, newYaws, n);
+            if (plain != null && plain.broken == 0) return plain;
+            for (int k = 0; k < NUDGED.length + WINDOWS.length; k++) {
+                boolean nudges = k < NUDGED.length;
+                int window = nudges ? NUDGED[k] : WINDOWS[k - NUDGED.length];
                 int s = Math.max(0, n - window);
-                RowsReturn.Result back = RowsReturn.back(Arrays.copyOfRange(worlds, s, worlds.length), s == n ? p.copy() : all[s].copy(), Arrays.copyOfRange(allKeys, s, allKeys.length),
-                        Arrays.copyOfRange(allYaws, s, allYaws.length), Arrays.copyOfRange(all, s, all.length), n - s, p, n - s, lead + most - s, RowsReturn.CLOSE, late);
+                FastWorld[] seen = Arrays.copyOfRange(worlds, s, worlds.length);
+                FastPlayer begins = s == n ? p.copy() : all[s].copy();
+                int[] keysOn = Arrays.copyOfRange(allKeys, s, allKeys.length);
+                float[] yawsOn = Arrays.copyOfRange(allYaws, s, allYaws.length);
+                FastPlayer[] statesOn = Arrays.copyOfRange(all, s, all.length);
+                RowsReturn.Result back = nudges ? RowsReturn.nudged(seen, begins, keysOn, yawsOn, statesOn, n - s, p, lead + most - s, RowsReturn.CLOSE, late)
+                        : RowsReturn.back(seen, begins, keysOn, yawsOn, statesOn, n - s, p, n - s, lead + most - s, RowsReturn.CLOSE, late);
                 if (back.keys == null) continue;
                 System.arraycopy(back.keys, 0, allKeys, s, back.ticks);
                 System.arraycopy(back.yaws, 0, allYaws, s, back.ticks);
@@ -276,7 +300,7 @@ final class RowsBack {
                 System.arraycopy(newKeys, 0, allKeys, 0, n);
                 System.arraycopy(newYaws, 0, allYaws, 0, n);
             }
-            return written(newKeys, newYaws, n);
+            return plain;
         }
 
         private Fit written(int[] newKeys, float[] newYaws, int ticks) {
