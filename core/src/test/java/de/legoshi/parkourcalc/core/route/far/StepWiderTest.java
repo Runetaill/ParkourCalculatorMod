@@ -91,4 +91,21 @@ public class StepWiderTest {
         fill(LADDER, 29, 1, 0, 29, 4, 0);
         lands(on(0, 4, 0));
     }
+
+    @Test
+    public void aPausedSearchKnowsWhetherBlocksLeadToTheGoal() {
+        fill(STONE, -1, 0, -1, 1, 0, 1);
+        block(4, 0, 0);
+        block(7, 0, 0);
+        block(-1, 12, 0);
+        int[][] keys = new int[1][];
+        long until = System.nanoTime() + MOST_NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(7, 0, 0), 2, () -> 0, () -> keys[0] != null || System.nanoTime() > until, Thread::new);
+        RouteSteps.Paused onward = RouteSteps.paused(task, (found, yaws) -> (keys[0] = found) != null);
+        assertTrue(onward.leads);
+        onward.run(2);
+        assertTrue(keys[0] != null);
+        RouteEngine.Task above = new RouteEngine.Task(world, null, start(), on(-1, 12, 0), 2, () -> 0, () -> false, Thread::new);
+        assertFalse(RouteSteps.paused(above, (found, yaws) -> false).leads);
+    }
 }

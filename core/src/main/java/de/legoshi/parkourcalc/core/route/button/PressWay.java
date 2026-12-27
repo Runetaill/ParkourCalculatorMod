@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.button;
 
+import de.legoshi.parkourcalc.core.route.hop.HopTimes;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -15,6 +16,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -48,6 +52,7 @@ final class PressWay {
     final float[] yaws;
     final List<Press> done;
     final boolean clear;
+    private final Map<List<Integer>, AtomicIntegerArray> late = new ConcurrentHashMap<List<Integer>, AtomicIntegerArray>();
 
     PressWay(FastPlayer player, FastWorld[] worlds) {
         this(player, worlds, new int[0], new float[0], Collections.<Press>emptyList(), true);
@@ -60,6 +65,10 @@ final class PressWay {
         this.keys = keys;
         this.yaws = yaws;
         this.done = done;
+    }
+
+    AtomicIntegerArray late(int[] button) {
+        return late.computeIfAbsent(Arrays.asList(button[0], button[1], button[2]), at -> HopTimes.late());
     }
 
     int presses() {

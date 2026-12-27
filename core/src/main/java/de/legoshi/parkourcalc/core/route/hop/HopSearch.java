@@ -53,6 +53,7 @@ public final class HopSearch {
 
     private static final int LANDS_BLAME = 2;
     private static final int ENDS_BLAME = 6;
+    private static final int CLICK_BLAME = 12;
     private static final long QUICK = 50;
     private static final long ENOUGH = 400;
     private static final int SOON = 3;
@@ -60,6 +61,7 @@ public final class HopSearch {
     private static final int ASKS = 2;
     private static final int LOOSE = 4;
     private static final int ANCHORS = 2;
+    private static final double WEAKER = 0.02;
     private static final int SPAN = 4;
     private static final int BURST = 8;
     private static final double SHARE = 2.0;
@@ -581,7 +583,7 @@ public final class HopSearch {
     }
 
     private boolean outdone(HopNode node) {
-        return anchored(node).stream().filter(other -> !other.isShut() && other.tick <= node.tick && doors.covers(other.times, node.times)).count() >= ANCHORS + rounds;
+        return anchored(node).stream().filter(other -> !other.isShut() && other.tick <= node.tick && other.vy > node.vy - WEAKER && doors.covers(other.times, node.times)).count() >= ANCHORS + rounds;
     }
 
     private static void blames(HopNode node, int by) {
@@ -741,6 +743,7 @@ public final class HopSearch {
             if (!out) {
                 node.line()[way.stuck].home.tight += ENDS_BLAME;
                 strikes(node, way.stuck);
+                doors.blames(node, way.stuck, CLICK_BLAME);
                 placed.merge(doors.plan(node), 1, Integer::sum);
             }
         }
