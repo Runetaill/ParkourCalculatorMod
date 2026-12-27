@@ -107,13 +107,13 @@ final class StepSearch {
             return level;
         }
         if (StepBounces.springs(via.node) && level < QUICK && fallsShort(via, step, trial, lead) && !together(via, step) && trial.lands()) {
-            board.wantsParts(via, step);
+            board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
         }
         if (trial.landsBest()) {
             return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
         if (level == QUICK - 1 || level < QUICK && (falls(via, step, trial.possible() - lead) || via.node.slime && StepGoals.bouncesTwice(step, via.player.motionY, trial.possible() - lead))) {
-            board.wantsParts(via, step);
+            board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             if (board.latest(step.to) < Integer.MAX_VALUE && board.soonest(via, step) == Integer.MAX_VALUE) {
                 board.owes(via, step);
             }
@@ -143,7 +143,7 @@ final class StepSearch {
                     return false;
                 }
             }
-            StepTrial trial = new StepTrial(board, from, step, StepTrial.on(goal(step), step.to));
+            StepTrial trial = new StepTrial(board, from, step, wanted(step));
             trial.run(budget(step, 1), most(from, via, step));
             if (trial.lands()) {
                 trial.landings.forEach(landing -> landing.further = true);
@@ -174,6 +174,10 @@ final class StepSearch {
             return new StepTrial(board, from, step, dip.inside(DEEPER), dip);
         }
         return step.to.swims() ? boost(from, step, onward(step, from.tick)) : new StepTrial(board, from, step, step.to.stands() ? StepTrial.on(goal, step.to).rising(rising) : StepTrial.holding(step.to));
+    }
+
+    private HopGoal wanted(StepMap.Step step) {
+        return step.to.hangs() ? StepTrial.holding(step.to) : StepTrial.on(goal(step), step.to);
     }
 
     private StepTrial boost(StepArrival from, StepMap.Step step, int side) {
@@ -232,7 +236,7 @@ final class StepSearch {
             }
             HopCarry carry = null;
             for (; carry == null && part < StepGoals.MOST_PARTS; part++) {
-                carry = StepGoals.carry(missed, StepTrial.pad(goal(missed), missed.to), landed, board.map.pace, part);
+                carry = StepGoals.carry(missed, missed.to.hangs() ? missed.to.region : StepTrial.pad(goal(missed), missed.to), landed, board.map.pace, part);
             }
             if (carry != null) {
                 StepTrial trial = new StepTrial(board, via, step, StepTrial.on(goal(step), step.to).rising(strongest - StepWindows.SOFTER).carrying(carry));
@@ -263,7 +267,7 @@ final class StepSearch {
     }
 
     private void aims(StepArrival via, StepMap.Step step, StepMap.Step missed, double rising) {
-        double[] box = StepAims.box(board, missed, StepTrial.on(goal(missed), missed.to), board.landings(via, step));
+        double[] box = StepAims.box(board, missed, wanted(missed), board.landings(via, step));
         via.aimed.merge(board.slot(missed), box == null ? StepAims.MOST : 1, Integer::sum);
         if (box == null) {
             return;

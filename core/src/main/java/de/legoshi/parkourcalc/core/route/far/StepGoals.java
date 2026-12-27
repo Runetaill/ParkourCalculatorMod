@@ -55,7 +55,13 @@ final class StepGoals {
     }
 
     static boolean reaches(StepMap.Step next, double vy, double pace) {
-        return next.springs.size() == 1 && next.to.stands() && !tooFar(next, vy, pace);
+        return next.springs.size() == 1 && (next.to.stands() || next.to.hangs()) && !tooFar(next, vy, pace);
+    }
+
+    static StepMap.Step easiest(StepMap steps, StepMap.Step next, double vy, double pace) {
+        return !next.from.slime || !next.to.hangs() ? next : steps.from(next.from).stream()
+                .filter(rung -> rung.to.hangs() && rung.to.group == next.to.group && reaches(rung, vy, pace))
+                .max(Comparator.comparingInt(rung -> flies(rung, vy))).orElse(next);
     }
 
     static boolean tooFar(StepMap.Step next, double vy, double pace) {
