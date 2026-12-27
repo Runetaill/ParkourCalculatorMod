@@ -86,7 +86,7 @@ public final class HopNear {
         }
 
         private double rank() {
-            return (Math.max(way.miss, 0.0) + (failed < Double.POSITIVE_INFINITY ? REFUSED : ROUGHLY)) * (1.0 + WAITS * (cost + used[0]));
+            return Math.sqrt(Math.max(way.miss, 0.0) + (failed < Double.POSITIVE_INFINITY ? REFUSED : ROUGHLY)) * (1.0 + WAITS * (cost + used[0]));
         }
     }
 

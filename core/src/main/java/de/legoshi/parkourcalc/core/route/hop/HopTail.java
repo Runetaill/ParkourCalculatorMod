@@ -378,7 +378,7 @@ public final class HopTail {
     private HopSides sides(HopNode node, int from) {
         HopSides out = null;
         for (HopNode at = node; at != null && out == null; at = at.before) {
-            out = at.sides;
+            out = at.sides == null && at.tick < line.length && at == line[at.tick] ? sides(null, 0, at.tick + 1, 0) : at.sides;
         }
         return sides(out, from + 1, line.length, node.tick - from);
     }

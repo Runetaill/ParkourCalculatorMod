@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(Parameterized.class)
@@ -39,6 +40,14 @@ public class HopTailTest {
     @Parameter
     public String name;
 
+    private static int sides(HopNode end, int most) {
+        int out = 0;
+        for (HopSides side = end.before.sides; side != null; side = side.before) {
+            out += side.tick <= most ? 1 : 0;
+        }
+        return out;
+    }
+
     @Test
     public void aKnownWayIsRebuiltAndLandsAgain() {
         RouteCourseFile course = RouteCourseFile.named(name);
@@ -59,6 +68,9 @@ public class HopTailTest {
         BooleanSupplier over = () -> System.nanoTime() > end;
         HopTail line = HopTail.of(task.world, states, goal, over);
         assertTrue("the route is not rebuilt, stuck at " + line.stuck(), line.works());
+        HopTail eased = line.eased(0.0);
+        int half = course.keys.length / 2;
+        assertEquals("sides of the walls are lost", sides(eased.end(), half), sides(eased.after(eased.end().line()[half], half), half));
         int[] ticks = {0};
         new HopPath(line.start, line.goal, over).opens(line.eased(0.0).end(), (keys, yaws, last) -> ticks[0] = course.landsAt(keys, yaws));
         assertTrue("lands at " + ticks[0], ticks[0] > 0 && ticks[0] <= course.keys.length);
