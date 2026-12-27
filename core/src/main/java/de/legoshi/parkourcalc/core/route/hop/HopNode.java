@@ -67,6 +67,7 @@ final class HopNode {
     int far;
     HopSides sides;
     boolean vague;
+    boolean owed;
     volatile HopProof[] proofs;
     volatile HopProof[] kids;
     HopWalls walls;
