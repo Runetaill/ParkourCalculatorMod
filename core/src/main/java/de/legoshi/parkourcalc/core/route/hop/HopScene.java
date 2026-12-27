@@ -288,7 +288,7 @@ final class HopScene {
             levels.computeIfAbsent(box.low, k -> new ArrayList<double[]>()).add(box.rect);
         }
         for (Map.Entry<Double, List<double[]>> level : levels.entrySet()) {
-            roofs.put(level.getKey(), HopRects.shrunk(HopRects.joined(level.getValue()), HopRects.TOUCH));
+            roofs.put(level.getKey(), HopRects.joined(level.getValue()));
         }
     }
 
