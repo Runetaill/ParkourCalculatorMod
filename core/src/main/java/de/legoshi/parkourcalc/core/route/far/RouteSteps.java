@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 public final class RouteSteps implements RouteEngine {
 
@@ -34,8 +35,8 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    public static Paused paused(Task task, Found found) {
-        return new Paused(board(task, found));
+    public static Paused paused(Task task, BooleanSupplier rests, Found found) {
+        return new Paused(board(task, found), rests);
     }
 
     public static final class Paused {
@@ -43,7 +44,10 @@ public final class RouteSteps implements RouteEngine {
         private final Crew crew;
         private final StepSight sight;
 
-        private Paused(StepBoard board) {
+        private Paused(StepBoard board, BooleanSupplier rests) {
+            if (board != null) {
+                board.rests = rests;
+            }
             crew = board == null ? null : new Crew(board);
             leads = board != null && board.map.leads();
             sight = board == null ? null : new StepSight(board);

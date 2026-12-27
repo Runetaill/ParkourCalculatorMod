@@ -17,6 +17,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 final class StepBoard {
@@ -122,6 +123,7 @@ final class StepBoard {
     volatile StepMap steps;
     volatile StepGround ground;
     final StepWorlds worlds;
+    volatile BooleanSupplier rests = () -> false;
     final HopScenes scenes = new HopScenes();
     final StepWindows windows;
     final StepWild wild;
@@ -249,7 +251,7 @@ final class StepBoard {
     }
 
     synchronized Job next() {
-        while (!task.over()) {
+        while (!task.over() && !rests.getAsBoolean()) {
             follows();
             boolean full = active > 0 && active >= Math.min(task.hands(), room.crew());
             Job job = full ? null : chosen();

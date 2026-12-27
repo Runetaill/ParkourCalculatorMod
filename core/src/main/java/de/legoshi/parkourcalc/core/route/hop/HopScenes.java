@@ -21,6 +21,7 @@ public final class HopScenes {
     private static final double DEEP = 3.0;
     private static final int GRID = 2;
     private static final double BESIDE = 2.0;
+    private static final int LEAST_SHARE = 6;
     private static final int MOST = 400;
     private static final int MOST_LEAPS = 2000;
     private static final double NOWHERE = -1000.0;
@@ -28,6 +29,8 @@ public final class HopScenes {
     private final AtomicInteger made = new AtomicInteger();
     private final Map<Object, Integer> ids = new ConcurrentHashMap<Object, Integer>();
     private final AtomicInteger next = new AtomicInteger();
+    private final AtomicInteger timing = new AtomicInteger();
+    private volatile boolean shared;
     private final Map<Object, List<HopScene>> scenes = recent(MOST);
     private final Map<Object, HopGuide> guides = recent(MOST);
     private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
@@ -46,6 +49,22 @@ public final class HopScenes {
                 return size() > most;
             }
         };
+    }
+
+    public void shares(boolean shared) {
+        this.shared = shared;
+    }
+
+    public boolean isShared() {
+        return shared;
+    }
+
+    void times(int more) {
+        timing.addAndGet(more);
+    }
+
+    long room(long most) {
+        return HeapFloor.room(shared ? Math.max(most / LEAST_SHARE, most / Math.max(1, timing.get())) : most);
     }
 
     private static void shrinks(Map<?, ?> known) {

@@ -101,11 +101,11 @@ public class StepWiderTest {
         int[][] keys = new int[1][];
         long until = System.nanoTime() + MOST_NANOS;
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(7, 0, 0), 2, () -> 0, () -> keys[0] != null || System.nanoTime() > until, Thread::new);
-        RouteSteps.Paused onward = RouteSteps.paused(task, (found, yaws) -> (keys[0] = found) != null);
+        RouteSteps.Paused onward = RouteSteps.paused(task, () -> false, (found, yaws) -> (keys[0] = found) != null);
         assertTrue(onward.leads);
         onward.run(2);
         assertTrue(keys[0] != null);
         RouteEngine.Task above = new RouteEngine.Task(world, null, start(), on(-1, 12, 0), 2, () -> 0, () -> false, Thread::new);
-        assertFalse(RouteSteps.paused(above, (found, yaws) -> false).leads);
+        assertFalse(RouteSteps.paused(above, () -> false, (found, yaws) -> false).leads);
     }
 }
