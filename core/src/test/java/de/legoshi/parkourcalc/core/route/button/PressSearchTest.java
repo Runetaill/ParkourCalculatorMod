@@ -104,7 +104,7 @@ public class PressSearchTest {
     private static double turning(float[] yaws) {
         double sum = 0.0;
         for (int i = 1; i < yaws.length; i++) {
-            sum += Math.abs(yaws[i] - yaws[i - 1]);
+            sum += Math.abs(Math.IEEEremainder(yaws[i] - yaws[i - 1], 360.0));
         }
         return sum;
     }
