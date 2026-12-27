@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
@@ -32,6 +33,7 @@ final class HopGuide {
     private static final double BUMPED = 2.0;
     private static final int[] NOWHERE = {};
     private static final double RUN = 0.36;
+    private static final double HOPPED = 1.5;
     private static final double WALK = 0.3;
     private static final double RISE = (MovementRules.LADDER_CLIMB - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     static final double[] LEAD = new double[LONGEST];
@@ -128,6 +130,8 @@ final class HopGuide {
         private List<Roof> roofs = Collections.emptyList();
         private double[] dip;
         private int hop;
+        private double pace;
+        private double dark;
         private Object place;
         private double[][] shores = {};
         private double[][] exits;
@@ -147,6 +151,8 @@ final class HopGuide {
             this.roofs = known.roofs;
             this.dip = known.dip;
             this.hop = known.hop;
+            this.pace = known.pace;
+            this.dark = known.dark;
             this.place = known.place;
             this.shores = known.shores;
             this.exits = known.exits;
@@ -372,6 +378,8 @@ final class HopGuide {
             List<Roof> dips = spot.roofs.stream().filter(roof -> roof.feet < spot.low + jump && roof.over(spot.hull, spot.hull)).collect(Collectors.toList());
             spot.dip = dips.isEmpty() ? null : HopRects.hull(dips.stream().map(roof -> roof.rect).toArray(double[][]::new));
             spot.hop = dips.isEmpty() ? 0 : HopRunup.low(dips.stream().mapToDouble(roof -> roof.feet).min().getAsDouble() - spot.low, jump);
+            spot.pace = dips.isEmpty() ? quick : Math.max(quick, HopRunup.pace(spot.hop, run));
+            spot.dark = dips.isEmpty() ? 0.0 : Far.of(spot.dip[1] - spot.dip[0], spot.dip[3] - spot.dip[2]) + 2.0 * HOPPED;
         }
         spots.stream().filter(spot -> spot.swims).forEach(spot -> spot.exits = exits(spot));
         spots.stream().filter(spot -> !spot.climbs && spot.lands == 0.0).forEach(spot -> spot.unders = unders(spot));
@@ -998,7 +1006,7 @@ final class HopGuide {
         if (at.left == 0) {
             double gap = gap(box, new double[][]{goal.box});
             int flies = Math.min(ticks, LONGEST - 1);
-            return Math.max(ticks, (int) (past > 0.0 && flies > 0 ? ticks + (gap - past - quick * lead(flies, jump) - push(flies, jump)) / quick : gap / quick));
+            return Math.max(ticks, (int) (past > 0.0 && flies > 0 ? ticks + walks(at, gap - past - quick * lead(flies, jump) - push(flies, jump)) : walks(at, gap)));
         }
         int best = NEVER;
         if (sorted) {
@@ -1012,7 +1020,7 @@ final class HopGuide {
                 int least = ticks + hop + b.left;
                 if (least < best) {
                     double walks = hop >= LONGEST ? 0.0 : gap(box, b) - past - reach[hop] - pushes[hop];
-                    best = Math.min(best, Math.max(least, (int) (walks / quick) + hop + b.left));
+                    best = Math.min(best, Math.max(least, (int) walks(at, walks) + hop + b.left));
                 }
             }
             return Math.max(floor, best);
@@ -1023,7 +1031,7 @@ final class HopGuide {
             int least = ticks + hop + b.left;
             if (least < best) {
                 double walks = hop > LONGEST ? 0.0 : gap(box, b) - past - quick * lead(hop, jump) - push(hop, jump);
-                best = Math.min(best, Math.max(least, (int) (walks / quick) + hop + b.left));
+                best = Math.min(best, Math.max(least, (int) walks(at, walks) + hop + b.left));
             }
         }
         return Math.max(ticks + at.left, best);
@@ -1330,13 +1338,18 @@ final class HopGuide {
             double gap = HopRects.gap(box, goal.box);
             int id = node.ground ? place(node.pad) : cell(node);
             if (id == HopPad.NONE || node.kind == HopNode.Kind.EDGE || spots.get(id).left == 0) {
-                return (int) (gap / quick);
+                return (int) walks(id == HopPad.NONE ? null : spots.get(id), gap);
             }
         }
         if (node.caught || node.ground && node.pad.id == HopPad.NONE) {
             return drifts(node, box);
         }
         return node.ground ? stands(node, box) : node.rung != null ? Math.min(hangs(node, box), leaving(node)) : flies(node);
+    }
+
+    private double walks(Spot at, double gap) {
+        double dark = at == null ? 0.0 : Math.max(0.0, Math.min(at.dark, gap));
+        return dark == 0.0 ? gap / quick : dark / at.pace + (gap - dark) / quick;
     }
 
     private int kicks(HopNode node, double[] box) {
