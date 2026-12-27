@@ -68,6 +68,7 @@ final class PressShorten {
     private final HopScenes scenes = new HopScenes();
     private final Map<List<Object>, Known> known = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new LinkedHashSet<Known>();
+    private volatile long throughAt = Long.MAX_VALUE;
     private Rows rows;
 
     private static final class Known {
@@ -103,7 +104,7 @@ final class PressShorten {
                 FastWorld[] worlds = way.over(start.worlds, 0);
                 int end = from;
                 while (end < size && worlds[Math.min(end, worlds.length - 1)] == worlds[Math.min(from, worlds.length - 1)]) end++;
-                return new HopRest(worlds[Math.min(from, worlds.length - 1)], Arrays.copyOf(states, end + 1), from);
+                return new HopRest(worlds[Math.min(from, worlds.length - 1)], Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
             });
         }
 
@@ -331,10 +332,15 @@ final class PressShorten {
         });
     }
 
+    long throughAt() {
+        return throughAt;
+    }
+
     private synchronized Span next(long most) {
         List<Integer> joints = rows().joints();
         Span out = null;
         long least = Long.MAX_VALUE;
+        long rank = Long.MAX_VALUE;
         for (int from : joints) {
             for (int to : joints) {
                 int kinds = to - from < 2 ? 0 : rows.presses(from, to + LATE).isEmpty() ? 1 : SHIFTS.length;
@@ -343,8 +349,9 @@ final class PressShorten {
                     name.add(kind);
                     Known one = known.computeIfAbsent(name, key -> new Known());
                     double size = (to - from) / SPAN_TICKS;
-                    long nanos = one.busy || one.done || one.level > MOST_LEVEL ? -1L : (long) (FIRST_NANOS * size * size) << one.level;
-                    if (nanos >= 0L && nanos << 2 * kind < Math.min(most, least)) {
+                    long nanos = one.done || one.level > MOST_LEVEL ? -1L : (long) (FIRST_NANOS * size * size) << one.level;
+                    rank = nanos < 0L ? rank : Math.min(rank, nanos << 2 * kind);
+                    if (nanos >= 0L && !one.busy && nanos << 2 * kind < Math.min(most, least)) {
                         least = nanos << 2 * kind;
                         out = new Span(rows, null, from, to, nanos, SHIFTS[kind], NEAR);
                         out.known = one;
@@ -352,6 +359,7 @@ final class PressShorten {
                 }
             }
         }
+        throughAt = rank < SPAN_MOST_NANOS ? Long.MAX_VALUE : Math.min(throughAt, System.nanoTime());
         if (out == null) {
             return null;
         }

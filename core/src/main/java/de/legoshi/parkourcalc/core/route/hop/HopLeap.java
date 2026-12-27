@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
@@ -21,6 +22,7 @@ final class HopLeap {
     private static final int GRIP = 8;
     private static final int FEW = 3;
     private static final int TEST = 10;
+    private static final long MOST_COMPARED = 4000000L;
     private static final double FINE = 16.0;
     private static final double ANYWHERE = 50.0;
 
@@ -65,6 +67,7 @@ final class HopLeap {
     private final Map<Object, Integer> settling = new HashMap<Object, Integer>();
     private HopPath path;
     private int lost;
+    private long compared;
     int work;
 
     HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, boolean slips, Hope hope, BooleanSupplier stopped) {
@@ -109,6 +112,7 @@ final class HopLeap {
         seen.clear();
         settling.clear();
         lost = most + 1;
+        compared = 0L;
         List<HopNode> open = new ArrayList<HopNode>();
         open.add(lead(height, vy, tops, fastest, keeps));
         int all = 0;
@@ -120,6 +124,10 @@ final class HopLeap {
             List<HopNode> next = new ArrayList<HopNode>();
             int at = ticks;
             for (HopNode from : open) {
+                RunGroup.check();
+                if (compared > MOST_COMPARED) {
+                    return Math.min(lost, ticks);
+                }
                 tree.grow(from, scene, to -> {
                     if (goesOn(from, to, at)) {
                         next.add(to);
@@ -234,10 +242,14 @@ final class HopLeap {
     private boolean isNew(HopNode node) {
         List<HopNode> known = seen.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
+        compared += known.size();
         for (HopNode other : known) {
             same += node.shade.inside(other.shade) ? 1 : 0;
+            if (same == effort.twins) {
+                return false;
+            }
         }
         known.add(node);
-        return same < effort.twins;
+        return true;
     }
 }

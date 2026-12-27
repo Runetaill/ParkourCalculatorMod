@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRest;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
@@ -45,6 +46,7 @@ final class RowsCut {
     private static final long THROUGH_QUIET_NANOS = 2_000_000_000L;
     private static final long ROW_NANOS = 100_000_000L;
     private static final long LOOK_NANOS = 20_000_000L;
+    private static final long LEFT_NANOS = 1_000_000_000L;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
     private static final int MOST_ARRIVALS = 8;
@@ -70,6 +72,7 @@ final class RowsCut {
     private final Map<Integer, HopRest> rests = new HashMap<Integer, HopRest>();
     private Played restsOf;
     private final boolean still;
+    private volatile RouteGoal goal;
     private final int size;
     private final FastWorld[] before;
     private final FastWorld[] later;
@@ -164,6 +167,7 @@ final class RowsCut {
     }
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
+        goal = task.goal;
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
@@ -172,14 +176,24 @@ final class RowsCut {
             boolean joins = task.threads >= MANY && i == 1;
             crew.add(task.beside(() -> work(now, task, () -> false, joins, found)));
         }
-        work(now, task, begins, false, found);
-        then.run();
-        work(now, task, () -> false, false, found);
+        crew.add(task.beside(() -> {
+            work(now, task, begins, false, found);
+            then.run();
+            work(now, task, () -> false, false, found);
+        }));
+        try {
+            waits(crew, task);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {
+        long over = 0L;
         for (Thread t : crew) {
-            try {
-                t.join();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            while (t.isAlive() && (over == 0L || System.nanoTime() - over < LEFT_NANOS)) {
+                t.join(LOOK_NANOS / 1_000_000L);
+                over = over == 0L && task.over() ? System.nanoTime() : over;
             }
         }
     }
@@ -242,7 +256,7 @@ final class RowsCut {
             restsOf = way;
             rests.clear();
         }
-        return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from));
+        return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from, goal));
     }
 
     private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {

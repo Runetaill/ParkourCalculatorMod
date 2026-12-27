@@ -343,7 +343,8 @@ public final class HopTail {
 
     HopNode after(HopNode node, int from) {
         HopNode old = line[from];
-        if (node.hits != old.hits || node.slow != old.slow || node.ground != old.ground || Math.abs(node.vy - old.vy) > SAME_SPEED || node.ground && !isLike(node.pad, old.pad)) {
+        if (node.hits != old.hits || node.slow != old.slow || node.ground != old.ground || node.caught != old.caught
+                || Math.abs(node.y - old.y) > SAME_Y || Math.abs(node.vy - old.vy) > SAME_SPEED || node.ground && !isLike(node.pad, old.pad)) {
             return null;
         }
         HopNode at = node.copy(node.shade);

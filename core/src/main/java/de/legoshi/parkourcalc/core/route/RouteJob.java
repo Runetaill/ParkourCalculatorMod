@@ -468,7 +468,7 @@ final class RouteJob {
             return false;
         }
         synchronized (this) {
-            if (ticks > 0 && keys.length >= ticks || offer.isOutdone()) return false;
+            if (searchedUntil != 0L || ticks > 0 && keys.length >= ticks || offer.isOutdone()) return false;
             path = raw = fresh;
             current = offer.played;
             pressed = false;

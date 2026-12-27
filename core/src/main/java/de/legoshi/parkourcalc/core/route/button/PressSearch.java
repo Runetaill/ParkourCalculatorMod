@@ -165,6 +165,8 @@ public final class PressSearch implements RoutePresser {
     private static final long LEAST_MORE_NANOS = 10_000_000_000L;
     private static final long KNOWN_LEAST_NANOS = 30_000_000_000L;
     private static final long KNOWN_ROW_NANOS = 500_000_000L;
+    private static final long KNOWN_QUIET_NANOS = 8_000_000_000L;
+    private static final int KNOWN_ON = 2;
 
     private final PriorityQueue<Job> open = new PriorityQueue<Job>((a, b) -> Double.compare(a.rank, b.rank));
     private final Map<Object, List<Integer>> reached = new HashMap<Object, List<Integer>>();
@@ -192,6 +194,7 @@ public final class PressSearch implements RoutePresser {
     private PressWay start;
     private PressWay best;
     private volatile long gainedAt;
+    private volatile PressShorten shorter;
     private volatile boolean climbed;
     private long leastNanos;
     private volatile PressedBlocks trying;
@@ -235,6 +238,7 @@ public final class PressSearch implements RoutePresser {
         PressWay old = known == null ? null : way(known);
         leastNanos = old == null ? 0L : Math.max(KNOWN_LEAST_NANOS, old.keys.length * KNOWN_ROW_NANOS);
         PressShorten shorter = new PressShorten(task, start, () -> old == null ? shortest() : shortest(old), way -> landed(end, way));
+        this.shorter = old == null ? null : shorter;
         List<PressedBlocks> near = buttons(plain[0], task.origin());
         PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way));
         List<Thread> crew = new ArrayList<Thread>();
@@ -414,7 +418,12 @@ public final class PressSearch implements RoutePresser {
     private boolean over() {
         long now = System.nanoTime();
         long gained = gainedAt;
-        return task.over() || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
+        return task.over() || isThrough(now, gained) || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
+    }
+
+    private boolean isThrough(long now, long gained) {
+        long at = shorter == null ? Long.MAX_VALUE : shorter.throughAt();
+        return at != Long.MAX_VALUE && now - Math.max(at, gained) > Math.max(KNOWN_QUIET_NANOS, KNOWN_ON * (at - began));
     }
 
     private synchronized int limit() {
