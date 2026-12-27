@@ -32,7 +32,7 @@ final class RowsSpans {
     private static final double LEAST_ROOM = 0.5;
     private static final int WILD_ROUNDS = 2;
     private static final double WILD_EASE = 0.25;
-    private static final double REFUSED = 1.0;
+    private static final double REFUSED = 0.25;
     private static final double MOST_NANOS = 1.0e10;
     private static final long LATE_NANOS = 1_000_000_000L;
     private static final int MOST_RESTING = 200;
