@@ -215,7 +215,7 @@ final class StepLand {
     private Node air() {
         double[] rect = {goal.min.x, goal.max.x, goal.min.z, goal.max.z};
         Node node = add(Kind.STAND, (goal.min.y + goal.max.y) / 2.0, new double[][]{rect}, rect);
-        node.cells = new StepPatch(blocks.grid).add(rect, false);
+        node.cells = new StepPatch(blocks.grid).add(rect, false).packed();
         floors.computeIfAbsent(node.height, k -> new ArrayList<Node>()).add(node);
         return node;
     }
@@ -236,10 +236,11 @@ final class StepLand {
             double[] blocks = HopRects.hull(part.stream().map(top -> top.block).toArray(double[][]::new));
             for (double[][] rects : apart(part.stream().flatMap(top -> Arrays.stream(top.open)).collect(Collectors.toList()))) {
                 Node node = add(Kind.STAND, first.height, rects, first.slime() ? blocks : wider(HopRects.hull(rects)));
-                node.cells = new StepPatch(this.blocks.grid);
+                StepPatch cells = new StepPatch(this.blocks.grid);
                 for (double[] rect : rects) {
-                    node.cells.add(rect, false);
+                    cells.add(rect, false);
                 }
+                node.cells = cells.packed();
                 node.slime = first.slime();
                 node.when = first.when;
                 node.group = surface;

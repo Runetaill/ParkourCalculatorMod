@@ -22,23 +22,38 @@ final class StepPatch {
     }
 
     private final Grid grid;
+    private final int skipped;
     private long[] bits;
     private long[] spare;
     private int top;
     private int bottom = -1;
 
     StepPatch(Grid grid) {
+        this(grid, 0, grid.rows);
+    }
+
+    private StepPatch(Grid grid, int first, int rows) {
         this.grid = grid;
-        this.bits = new long[grid.rows * grid.words];
+        this.skipped = first * grid.words;
+        this.bits = new long[rows * grid.words];
         this.top = grid.rows;
     }
 
-    StepPatch copy() {
-        StepPatch out = new StepPatch(grid);
-        System.arraycopy(bits, 0, out.bits, 0, bits.length);
+    StepPatch packed() {
+        return empty() ? new StepPatch(grid, 0, 0) : with(new StepPatch(grid, top, bottom - top + 1));
+    }
+
+    private StepPatch with(StepPatch out) {
+        for (int i = top * grid.words; i < (bottom + 1) * grid.words; i++) {
+            out.bits[i - out.skipped] = bits[i - skipped];
+        }
         out.top = top;
         out.bottom = bottom;
         return out;
+    }
+
+    StepPatch copy() {
+        return with(new StepPatch(grid));
     }
 
     private long mask(int word, int from, int to) {
@@ -80,7 +95,7 @@ final class StepPatch {
         int[] box = box(rect, false);
         for (int row = Math.max(top, box[2]); row <= Math.min(bottom, box[3]); row++) {
             for (int word = box[0] >> 6; word <= box[1] >> 6 && box[0] <= box[1]; word++) {
-                if ((bits[row * grid.words + word] & mask(word, box[0], box[1])) != 0L) {
+                if ((bits[row * grid.words + word - skipped] & mask(word, box[0], box[1])) != 0L) {
                     return true;
                 }
             }
@@ -90,7 +105,7 @@ final class StepPatch {
 
     boolean meets(StepPatch other) {
         for (int i = Math.max(top, other.top) * grid.words; i < (Math.min(bottom, other.bottom) + 1) * grid.words; i++) {
-            if ((bits[i] & other.bits[i]) != 0L) {
+            if ((bits[i - skipped] & other.bits[i - other.skipped]) != 0L) {
                 return true;
             }
         }
@@ -98,8 +113,8 @@ final class StepPatch {
     }
 
     StepPatch add(StepPatch other) {
-        for (int i = 0; i < bits.length; i++) {
-            bits[i] |= other.bits[i];
+        for (int i = other.top * grid.words; i < (other.bottom + 1) * grid.words; i++) {
+            bits[i] |= other.bits[i - other.skipped];
         }
         top = Math.min(top, other.top);
         bottom = Math.max(bottom, other.bottom);
@@ -108,14 +123,15 @@ final class StepPatch {
 
     StepPatch keep(StepPatch other) {
         for (int i = top * grid.words; i < (bottom + 1) * grid.words; i++) {
-            bits[i] &= other.bits[i];
+            int there = i - other.skipped;
+            bits[i] &= there >= 0 && there < other.bits.length ? other.bits[there] : 0L;
         }
         return this;
     }
 
     StepPatch drop(StepPatch other) {
         for (int i = Math.max(top, other.top) * grid.words; i < (Math.min(bottom, other.bottom) + 1) * grid.words; i++) {
-            bits[i] &= ~other.bits[i];
+            bits[i] &= ~other.bits[i - other.skipped];
         }
         return this;
     }

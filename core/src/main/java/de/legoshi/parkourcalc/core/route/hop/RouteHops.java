@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -56,6 +57,7 @@ public final class RouteHops implements RouteEngine {
             landed = true;
             return true;
         });
+        search = null;
         return landed && !task.over();
     }
 
@@ -78,6 +80,6 @@ public final class RouteHops implements RouteEngine {
         if (known > 0) {
             hops.shorterThan(known);
         }
-        return task.over() || hops.grown > MOST_GROWN || THREADS.getCurrentThreadCpuTime() - began > MOST_NANOS;
+        return task.over() || hops.grown > HeapFloor.room(MOST_GROWN) || THREADS.getCurrentThreadCpuTime() - began > MOST_NANOS;
     }
 }

@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 final class PressTimes {
 
     private static final int MOST = 5;
-    private static final int MOST_TICKS = 110;
+    static final int MOST_TICKS = 110;
     private static final int LOOKS = 3;
     private static final int SOONER = 12;
     private static final int WIDER = 12;

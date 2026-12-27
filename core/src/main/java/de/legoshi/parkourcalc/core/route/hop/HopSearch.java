@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayList;
@@ -629,7 +630,7 @@ public final class HopSearch {
         }
         grown++;
         next.forEach(this::put);
-        if (doors != null && size > CROWDED) {
+        if (doors != null && size > HeapFloor.room(CROWDED)) {
             List<HopNode> kept = proven.stream().filter(one -> rounds % AFRESH != AFRESH - 1 && !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
             begin();

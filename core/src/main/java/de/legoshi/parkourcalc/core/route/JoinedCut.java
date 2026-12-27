@@ -65,6 +65,9 @@ final class JoinedCut {
         int first;
         synchronized (this) {
             way = now.get();
+            if (way == null) {
+                return false;
+            }
             if (seen == null || !Arrays.equals(seen.keys, way.keys) || !Arrays.equals(seen.yaws, way.yaws)) {
                 parts = parts(way, task::over);
                 seen = way;
@@ -86,7 +89,8 @@ final class JoinedCut {
         long time = System.nanoTime();
         if (time - looked > LOOK_NANOS) {
             looked = time;
-            ticks = now.get().keys.length;
+            Played way = now.get();
+            ticks = way == null ? 0 : way.keys.length;
         }
         return ticks;
     }
