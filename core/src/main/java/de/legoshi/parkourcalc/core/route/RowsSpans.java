@@ -38,7 +38,7 @@ final class RowsSpans {
     private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
 
     static final class Known {
-        private boolean busy;
+        private Asked running;
         private int proven;
         private double due;
         final Asked hops;
@@ -68,7 +68,7 @@ final class RowsSpans {
             this.level = level;
         }
 
-        private double nanos(double whole) {
+        private double nanos(double whole, int level) {
             return whole * Math.pow(2.0, level);
         }
     }
@@ -101,9 +101,11 @@ final class RowsSpans {
         }
 
         private double rank() {
-            if (known.busy || asked.done || isWild() && asked.level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
-            double rest = asked.nanos(whole) - asked.used;
-            if (isWild()) return rest * ease * WILD_EASE * Math.pow(2.0, asked.level);
+            int level = asked == known.running ? asked.level + 1 : asked.level;
+            double nanos = asked.nanos(whole, level);
+            if (asked.done || nanos >= MOST_NANOS || isWild() && level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
+            double rest = nanos - asked.used;
+            if (isWild()) return rest * ease * WILD_EASE * Math.pow(2.0, level);
             double room = known.proven > 0 ? ticks - known.proven : ROOM;
             return rest * ease * (1.0 + REFUSED * known.arrivals.size()) * ROOM / Math.max(LEAST_ROOM, room);
         }
@@ -137,21 +139,23 @@ final class RowsSpans {
             resting.forEach(one -> one.due = Double.POSITIVE_INFINITY);
         }
         Span out = null;
+        double first = Double.POSITIVE_INFINITY;
         double best = Double.POSITIVE_INFINITY;
         for (Span span : spans) {
             double rank = span.rank();
+            first = Math.min(first, rank);
             span.known.due = span.isWild() ? span.known.due : rank;
-            if (rank < best && span.asked.nanos(span.whole) < MOST_NANOS) {
+            if (rank < best && span.known.running == null) {
                 best = rank;
                 out = span;
             }
         }
-        least = new Least(now, best);
+        least = new Least(now, first);
         if (out != null) {
-            long nanos = (long) out.asked.nanos(out.whole);
+            long nanos = (long) out.asked.nanos(out.whole, out.asked.level);
             out.nanos = Math.max(1L, nanos - out.asked.used);
             out.asked.used = nanos;
-            out.known.busy = true;
+            out.known.running = out.asked;
             resting.remove(out.known);
         }
         return out;
@@ -169,9 +173,12 @@ final class RowsSpans {
     synchronized void ends(Span span, boolean done, List<RowsCut.Arrival> arrivals) {
         Known known = span.known;
         for (RowsCut.Arrival next : arrivals) {
-            way = next.joins(known.arrivals) ? null : way;
+            if (next.joins(known.arrivals)) {
+                way = null;
+                least = null;
+            }
         }
-        known.busy = false;
+        known.running = null;
         known.proven = known.search == null ? 0 : known.search.provenTicks();
         span.asked.level++;
         span.asked.done |= done;
