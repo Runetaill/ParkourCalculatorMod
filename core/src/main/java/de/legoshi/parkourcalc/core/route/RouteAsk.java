@@ -42,6 +42,7 @@ final class RouteAsk {
     List<Vec3dCore> places = new ArrayList<Vec3dCore>();
     List<Constraint> goal;
     List<Constraint> between;
+    List<List<Constraint>> held = new ArrayList<List<Constraint>>();
     double surface;
     List<BlockOverride> blocks;
     List<BlockOverride> blocksNow;
