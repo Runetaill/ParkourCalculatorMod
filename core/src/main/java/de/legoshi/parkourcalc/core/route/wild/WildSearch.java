@@ -44,6 +44,8 @@ public final class WildSearch {
     private static final double OFF = 20.0;
     private static final double TIRED = 8.0;
     private static final double VISITED = 0.3;
+    private static final double NEARLY = 0.1;
+    private static final double VISITS = 3.0;
     private static final int LANES = 2;
     private static final int MOST_OPEN = 60000;
 
@@ -290,19 +292,18 @@ public final class WildSearch {
         return null;
     }
 
-    synchronized void misses(WildTops.Top top, WildArrival from, WildWay way, int size, double off) {
-        List<WildArrival> all = back(from, WildWay.LONGEST - Math.min(WildWay.LONGEST, size));
-        WildArrival at = all.isEmpty() ? from : all.get(0).before;
-        WildWay whole = new WildWay();
-        all.forEach(one -> whole.adds(one.keys, one.yaws, one.keys.length));
-        whole.adds(way.keys, way.yaws, size);
-        tops.misses(top, new WildTops.Miss(at, whole.keys(whole.size), whole.yaws(whole.size), off));
+    void misses(WildTops.Top top, WildArrival from, WildWay way, int size, double off) {
+        misses(top, from, way, size, off, WildWay.LONGEST);
     }
 
-    synchronized void misses(WildBlip blip, WildArrival from, WildWay way, int size, double off) {
-        WildBlip known = tops.known(blip);
+    private synchronized void misses(WildTops.Top top, WildArrival from, WildWay way, int size, double off, int most) {
+        tops.misses(top, whole(from, way.keys, way.yaws, size, off, most));
+    }
+
+    synchronized void misses(WildAim aim, WildArrival from, WildWay way, int size, double off, int most) {
+        WildAim known = tops.known(aim);
         if (known != null && !known.reached && off < known.worst) {
-            misses((WildTops.Top) known, from, way, size, off);
+            misses((WildTops.Top) known, from, way, size, off, most);
         }
     }
 
@@ -311,20 +312,20 @@ public final class WildSearch {
         WildClimb out = null;
         double least = Double.POSITIVE_INFINITY;
         for (WildClimb climb : climbs) {
-            double worth = worth(climb.blip, climb.miss, climb.off()) + TIRED * climb.spent();
+            double worth = worth(climb.aim, climb.miss, climb.off()) + TIRED * climb.spent() + VISITS * climb.aim.spent;
             if (worth < least) {
                 least = worth;
                 out = climb;
             }
         }
-        WildBlip fresh = null;
+        WildAim fresh = null;
         WildTops.Miss from = null;
-        for (WildBlip blip : tops.blips) {
-            for (WildTops.Miss miss : blip.misses) {
-                double worth = worth(blip, miss, miss.off) + TRIED * miss.tries + VISITED * blip.visits;
+        for (WildAim aim : tops.aims) {
+            for (WildTops.Miss miss : aim.misses) {
+                double worth = worth(aim, miss, miss.off) + TRIED * miss.tries + VISITED * aim.visits + VISITS * aim.spent;
                 if (worth < least) {
                     least = worth;
-                    fresh = blip;
+                    fresh = aim;
                     from = miss;
                 }
             }
@@ -332,18 +333,31 @@ public final class WildSearch {
         if (fresh != null) {
             fresh.visits++;
             from.tries++;
-            return new WildClimb(fresh, from);
+            return new WildClimb(fresh, fresh instanceof WildWeb && from.tries % 2 == 1 ? longer(from) : from, from.off < NEARLY == (from.tries - 1) / 2 % 2 < 1);
         }
         climbs.remove(out);
         return out;
     }
 
-    private double worth(WildBlip blip, WildTops.Miss miss, double off) {
-        double ends = miss.ends() + left(blip.rect[0], blip.rect[1], blip.rect[2], blip.rect[3]);
-        return ends < best.getAsInt() && blip.onto(tops) != null ? ends + OFF * off : Double.POSITIVE_INFINITY;
+    private static WildTops.Miss longer(WildTops.Miss miss) {
+        return whole(miss.from, miss.keys, miss.yaws, miss.keys.length, miss.off, WildWay.LONGEST);
     }
 
-    synchronized void rests(WildClimb climb) {
+    private static WildTops.Miss whole(WildArrival from, int[] keys, float[] yaws, int size, double off, int most) {
+        List<WildArrival> all = back(from, most - Math.min(most, size));
+        WildWay whole = new WildWay();
+        all.forEach(one -> whole.adds(one.keys, one.yaws, one.keys.length));
+        whole.adds(keys, yaws, size);
+        return new WildTops.Miss(all.isEmpty() ? from : all.get(0).before, whole.keys(whole.size), whole.yaws(whole.size), off);
+    }
+
+    private double worth(WildAim aim, WildTops.Miss miss, double off) {
+        double ends = miss.ends() + left(aim.rect[0], aim.rect[1], aim.rect[2], aim.rect[3]);
+        return ends < best.getAsInt() && aim.onto(tops) != null ? ends + OFF * off : Double.POSITIVE_INFINITY;
+    }
+
+    synchronized void rests(WildClimb climb, int runs) {
+        climb.aim.spent += runs / (double) climb.aim.tries;
         climbs.add(climb);
     }
 

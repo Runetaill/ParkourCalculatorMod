@@ -2,9 +2,10 @@ package de.legoshi.parkourcalc.core.route.wild;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
-final class WildBlip extends WildTops.Top {
+final class WildBlip extends WildAim {
 
     private static final double SAME = 1.0e-6;
+    private static final int TRIES = 400000;
     private static final double INSIDE = 2.0e-5;
 
     final WildTops.Top floor;
@@ -12,16 +13,22 @@ final class WildBlip extends WildTops.Top {
     final double[] past;
 
     WildBlip(WildTops.Top floor, double stand, double[] on, double[] past) {
-        super(floor.height, on, false);
+        super(floor.height, on, TRIES);
         this.floor = floor;
         this.stand = stand;
         this.past = past;
     }
 
-    boolean same(WildBlip other) {
+    @Override
+    boolean same(WildAim aim) {
+        if (!(aim instanceof WildBlip)) {
+            return false;
+        }
+        WildBlip other = (WildBlip) aim;
         return floor == other.floor && Math.abs(stand - other.stand) < SAME && meets(rect, other.rect) && meets(past, other.past);
     }
 
+    @Override
     WildTops.Top onto(WildTops tops) {
         return tops.lifted(floor, floor.height, stand);
     }

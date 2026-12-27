@@ -4,13 +4,15 @@ import java.util.SplittableRandom;
 
 final class WildClimb {
 
-    private static final int MOST = 400000;
     private static final int LONGER = 6;
     private static final double WORSE = 0.25;
+    private static final double WEB_WORSE = 0.5;
+    private static final double WEB_NEARLY_WORSE = 0.1;
+    private static final double WEB_COOLS = 0.5;
     private static final double NEARS = 0.05;
     private static final double GAINS = 0.002;
 
-    final WildBlip blip;
+    final WildAim aim;
     final WildTops.Miss miss;
     final WildArrival from;
     final WildWay way = new WildWay();
@@ -19,9 +21,14 @@ final class WildClimb {
     private double stepped = NEARS + GAINS;
     private double now;
     private int runs;
+    private final double worse;
+    private final double cools;
 
-    WildClimb(WildBlip blip, WildTops.Miss miss) {
-        this.blip = blip;
+    WildClimb(WildAim aim, WildTops.Miss miss, boolean nearly) {
+        boolean web = aim instanceof WildWeb;
+        worse = web ? nearly ? WEB_NEARLY_WORSE : WEB_WORSE : WORSE;
+        cools = web ? WEB_COOLS : 1.0;
+        this.aim = aim;
         this.miss = miss;
         from = miss.from;
         way.adds(miss.keys, miss.yaws, miss.keys.length);
@@ -47,15 +54,15 @@ final class WildClimb {
     }
 
     double spent() {
-        return runs / (double) MOST;
+        return runs / (double) aim.tries;
     }
 
     boolean ends() {
-        return runs >= MOST;
+        return runs >= aim.tries;
     }
 
     boolean takes(double off, SplittableRandom random) {
-        double worse = WORSE * (1.0 - spent()) * -Math.log(1.0 - random.nextDouble());
+        double worse = this.worse * (1.0 - cools * spent()) * -Math.log(1.0 - random.nextDouble());
         runs++;
         if (off > Math.min(WildTops.NEAR, now * (1.0 + worse))) {
             return false;

@@ -56,6 +56,7 @@ final class StepBoard {
     private static final double LOST_SHARE = 4.0;
     private static final long WILD_AFTER = 50_000_000L;
     private static final double WILD_SHARE = 0.5;
+    private static final double STUCK_SHARE = 1.0;
     private static final long STUCK_AFTER = 4_000_000_000L;
 
     static final class Job {
@@ -295,7 +296,7 @@ final class StepBoard {
 
     private boolean strays() {
         boolean lost = best == Integer.MAX_VALUE && !map.leads();
-        return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
+        return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : stuck() ? STUCK_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
     }
 
     private Job window() {

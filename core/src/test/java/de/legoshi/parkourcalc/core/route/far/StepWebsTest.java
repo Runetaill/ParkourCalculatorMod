@@ -109,4 +109,23 @@ public class StepWebsTest {
         stands(0.5, 1.0, 0.5, true);
         lands(0, 6, 1.0, 400);
     }
+
+    private static BlockKind part(double low, double high) {
+        return BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, low, 0, 1, high, 1});
+    }
+
+    @Test
+    public void aCobwebIsEnteredHighEnoughToReachTheSlabBesideIt() {
+        fill(STONE, -2, 0, -4, 2, 0, 2);
+        fill(part(0, 0.0625), -2, 1, -4, 2, 1, 2);
+        fill(WEB, 0, 1, 4, 0, 1, 4);
+        fill(part(0, 0.625), 0, 1, 5, 0, 1, 5);
+        fill(part(0.8125, 1), 0, 3, 4, 0, 3, 5);
+        fill(STONE, -1, 1, 4, -1, 5, 5);
+        fill(STONE, 1, 1, 4, 1, 5, 5);
+        fill(STONE, 0, 1, 6, 0, 5, 6);
+        stands(-0.5, 1.0625, -2.5, true);
+        world.play(MovementRules.V1_8_9);
+        lands("1.8.9", 0, 5, 1.625, 200);
+    }
 }
