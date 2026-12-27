@@ -63,6 +63,7 @@ public final class HopSearch {
     private static final int LOOSE = 4;
     private static final int ANCHORS = 2;
     private static final double WEAKER = 0.02;
+    private static final double SLOWER = 0.08;
     private static final int SPAN = 4;
     private static final int BURST = 8;
     private static final double SHARE = 2.0;
@@ -612,7 +613,9 @@ public final class HopSearch {
     }
 
     private boolean outdone(HopNode node) {
-        return anchored(node).stream().filter(other -> !other.isShut() && other.tick <= node.tick && other.vy > node.vy - WEAKER && doors.covers(other.times, node.times)).count() >= ANCHORS + rounds;
+        List<HopNode> known = anchored(node);
+        return node.anchor != null && known.stream().anyMatch(other -> other.tick == node.tick && !other.isShut() && other.anchor.isLike(node.anchor) && doors.covers(other.times, node.times))
+                || known.stream().filter(other -> !other.isShut() && other.tick <= node.tick && other.vy > node.vy - WEAKER && node.shade.slowerThan(other.shade, SLOWER) && doors.covers(other.times, node.times)).count() >= ANCHORS + rounds;
     }
 
     private static void blames(HopNode node, int by) {
@@ -931,7 +934,7 @@ public final class HopSearch {
                             if (sure[0] == null) {
                                 blames(node, LANDS_BLAME);
                             }
-                            if (sure[0] != null && !outdone(node)) {
+                            if (sure[0] != null && !outdone(sure[0])) {
                                 anchored(node).add(sure[0]);
                                 proven.add(sure[0]);
                                 line(sure[0]);

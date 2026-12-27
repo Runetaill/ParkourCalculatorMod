@@ -22,6 +22,16 @@ public class HopShadeTest {
     }
 
     @Test
+    public void onlyAClearlyFasterStateCountsAsFaster() {
+        HopShade known = new HopShade(1.0, 1.0, 0.1, -0.2);
+        assertTrue(known.slowerThan(known, 0.0));
+        assertTrue(new HopShade(1.2, 1.0, 0.15, -0.2).slowerThan(known, 0.08));
+        assertFalse(new HopShade(1.2, 1.0, 0.2, -0.2).slowerThan(known, 0.08));
+        assertFalse(new HopShade(1.2, 1.0, 0.1, -0.3).slowerThan(known, 0.08));
+        assertTrue(new HopShade(1.2, 1.0, 0.0, 0.0).slowerThan(known, 0.08));
+    }
+
+    @Test
     public void aStateIsInsideItselfAlsoAfterMoving() {
         HopShade shade = new HopShade(1.0, 1.0, 0.1, -0.2);
         for (int i = 0; i < 6; i++) {
