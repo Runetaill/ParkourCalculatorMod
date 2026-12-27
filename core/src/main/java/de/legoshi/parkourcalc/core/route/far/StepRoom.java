@@ -13,11 +13,14 @@ final class StepRoom {
     private static final int MOST_RESTS = 8;
     private static final long LOOK_NANOS = 1_000_000_000L;
     private static final long PEEK_NANOS = 20_000_000L;
+    private static final long PAUSED_NANOS = 3L * LOOK_NANOS;
     private static final double CHOKED = 0.5;
     private static final double TIGHT = 0.25;
     private static final double LOOSE = 0.08;
     private static final double FULL = 0.8;
     private static final double ROOMY = 0.65;
+    private static final int LEAST_SHARE = 4;
+    private static final int GROWS = 8;
 
     private final HeapFloor heap = new HeapFloor();
     private final Map<Thread, StepTrial> running = new HashMap<Thread, StepTrial>();
@@ -65,10 +68,10 @@ final class StepRoom {
             return;
         }
         long total = HeapFloor.cleaning();
-        double share = (total - cleaned) * 1.0e6 / (now - lookedAt);
-        if (share > CHOKED) {
+        double share = now - lookedAt > PAUSED_NANOS ? 0.0 : (total - cleaned) * 1.0e6 / (now - lookedAt);
+        if (share > CHOKED && full > ROOMY) {
             rests = 0;
-            crew = Math.max(1, Math.min(crew, running.size()) / 2);
+            crew = Math.max(Math.max(1, workers / LEAST_SHARE), Math.min(crew, running.size()) / 2);
             drops(running.size() - crew);
         } else if (share > TIGHT && full > ROOMY && rests > 0) {
             rests /= 2;
@@ -77,7 +80,7 @@ final class StepRoom {
         } else if (full > FULL) {
             rests = Math.max(Math.min(1, rests), rests / 2);
         } else if (full < ROOMY && crew < workers) {
-            crew++;
+            crew = Math.min(workers, crew + Math.max(1, workers / GROWS));
         } else if (share < LOOSE && full < ROOMY) {
             rests = Math.min(MOST_RESTS, Math.max(1, rests * 2));
         }

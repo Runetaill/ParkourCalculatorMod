@@ -29,6 +29,7 @@ final class PressAgain {
     private static final long WAIT_MILLIS = 20L;
     private static final int MOST_HERE = 2;
     private static final long MOST_NODES = Math.min(400_000L, Runtime.getRuntime().maxMemory() / 8_000L);
+    private static final int FIRST_SHARE = 3;
     private static final double APART = 0.1;
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 0.8;
@@ -135,10 +136,11 @@ final class PressAgain {
 
     private void forgets() {
         List<Source> all = Stream.concat(reached.stream(), joints.stream()).filter(source -> source.times != null).sorted(Comparator.comparingDouble(this::rank)).collect(Collectors.toList());
+        long most = best.get() == null ? MOST_NODES / FIRST_SHARE : MOST_NODES;
         long nodes = 0L;
         for (Source source : all) {
             nodes += source.times.size();
-            if (nodes > HeapFloor.room(MOST_NODES) && !source.busy && source != main) {
+            if (nodes > HeapFloor.room(most) && !source.busy && source != main) {
                 source.times = null;
             }
         }

@@ -137,6 +137,10 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
         return search == null ? 0L : search.size();
     }
 
+    void forgets() {
+        search = null;
+    }
+
     int least() {
         return search == null ? 0 : search.provenTicks();
     }
