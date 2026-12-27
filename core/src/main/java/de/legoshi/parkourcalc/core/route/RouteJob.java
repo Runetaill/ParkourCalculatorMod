@@ -25,7 +25,9 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
@@ -458,6 +460,7 @@ final class RouteJob {
     }
 
     private void swap() {
+        Set<Long> known = new HashSet<Long>();
         for (Path tried = null; ; ) {
             Path now;
             synchronized (this) {
@@ -473,7 +476,7 @@ final class RouteJob {
             if (searchedUntil != 0L || stops > 0) return;
             Played way = now(null);
             int[] size = {now.keys.length};
-            if (way != null) new RowsSwap(worlds, goal, () -> over() || searchedUntil != 0L || ticks < size[0], (keys, yaws) -> {
+            if (way != null) new RowsSwap(worlds, goal, known, () -> over() || searchedUntil != 0L || ticks < size[0], (keys, yaws) -> {
                 boolean taken = swapped(keys, yaws);
                 if (taken) size[0] = keys.length;
                 return taken;
