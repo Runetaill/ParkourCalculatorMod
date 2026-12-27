@@ -155,7 +155,7 @@ final class PressAgain {
     }
 
     private boolean isLong() {
-        return limit.getAsInt() > PressTimes.MOST_TICKS;
+        return last != null && limit.getAsInt() > PressTimes.MOST_TICKS;
     }
 
     private double rank(Source source) {

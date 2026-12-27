@@ -39,17 +39,19 @@ public final class RouteSteps implements RouteEngine {
     }
 
     public static final class Paused {
+        public final boolean leads;
         private final Crew crew;
         private final StepSight sight;
 
         private Paused(StepBoard board) {
             crew = board == null ? null : new Crew(board);
+            leads = board != null && board.map.leads();
             sight = board == null ? null : new StepSight(board);
         }
 
-        public void run() {
+        public void run(int hands) {
             if (crew != null) {
-                crew.work();
+                work(crew, Math.min(hands, crew.board.workers));
             }
         }
 
@@ -75,10 +77,14 @@ public final class RouteSteps implements RouteEngine {
     }
 
     static boolean run(StepBoard board) {
-        Crew crew = new Crew(board);
+        work(new Crew(board), board.workers);
+        return board.best() < Integer.MAX_VALUE;
+    }
+
+    private static void work(Crew crew, int hands) {
         List<Thread> beside = new ArrayList<Thread>();
-        for (int i = 1; i < board.workers; i++) {
-            beside.add(board.task.beside(crew::work));
+        for (int i = 1; i < hands; i++) {
+            beside.add(crew.board.task.beside(crew::work));
         }
         crew.work();
         for (Thread thread : beside) {
@@ -89,7 +95,6 @@ public final class RouteSteps implements RouteEngine {
                 break;
             }
         }
-        return board.best() < Integer.MAX_VALUE;
     }
 
     private static final class Crew {

@@ -75,6 +75,7 @@ final class HopNode {
     double[] inputs;
     private final HopNode root;
     HopTimes.State[] times;
+    HopTimes.Press press;
     Anchor anchor;
     int asked;
 
@@ -126,6 +127,7 @@ final class HopNode {
         out.bumps = bumps;
         out.late = late;
         out.times = times;
+        out.press = press;
         out.anchor = anchor;
         return out;
     }
@@ -182,7 +184,7 @@ final class HopNode {
     int tight() {
         int out = 0;
         for (HopNode at = this; at != null; at = at.before) {
-            out += at.tight;
+            out += at.tight + (at.press == null ? 0 : at.press.late());
         }
         return out;
     }

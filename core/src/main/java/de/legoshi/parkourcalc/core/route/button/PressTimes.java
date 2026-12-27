@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -149,9 +150,10 @@ final class PressTimes implements PressSight.Work {
         List<List<double[]>> boxes = switches.stream().map(this::boxes).collect(Collectors.toList());
         int[] lasts = switches.stream().mapToInt(press -> press.stays() ? 0 : press.ticks).toArray();
         int[] delays = switches.stream().mapToInt(press -> press.delay).toArray();
+        AtomicIntegerArray[] late = switches.stream().map(press -> from.late(press.button)).toArray(AtomicIntegerArray[]::new);
         boolean spent = false;
         while (!spent && !over.getAsBoolean()) {
-            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
+            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, late, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.counts(sight == null ? null : sight.tries);
             search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));

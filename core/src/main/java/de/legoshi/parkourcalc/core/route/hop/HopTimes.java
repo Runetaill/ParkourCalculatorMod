@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.function.BiConsumer;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
@@ -21,6 +22,7 @@ public final class HopTimes {
     private static final int PER_CLICK = 2;
     private static final int APART = 5;
     private static final int SINCE = 4;
+    private static final int NEAR_CLICK = 3;
 
     public static final class Click {
         public final int which;
@@ -44,6 +46,24 @@ public final class HopTimes {
         boolean at(int which, double[] box, double y, FastWorld world);
     }
 
+    public static AtomicIntegerArray late() {
+        return new AtomicIntegerArray(HopSearch.MOST + 1);
+    }
+
+    static final class Press {
+        private final int tick;
+        private final AtomicIntegerArray late;
+
+        private Press(int tick, AtomicIntegerArray late) {
+            this.tick = tick;
+            this.late = late;
+        }
+
+        int late() {
+            return late.get(tick);
+        }
+    }
+
     static final class State {
         private final boolean moved;
         private final int first;
@@ -65,10 +85,11 @@ public final class HopTimes {
     private final int[] delays;
     private final Near near;
     private final List<Click> only;
+    private final AtomicIntegerArray[] late;
     final State[] start;
     final boolean bySince;
 
-    public HopTimes(List<List<double[]>> boxes, int[] lasts, int[] delays, IntFunction<FastWorld> moved, Near near, List<Click> only, List<Click> held, boolean bySince) {
+    public HopTimes(List<List<double[]>> boxes, int[] lasts, int[] delays, AtomicIntegerArray[] late, IntFunction<FastWorld> moved, Near near, List<Click> only, List<Click> held, boolean bySince) {
         this.bySince = bySince;
         this.only = only;
         this.start = new State[lasts.length];
@@ -77,6 +98,7 @@ public final class HopTimes {
         this.boxes = boxes;
         this.lasts = lasts;
         this.delays = delays;
+        this.late = late;
         this.near = near;
         this.worlds = new FastWorld[1 << lasts.length];
         Arrays.setAll(worlds, moved);
@@ -122,6 +144,7 @@ public final class HopTimes {
             as.score = node.score;
             as.late += clicks * PER_CLICK;
             as.times = states;
+            as.press = clicks > 0 ? newest(node.times, states) : null;
             out.accept(as, scenes.get(worlds[mask]));
             return;
         }
@@ -151,6 +174,26 @@ public final class HopTimes {
                     chooses(node, which + 1, mask | bit, with(states, which, again), clicks + 1, out);
                 }
                 chooses(node, which + 1, mask, with(states, which, new State(false, Math.max(clicked, free), Integer.MAX_VALUE, state.click)), clicks, out);
+            }
+        }
+    }
+
+    private Press newest(State[] old, State[] now) {
+        int which = -1;
+        for (int i = 0; i < now.length; i++) {
+            boolean fresh = now[i].moved && !old[i].moved || lasts[i] == 0 && now[i].moved != old[i].moved || now[i].moved && now[i].first > old[i].last;
+            which = fresh && now[i].click != null && (which < 0 || now[i].click[1] > now[which].click[1]) ? i : which;
+        }
+        return which < 0 ? null : new Press(Math.min(now[which].click[1], HopSearch.MOST), late[which]);
+    }
+
+    void blames(HopNode end, int stuck, int by) {
+        for (Click click : clicks(end)) {
+            if (click.last >= stuck) {
+                for (int t = Math.max(0, click.last - NEAR_CLICK); t <= Math.min(HopSearch.MOST, click.last + NEAR_CLICK); t++) {
+                    late[click.which].addAndGet(t, by);
+                }
+                return;
             }
         }
     }
