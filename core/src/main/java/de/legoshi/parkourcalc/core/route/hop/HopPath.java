@@ -1308,8 +1308,6 @@ final class HopPath {
             double calm = next.calm / next.push;
             if (far < calm) {
                 turned(out, middle, side, far / calm, calm);
-            } else if (far < HALF * (1.0 + calm)) {
-                out.add(new double[]{calm * Math.cos(middle), calm * Math.sin(middle)});
             }
             out.add(far < calm * HALF ? 0 : out.size(), new double[2]);
             for (double turn : LEAPS) {

@@ -149,7 +149,8 @@ public final class HopTail {
         double wall = z ? to.posZ : to.posX;
         double way = z ? to.posZ - was.posZ : to.posX - was.posX;
         double push = z ? Math.cos(Math.toRadians(to.yaw)) : -Math.sin(Math.toRadians(to.yaw));
-        boolean up = Math.abs(way) > SAME_SPEED ? way > 0.0 : push > 0.0;
+        int face = face(like, axis, wall, spot);
+        boolean up = Math.abs(way) > SAME_SPEED ? way > 0.0 : face == 0 ? push > 0.0 : face > 0;
         HopShade from = like.over == null ? like.before.shade : like.before.shade.within(HopRects.hull(like.over));
         HopShade pressed = from == null || like.flow != null ? null : (like.clamps ? from.clamped(like.push, like.drag, MovementRules.LADDER_SPEED) : from.moved(like.push, like.drag)).pinned(axis, wall);
         HopNode out = new HopNode(like.before, HopNode.Kind.PRESS, like.y, like.vy, like.ground, like.pad, like.rung, pressed == null ? new HopShade(to.posX, to.posZ, to.motionX, to.motionZ) : pressed);
@@ -164,6 +165,19 @@ public final class HopTail {
         out.into = ends;
         out.home = out.home();
         return ends == null ? null : out;
+    }
+
+    private static int face(HopNode like, int axis, double wall, double[] spot) {
+        for (double[] rect : like.before.scene.body(like.y)) {
+            boolean beside = rect[2 - 2 * axis] <= spot[2 - 2 * axis] && rect[3 - 2 * axis] >= spot[2 - 2 * axis];
+            if (beside && Math.abs(rect[2 * axis] - wall) < BESIDE) {
+                return 1;
+            }
+            if (beside && Math.abs(rect[2 * axis + 1] - wall) < BESIDE) {
+                return -1;
+            }
+        }
+        return 0;
     }
 
     private static List<Object> sign(HopNode node) {
