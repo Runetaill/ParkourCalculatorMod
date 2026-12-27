@@ -20,8 +20,8 @@ public final class HopRunup {
     private static final int FAST = 16;
     private static final int OVER = 8;
     static final double PAST = OVER * PLACE;
-    private static final int[] HOPS = {12};
-    private static final int[] LOW_HOPS = {2, 3, 12};
+    private static final int HOP = 12;
+    private static final int MOST_LOW = 6;
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
     private static final ThreadLocal<int[][]> OPEN = ThreadLocal.withInitial(() -> new int[NEVER + 1][]);
@@ -36,12 +36,13 @@ public final class HopRunup {
     private final Map<Long, byte[]> tables = new ConcurrentHashMap<Long, byte[]>();
     private final AtomicReferenceArray<byte[]> soonest;
 
-    private HopRunup(double length, double run, boolean low) {
+    private HopRunup(double length, double run, int low) {
+        int[] hops = low == 0 ? new int[]{HOP} : new int[]{low, HOP};
         this.fast = (int) Math.ceil(FAST * HopTree.scale(run));
         this.speeds = 2 * fast + 1;
         this.soonest = new AtomicReferenceArray<byte[]>(speeds);
         this.places = (int) Math.round(length / PLACE) + 1 + OVER;
-        int most = places * speeds * (3 + 3 * TURNS.length * (low ? LOW_HOPS.length : 1));
+        int most = places * speeds * (3 + 3 * TURNS.length * hops.length);
         int[] to = new int[most];
         int[] by = new int[most];
         int[] cost = new int[most];
@@ -53,7 +54,7 @@ public final class HopRunup {
                 double v = w + u * run;
                 count = add(to, by, cost, count, state, q + v, v * GRIP, 1);
                 double leap = w + u * (run + MovementRules.SPRINT_JUMP_PUSH);
-                for (int hop : low ? LOW_HOPS : HOPS) {
+                for (int hop : hops) {
                     for (double[] turn : TURNS) {
                         double at = q + leap;
                         double before = at;
@@ -101,21 +102,35 @@ public final class HopRunup {
         return (int) Math.max(0, Math.min(speeds - 1, Math.round(w / SPEED) + fast));
     }
 
+    static int low(double room, double jump) {
+        double y = 0.0;
+        double vy = jump;
+        int ticks = 0;
+        do {
+            y += vy;
+            vy = y > room ? 0.0 : vy;
+            y = Math.min(y, room);
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            ticks++;
+        } while (y > 0.0 && ticks < MOST_LOW - 1);
+        return ticks;
+    }
+
     static Floors floors(double run) {
         return FLOORS.computeIfAbsent(run, Floors::new);
     }
 
     static final class Floors {
         private final double run;
-        private final AtomicReferenceArray<HopRunup> known = new AtomicReferenceArray<HopRunup>(2 * (int) (LONGEST / LENGTH) + 2);
+        private final AtomicReferenceArray<HopRunup> known = new AtomicReferenceArray<HopRunup>(MOST_LOW * ((int) (LONGEST / LENGTH) + 1));
 
         private Floors(double run) {
             this.run = run;
         }
 
-        HopRunup on(double length, boolean low) {
+        HopRunup on(double length, int low) {
             int steps = (int) Math.ceil(Math.max(LENGTH, Math.min(LONGEST, length)) / LENGTH);
-            int place = 2 * steps + (low ? 1 : 0);
+            int place = MOST_LOW * steps + low;
             if (known.get(place) == null) {
                 known.compareAndSet(place, null, new HopRunup(steps * LENGTH, run, low));
             }
@@ -171,7 +186,7 @@ public final class HopRunup {
         return out;
     }
 
-    static int least(double length, double lead, double need, double most, double run, boolean low) {
+    static int least(double length, double lead, double need, double most, double run, int low) {
         HopRunup floor = floors(run).on(length, low);
         return floor.least(lead, needs(need) * PLACE, floor.speed(most));
     }
