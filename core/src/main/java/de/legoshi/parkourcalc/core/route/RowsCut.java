@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.goal.RungGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRest;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
@@ -184,7 +185,7 @@ final class RowsCut {
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;
-        if (still && to < way.keys.length) {
+        if (still && to < way.keys.length && piece.last.onGround) {
             known.search.follows(rest(way, to), (keys, yaws, rejoined) -> {
                 Piece longer = new Piece(way, from, to + rejoined, piece.lead);
                 piece.taken |= takes(longer, joined(piece.lead.keys, keys), joined(piece.lead.yaws, yaws), now, found);
@@ -309,7 +310,7 @@ final class RowsCut {
             return piece.gone || System.nanoTime() > until;
         };
         int n = piece.way.keys.length;
-        RouteEngine.Task part = task.to(piece.last == null ? task.goal : near(piece.last), worlds(at, n, n - at), piece.lead.player, () -> most, over);
+        RouteEngine.Task part = task.to(piece.last == null ? task.goal : piece.last.onGround ? near(piece.last) : rung(piece.last), worlds(at, n, n - at), piece.lead.player, () -> most, over);
         engine.search(part, (keys, yaws) -> takes(piece, joined(piece.lead.keys, keys), joined(piece.lead.yaws, yaws), now, found));
     }
 
@@ -340,6 +341,10 @@ final class RowsCut {
         RowsReturn.Result back = null;
         if (piece.to < n) {
             FastPlayer p = played(piece, keys, yaws);
+            if (!piece.last.onGround) {
+                new Arrival(keys, yaws, p).joins(piece.arrivals);
+                return false;
+            }
             if (!same(p, way.states[piece.to])) return false;
             back = returns(piece, at, p);
             for (int late = 0; back.keys == null && piece.lets && p.sprinting && !way.states[piece.to].sprinting && late < Math.min(LATE, 2 * keys.length); late++) {
@@ -449,6 +454,10 @@ final class RowsCut {
 
     private static NearGoal near(FastPlayer p) {
         return new NearGoal(p.posX, p.posY, p.posZ, NEAR);
+    }
+
+    private static RungGoal rung(FastPlayer p) {
+        return new RungGoal((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ));
     }
 
     static boolean same(FastPlayer p, FastPlayer q) {

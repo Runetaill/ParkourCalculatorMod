@@ -26,6 +26,7 @@ final class RowsSpans {
     private static final int LEAST = 2;
     private static final int EASY_LANDINGS = 3;
     private static final double HARDER = 2.0;
+    private static final double RUNG_EASE = 3.0;
     private static final double LEAD_EASE = 2.0;
     private static final double ROOM = 5.0;
     private static final double LEAST_ROOM = 0.5;
@@ -194,12 +195,13 @@ final class RowsSpans {
             for (int b = a + 1; b < joints.size(); b++) {
                 int from = joints.get(a);
                 int to = joints.get(b);
-                if (to - from < LEAST || hangs(way, to, worlds)) continue;
+                if (to - from < LEAST || !ends(way, to, worlds)) continue;
                 Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
-                int landings = b - a;
-                double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS));
+                boolean lands = lands(way, to);
+                long landings = joints.subList(a + 1, b + 1).stream().filter(joint -> lands(way, joint)).count();
+                double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS)) * (lands ? 1.0 : RUNG_EASE);
                 out.add(new Span(known, known.hops, from, to, null, to - from, ease));
-                if (landings <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
+                if (lands && landings <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
                 goesOn(out, way, joints, known, from, b, 1.0 / LEAD_EASE);
             }
         }
@@ -209,7 +211,7 @@ final class RowsSpans {
     private void goesOn(List<Span> out, Played way, List<Integer> joints, Known known, int from, int b, double ease) {
         int to = joints.get(b);
         int then = b + 1;
-        while (then < joints.size() && (joints.get(then) - to < LEAST || hangs(way, joints.get(then), worlds))) then++;
+        while (then < joints.size() && (joints.get(then) - to < LEAST || !ends(way, joints.get(then), worlds))) then++;
         if (then == joints.size()) return;
         int onward = joints.get(then);
         known.arrivals.sort(Comparator.comparingInt(RowsCut.Arrival::ticks));
@@ -237,7 +239,9 @@ final class RowsSpans {
         List<Integer> joints = new ArrayList<Integer>();
         joints.add(0);
         for (int i = 1; i < way.keys.length; i++) {
-            if (way.states[i].onGround ? !way.states[i - 1].onGround : hangs(way, i, worlds) && !hangs(way, i - 1, worlds)) {
+            FastPlayer p = way.states[i];
+            FastPlayer before = way.states[i - 1];
+            if (p.onGround ? !before.onGround : p.inWater && !before.inWater || hangs(way, i, worlds) && !hangs(way, i - 1, worlds) || holds(way, i, worlds) && !holds(way, i - 1, worlds)) {
                 joints.add(i);
             }
         }
@@ -245,7 +249,19 @@ final class RowsSpans {
         return joints;
     }
 
-    static boolean hangs(Played way, int tick, FastWorld[] worlds) {
+    static boolean lands(Played way, int tick) {
+        return tick == way.keys.length || way.states[tick].onGround;
+    }
+
+    private static boolean ends(Played way, int tick, FastWorld[] worlds) {
+        return lands(way, tick) || holds(way, tick, worlds);
+    }
+
+    private static boolean holds(Played way, int tick, FastWorld[] worlds) {
+        return way.states[tick].collidedHorizontally && !way.states[tick].inWater && !way.states[tick].onGround && hangs(way, tick, worlds);
+    }
+
+    private static boolean hangs(Played way, int tick, FastWorld[] worlds) {
         return tick < way.keys.length && StepWorlds.climbs(way.states[tick], worlds[Math.min(tick, worlds.length - 1)]);
     }
 
