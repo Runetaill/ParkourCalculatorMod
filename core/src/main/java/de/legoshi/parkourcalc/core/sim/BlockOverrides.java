@@ -83,7 +83,15 @@ public final class BlockOverrides {
 
     public void remove(int index) {
         if (index < 0 || index >= blocks.size()) return;
+        long key = BlockPatch.posKey(blocks.get(index).x, blocks.get(index).y, blocks.get(index).z);
+        String world = base(byPosition().get(key)).before;
         blocks.remove(index);
+        changed();
+        List<BlockOverride> left = byPosition().get(key);
+        if (left == null) return;
+        BlockOverride first = base(left);
+        if (first.before.equals(world) || !BlockOverride.Spec.parse(world).valid()) return;
+        blocks.set(blocks.indexOf(first), first.withBefore(world));
         changed();
     }
 
