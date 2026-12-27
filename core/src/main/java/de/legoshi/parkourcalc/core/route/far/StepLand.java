@@ -94,7 +94,7 @@ final class StepLand {
         boolean swims;
         boolean carried;
         double bounce;
-        private final int needs;
+        final int needs;
 
         private Hop(Node from, Node to, int needs) {
             this.from = from;

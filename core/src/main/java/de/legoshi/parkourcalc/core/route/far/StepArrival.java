@@ -44,6 +44,10 @@ final class StepArrival {
     StepArrival askedFrom;
     StepMap.Step asked;
     StepMap.Step missed;
+    boolean missedReaches;
+    double missedLeft;
+    boolean goesOn;
+    final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();
     Set<StepMap.Step> toward;
 
     StepArrival(StepLand.Node node, FastPlayer player) {

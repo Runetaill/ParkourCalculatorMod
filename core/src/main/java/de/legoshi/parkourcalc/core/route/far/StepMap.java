@@ -60,6 +60,9 @@ final class StepMap {
         private int starts;
         private int least;
         private volatile double beyond;
+        private volatile double after;
+        private int falseBounces;
+        private boolean bounced;
         private double weak = -UNKNOWN;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
@@ -103,6 +106,19 @@ final class StepMap {
         private double price() {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
             return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
+        }
+
+        void bounces(boolean once) {
+            bounced |= once;
+            falseBounces += once ? 0 : 1;
+        }
+
+        double bounceCost(double speed, int flies) {
+            return Math.max(flies, bounced ? 0.0 : cost(speed)) + (bounced ? 0.0 : FAILED * Math.min(COUNTED, falseBounces));
+        }
+
+        void leaves(double ticks) {
+            after = Math.max(after, ticks);
         }
 
         int failures() {
@@ -163,6 +179,8 @@ final class StepMap {
         private void forgets() {
             asked = false;
             cost = ticks;
+            falseBounces = 0;
+            after = 0.0;
             failures = 0;
             spent = 0L;
             starts = 0;
@@ -499,7 +517,7 @@ final class StepMap {
                 nearer(out, open, step.from, next.ticks + step.cost(step.from.bounce));
                 if (springs(step.from)) {
                     for (Step into : back.get(step.from.id)) {
-                        double ticks = next.ticks + step.cost(into.bounce);
+                        double ticks = Math.max(next.ticks + step.cost(into.bounce), into.after);
                         if (step.carried(into.bounce) && (still == null || still[into.from.id]) && ticks < after.getOrDefault(into, UNKNOWN)) {
                             after.put(into, ticks);
                             open.add(new Spread(ticks, null, into));
