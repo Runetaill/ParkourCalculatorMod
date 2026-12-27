@@ -118,7 +118,7 @@ public class RouteGlowTest extends RouteBench {
         now += 10 * SECOND;
         keys.press();
         RouteSight sight = null;
-        while (search.isRunning() && (sight == null || sight.presses.isEmpty() || sight.mostClicks == 0)) {
+        while (search.isRunning() && (sight == null || sight.mostClicks == 0 || sight.presses.stream().noneMatch(one -> one.way.length > 3))) {
             search.poll();
             sight = search.sight();
             Thread.sleep(5L);
