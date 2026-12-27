@@ -68,7 +68,7 @@ public final class HopSearch {
     private static final double SHARE = 2.0;
     private static final double PRIOR = 20.0;
     static final int MOST = 100;
-    private static final int CROWDED = 300_000;
+    private static final long CROWDED = Math.min(300_000L, Runtime.getRuntime().maxMemory() / 8_000L);
     private static final int STRIKES = 2;
     private static final double LINGERS = 16.0;
     private static final double HUNG = 16.0;
