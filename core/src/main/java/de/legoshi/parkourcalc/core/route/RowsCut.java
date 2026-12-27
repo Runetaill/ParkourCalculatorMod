@@ -37,6 +37,7 @@ final class RowsCut {
     private static final long JOINED_NANOS = 60_000_000_000L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
+    private static final double FEW_NANOS = 6.4e9;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
     private static final int MOST_ARRIVALS = 8;
@@ -132,7 +133,7 @@ final class RowsCut {
             }));
         }
         if (!many) {
-            work(now, task, () -> spans.isThrough(now.get()), found);
+            work(now, task, () -> spans.isThrough(now.get(), FEW_NANOS), found);
         }
         then.run();
         work(now, task, () -> false, found);

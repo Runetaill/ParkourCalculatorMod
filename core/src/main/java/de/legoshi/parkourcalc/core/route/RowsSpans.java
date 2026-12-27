@@ -9,10 +9,10 @@ import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,13 +31,13 @@ final class RowsSpans {
     private static final double LEAST_ROOM = 0.5;
     private static final int WILD_ROUNDS = 2;
     private static final double MOST_NANOS = 1.0e10;
-    private static final double THROUGH_NANOS = 6.4e9;
-    private static final int MOST_RESTING = 60;
+    private static final int MOST_RESTING = 200;
     private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
 
     static final class Known {
         private boolean busy;
         private int proven;
+        private double due;
         final Asked hops;
         final Asked wild = new Asked(0);
         private final List<RowsCut.Arrival> arrivals = new ArrayList<RowsCut.Arrival>();
@@ -99,15 +99,27 @@ final class RowsSpans {
 
         private double rank() {
             if (known.busy || asked.done || isWild() && asked.level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
-            double rest = (asked.nanos(whole) - asked.used) * ease;
-            return isWild() ? rest * Math.pow(2.0, asked.level) : rest * ROOM / Math.max(LEAST_ROOM, known.proven > 0 ? ticks - known.proven : ROOM);
+            double rest = asked.nanos(whole) - asked.used;
+            if (isWild()) return rest * ease * Math.pow(2.0, asked.level);
+            double room = known.proven > 0 ? ticks - known.proven : ROOM;
+            return rest * ease * ROOM / Math.max(LEAST_ROOM, room);
+        }
+    }
+
+    private static final class Least {
+        private final Played way;
+        private final double rank;
+
+        private Least(Played way, double rank) {
+            this.way = way;
+            this.rank = rank;
         }
     }
 
     private final FastWorld[] worlds;
     private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
-    private final Set<Known> resting = new LinkedHashSet<Known>();
-    private volatile Played through;
+    private final Set<Known> resting = new HashSet<Known>();
+    private volatile Least least;
     private Played way;
     private List<Span> spans = new ArrayList<Span>();
 
@@ -119,19 +131,21 @@ final class RowsSpans {
         if (now != way) {
             way = now;
             spans = spans(now);
+            resting.forEach(one -> one.due = Double.POSITIVE_INFINITY);
         }
         Span out = null;
-        double least = Double.POSITIVE_INFINITY;
+        double best = Double.POSITIVE_INFINITY;
         double first = Double.POSITIVE_INFINITY;
         for (Span span : spans) {
             double rank = span.rank();
             first = Math.min(first, rank);
-            if (rank < least && span.asked.nanos(span.whole) < MOST_NANOS) {
-                least = rank;
+            span.known.due = span.isWild() ? span.known.due : rank;
+            if (rank < best && span.asked.nanos(span.whole) < MOST_NANOS) {
+                best = rank;
                 out = span;
             }
         }
-        through = first > THROUGH_NANOS ? now : null;
+        least = new Least(now, first);
         if (out != null) {
             long nanos = (long) out.asked.nanos(out.whole);
             out.nanos = Math.max(1L, nanos - out.asked.used);
@@ -143,7 +157,12 @@ final class RowsSpans {
     }
 
     boolean isThrough(Played now) {
-        return through == now;
+        return isThrough(now, Double.MAX_VALUE);
+    }
+
+    boolean isThrough(Played now, double nanos) {
+        Least seen = least;
+        return seen != null && seen.way == now && seen.rank > nanos;
     }
 
     synchronized void ends(Span span, boolean done, List<RowsCut.Arrival> arrivals) {
@@ -156,13 +175,15 @@ final class RowsSpans {
         span.asked.level++;
         span.asked.done |= done;
         if (known.hops.done) known.search = null;
+        if (known.wild.level >= WILD_ROUNDS) known.runs = null;
+        known.due = span.isWild() ? known.due : span.rank();
         resting.add(known);
         long nodes = resting.stream().mapToLong(one -> one.search == null ? 0 : one.search.size()).sum();
-        for (Iterator<Known> oldest = resting.iterator(); oldest.hasNext() && (resting.size() > MOST_RESTING || nodes > MOST_NODES); ) {
-            Known one = oldest.next();
+        while (resting.size() > MOST_RESTING || nodes > MOST_NODES) {
+            Known one = Collections.max(resting, Comparator.comparingDouble(rest -> rest.due));
             nodes -= one.search == null ? 0 : one.search.size();
             one.forgets();
-            oldest.remove();
+            resting.remove(one);
         }
     }
 
