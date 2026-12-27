@@ -283,7 +283,7 @@ public final class RouteSearchController {
         ensureSimulated.run();
         start = checkpointAt.apply(first);
         if (start == null) return "The simulation does not reach Start yet";
-        RouteAsk a = tas.read(first, last, placeAt);
+        RouteAsk a = tas.read(first, last, job == Job.SMOOTH, placeAt);
         BlockOverrides now = overrides(a.blocksNow);
         RouteProbe[] seen = new RouteProbe[2];
         mc.runOnServerThread(() -> {
@@ -316,7 +316,6 @@ public final class RouteSearchController {
         a.surface = surface(goal.region(), from.y);
         a.shortens = job == Job.SHORTEN;
         a.alone = job == Job.SHORTEN || job == Job.SHORTEN_WITH_CLICKS;
-        a.smooths = job == Job.SMOOTH;
         a.presses = !given && pressesButtons.getAsBoolean();
         a.hints = a.presses ? mc.runOnServerThread(() -> hints(tas.hints())) : a.hints;
         a.budget = budget.getAsLong() * NANOS_PER_MS;

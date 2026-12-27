@@ -114,36 +114,76 @@ public final class ButtonRay {
         return new double[]{low, high};
     }
 
-    private static boolean hits(FastWorld world, double[] eye, double yaw, double pitch, int[] button) {
+    static int[] first(FastWorld world, FastPlayer p, float yaw, double pitch) {
+        double[] eye = eye(p);
+        double[] way = way(yaw, pitch);
+        int[] at = new int[4];
+        double in = nearest(world, eye, way, REACH, null, at);
+        if (!(in <= REACH)) {
+            return null;
+        }
+        double[] boxes = world.at(at[0], at[1], at[2]).sight;
+        for (int i = 0; i < boxes.length; i++) {
+            int axis = i % 3;
+            boolean low = i % 6 < 3;
+            if (way[axis] != 0.0 && low == way[axis] > 0.0 && enter(eye, way, at[0], at[1], at[2], boxes, i / 6 * 6) == in && (at[axis] - eye[axis] + boxes[i]) / way[axis] == in) {
+                at[3] = i % 6;
+            }
+        }
+        return at;
+    }
+
+    private static double[] way(double yaw, double pitch) {
         double a = Math.toRadians(yaw);
         double b = Math.toRadians(pitch);
-        double[] way = {-Math.sin(a) * Math.cos(b), -Math.sin(b), Math.cos(a) * Math.cos(b)};
-        double most = enter(eye, way, button[0], button[1], button[2], world.at(button[0], button[1], button[2]).sight, 0);
-        if (!(most <= REACH)) {
-            return false;
-        }
+        return new double[]{-Math.sin(a) * Math.cos(b), -Math.sin(b), Math.cos(a) * Math.cos(b)};
+    }
+
+    private static boolean hits(FastWorld world, double[] eye, double yaw, double pitch, int[] button) {
+        double[] way = way(yaw, pitch);
+        double most = enter(eye, way, button[0], button[1], button[2], world.at(button[0], button[1], button[2]).sight);
+        return most <= REACH && nearest(world, eye, way, most, button, null) > most;
+    }
+
+    private static double nearest(FastWorld world, double[] eye, double[] way, double most, int[] button, int[] at) {
         int[] low = new int[3];
         int[] high = new int[3];
         for (int i = 0; i < 3; i++) {
             low[i] = (int) Math.floor(Math.min(eye[i], eye[i] + most * way[i]));
             high[i] = (int) Math.floor(Math.max(eye[i], eye[i] + most * way[i]));
         }
+        double least = Double.POSITIVE_INFINITY;
         for (int x = low[0]; x <= high[0]; x++) {
             for (int y = low[1]; y <= high[1]; y++) {
                 for (int z = low[2]; z <= high[2]; z++) {
-                    if (x == button[0] && y == button[1] && z == button[2] || !world.contains(x, y, z)) {
+                    if (button != null && x == button[0] && y == button[1] && z == button[2] || !world.contains(x, y, z)) {
                         continue;
                     }
-                    double[] boxes = world.at(x, y, z).sight;
-                    for (int i = 0; i + 5 < boxes.length; i += 6) {
-                        if (enter(eye, way, x, y, z, boxes, i) <= most) {
-                            return false;
-                        }
+                    double in = enter(eye, way, x, y, z, world.at(x, y, z).sight);
+                    if (in >= least) {
+                        continue;
+                    }
+                    least = in;
+                    if (button != null && in <= most) {
+                        return in;
+                    }
+                    if (at != null) {
+                        at[0] = x;
+                        at[1] = y;
+                        at[2] = z;
                     }
                 }
             }
         }
-        return true;
+        return least;
+    }
+
+    private static double enter(double[] eye, double[] way, int x, int y, int z, double[] boxes) {
+        double least = Double.POSITIVE_INFINITY;
+        for (int i = 0; i + 5 < boxes.length; i += 6) {
+            least = Math.min(least, enter(eye, way, x, y, z, boxes, i));
+        }
+        return least;
     }
 
     private static double enter(double[] eye, double[] way, int x, int y, int z, double[] b, int i) {

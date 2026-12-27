@@ -12,17 +12,23 @@ public interface RouteCalmer {
         public final float turnBefore;
         public final int middleTick;
         public final AABB middle;
+        public final HeldViews views;
 
         public Path(int[] keys, float[] yaws, float turnBefore, int middleTick, AABB middle) {
+            this(keys, yaws, turnBefore, middleTick, middle, null);
+        }
+
+        public Path(int[] keys, float[] yaws, float turnBefore, int middleTick, AABB middle, HeldViews views) {
             this.keys = keys;
             this.yaws = yaws;
             this.turnBefore = turnBefore;
             this.middleTick = middleTick;
             this.middle = middle;
+            this.views = views;
         }
 
         public Path with(int[] newKeys, float[] newYaws) {
-            return new Path(newKeys, newYaws, turnBefore, middleTick, middle);
+            return new Path(newKeys, newYaws, turnBefore, middleTick, middle, views);
         }
     }
 }
