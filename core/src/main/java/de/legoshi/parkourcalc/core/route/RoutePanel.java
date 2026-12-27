@@ -100,9 +100,24 @@ public final class RoutePanel {
     }
 
     private Panel closest(Panel panel) {
-        if (search.sight() != null && search.sight().reached > 0) panel.row("Reached", blocks(search.sight().reached));
+        RouteSight sight = search.sight();
+        if (sight != null && sight.reached + sight.clicked > 0) panel.row("Reached", reached(sight));
+        if (sight != null && sight.tries > 0L) panel.row("Clicks", tries(sight) + (sight.mostClicks == 0 ? "" : " · up to " + clicks(sight.mostClicks)));
         if (Double.isNaN(search.closest())) return panel;
         return panel.row("Closest", far() + " from the goal").row("Last gain", ago(search.secondsSinceGain()));
+    }
+
+    private static String reached(RouteSight sight) {
+        if (sight.reached == 0) return blocks(sight.clicked) + " with clicks";
+        return blocks(sight.reached) + (sight.clicked == 0 ? "" : " · " + sight.clicked + " with clicks");
+    }
+
+    private static String tries(RouteSight sight) {
+        return String.format(Locale.ROOT, sight.tries == 1L ? "%,d try" : "%,d tries", sight.tries);
+    }
+
+    private static String clicks(int count) {
+        return count == 1 ? "1 click" : count + " clicks";
     }
 
     private String far() {
@@ -316,7 +331,7 @@ public final class RoutePanel {
     private String searching(RouteSight sight, int seconds) {
         if (sight == null) return "Searching route " + seconds + "s";
         if (sight.stage == RouteSight.Stage.JUMPS) return "Trying jumps " + seconds + "s" + near();
-        if (sight.stage == RouteSight.Stage.BUTTONS) return "Pressing a button " + seconds + "s" + near();
+        if (sight.stage == RouteSight.Stage.BUTTONS) return "Trying clicks " + seconds + "s" + (sight.tries == 0L ? "" : " · " + tries(sight)) + near();
         return "Searching blocks " + seconds + "s · " + blocks(sight.reached) + " reached" + (sight.stuck == null ? "" : " · a jump keeps failing");
     }
 

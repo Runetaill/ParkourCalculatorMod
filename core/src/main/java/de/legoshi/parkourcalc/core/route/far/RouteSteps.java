@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
@@ -33,9 +34,32 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    public static Runnable paused(Task task, Found found) {
-        StepBoard board = board(task, found);
-        return board == null ? () -> {} : new Crew(board)::work;
+    public static Paused paused(Task task, Found found) {
+        return new Paused(board(task, found));
+    }
+
+    public static final class Paused {
+        private final Crew crew;
+        private final StepSight sight;
+
+        private Paused(StepBoard board) {
+            crew = board == null ? null : new Crew(board);
+            sight = board == null ? null : new StepSight(board);
+        }
+
+        public void run() {
+            if (crew != null) {
+                crew.work();
+            }
+        }
+
+        public RouteSight seen() {
+            RouteSight out = new RouteSight();
+            if (sight != null) {
+                sight.accept(out);
+            }
+            return out;
+        }
     }
 
     static StepBoard board(Task task, Found found) {

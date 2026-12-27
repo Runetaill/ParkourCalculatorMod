@@ -186,8 +186,24 @@ final class HopPath {
             HopPath path = new HopPath(start, goal, () -> false);
             path.fresh = path.looks = true;
             path.cap = MOST_LOOKED;
-            return path.opens(end, true, null) && path.anchor == path.origin ? path.places() : null;
+            double[][] places = path.opens(end, true, null) ? path.places() : null;
+            return places == null || path.anchor == path.origin ? places : joined(path.anchor, start, end.line(), places);
         };
+    }
+
+    private static double[][] joined(HopNode.Anchor anchor, FastPlayer start, HopNode[] line, double[][] rest) {
+        int past = anchor.keys.length;
+        double[][] out = Arrays.copyOf(new double[0][], past + rest.length);
+        FastPlayer p = start.copy();
+        Movement189 movement = Movement189.on(line[0].scene.world);
+        for (int i = 0; i < past; i++) {
+            out[i] = new double[]{p.posX, p.posY, p.posZ};
+            p.yaw = anchor.yaws[i];
+            movement.world(line[i].scene.world);
+            movement.tick(p, anchor.keys[i]);
+        }
+        System.arraycopy(rest, 0, out, past, rest.length);
+        return out;
     }
 
     private double[][] places() {
