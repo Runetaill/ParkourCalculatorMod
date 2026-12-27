@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
@@ -15,11 +16,14 @@ import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -34,6 +38,7 @@ public class PressTimesTest {
     private static final int WAITS = 16;
     private static final int RUN = 80;
     private static final long SECONDS = 90L;
+    private static final long ALONE_MILLIS = 13_000L;
 
     private final FastWorld world = new FastWorld(-35, -5, -10, 45, 20, 20);
 
@@ -109,6 +114,30 @@ public class PressTimesTest {
         assertNotNull(sooner);
         assertTrue(sooner.keys.length < (found.get() != null ? way.keys.length : span.left()));
         assertTrue(found.get() != null || !parts.onward(way, sooner).isEmpty());
+    }
+
+    @Test
+    public void aSpentButtonSearchGivesItsThreadsBack() throws InterruptedException {
+        hatch();
+        world.set(0, 0, 0, STONE);
+        world.set(20, 5, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.motionY = -0.0784000015258789;
+        start.onGround = true;
+        ConstraintGoal goal = around(20.5, 0.5, 0.8, 6.0);
+        AtomicBoolean over = new AtomicBoolean();
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 1, () -> 0, over::get, Thread::new);
+        PressSearch search = new PressSearch(2, Collections.<ButtonHint>emptyList());
+        Thread run = new Thread(() -> search.search(task, 0.0F, false, null, way -> false));
+        run.start();
+        run.join(ALONE_MILLIS);
+        boolean needsAll = search.needsAll();
+        boolean runs = run.isAlive();
+        over.set(true);
+        run.join();
+        assertTrue(runs);
+        assertFalse(needsAll);
     }
 
     @Test

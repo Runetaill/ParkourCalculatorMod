@@ -71,6 +71,10 @@ final class RouteAsk {
             this.resume = resume;
         }
 
+        static State stands(Vec3dCore position, float yaw) {
+            return new State(position, new Vec3dCore(0.0, 0.0, 0.0), yaw, null);
+        }
+
         static State read(Simulator real, Checkpoint at) {
             real.restoreCheckpoint(at);
             return new State(real.getCurrentPosition(), real.getCurrentVelocity(), real.getCurrentYaw(), real.describeCheckpoint(at));

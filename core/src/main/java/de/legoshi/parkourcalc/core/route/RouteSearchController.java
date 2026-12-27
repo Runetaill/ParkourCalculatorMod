@@ -41,6 +41,7 @@ public final class RouteSearchController {
     private static final long DEFAULT_BUDGET_MS = 120_000L;
     private static final long NANOS_PER_MS = 1_000_000L;
     private static final int CORES = Runtime.getRuntime().availableProcessors();
+    private static final int NOWHERE = -5000;
     private static final int THREADS = Math.max(1, Math.min(8, CORES - Math.max(1, CORES / 6)));
     private static final long CHECK_NANOS = 2_500_000L;
     private static final double SETTLED_SECONDS = 4.0;
@@ -583,7 +584,15 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (mc.isReady() && !solving) RouteHelper.wanted();
+        if (mc.isReady() && !solving) RouteHelper.wanted(this::rules);
+    }
+
+    private String rules() {
+        Vec3dCore at = mc.getPlayerPosition();
+        int x = (int) Math.floor(at.x);
+        int z = (int) Math.floor(at.z);
+        FastWorld none = mc.snapshotFastWorld(x, NOWHERE, z, x, NOWHERE, z, Collections.<BlockPatch>emptyList());
+        return none == null ? "none" : none.rules().version;
     }
 
     boolean wasEdited() {

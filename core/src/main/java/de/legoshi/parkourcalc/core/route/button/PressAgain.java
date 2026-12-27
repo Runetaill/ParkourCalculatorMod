@@ -166,7 +166,7 @@ final class PressAgain {
         joints();
         Source out = main != null && !main.busy && !main.spent && spent[1] <= spent[0] ? main : null;
         for (Source one : last == null ? reached : out != null ? Collections.<Source>emptyList() : joints) {
-            if (!one.busy && !one.spent && left(one) > 1 && left(one) <= (isLong() ? PressShorten.PART_TICKS : PressTimes.MOST_TICKS) && (out == null || rank(one) < rank(out))) {
+            if (!one.busy && !one.spent && left(one) > 1 && (last == null || left(one) <= (isLong() ? PressShorten.PART_TICKS : PressTimes.MOST_TICKS)) && (out == null || rank(one) < rank(out))) {
                 out = one;
             }
         }

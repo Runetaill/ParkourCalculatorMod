@@ -8,10 +8,20 @@ import java.util.List;
 
 public final class HopRects {
 
+    static final double TOUCH = 1.0e-6;
+
     private static final double SAME = 1.0e-9;
     private static final double NEAR = 1.0e-6;
 
     private HopRects() {
+    }
+
+    static double[][] shrunk(double[][] rects, double by) {
+        double[][] out = new double[rects.length][];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = new double[]{rects[i][0] + by, rects[i][1] - by, rects[i][2] + by, rects[i][3] - by};
+        }
+        return out;
     }
 
     public static double[] hull(double[][] rects) {
@@ -40,6 +50,14 @@ public final class HopRects {
 
     static boolean across(double[] a, double[] b) {
         return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
+    }
+
+    static boolean over(double[] a, double[] b) {
+        return a[0] + TOUCH < b[1] && b[0] + TOUCH < a[1] && a[2] + TOUCH < b[3] && b[2] + TOUCH < a[3];
+    }
+
+    static double[] reach(double[] known, double x, double y, double z) {
+        return known == null ? new double[]{x, x, y, y, z, z} : new double[]{Math.min(known[0], x), Math.max(known[1], x), Math.min(known[2], y), Math.max(known[3], y), Math.min(known[4], z), Math.max(known[5], z)};
     }
 
     public static double gap(double[][] a, double[][] b) {

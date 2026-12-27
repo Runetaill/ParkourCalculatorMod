@@ -72,12 +72,19 @@ final class HopScene {
     final List<HopPad> pads = new ArrayList<HopPad>();
     final List<HopRung> rungs = new ArrayList<HopRung>();
     final HopWater water;
+    private static final double[][] NOTHING = new double[0][];
+    private double widest;
+    private volatile double[][] sorted;
     private final List<Box> boxes = new ArrayList<Box>();
     private Set<Box> gone = Collections.emptySet();
     private final Map<HopScene, List<Box>> added = new ConcurrentHashMap<HopScene, List<Box>>();
     private final Map<Set<Box>, HopScene> without = new ConcurrentHashMap<Set<Box>, HopScene>();
     private final List<int[]> webs = new ArrayList<int[]>();
     private final Map<Double, double[][]> caught = new ConcurrentHashMap<Double, double[][]>();
+    private final Map<Long, double[][]> slabs = new ConcurrentHashMap<Long, double[][]>();
+    private double[] lows;
+    private double[] highs;
+    private final Map<Double, double[][]> grips = new ConcurrentHashMap<Double, double[][]>();
     private final Map<Double, double[][]> bodies = new ConcurrentHashMap<Double, double[][]>();
     private final Map<List<Double>, double[][]> sweeps = new ConcurrentHashMap<List<Double>, double[][]>();
     final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
@@ -274,6 +281,8 @@ final class HopScene {
     }
 
     private void bottoms() {
+        lows = boxes.stream().mapToDouble(box -> box.low).distinct().sorted().toArray();
+        highs = boxes.stream().mapToDouble(box -> box.high).distinct().sorted().toArray();
         Map<Double, List<double[]>> levels = new HashMap<Double, List<double[]>>();
         for (Box box : boxes) {
             levels.computeIfAbsent(box.low, k -> new ArrayList<double[]>()).add(box.rect);
@@ -300,6 +309,15 @@ final class HopScene {
             }
         }
         return out.toArray(new double[0][]);
+    }
+
+    double[][] ladders(double y) {
+        double[][] out = grips.get(y);
+        if (out == null) {
+            out = rungs.stream().filter(rung -> rung.spans(y)).map(HopRung::cell).toArray(double[][]::new);
+            grips.put(y, out);
+        }
+        return out;
     }
 
     double[][] webs(double y) {
@@ -330,7 +348,60 @@ final class HopScene {
         return out;
     }
 
+    double[][] near(double low, double high, double[] at, double wide) {
+        double[][] all = sorted == null ? sorted = sorted() : sorted;
+        double least = at[0] - wide;
+        double most = at[1] + wide;
+        int from = 0;
+        int to = all.length;
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (all[middle][0] <= least - widest) {
+                from = middle + 1;
+            } else {
+                to = middle;
+            }
+        }
+        List<double[]> out = null;
+        for (int i = from; i < all.length && all[i][0] < most; i++) {
+            double[] box = all[i];
+            if (box[1] > least && box[2] < at[3] + wide && box[3] > at[2] - wide && box[4] < high - EDGE && box[5] > low + EDGE) {
+                out = out == null ? new ArrayList<double[]>() : out;
+                out.add(Arrays.copyOf(box, 4));
+            }
+        }
+        return out == null ? NOTHING : HopRects.joined(out);
+    }
+
+    private double[][] sorted() {
+        double[][] out = new double[boxes.size()][];
+        double wide = 0.0;
+        for (int i = 0; i < out.length; i++) {
+            Box box = boxes.get(i);
+            out[i] = new double[]{box.rect[0], box.rect[1], box.rect[2], box.rect[3], box.low, box.high};
+            wide = Math.max(wide, box.rect[1] - box.rect[0]);
+        }
+        Arrays.sort(out, java.util.Comparator.comparingDouble((double[] box) -> box[0]));
+        widest = wide;
+        return out;
+    }
+
     private double[][] between(double low, double high) {
+        long slab = (long) under(lows, high - EDGE) << 32 | under(highs, Math.nextUp(low + EDGE));
+        double[][] known = slabs.get(slab);
+        if (known == null) {
+            known = cut(low, high);
+            slabs.put(slab, known);
+        }
+        return known;
+    }
+
+    private static int under(double[] sorted, double level) {
+        int at = Arrays.binarySearch(sorted, level);
+        return at < 0 ? -at - 1 : at;
+    }
+
+    private double[][] cut(double low, double high) {
         List<double[]> out = new ArrayList<double[]>();
         for (Box box : boxes) {
             if (box.low < high - EDGE && box.high > low + EDGE) {
@@ -354,12 +425,30 @@ final class HopScene {
     Map.Entry<Double, double[][]> roof(double from, double to, double[] box) {
         for (Map.Entry<Double, double[][]> level : roofs.subMap(from + TALL - EDGE, true, to + TALL, false).entrySet()) {
             for (double[] rect : level.getValue()) {
-                if (HopRects.across(rect, box)) {
+                if (HopRects.over(rect, box)) {
                     return level;
                 }
             }
         }
         return null;
+    }
+
+    List<double[]> ledges(HopRung rung, int side, double feet) {
+        List<double[]> out = new ArrayList<double[]>();
+        double[] cell = rung.cell();
+        int axis = side / 2;
+        int other = 2 - axis * 2;
+        double full = wall(rung, side, feet);
+        double sign = side % 2 == 0 ? -1.0 : 1.0;
+        for (double[] rect : body(feet)) {
+            double near = side % 2 == 0 ? rect[axis * 2 + 1] : rect[axis * 2];
+            boolean whole = rect[other] <= cell[other] && rect[other + 1] >= cell[other + 1];
+            boolean touches = rect[other] < cell[other + 1] && rect[other + 1] > cell[other];
+            if (!whole && touches && near > cell[axis * 2] && near < cell[axis * 2 + 1] && !(sign * (near - full) >= 0.0)) {
+                out.add(rect);
+            }
+        }
+        return out;
     }
 
     double wall(HopRung rung, int side, double feet) {
