@@ -1,0 +1,64 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import java.util.ArrayList;
+import java.util.List;
+
+final class HopWalls {
+
+    static final int HERE = 0;
+    static final int ACROSS = 1;
+    static final int AFTER = 2;
+    static final int WEB = 3;
+    private static final double WIDE = 0.1;
+    private static final HopWalls NONE = new HopWalls(new double[0][], new int[0]);
+
+    final double[][] rects;
+    final int[] kinds;
+
+    private HopWalls(double[][] rects, int[] kinds) {
+        this.rects = rects;
+        this.kinds = kinds;
+    }
+
+    static HopWalls of(HopNode node, HopNode next) {
+        List<double[]> rects = new ArrayList<double[]>();
+        List<Integer> kinds = new ArrayList<Integer>();
+        HopScene scene = node.scene;
+        double[] here = node.shade.box();
+        double[] there = next.shade.box();
+        double[] across = {there[0], there[1], here[2], here[3]};
+        if (next.flow == null) {
+            add(rects, kinds, scene.water.at(node.y), here, HERE);
+            if (next.rung == null) {
+                add(rects, kinds, scene.cells(node.y), here, HERE);
+            }
+        }
+        if (next.kind != HopNode.Kind.STEP && node.y != next.y) {
+            add(rects, kinds, scene.near(Math.min(node.y, next.y), Math.max(node.y, next.y) + HopScene.TALL, here, WIDE), here, HERE);
+        }
+        if (next.side < 0 && next.kind != HopNode.Kind.EDGE) {
+            add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, across, WIDE), across, ACROSS);
+        }
+        add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, there, WIDE), there, AFTER);
+        if (!next.caught) {
+            add(rects, kinds, scene.webs(next.y), there, WEB);
+        }
+        if (rects.isEmpty()) {
+            return NONE;
+        }
+        int[] of = new int[kinds.size()];
+        for (int k = 0; k < of.length; k++) {
+            of[k] = kinds.get(k);
+        }
+        return new HopWalls(rects.toArray(new double[0][]), of);
+    }
+
+    private static void add(List<double[]> rects, List<Integer> kinds, double[][] all, double[] box, int kind) {
+        for (double[] r : all) {
+            if (r[0] < box[1] + WIDE && r[1] > box[0] - WIDE && r[2] < box[3] + WIDE && r[3] > box[2] - WIDE) {
+                rects.add(r);
+                kinds.add(kind);
+            }
+        }
+    }
+}
