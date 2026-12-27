@@ -254,11 +254,11 @@ public final class HopSearch {
     }
 
     public HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(known, whole, worlds, start, goal, MOST, stopped, found);
+        this(known, whole, worlds, start, goal, MOST, null, stopped, found);
     }
 
-    HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within, BooleanSupplier stopped, Found found) {
-        this(known, whole, null, worlds, start, goal, within > 0 ? Math.min(MOST, within) : MOST);
+    HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within, double[] reach, BooleanSupplier stopped, Found found) {
+        this(known, whole, null, worlds, start, goal, within > 0 ? Math.min(MOST, within) : MOST, reach);
         this.stopped = stopped;
         this.found = found;
     }
@@ -268,15 +268,15 @@ public final class HopSearch {
     }
 
     public HopSearch(HopTimes doors, FastPlayer start, HopGoal goal, Timed timed) {
-        this(new HopScenes(), false, doors, doors.worlds, start, goal, MOST);
+        this(new HopScenes(), false, doors, doors.worlds, start, goal, MOST, null);
         this.timed = timed;
     }
 
     private HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
-        this(known, whole, null, worlds, start, goal, MOST);
+        this(known, whole, null, worlds, start, goal, MOST, null);
     }
 
-    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within) {
+    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within, double[] reach) {
         this.whole = whole;
         this.doors = doors;
         lanes.add(new Lanes(false));
@@ -292,11 +292,11 @@ public final class HopSearch {
         int width = 1;
         for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
-            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within);
+            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within, reach);
             width = times;
         }
         this.rough = best;
-        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0, within);
+        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0, within, reach);
         this.wide = doors == null && (!whole || isEdgy());
         this.guide = wide ? rough : strict;
         this.order = strict;
