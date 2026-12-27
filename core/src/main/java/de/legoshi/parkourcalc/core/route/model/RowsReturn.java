@@ -112,6 +112,12 @@ public final class RowsReturn {
         return back(timeline, from, oldKeys, oldYaws, oldStates, 0, null, least, most, () -> false);
     }
 
+    public static Result after(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int since, BooleanSupplier stopped) {
+        int rest = oldKeys.length - since;
+        return back(timeline, from, Arrays.copyOfRange(oldKeys, since, oldKeys.length), Arrays.copyOfRange(oldYaws, since, oldKeys.length),
+                Arrays.copyOfRange(oldStates, since, oldKeys.length + 1), 0, null, 1, rest, stopped);
+    }
+
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
                               int least, int most, BooleanSupplier stopped) {
         return back(timeline, from, oldKeys, oldYaws, oldStates, joint, came, least, most, SAME, stopped);
@@ -220,18 +226,6 @@ public final class RowsReturn {
         return timeline[t].at((int) Math.floor(p.posX), (int) Math.floor(p.minY) - 1, (int) Math.floor(p.posZ)).slipperiness;
     }
 
-    private static double place(FastPlayer p, int a) {
-        return a == 0 ? p.posX : p.posZ;
-    }
-
-    private static double speed(FastPlayer p, int a) {
-        return a == 0 ? p.motionX : p.motionZ;
-    }
-
-    private static boolean held(FastPlayer p, int a) {
-        return p.collidedHorizontally && speed(p, a) == 0.0;
-    }
-
     private void gates(FastPlayer[] states, int since, int m) {
         for (int t = since; t < m; t++) {
             FastPlayer p = states[t];
@@ -239,11 +233,11 @@ public final class RowsReturn {
             double f = (q.medium & Movement189.MEDIUM_WATER) != 0 ? 0.8 : (q.medium & Movement189.MEDIUM_LAVA) != 0 ? 0.5 : p.onGround ? slip(p, t) * 0.91 : 0.91;
             if ((q.medium & Movement189.MEDIUM_SOUL_SAND) != 0) f *= 0.4;
             for (int a = 0; a < 2; a++) {
-                boolean clings = (q.medium & Movement189.MEDIUM_LADDER) != 0 && Math.abs(place(q, a) - place(p, a)) > 0.1499999;
-                kin[a][t] = Math.abs(speed(p, a)) < 0.005 ? 0.0 : 1.0;
+                boolean clings = (q.medium & Movement189.MEDIUM_LADDER) != 0 && Math.abs(q.place(a) - p.place(a)) > 0.1499999;
+                kin[a][t] = Math.abs(p.motion(a)) < 0.005 ? 0.0 : 1.0;
                 gain[a][t] = clings ? 0.0 : p.inWeb ? 0.25 : 1.0;
                 damp[a][t] = clings || p.inWeb ? 0.0 : f;
-                hit[a][t] = held(q, a);
+                hit[a][t] = q.isHeld(a);
             }
         }
     }
@@ -294,7 +288,7 @@ public final class RowsReturn {
     }
 
     private double apart(int j, FastPlayer p, FastPlayer q, double place, double drift) {
-        return place * (place(p, axis[j]) - place(q, axis[j])) + drift * (speed(p, axis[j]) - speed(q, axis[j]));
+        return place * (p.place(axis[j]) - q.place(axis[j])) + drift * (p.motion(axis[j]) - q.motion(axis[j]));
     }
 
     private double away(int j) {
@@ -608,23 +602,23 @@ public final class RowsReturn {
         FastPlayer q = sim[broken];
         FastPlayer o = old[broken];
         for (int a = 0; a < 2; a++) {
-            double go = place(o, a) - place(old[at], a);
-            double left = place(q, a) - place(o, a);
-            if (held(q, a) && speed(o, a) != 0.0 && (left * go >= 0.0 || at == 0)) return limit(a, broken, go, left);
+            double go = o.place(a) - old[at].place(a);
+            double left = q.place(a) - o.place(a);
+            if (q.isHeld(a) && o.motion(a) != 0.0 && (left * go >= 0.0 || at == 0)) return limit(a, broken, go, left);
         }
         if (Math.abs(q.posY - o.posY) <= HEIGHT && q.onGround == o.onGround && Math.abs(q.motionY - o.motionY) > HEIGHT) {
             boolean moved = false;
             for (int a = 0; a < 2; a++) {
-                double now = place(q, a);
-                double then = place(o, a);
+                double now = q.place(a);
+                double then = o.place(a);
                 if (Math.floor(now) != Math.floor(then)) {
                     moved |= limit(a, broken, now - then, Math.floor(then) + (now > then ? 1.0 : 0.0) - then);
                 }
             }
             if (moved) return true;
         }
-        double dx = place(sim[at], 0) - place(old[at], 0);
-        double dz = place(sim[at], 1) - place(old[at], 1);
+        double dx = sim[at].place(0) - old[at].place(0);
+        double dz = sim[at].place(1) - old[at].place(1);
         boolean onlyX = at > 0 && fits(at, 0.0, dz);
         boolean onlyZ = at > 0 && fits(at, dx, 0.0);
         double keptX = onlyX ? border(at, 0.0, dz, dx, dz) : 0.0;
@@ -635,8 +629,8 @@ public final class RowsReturn {
             boolean first = limit(0, at, dx, border(at, 0.0, 0.0, dx, 0.0) * dx);
             return limit(1, at, dz, border(at, 0.0, 0.0, 0.0, dz) * dz) | first;
         }
-        double ex = place(q, 0) - place(o, 0);
-        double ez = place(q, 1) - place(o, 1);
+        double ex = q.place(0) - o.place(0);
+        double ez = q.place(1) - o.place(1);
         return limit(0, broken, ex, 0.5 * ex) | limit(1, broken, ez, 0.5 * ez);
     }
 
@@ -689,7 +683,7 @@ public final class RowsReturn {
     private double off(int m) {
         double out = 0.0;
         for (int a = 0; a < 2; a++) {
-            out = Math.max(out, Math.max(Math.abs(place(sim[m], a) - place(old[m], a)), Math.abs(speed(sim[m], a) - speed(old[m], a))));
+            out = Math.max(out, Math.max(Math.abs(sim[m].place(a) - old[m].place(a)), Math.abs(sim[m].motion(a) - old[m].motion(a))));
         }
         return out;
     }

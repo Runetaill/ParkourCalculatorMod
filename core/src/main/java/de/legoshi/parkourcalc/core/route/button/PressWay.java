@@ -4,9 +4,11 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 
 import java.util.ArrayList;
@@ -109,7 +111,7 @@ final class PressWay {
                 continue;
             }
             int from = out.keys.length;
-            if (!p.finds(PressLook.at(out.worlds, p.click - from))) {
+            if (!p.finds(ModelReplay.at(out.worlds, p.click - from))) {
                 return null;
             }
             out = out.press(p.blocks, p.click - from, Arrays.copyOfRange(keys, from, p.click + 1), Arrays.copyOfRange(yaws, from, p.click + 1));
@@ -135,17 +137,6 @@ final class PressWay {
         return out.walk(Arrays.copyOfRange(keys, out.keys.length, row), Arrays.copyOfRange(yaws, out.keys.length, row));
     }
 
-    List<Integer> joints(FastPlayer[] states) {
-        List<Integer> out = new ArrayList<Integer>(Arrays.asList(0));
-        for (int t = 1; t < keys.length; t++) {
-            if (states[t].onGround && !states[t - 1].onGround) {
-                out.add(t);
-            }
-        }
-        out.add(keys.length);
-        return out;
-    }
-
     PressWay walk(int[] keys, float[] yaws) {
         return next(worlds, worlds, keys, yaws, done);
     }
@@ -156,20 +147,17 @@ final class PressWay {
 
     PressWay press(PressedBlocks press, int click, int[] keys, float[] yaws, double known) {
         FastWorld[] now = press.timeline(worlds, click);
-        FastPlayer[] states = PressLook.play(now, player, keys, yaws);
+        FastPlayer[] states = ModelReplay.states(now, 0, player, keys, yaws);
         List<Press> all = new ArrayList<Press>(done);
         double pitch = PressLook.pitch(worlds, press, states, yaws, click);
-        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, PressLook.at(worlds, click)));
+        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, ModelReplay.at(worlds, click)));
         return next(now, press.flicked(later(now, keys.length)), keys, yaws, all);
     }
 
     private PressWay next(FastWorld[] now, FastWorld[] later, int[] keys, float[] yaws, List<Press> done) {
-        int[] allKeys = Arrays.copyOf(this.keys, this.keys.length + keys.length);
-        float[] allYaws = Arrays.copyOf(this.yaws, allKeys.length);
-        System.arraycopy(keys, 0, allKeys, this.keys.length, keys.length);
-        System.arraycopy(yaws, 0, allYaws, this.keys.length, keys.length);
-        FastPlayer[] states = PressLook.play(now, player, keys, yaws);
-        return new PressWay(states[keys.length], later == now ? later(now, keys.length) : later, allKeys, allYaws, done, clear && isClear(now, states, done));
+        RowsJoined all = RowsJoined.after(this.keys, this.yaws, keys, yaws);
+        FastPlayer[] states = ModelReplay.states(now, 0, player, keys, yaws);
+        return new PressWay(states[keys.length], later == now ? later(now, keys.length) : later, all.keys, all.yaws, done, clear && isClear(now, states, done));
     }
 
     static boolean isClear(FastWorld[] worlds, FastPlayer[] states, List<Press> done) {
@@ -177,7 +165,7 @@ final class PressWay {
             return true;
         }
         for (int t = 0; t + 1 < states.length; t++) {
-            if (PistonMove.touches(worlds[Math.min(t, worlds.length - 1)], states[t], states[t + 1])) {
+            if (PistonMove.touches(ModelReplay.at(worlds, t), states[t], states[t + 1])) {
                 return false;
             }
         }

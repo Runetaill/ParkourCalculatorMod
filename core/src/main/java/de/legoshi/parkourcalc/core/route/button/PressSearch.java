@@ -14,6 +14,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -244,7 +245,7 @@ public final class PressSearch implements RoutePresser {
         region = GoalArea.closed(task.goal.region(), task.origin());
         FastWorld[] plain = new FastWorld[Math.max(MOST_TICKS, known == null ? 0 : known.keys.length) + 1];
         for (int i = 0; i < plain.length; i++) {
-            plain[i] = task.worlds == null ? task.world : task.worlds[Math.min(i, task.worlds.length - 1)];
+            plain[i] = ModelReplay.at(task.world, task.worlds, i);
         }
         start = new PressWay(task.origin(), plain);
         sight.begins(start);
@@ -382,8 +383,8 @@ public final class PressSearch implements RoutePresser {
             }
             int[] keys = Arrays.copyOfRange(known.keys, from, click + 1);
             float[] yaws = Arrays.copyOfRange(known.yaws, from, click + 1);
-            FastWorld seen = PressLook.at(way.worlds, click - from);
-            FastPlayer player = PressLook.play(way.worlds, way.player, keys, yaws)[click - from];
+            FastWorld seen = ModelReplay.at(way.worlds, click - from);
+            FastPlayer player = ModelReplay.states(way.worlds, 0, way.player, keys, yaws)[click - from];
             for (PressedBlocks press : buttons(seen, player)) {
                 if (click >= way.free(press.button) && ButtonRay.hits(seen, player, known.yaws[click], known.pitches[click], press.button)) {
                     way = way.press(press, click - from, keys, yaws, known.pitches[click]);

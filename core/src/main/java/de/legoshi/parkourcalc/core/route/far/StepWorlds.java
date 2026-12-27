@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -28,7 +29,7 @@ public final class StepWorlds {
     }
 
     FastWorld at(int tick) {
-        return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+        return ModelReplay.at(world, worlds, tick);
     }
 
     FastWorld[] later(int tick) {

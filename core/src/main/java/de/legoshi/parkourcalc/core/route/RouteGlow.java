@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.render.GlowPen;
 import de.legoshi.parkourcalc.core.render.WorldMarks;
-import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.TickState;

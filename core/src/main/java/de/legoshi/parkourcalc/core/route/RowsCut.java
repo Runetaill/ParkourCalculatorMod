@@ -13,8 +13,9 @@ import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -34,7 +35,6 @@ import java.util.function.Supplier;
 
 final class RowsCut {
 
-    private static final double SAME_HEIGHT = 1.0e-9;
     private static final double NEAR = 0.1;
     private static final double JOINED_NANOS = 2.0e8;
     private static final double JOINED_SHARE = 5.6;
@@ -101,28 +101,19 @@ final class RowsCut {
     boolean cut(Played way, int below, BooleanSupplier over, RouteEngine.Found found) {
         boolean any = false;
         for (int saved = Math.max(1, size - below + 1); saved < size; saved++) {
-            int[] keys = null;
-            float[] yaws = null;
+            RowsJoined best = null;
             double least = Double.POSITIVE_INFINITY;
             for (int at = 0; at < way.keys.length && at + saved <= size && !over.getAsBoolean(); at++) {
-                if (!same(way.states[at], old.states[at + saved])) continue;
-                RowsReturn.Result back = RowsReturn.back(worlds(at, size - saved, old.keys.length), way.states[at].copy(), Arrays.copyOfRange(old.keys, at + saved, old.keys.length),
-                        Arrays.copyOfRange(old.yaws, at + saved, old.yaws.length), Arrays.copyOfRange(old.states, at + saved, old.states.length), 0, null, 1, old.keys.length, over);
+                if (!way.states[at].isLevelWith(old.states[at + saved])) continue;
+                RowsReturn.Result back = RowsReturn.after(worlds(at, size - saved, old.keys.length), way.states[at].copy(), old.keys, old.yaws, old.states, at + saved, over);
                 if (back.keys == null) continue;
-                int[] allKeys = Arrays.copyOf(way.keys, size - saved);
-                float[] allYaws = Arrays.copyOf(way.yaws, size - saved);
-                for (int i = at; i < allKeys.length; i++) {
-                    boolean bent = i - at < back.ticks;
-                    allKeys[i] = old.keys[i + saved];
-                    allYaws[i] = bent ? back.yaws[i - at] : old.yaws[i + saved];
-                }
-                double rough = rough(way.states[0].yaw, allYaws);
+                RowsJoined all = RowsJoined.within(Arrays.copyOf(old.keys, size), Arrays.copyOf(old.yaws, size), 0, at + saved, Arrays.copyOf(way.keys, at), Arrays.copyOf(way.yaws, at), back);
+                double rough = rough(way.states[0].yaw, all.yaws);
                 if (rough >= least) continue;
                 least = rough;
-                keys = allKeys;
-                yaws = allYaws;
+                best = all;
             }
-            if (keys == null || !found.take(keys, yaws)) return any;
+            if (best == null || !found.take(best.keys, best.yaws)) return any;
             any = true;
         }
         return any;
@@ -243,7 +234,8 @@ final class RowsCut {
         if (still && to < way.keys.length && piece.last.onGround) {
             known.search.follows(rest(way, to), (keys, yaws, rejoined) -> {
                 Piece longer = new Piece(way, from, to + rejoined, piece.lead);
-                piece.taken |= takes(longer, joined(piece.lead.keys, keys), joined(piece.lead.yaws, yaws), now, found);
+                RowsJoined all = RowsJoined.after(piece.lead.keys, piece.lead.yaws, keys, yaws);
+                piece.taken |= takes(longer, all.keys, all.yaws, now, found);
                 return piece.taken;
             });
         }
@@ -389,7 +381,10 @@ final class RowsCut {
         };
         int n = piece.way.keys.length;
         RouteEngine.Task part = task.to(piece.last == null ? task.goal : piece.last.onGround ? near(piece.last) : rung(piece.last), worlds(at, n, n - at), piece.lead.player, () -> most, over);
-        engine.search(part, (keys, yaws) -> takes(piece, joined(piece.lead.keys, keys), joined(piece.lead.yaws, yaws), now, found));
+        engine.search(part, (keys, yaws) -> {
+            RowsJoined all = RowsJoined.after(piece.lead.keys, piece.lead.yaws, keys, yaws);
+            return takes(piece, all.keys, all.yaws, now, found);
+        });
     }
 
     private boolean takes(Piece piece, int[] keys, float[] yaws, Supplier<Played> now, RouteEngine.Found found) {
@@ -423,57 +418,35 @@ final class RowsCut {
                 new Arrival(keys, yaws, p).joins(piece.arrivals);
                 return false;
             }
-            if (!same(p, way.states[piece.to])) return false;
-            back = returns(piece, at, p);
+            if (!p.isLevelWith(way.states[piece.to])) return false;
+            back = returns(way, at, p, piece.to);
             for (int late = 0; back.keys == null && piece.lets && p.sprinting && !way.states[piece.to].sprinting && late < Math.min(LATE, 2 * keys.length); late++) {
                 some = lets(keys, late / 2 + 1, late % 2 == 1);
                 FastPlayer q = played(piece, some, yaws);
-                back = same(q, way.states[piece.to]) && !q.sprinting ? returns(piece, at, q) : back;
+                back = q.isLevelWith(way.states[piece.to]) && !q.sprinting ? returns(way, at, q, piece.to) : back;
             }
             if (back.keys == null) {
                 return new Arrival(keys, yaws, p).joins(piece.arrivals) && !piece.lets && still && rejoins(piece, keys, yaws, found);
             }
         }
-        int[] allKeys = Arrays.copyOf(way.keys, n - saved);
-        float[] allYaws = Arrays.copyOf(way.yaws, n - saved);
-        System.arraycopy(some, 0, allKeys, piece.from, keys.length);
-        System.arraycopy(yaws, 0, allYaws, piece.from, keys.length);
-        for (int i = at; i < n - saved; i++) {
-            allKeys[i] = way.keys[i + saved];
-            allYaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + saved];
-        }
-        return found.take(allKeys, allYaws);
+        RowsJoined all = RowsJoined.within(way.keys, way.yaws, piece.from, piece.to, some, yaws, back);
+        return found.take(all.keys, all.yaws);
     }
 
     private boolean rejoins(Piece piece, int[] keys, float[] yaws, RouteEngine.Found found) {
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;
-        return rest(way, to).joins(states(piece, keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
+        return rest(way, to).joins(ModelReplay.states(before, from, way.states[from], keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
     }
 
     private FastPlayer played(Piece piece, int[] keys, float[] yaws) {
-        return states(piece, keys, yaws)[keys.length];
+        return ModelReplay.states(before, piece.from, piece.way.states[piece.from], keys, yaws)[keys.length];
     }
 
-    private FastPlayer[] states(Piece piece, int[] keys, float[] yaws) {
-        FastPlayer[] out = new FastPlayer[keys.length + 1];
-        Movement189 movement = Movement189.on(before[0]);
-        out[0] = piece.way.states[piece.from].copy();
-        for (int i = 0; i < keys.length; i++) {
-            FastPlayer p = out[i].copy();
-            p.yaw = yaws[i];
-            movement.world(before[Math.min(piece.from + i, before.length - 1)]);
-            movement.tick(p, keys[i]);
-            out[i + 1] = p;
-        }
-        return out;
-    }
-
-    private RowsReturn.Result returns(Piece piece, int at, FastPlayer p) {
-        Played way = piece.way;
+    private RowsReturn.Result returns(Played way, int at, FastPlayer p, int to) {
         int n = way.keys.length;
-        return RowsReturn.back(worlds(at, n - piece.to + at, n), p.copy(), Arrays.copyOfRange(way.keys, piece.to, n), Arrays.copyOfRange(way.yaws, piece.to, n), Arrays.copyOfRange(way.states, piece.to, n + 1), 1, n);
+        return RowsReturn.after(worlds(at, n - to + at, n), p, way.keys, way.yaws, way.states, to, () -> false);
     }
 
     private static int[] lets(int[] keys, int late, boolean walks) {
@@ -504,7 +477,7 @@ final class RowsCut {
         for (int joint : joints) {
             for (int to = start + joint - from + 1; to <= route.keys.length; to++) {
                 boolean last = joint == way.keys.length && to == route.keys.length;
-                if (last || same(way.states[joint], route.states[to]) && Far.of(way.states[joint].posX - route.states[to].posX, way.states[joint].posZ - route.states[to].posZ) < CARRIED) {
+                if (last || way.states[joint].isLevelWith(route.states[to]) && Far.of(way.states[joint].posX - route.states[to].posX, way.states[joint].posZ - route.states[to].posZ) < CARRIED) {
                     ends.add(new int[]{joint, to});
                 }
             }
@@ -518,28 +491,12 @@ final class RowsCut {
         return false;
     }
 
-    private static int[] joined(int[] first, int[] then) {
-        int[] out = Arrays.copyOf(first, first.length + then.length);
-        System.arraycopy(then, 0, out, first.length, then.length);
-        return out;
-    }
-
-    private static float[] joined(float[] first, float[] then) {
-        float[] out = Arrays.copyOf(first, first.length + then.length);
-        System.arraycopy(then, 0, out, first.length, then.length);
-        return out;
-    }
-
     private static NearGoal near(FastPlayer p) {
         return new NearGoal(p.posX, p.posY, p.posZ, NEAR);
     }
 
     private static RungGoal rung(FastPlayer p) {
         return new RungGoal((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ));
-    }
-
-    static boolean same(FastPlayer p, FastPlayer q) {
-        return p.onGround == q.onGround && p.inWater == q.inWater && Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.abs(p.motionY - q.motionY) < SAME_HEIGHT;
     }
 
     private static double rough(float from, float[] yaws) {
@@ -555,7 +512,7 @@ final class RowsCut {
         FastWorld[] out = new FastWorld[count + 1];
         for (int i = 0; i < out.length; i++) {
             int t = from + i;
-            out[i] = t < end ? before[Math.min(t, before.length - 1)] : later[Math.min(t - end, later.length - 1)];
+            out[i] = t < end ? ModelReplay.at(before, t) : ModelReplay.at(later, t - end);
         }
         return out;
     }

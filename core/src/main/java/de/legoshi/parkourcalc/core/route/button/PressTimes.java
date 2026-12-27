@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -181,7 +182,7 @@ final class PressTimes implements PressSight.Work {
         int first = Math.max(1, click.first - past);
         PressedBlocks press = first >= at.worlds.length ? null : now(at.worlds[first - 1], switches.get(click.which));
         List<PressLook.Start> starts = press == null ? Collections.<PressLook.Start>emptyList() : PressLook.along(at.worlds, worlds(plan, past), press, at.player, keys, yaws, first, click.last - past);
-        FastPlayer[] old = PressLook.play(worlds(plan, past), at.player, keys, yaws);
+        FastPlayer[] old = ModelReplay.states(worlds(plan, past), 0, at.player, keys, yaws);
         for (PressLook.Start start : starts.subList(0, Math.min(LOOKS, starts.size()))) {
             List<Click> fixed = new ArrayList<Click>(plan);
             fixed.set(next, new Click(click.which, click.first, click.last, past + start.click));
@@ -202,7 +203,7 @@ final class PressTimes implements PressSight.Work {
                 return done[0];
             };
             if (!goesOn.take(start.keys, start.yaws)) {
-                way.joins(past, PressLook.play(worlds(fixed, past), at.player, start.keys, start.yaws)[start.keys.length], old, start.keys, start.yaws, until, goesOn);
+                way.joins(past, ModelReplay.states(worlds(fixed, past), 0, at.player, start.keys, start.yaws)[start.keys.length], old, start.keys, start.yaws, until, goesOn);
             }
             if (done[0]) {
                 return true;
@@ -254,7 +255,7 @@ final class PressTimes implements PressSight.Work {
     }
 
     private boolean reached(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws) {
-        return GoalReach.of(goal).reached(PressLook.play(worlds, from, keys, yaws)[keys.length]);
+        return GoalReach.of(goal).reached(ModelReplay.states(worlds, 0, from, keys, yaws)[keys.length]);
     }
 
     private FastWorld[] worlds(List<Click> plan, int from) {

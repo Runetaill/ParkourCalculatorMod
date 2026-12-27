@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.Sines;
@@ -214,7 +215,7 @@ final class PlanCalmModel {
     }
 
     private FastWorld worldAt(int t) {
-        return worlds == null ? world : worlds[Math.min(t, worlds.length - 1)];
+        return ModelReplay.at(world, worlds, t);
     }
 
     static int floor(double v) {

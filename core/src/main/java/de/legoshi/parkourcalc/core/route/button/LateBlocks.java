@@ -53,8 +53,8 @@ public final class LateBlocks {
         if (tick < 0 || like < 0 || tick >= ticks) {
             return;
         }
-        FastWorld now = ModelReplay.at(worlds[0], worlds, tick);
-        FastWorld other = ModelReplay.at(worlds[0], worlds, like);
+        FastWorld now = ModelReplay.at(worlds, tick);
+        FastWorld other = ModelReplay.at(worlds, like);
         FastWorld out = now.copy();
         boolean differs = false;
         for (int y = o.y; y <= o.y + (o.block.contains("_door[") ? 1 : 0); y++) {
@@ -81,7 +81,7 @@ public final class LateBlocks {
         FastPlayer[] played = null;
         for (int t = shift.tick; t < ticks; t++) {
             p.yaw = yaws[t];
-            movement.world(t == shift.tick ? shift.world : ModelReplay.at(worlds[0], worlds, t));
+            movement.world(t == shift.tick ? shift.world : ModelReplay.at(worlds, t));
             movement.tick(p, keys[t]);
             if (same(p, states[t + 1])) {
                 return played == null || sees.test(played);

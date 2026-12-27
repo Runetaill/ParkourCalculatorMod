@@ -7,8 +7,9 @@ import de.legoshi.parkourcalc.core.route.hop.HopNear;
 import de.legoshi.parkourcalc.core.route.hop.HopTail;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -27,7 +28,6 @@ final class JoinedCut {
     private static final int WHOLE = 230;
     private static final int PART = 110;
     private static final double NEAR = 0.05;
-    private static final double SAME = 1.0e-5;
     private static final int EVERY = 30;
     private static final int REST = 10;
     private static final long LOOK_NANOS = 50_000_000L;
@@ -49,7 +49,7 @@ final class JoinedCut {
 
         private boolean isAt(Played now, int at) {
             int end = at + to - from;
-            if (end > now.keys.length || isLast() != (end == now.keys.length) || !isNear(way.states[from], now.states[at]) || !isNear(way.states[to], now.states[end])) {
+            if (end > now.keys.length || isLast() != (end == now.keys.length) || !way.states[from].isAt(now.states[at]) || !way.states[to].isAt(now.states[end])) {
                 return false;
             }
             for (int i = from; i < to; i++) {
@@ -58,11 +58,6 @@ final class JoinedCut {
                 }
             }
             return true;
-        }
-
-        private static boolean isNear(FastPlayer a, FastPlayer b) {
-            return a.onGround == b.onGround && Math.abs(a.posX - b.posX) < SAME && Math.abs(a.posY - b.posY) < SAME && Math.abs(a.posZ - b.posZ) < SAME
-                && Math.abs(a.motionX - b.motionX) < SAME && Math.abs(a.motionY - b.motionY) < SAME && Math.abs(a.motionZ - b.motionZ) < SAME;
         }
     }
 
@@ -141,8 +136,8 @@ final class JoinedCut {
     private List<Part> parts(Played way, List<Part> old, BooleanSupplier over) {
         List<Part> out = new ArrayList<Part>();
         int n = way.keys.length;
-        FastPlayer[] states = states(way);
-        List<Integer> joints = joints(way);
+        FastPlayer[] states = ModelReplay.still(way.states);
+        List<Integer> joints = ModelReplay.landings(way.states);
         Map<Integer, Part> kept = new TreeMap<Integer, Part>();
         for (Part part : old) {
             joints.stream().filter(at -> !part.near.isWon() && part.place.isAt(way, at)).findFirst().ifPresent(at -> kept.put(at, part));
@@ -203,61 +198,24 @@ final class JoinedCut {
             return false;
         }
         Played way = place.way;
-        int n = way.keys.length;
         int at = place.from + keys.length;
-        int saved = place.to - at;
-        int[] allKeys = Arrays.copyOf(way.keys, n - saved);
-        float[] allYaws = Arrays.copyOf(way.yaws, n - saved);
-        System.arraycopy(keys, 0, allKeys, place.from, keys.length);
-        System.arraycopy(yaws, 0, allYaws, place.from, keys.length);
-        return saved > 0 && (place.to == n || returns(way, place.to, at, allKeys, allYaws)) && found.take(allKeys, allYaws);
-    }
-
-    private boolean returns(Played way, int from, int at, int[] keys, float[] yaws) {
-        int n = way.keys.length;
-        FastPlayer p = way.states[0].copy();
-        p.follows = false;
-        Movement189 movement = Movement189.on(world);
-        for (int i = 0; i < at; i++) {
-            p.yaw = yaws[i];
-            movement.tick(p, keys[i]);
-        }
-        FastWorld[] worlds = new FastWorld[n + 1];
-        Arrays.fill(worlds, world);
-        RowsReturn.Result back = RowsReturn.back(worlds, p, Arrays.copyOfRange(way.keys, from, n), Arrays.copyOfRange(way.yaws, from, n), Arrays.copyOfRange(way.states, from, n + 1), 1, n);
-        if (back.keys == null) {
+        RowsReturn.Result back = at >= place.to || place.to == way.keys.length ? null : returns(way, place, at, keys, yaws);
+        if (at >= place.to || back != null && back.keys == null) {
             return false;
         }
-        for (int i = at; i < keys.length; i++) {
-            keys[i] = way.keys[i + from - at];
-            yaws[i] = i - at < back.ticks ? back.yaws[i - at] : way.yaws[i + from - at];
-        }
-        return true;
+        RowsJoined all = RowsJoined.within(way.keys, way.yaws, place.from, place.to, keys, yaws, back);
+        return found.take(all.keys, all.yaws);
+    }
+
+    private RowsReturn.Result returns(Played way, Place place, int at, int[] keys, float[] yaws) {
+        FastWorld[] worlds = new FastWorld[way.keys.length + 1];
+        Arrays.fill(worlds, world);
+        FastPlayer p = ModelReplay.states(worlds, 0, way.states[place.from], keys, yaws)[keys.length];
+        return RowsReturn.after(worlds, p, way.keys, way.yaws, way.states, place.to, () -> false);
     }
 
     private HopGoal stand() {
         AABB pad = goal.region();
         return HopGoal.stand(Math.max(pad.min.x, -FARTHEST), Math.min(pad.max.x, FARTHEST), Math.max(pad.min.z, -FARTHEST), Math.min(pad.max.z, FARTHEST), pad.min.y);
-    }
-
-    private static FastPlayer[] states(Played way) {
-        FastPlayer[] out = Arrays.copyOf(way.states, way.keys.length + 1);
-        for (int i = 0; i < out.length; i++) {
-            out[i] = out[i].copy();
-            out[i].follows = false;
-        }
-        return out;
-    }
-
-    private static List<Integer> joints(Played way) {
-        List<Integer> out = new ArrayList<Integer>();
-        out.add(0);
-        for (int i = 1; i < way.keys.length; i++) {
-            if (way.states[i].onGround && !way.states[i - 1].onGround) {
-                out.add(i);
-            }
-        }
-        out.add(way.keys.length);
-        return out;
     }
 }

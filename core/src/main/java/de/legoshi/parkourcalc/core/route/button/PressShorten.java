@@ -10,8 +10,10 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 
@@ -49,7 +51,6 @@ final class PressShorten {
     private static final int WILD_SHARE = 4;
     private static final double STAYS = 1.0e-5;
     private static final int AGAIN = 4;
-    private static final double SAME_HEIGHT = 1.0e-9;
     private static final int[] SHIFTS = {4, 1, 8};
     private static final double NEAR = 0.1;
     private static final double WIDE = 0.8;
@@ -96,15 +97,15 @@ final class PressShorten {
         private Rows(PressWay way) {
             this.way = way;
             size = way.keys.length;
-            states = PressLook.play(way.over(start.worlds, 0), start.player, way.keys, way.yaws);
+            states = ModelReplay.states(way.over(start.worlds, 0), 0, start.player, way.keys, way.yaws);
         }
 
         private synchronized HopRest rest(int to) {
             return rests.computeIfAbsent(to, from -> {
                 FastWorld[] worlds = way.over(start.worlds, 0);
                 int end = from;
-                while (end < size && worlds[Math.min(end, worlds.length - 1)] == worlds[Math.min(from, worlds.length - 1)]) end++;
-                return new HopRest(worlds[Math.min(from, worlds.length - 1)], Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
+                while (end < size && ModelReplay.at(worlds, end) == ModelReplay.at(worlds, from)) end++;
+                return new HopRest(ModelReplay.at(worlds, from), Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
             });
         }
 
@@ -118,7 +119,7 @@ final class PressShorten {
         }
 
         private List<Integer> joints() {
-            return way.joints(states);
+            return ModelReplay.landings(states);
         }
 
         private List<Integer> stands() {
@@ -309,7 +310,7 @@ final class PressShorten {
         Rows all = new Rows(way);
         List<Span> out = new ArrayList<Span>();
         for (int from : all.stands()) {
-            if (from <= before.keys.length || !same(before.player, all.states[from]) || !GoalReach.of(all.goal(from, WIDE)).reached(before.player)) {
+            if (from <= before.keys.length || !before.player.isLevelWith(all.states[from]) || !GoalReach.of(all.goal(from, WIDE)).reached(before.player)) {
                 continue;
             }
             for (int to : all.after(from, before.keys.length)) {
@@ -420,11 +421,8 @@ final class PressShorten {
         int at = span.before.keys.length;
         int pressed = span.before.done.stream().mapToInt(press -> press.click + 1).max().orElse(0);
         int saved = span.to - at - keys.length;
-        int[] allKeys = Arrays.copyOfRange(span.before.keys, pressed, at + keys.length);
-        float[] allYaws = Arrays.copyOfRange(span.before.yaws, pressed, at + keys.length);
-        System.arraycopy(keys, 0, allKeys, at - pressed, keys.length);
-        System.arraycopy(yaws, 0, allYaws, at - pressed, keys.length);
-        return saved > 0 && place(span.before.cut(start, pressed), span.rows.presses(span.from, span.rows.size), span.to, allKeys, allYaws, saved, clicked, way -> arrives(span, way) && (joins(span, way) || later(span, way)));
+        RowsJoined all = RowsJoined.after(Arrays.copyOfRange(span.before.keys, pressed, at), Arrays.copyOfRange(span.before.yaws, pressed, at), keys, yaws);
+        return saved > 0 && place(span.before.cut(start, pressed), span.rows.presses(span.from, span.rows.size), span.to, all.keys, all.yaws, saved, clicked, way -> arrives(span, way) && (joins(span, way) || later(span, way)));
     }
 
     private static boolean arrives(Span span, PressWay way) {
@@ -432,7 +430,7 @@ final class PressShorten {
     }
 
     private boolean joins(Span span, PressWay way) {
-        return span.to == span.rows.size ? found.test(way) : same(way.player, span.rows.states[span.to]) && steersBack(span, way);
+        return span.to == span.rows.size ? found.test(way) : way.player.isLevelWith(span.rows.states[span.to]) && steersBack(span, way);
     }
 
     private static boolean later(Span span, PressWay way) {
@@ -466,10 +464,6 @@ final class PressShorten {
         return out;
     }
 
-    private static boolean same(FastPlayer p, FastPlayer q) {
-        return p.onGround == q.onGround && p.inWater == q.inWater && Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.abs(p.motionY - q.motionY) < SAME_HEIGHT;
-    }
-
     private boolean place(PressWay from, List<Press> ahead, int until, int[] keys, float[] yaws, int saved, BiConsumer<PressWay, Integer> clicked, Predicate<PressWay> takes) {
         if (ahead.isEmpty() || ahead.get(0).click >= until) {
             return takes.test(from.walk(keys, yaws));
@@ -478,7 +472,7 @@ final class PressShorten {
         List<Press> rest = ahead.subList(1, ahead.size());
         FastWorld[] worlds = assumed(from, ahead, saved);
         List<PressLook.Start> starts = PressLook.along(from.worlds, worlds, press.blocks, from.player, keys, yaws, 1, keys.length - 1);
-        starts.removeIf(look -> from.keys.length + look.click <= from.free(press.blocks.button) || !press.finds(PressLook.at(from.worlds, look.click)));
+        starts.removeIf(look -> from.keys.length + look.click <= from.free(press.blocks.button) || !press.finds(ModelReplay.at(from.worlds, look.click)));
         int wanted = wanted(from, press, saved) - from.keys.length;
         starts.sort(Comparator.comparingDouble(look -> look.loss + (look.click > wanted ? LATER : SOONER) * Math.abs(look.click - wanted)));
         for (PressLook.Start look : starts.subList(0, Math.min(CLICKS, starts.size()))) {
@@ -487,7 +481,7 @@ final class PressShorten {
             int[] keysAfter = Arrays.copyOfRange(keys, click, keys.length);
             float[] yawsAfter = Arrays.copyOfRange(yaws, click, yaws.length);
             if (look.loss > 0.0) {
-                FastPlayer[] states = PressLook.play(worlds, from.player, keys, yaws);
+                FastPlayer[] states = ModelReplay.states(worlds, 0, from.player, keys, yaws);
                 yawsAfter = back(assumed(next, rest, saved), next.player, keysAfter, yawsAfter, Arrays.copyOfRange(states, click, states.length));
             }
             if (yawsAfter != null && place(next, rest, until, keysAfter, yawsAfter, saved, clicked, takes)) {
