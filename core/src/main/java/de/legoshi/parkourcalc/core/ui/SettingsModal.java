@@ -664,14 +664,15 @@ public final class SettingsModal {
 
         ThemeManager.sectionSpacing();
         sectionHeader("Route preview");
-        renderColor("route search", settings.routeSearch, flags);
-        renderColor("route button", settings.routeButton, flags);
-        renderColor("route surprise jump", settings.routeQuirk, flags);
-        renderColor("route failing jump", settings.routeStuck, flags);
-        renderColor("route found", settings.routeFound, flags);
-        renderColor("route improve", settings.routeImprove, flags);
-        renderColor("route smooth", settings.routeSmooth, flags);
-        renderColor("route big turn", settings.routeTurn, flags);
+        int solid = flags | ImGuiColorEditFlags.NoAlpha;
+        renderColor("route search", settings.routeSearch, solid);
+        renderColor("route button", settings.routeButton, solid);
+        renderColor("route surprise jump", settings.routeQuirk, solid);
+        renderColor("route failing jump", settings.routeStuck, solid);
+        renderColor("route found", settings.routeFound, solid);
+        renderColor("route improve", settings.routeImprove, solid);
+        renderColor("route smooth", settings.routeSmooth, solid);
+        renderColor("route big turn", settings.routeTurn, solid);
 
         ThemeManager.sectionSpacing();
         sectionHeader("Block overrides");
