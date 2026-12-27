@@ -1,14 +1,20 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 
@@ -86,6 +92,36 @@ public class StepBounceTest {
         assertEquals(west + 0.2, StepGoals.runUp(floor, next, Collections.singletonList(landed)).region().max.x, 1.0e-6);
         landed.posX = west + 0.05;
         assertNull(StepGoals.runUp(floor, next, Collections.singletonList(landed)));
+    }
+
+    @Test
+    public void thePreviewShowsTheStrongestFallOntoASlime() {
+        StepBoard board = aboveASlime();
+        board.takes(falls(board, 40, 1.0));
+        board.takes(falls(board, 20, 0.3));
+        RouteSight sight = new RouteSight();
+        new StepSight(board).accept(sight);
+        assertEquals(41 * 3, sight.way.length);
+    }
+
+    private static StepBoard aboveASlime() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 10, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 4, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 11.0, 0.5);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 5.7, 7.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 5.0);
+        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+    }
+
+    private static StepArrival falls(StepBoard board, int ticks, double speed) {
+        FastPlayer player = board.start.player.copy();
+        player.posX = 3.5;
+        player.posY = 1.0;
+        player.motionY = speed;
+        return new StepArrival(board.start, at(board.map, 1.0), player, new int[ticks], new float[ticks]);
     }
 
     private static StepLand.Node at(StepLand land, double height) {
