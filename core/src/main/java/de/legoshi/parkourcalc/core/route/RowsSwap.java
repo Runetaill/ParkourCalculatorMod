@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -30,6 +31,13 @@ final class RowsSwap {
     private static final double SLACK = 0.3;
     private static final double DROP = 0.6;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
+    private static final int MOST_HOPPED = 100;
+    private static final int MOST_HOPS = 6;
+    private static final int[] TURNS = {0, -7, 7, -15, 15, -25, 25, -40, 40};
+    private static final double PACE = 0.37;
+    private static final double HEAD_START = 1.5;
+    private static final double SAME_PLACE = 0.1;
+    private static final int MOST_WORK = 60_000;
 
     private final FastWorld[] worlds;
     private final RouteGoal goal;
@@ -44,6 +52,11 @@ final class RowsSwap {
     private float[] yaws;
     private FastPlayer[] states;
     private double weight;
+    private final int[] hopKeys = new int[MOST_HOPPED + LONGEST_FLIGHT];
+    private final float[] hopYaws = new float[hopKeys.length];
+    private final Set<Long> hopped = new HashSet<Long>();
+    private int work;
+    private int led;
     private int[] triedKeys;
     private float[] triedYaws;
 
@@ -74,12 +87,28 @@ final class RowsSwap {
     }
 
     private int joined(int end) {
+        for (int from = Math.max(0, end - MOST_HOPPED); arrives(end) && from <= end - 2 * LEAST; from++) {
+            if (over.getAsBoolean()) return -1;
+            if (!arrives(from)) continue;
+            long name = ~(name(name(worlds.length == 1 ? 0L : from + 1L, states[from]), states[end]) + end - from);
+            if (tried.contains(name)) continue;
+            work = MOST_WORK;
+            hopped.clear();
+            if (hops(from, end, states[from], 0, 0)) {
+                keys = triedKeys;
+                yaws = triedYaws;
+                replay(from);
+                for (int t = from + led - 1; t >= from; t--) weight = 1.0 + drag(t) * weight;
+                return from;
+            }
+            if (!over.getAsBoolean()) tried.add(name);
+        }
         for (int from = Math.max(0, end - MOST); from <= end - LEAST; from++) {
             if (over.getAsBoolean()) return -1;
             if (!states[from].onGround) continue;
             long name = name(name(worlds.length == 1 ? 0L : from + 1L, states[from]), states[end]) + end - from;
             if (tried.contains(name)) continue;
-            if (!bridged(from, end)) {
+            if (!bridged(from, end, states[from], 0)) {
                 if (!over.getAsBoolean()) tried.add(name);
                 continue;
             }
@@ -89,6 +118,42 @@ final class RowsSwap {
             return from;
         }
         return -1;
+    }
+
+    private boolean arrives(int tick) {
+        return tick == 0 || states[tick].onGround && !states[tick - 1].onGround;
+    }
+
+    private boolean hops(int from, int end, FastPlayer p, int used, int count) {
+        FastPlayer q = states[end];
+        double x = q.posX - p.posX;
+        double z = q.posZ - p.posZ;
+        int left = end - from - used;
+        if (!p.onGround || (Far.of(x, z) - HEAD_START) / PACE >= left || work <= 0 || over.getAsBoolean()) return false;
+        if (count > 0 && bridged(from, end, p, used)) {
+            led = used;
+            return true;
+        }
+        for (int turn : TURNS) {
+            if (count == MOST_HOPS) break;
+            float yaw = yaw(Math.atan2(z, x)) + turn;
+            FastPlayer r = p.copy();
+            int at = used;
+            do {
+                boolean jumps = at == used;
+                hopKeys[at] = jumps ? RUN | FastMovement.JUMP : RUN | FastMovement.D;
+                hopYaws[at] = FacingTurn.follow(r.yaw, jumps ? yaw : yaw - 45.0f);
+                r.yaw = hopYaws[at];
+                movement.world(world(from + at));
+                movement.tick(r, hopKeys[at++]);
+                work--;
+            } while (!r.onGround && !r.collidedHorizontally && at - used < LONGEST_FLIGHT && at < end - from);
+            if (!r.onGround || at >= end - from) continue;
+            long name = at;
+            for (double value : new double[]{r.posX, r.posY, r.posZ}) name = name * 100_003L + Math.round(value / SAME_PLACE);
+            if (hopped.add(name) && hops(from, end, r, at, count + 1)) return true;
+        }
+        return false;
     }
 
     private static long name(long before, FastPlayer p) {
@@ -123,13 +188,12 @@ final class RowsSwap {
         return worlds[Math.min(tick, worlds.length - 1)];
     }
 
-    private double slip(int tick) {
-        FastPlayer p = states[tick];
+    private double slip(int tick, FastPlayer p) {
         return world(tick).at((int) Math.floor(p.posX), (int) Math.floor(p.minY) - 1, (int) Math.floor(p.posZ)).slipperiness * (double) MovementRules.AIR_DRAG;
     }
 
     private double drag(int tick) {
-        return states[tick].onGround ? slip(tick) : MovementRules.AIR_DRAG;
+        return states[tick].onGround ? slip(tick, states[tick]) : MovementRules.AIR_DRAG;
     }
 
     private static int flight(FastPlayer p, double rise) {
@@ -143,14 +207,13 @@ final class RowsSwap {
         return 0;
     }
 
-    private boolean bridged(int from, int end) {
-        FastPlayer p = states[from];
+    private boolean bridged(int from, int end, FastPlayer p, int used) {
         FastPlayer q = states[end];
         double rise = q.posY - p.posY;
         int flight = flight(p, rise);
-        int span = end - from;
+        int span = end - from - used;
         if (flight < LEAST_FLIGHT) return false;
-        double ground = slip(from);
+        double ground = slip(from + used, p);
         double push = Movement189.sprintSpeed(p.speed, p.slowness) * MovementRules.GROUND_PUSH / (ground * ground * ground) * MovementRules.INPUT_SCALE;
         double glide = MovementRules.SPRINT_AIR_PUSH * MovementRules.INPUT_SCALE;
         double air = 0.0;
@@ -186,7 +249,7 @@ final class RowsSwap {
             for (int side = -1; side <= 1; side += 2) {
                 double a = Math.atan2(z, x) + side * bend;
                 double b = Math.atan2(z - first * Math.sin(a), x - first * Math.cos(a));
-                if (lands(from, end, n, split, jumps, yaw(a), yaw(b))) {
+                if (lands(from, end, p, used, n, split, jumps, yaw(a), yaw(b))) {
                     weight = c;
                     return true;
                 }
@@ -210,12 +273,16 @@ final class RowsSwap {
         return (float) (Math.toDegrees(heading) - 90.0);
     }
 
-    private boolean lands(int from, int end, int n, int split, boolean jumps, float first, float second) {
+    private boolean lands(int before, int end, FastPlayer p, int used, int n, int split, boolean jumps, float first, float second) {
+        int from = before + used;
         int saved = end - from - n;
         int size = keys.length - saved;
         triedKeys = Arrays.copyOf(keys, size);
         triedYaws = Arrays.copyOf(yaws, size);
-        player.copyFrom(states[from]);
+        System.arraycopy(hopKeys, 0, triedKeys, before, used);
+        System.arraycopy(hopYaws, 0, triedYaws, before, used);
+        player.copyFrom(p);
+        work -= n;
         for (int t = from; t < from + n; t++) {
             triedKeys[t] = jumps && t - from + 1 == split ? RUN | FastMovement.JUMP : RUN;
             step(t, t - from < split ? first : second);
