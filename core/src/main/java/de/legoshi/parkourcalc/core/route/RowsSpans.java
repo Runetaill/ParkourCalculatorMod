@@ -31,6 +31,8 @@ final class RowsSpans {
     private static final double ROOM = 5.0;
     private static final double LEAST_ROOM = 0.5;
     private static final int WILD_ROUNDS = 2;
+    private static final double WILD_EASE = 0.25;
+    private static final double REFUSED = 1.0;
     private static final double MOST_NANOS = 1.0e10;
     private static final int MOST_RESTING = 200;
     private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
@@ -101,9 +103,9 @@ final class RowsSpans {
         private double rank() {
             if (known.busy || asked.done || isWild() && asked.level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
             double rest = asked.nanos(whole) - asked.used;
-            if (isWild()) return rest * ease * Math.pow(2.0, asked.level);
+            if (isWild()) return rest * ease * WILD_EASE * Math.pow(2.0, asked.level);
             double room = known.proven > 0 ? ticks - known.proven : ROOM;
-            return rest * ease * ROOM / Math.max(LEAST_ROOM, room);
+            return rest * ease * (1.0 + REFUSED * known.arrivals.size()) * ROOM / Math.max(LEAST_ROOM, room);
         }
     }
 
@@ -136,17 +138,15 @@ final class RowsSpans {
         }
         Span out = null;
         double best = Double.POSITIVE_INFINITY;
-        double first = Double.POSITIVE_INFINITY;
         for (Span span : spans) {
             double rank = span.rank();
-            first = Math.min(first, rank);
             span.known.due = span.isWild() ? span.known.due : rank;
             if (rank < best && span.asked.nanos(span.whole) < MOST_NANOS) {
                 best = rank;
                 out = span;
             }
         }
-        least = new Least(now, first);
+        least = new Least(now, best);
         if (out != null) {
             long nanos = (long) out.asked.nanos(out.whole);
             out.nanos = Math.max(1L, nanos - out.asked.used);

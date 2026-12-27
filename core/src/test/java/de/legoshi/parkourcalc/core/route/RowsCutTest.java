@@ -72,6 +72,15 @@ public class RowsCutTest {
 
     @Test
     public void aRouteWhosePiecesFindNothingForLongIsThrough() {
+        endsWith(0);
+    }
+
+    @Test
+    public void aPieceWithMuchRoomThatIsNeverAskedAgainHoldsNothingUp() {
+        endsWith(1);
+    }
+
+    private static void endsWith(int proven) {
         FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
         FastSimulator game = new FastSimulator(Movement189.on(worlds[0]));
         game.setStartPosition(new Vec3dCore(-8.5, 0.0, 0.5));
@@ -90,6 +99,11 @@ public class RowsCutTest {
             @Override
             public boolean isSpent() {
                 return false;
+            }
+
+            @Override
+            public int provenTicks() {
+                return proven;
             }
         };
         RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, () -> engine);

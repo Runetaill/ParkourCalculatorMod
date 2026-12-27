@@ -43,6 +43,7 @@ final class RowsCut {
     private static final double SOON_NANOS = 4.0e8;
     private static final double THROUGH_NANOS = 6.4e9;
     private static final long THROUGH_QUIET_NANOS = 2_000_000_000L;
+    private static final long ROW_NANOS = 100_000_000L;
     private static final long LOOK_NANOS = 20_000_000L;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
@@ -57,6 +58,7 @@ final class RowsCut {
     private final Supplier<RouteHops> engines;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
+    private volatile Through asked;
     private volatile Through through;
     private volatile JoinedCut joined;
     private Played joinedOn;
@@ -139,10 +141,15 @@ final class RowsCut {
     private void looks(Played way) {
         Through last = through;
         seen = way;
-        if (last != null && last.way == way) {
+        if (way == null || last != null && last.way == way) {
             return;
         }
-        boolean ends = spans.isThrough(way, THROUGH_NANOS) && joinedRank(way) > THROUGH_NANOS;
+        Through single = asked;
+        if ((single == null || single.way != way) && spans.isThrough(way, THROUGH_NANOS)) {
+            single = new Through(way, System.nanoTime());
+            asked = single;
+        }
+        boolean ends = single != null && single.way == way && (joinedRank(way) > THROUGH_NANOS || System.nanoTime() - single.at > way.keys.length * ROW_NANOS);
         through = ends ? new Through(way, System.nanoTime()) : null;
     }
 
@@ -277,8 +284,7 @@ final class RowsCut {
         if (joined == null || way == null || dry && way == joinedOn) {
             return Double.POSITIVE_INFINITY;
         }
-        double nanos = way == joinedOn ? joinedFor + joining * System.nanoTime() : 0.0;
-        return JOINED_NANOS + nanos * JOINED_SHARE / way.keys.length;
+        return way != joinedOn ? 0.0 : joining * JOINED_NANOS + (joinedFor + joining * System.nanoTime()) * JOINED_SHARE / way.keys.length;
     }
 
     static final class Arrival {
