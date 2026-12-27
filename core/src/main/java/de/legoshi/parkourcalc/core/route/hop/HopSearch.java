@@ -620,7 +620,7 @@ public final class HopSearch {
             next = HopLeap.Effort.QUICK;
         } else if (!sharpens && whole && effort == null && checked - widened >= HARD && limit == MOST) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked - widened >= HARD && (limit < MOST || empty && busy.isEmpty() || checked - widened >= LONG)) {
+        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && (limit < MOST && guide.isCut() || checked - widened >= HARD) && (limit < MOST || empty && busy.isEmpty() || checked - widened >= LONG)) {
             next = HopLeap.Effort.SURE;
         }
         sharpens |= next != null;

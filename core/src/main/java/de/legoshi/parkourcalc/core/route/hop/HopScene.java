@@ -190,6 +190,10 @@ final class HopScene {
         return boxes.stream().anyMatch(box -> box.around(inside));
     }
 
+    double lowest() {
+        return Math.min(pads.stream().mapToDouble(pad -> pad.height).min().orElse(0.0), rungs.stream().mapToDouble(rung -> rung.low).min().orElse(0.0));
+    }
+
     boolean bounces() {
         return pads.stream().anyMatch(pad -> pad.slime);
     }

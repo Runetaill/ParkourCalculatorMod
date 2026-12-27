@@ -2,7 +2,11 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.stream.IntStream;
 
 public final class HopShade {
@@ -485,6 +489,42 @@ public final class HopShade {
             out.ends(way);
         }
         return new HopShade(out, slack);
+    }
+
+    HopShade joined(HopShade other) {
+        Draft out = Draft.begin();
+        for (int way = 0; way < WAYS; way++) {
+            List<double[]> corners = new ArrayList<double[]>();
+            for (HopShade from : new HopShade[]{this, other}) {
+                for (int i = from.first(way); i < from.end(way); i++) {
+                    corners.add(new double[]{from.all[i], from.all[from.half() + i]});
+                }
+            }
+            corners.sort(Comparator.<double[]>comparingDouble(corner -> corner[0]).thenComparingDouble(corner -> corner[1]));
+            int first = out.count;
+            rim(out, corners, first);
+            Collections.reverse(corners);
+            rim(out, corners, Math.max(first, out.count - 1));
+            out.count = Math.max(first + 1, out.count - 1);
+            out.ends(way);
+        }
+        return new HopShade(out, slack);
+    }
+
+    private static void rim(Draft out, List<double[]> corners, int first) {
+        out.count = first;
+        for (double[] corner : corners) {
+            while (out.count - first >= 2 && turn(out, corner) <= 0.0) {
+                out.count--;
+            }
+            out.add(corner[0], corner[1]);
+        }
+    }
+
+    private static double turn(Draft out, double[] to) {
+        int a = out.count - 2;
+        int b = out.count - 1;
+        return (out.at[b] - out.at[a]) * (to[1] - out.speed[a]) - (out.speed[b] - out.speed[a]) * (to[0] - out.at[a]);
     }
 
     HopShade pinned(int axis, double wall) {

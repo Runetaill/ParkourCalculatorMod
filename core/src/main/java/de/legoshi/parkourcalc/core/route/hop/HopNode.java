@@ -176,7 +176,7 @@ final class HopNode {
     }
 
     List<Object> state() {
-        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends, before == null ? null : before.scene, root == null ? null : root.anchor);
+        return Arrays.<Object>asList(tick, rung != null || drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends, before == null ? null : before.scene, root == null ? null : root.anchor);
     }
 
     int tight() {

@@ -18,6 +18,8 @@ final class HopLeap {
     private static final double RUNS = 0.257;
     private static final double SLIPS = 0.6 * MovementRules.AIR_DRAG;
     private static final int BEFORE = 2;
+    private static final int MOST_FLIGHT = 60;
+    private static final int MOST_BLENDS = 3000;
     private static final int STAY = 3;
     private static final int GRIP = 8;
     private static final int FEW = 3;
@@ -68,7 +70,12 @@ final class HopLeap {
     private HopPath path;
     private int lost;
     private long compared;
+    private final double floor;
     int work;
+
+    HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, boolean slips) {
+        this(scene, start, goal, pad, rung, Effort.SURE, HopGuide.NEVER, slips, null, () -> false);
+    }
 
     HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, boolean slips, Hope hope, BooleanSupplier stopped) {
         this.scene = scene;
@@ -82,6 +89,7 @@ final class HopLeap {
         this.hope = hope;
         this.stopped = stopped;
         this.tree = new HopTree(goal, start);
+        this.floor = scene.lowest();
     }
 
     int stand(boolean calm, double scale) {
@@ -92,11 +100,65 @@ final class HopLeap {
         return calm ? ran : Math.min(ran, stand(scale * LANDED, MovementRules.AIR_DRAG));
     }
 
+    interface Reached {
+        void at(HopNode node, double y, int ticks, int grips);
+    }
+
+    int stands(boolean calm, double scale, Reached reached) {
+        double vy = -MovementRules.GRAVITY * MovementRules.FALL_DRAG;
+        int ran = blends(lead(pad.height, vy, pad.rects(), scale * (calm ? CALM : RUNS), SLIPS), reached);
+        return calm ? ran : Math.min(ran, blends(lead(pad.height, vy, pad.rects(), scale * LANDED, MovementRules.AIR_DRAG), reached));
+    }
+
+    int hangs(double y, double vy, Reached reached) {
+        return blends(lead(y, vy, new double[][]{held(y)}, MovementRules.LADDER_SPEED, 1.0), reached);
+    }
+
+    private int blends(HopNode first, Reached reached) {
+        lost = HopGuide.NEVER;
+        int before = work;
+        HopBlend now = new HopBlend();
+        now.add(first);
+        for (int ticks = 1; ticks <= lost && !now.nodes().isEmpty(); ticks++) {
+            if (ticks == MOST_FLIGHT || work - before > MOST_BLENDS) {
+                return Math.min(lost, ticks);
+            }
+            HopBlend next = new HopBlend();
+            int at = ticks;
+            for (HopNode from : now.nodes()) {
+                RunGroup.check();
+                work++;
+                tree.grow(from, scene, to -> {
+                    if (!leaves(from, to, at)) {
+                        return;
+                    }
+                    if (to.ground && to.pad.id == HopPad.NONE) {
+                        lost = Math.min(lost, at);
+                    } else if (to.flow != null || to.ground) {
+                        reached.at(to, to.y, at, 0);
+                    } else if (to.rung != null && to.rung != rung) {
+                        boolean slides = to.kind != HopNode.Kind.CLIMB;
+                        reached.at(to, slides ? to.before.y : to.y, slides ? at - 1 : at, 0);
+                        reached.at(to, to.y, slides ? at + 1 : at, 1);
+                    } else if (to.y > floor) {
+                        next.add(to);
+                    }
+                });
+            }
+            now = next;
+        }
+        return lost;
+    }
+
     private int stand(double fastest, double keeps) {
         return from(pad.height, -MovementRules.GRAVITY * MovementRules.FALL_DRAG, pad.rects(), fastest, keeps);
     }
 
     int hang(double y, double vy) {
+        return from(y, vy, new double[][]{held(y)}, MovementRules.LADDER_SPEED, 1.0);
+    }
+
+    private double[] held(double y) {
         double[] cell = rung.cell();
         for (int side = 0; side < cell.length; side++) {
             double wall = scene.wall(rung, side, y);
@@ -104,7 +166,7 @@ final class HopLeap {
                 cell[side] = side % 2 == 0 ? Math.max(cell[side], wall) : Math.min(cell[side], wall);
             }
         }
-        return from(y, vy, new double[][]{cell}, MovementRules.LADDER_SPEED, 1.0);
+        return cell;
     }
 
     private int from(double height, double vy, double[][] tops, double fastest, double keeps) {
@@ -177,18 +239,22 @@ final class HopLeap {
         return node;
     }
 
-    private boolean goesOn(HopNode from, HopNode to, int ticks) {
-        if (to.caught || to.flow != null) {
-            lost = Math.min(lost, ticks);
-            return false;
-        }
+    private boolean leaves(HopNode from, HopNode to, int ticks) {
         if (to.ends || from.rung != null && from.rung != rung && to.rung != from.rung) {
             return false;
         }
         if (pad != null && to.ground && to.pad != null && to.pad.id == pad.id) {
             return false;
         }
-        if (rung != null && to.rung == rung && (ticks > STAY || to.kind != HopNode.Kind.SLIDE)) {
+        return rung == null || to.rung != rung || ticks <= STAY && to.kind == HopNode.Kind.SLIDE;
+    }
+
+    private boolean goesOn(HopNode from, HopNode to, int ticks) {
+        if (to.caught || to.flow != null) {
+            lost = Math.min(lost, ticks);
+            return false;
+        }
+        if (!leaves(from, to, ticks)) {
             return false;
         }
         to.home = to;

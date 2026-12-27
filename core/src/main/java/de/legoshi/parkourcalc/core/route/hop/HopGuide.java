@@ -28,7 +28,6 @@ final class HopGuide {
     private static final double BOUNCE = 0.05;
     private static final int DETOUR = 2;
     private static final double NEAR = 3.0;
-    private static final int FARTHEST = 14;
     private static final double OUT = 0.2;
     private static final double BUMPED = 2.0;
     private static final int[] NOWHERE = {};
@@ -54,6 +53,7 @@ final class HopGuide {
     private static final double OVER = 1.25;
     static final int PARTS = 4;
     private static final int MISSED = 6;
+    private static final int SHUT = 900;
     private static final int HEIGHTS = 4;
     private static final int SLIDES = 3;
     private static final int DEEPER = 4;
@@ -516,68 +516,39 @@ final class HopGuide {
     private int[][] sure(HopScene scene, FastPlayer start, int at, boolean calm) {
         Spot spot = spots.get(at);
         int[][] out = new int[2][spots.size()];
-        Arrays.fill(out[0], NEVER);
-        Arrays.fill(out[1], NEVER);
-        HopLeap.Hope hope = new HopLeap.Hope() {
-            @Override
-            public int left(HopNode node) {
-                return nearest(node);
-            }
-
-            @Override
-            public int left(HopNode node, double y, boolean grips) {
-                return part(node, y) < 0 ? NEVER : 0;
-            }
-
-            @Override
-            public void arrived(HopNode node, double y, int ticks, boolean grips) {
-                int to = part(node, y);
-                out[grips ? 1 : 0][to] = Math.min(out[grips ? 1 : 0][to], ticks);
+        Arrays.fill(out[0], SHUT);
+        Arrays.fill(out[1], SHUT);
+        HopLeap.Reached reached = (node, y, ticks, grips) -> {
+            for (int to = node.flow == null ? part(node, y) : 0; to < out[grips].length; to++) {
+                if (node.flow == null || spots.get(to).swims) {
+                    out[grips][to] = Math.min(out[grips][to], ticks);
+                }
+                if (node.flow == null) {
+                    return;
+                }
             }
         };
-        int seen = NEVER;
+        int lost = spot.slime || spot.swims ? 0 : NEVER;
         for (HopPad pad : scene.pads) {
-            if (places[pad.id] == at) {
-                HopLeap leap = new HopLeap(scene, start, goal, pad, null, HopLeap.Effort.SURE, FARTHEST, past > 0.0, hope, () -> false);
-                seen = Math.min(seen, leap.stand(calm, HopTree.scale(run)));
-                work += leap.work;
+            if (places[pad.id] == at && lost > 0) {
+                lost = Math.min(lost, new HopLeap(scene, start, goal, pad, null, past > 0.0).stands(calm, HopTree.scale(run), reached));
             }
         }
         for (HopRung rung : scene.rungs) {
             int part = at - places[rung.id];
-            if (spot.climbs && part >= 0 && part < (rung.top - rung.low) * PARTS) {
-                HopLeap leap = new HopLeap(scene, start, goal, null, rung, HopLeap.Effort.SURE, FARTHEST, past > 0.0, hope, () -> false);
+            if (spot.climbs && lost > 0 && part >= 0 && part < (rung.top - rung.low) * PARTS) {
+                HopLeap leap = new HopLeap(scene, start, goal, null, rung, past > 0.0);
                 for (int i = 0; i < HEIGHTS; i++) {
-                    seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, RISE));
+                    lost = Math.min(lost, leap.hangs(spot.high - LEVEL - i * PART / HEIGHTS, RISE, reached));
                 }
-                seen = Math.min(seen, leap.hang(spot.low, -(MovementRules.LADDER_FALL + MovementRules.GRAVITY) * MovementRules.FALL_DRAG));
-                work += leap.work;
+                lost = Math.min(lost, leap.hangs(spot.low, -(MovementRules.LADDER_FALL + MovementRules.GRAVITY) * MovementRules.FALL_DRAG, reached));
             }
         }
-        seen = seen == NEVER ? 0 : seen;
         for (int to = 0; to < spots.size(); to++) {
-            out[0][to] = Math.min(out[0][to], seen);
-            out[1][to] = Math.min(out[1][to], seen);
+            out[0][to] = Math.min(out[0][to], lost);
+            out[1][to] = Math.min(out[1][to], lost);
         }
         return out;
-    }
-
-    private int nearest(HopNode node) {
-        int[] from = node.before != null && node.before.near != null && node.kind == HopNode.Kind.FLY ? node.before.near : every;
-        int[] near = new int[from.length];
-        int flight = flight(node.y, node.vy, Double.POSITIVE_INFINITY);
-        int count = 0;
-        int best = NEVER;
-        for (int id : from) {
-            Spot b = spots.get(id);
-            int ticks = Math.min(ticks(node, b, flight), b.unders.length > 0 ? steps(node, b, flight) : NEVER);
-            if (ticks < NEVER) {
-                near[count++] = id;
-                best = Math.min(best, ticks);
-            }
-        }
-        node.near = Arrays.copyOf(near, count);
-        return best;
     }
 
     HopGuide(HopGuide known) {
@@ -1316,6 +1287,10 @@ final class HopGuide {
             return Math.max(before, heights[k]) >= b.low && Math.min(before, heights[k]) < b.high;
         }
         return heights[k + 1] <= b.low && heights[k] >= b.low && heights[k] - heights[k + 1] > b.lands;
+    }
+
+    boolean isCut() {
+        return map != null;
     }
 
     boolean aims() {
