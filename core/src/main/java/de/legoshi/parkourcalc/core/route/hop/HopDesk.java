@@ -15,7 +15,11 @@ final class HopDesk {
     private static final double CALM = 0.1;
     private static final double ROUGH = 0.5;
     private static final double LEAN = 0.05;
-    private static final double SETTLED = 1.0e-3;
+    private static final double SETTLED = 1.0;
+    private static final double AIMED = 0.1;
+    private static final double HALFWAY = 0.5;
+    private static final double SLOWER = 0.2;
+    private static final double LOST = 1.0e-9;
     private static final double SURE = 1.0e-3;
     private static final double SAME = 1.0e-8;
     private static final double ROUND = 1.0e-14;
@@ -50,7 +54,7 @@ final class HopDesk {
     double margin;
     long steps;
 
-    private static final int ROWS = 10 * MOST + 10;
+    private static final int ROWS = 12 * MOST + 12;
 
     private final boolean[] isZ = new boolean[ROWS];
     private final double[] onAt = new double[ROWS];
@@ -104,6 +108,9 @@ final class HopDesk {
                         row(count++, axis, 1.0, 1.0, push[i], toward[axis][i], pin[axis][i] - more[axis][i] + toward[axis][i] * PRESSED);
                     } else if (edge[axis][i] == edge[axis][i]) {
                         row(count++, axis, 0.0, 1.0, push[i], side[axis][i], edge[axis][i] - more[axis][i]);
+                        if (drag[axis][i] == 0.0) {
+                            row(count++, axis, 0.0, 1.0, push[i], -side[axis][i], -edge[axis][i] - more[axis][i]);
+                        }
                     }
                     plain[i] &= !capped(axis, i);
                 }
@@ -384,7 +391,20 @@ final class HopDesk {
             if (moved != moved || moved > CENTRED && mu <= finest) {
                 return;
             }
-            share = moved > CENTRED ? CALM : ROUGH;
+            if (mu < LEAN * AIMED) {
+                aims();
+            }
+            share = moved > HALFWAY ? CALM : SLOWER;
+        }
+    }
+
+    private void aims() {
+        for (int i = 0; i < ticks; i++) {
+            double far = Math.sqrt(input[0][i] * input[0][i] + input[1][i] * input[1][i]);
+            if (far > LOST) {
+                aim[0][i] = input[0][i] / far;
+                aim[1][i] = input[1][i] / far;
+            }
         }
     }
 
