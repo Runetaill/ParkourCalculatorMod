@@ -14,6 +14,7 @@ import java.util.function.IntSupplier;
 
 public class RouteHops implements RouteEngine {
 
+    private static final long ASK_NANOS = 20_000L;
     private static final double WIDEST = 16.0;
     private static final double LEVEL = 1.0e-3;
     private static final int TIES = 5;
@@ -26,6 +27,8 @@ public class RouteHops implements RouteEngine {
     private final HopScenes scenes;
     private volatile HopSearch search;
     private HopSearch paused;
+    private long asked;
+    private boolean ended;
     private long began;
     private volatile boolean landed;
     private boolean spent;
@@ -65,6 +68,8 @@ public class RouteHops implements RouteEngine {
     @Override
     public boolean search(Task task, Found found) {
         began = THREADS.getCurrentThreadCpuTime();
+        asked = System.nanoTime() - ASK_NANOS;
+        ended = false;
         landed = false;
         HopSearch hops = paused == null ? begin(task) : paused;
         if (hops == null) return false;
@@ -143,6 +148,15 @@ public class RouteHops implements RouteEngine {
     }
 
     private boolean over(Task task, HopSearch hops) {
+        long now = System.nanoTime();
+        if (!ended && now - asked >= ASK_NANOS) {
+            asked = now;
+            ended = ends(task, hops);
+        }
+        return ended;
+    }
+
+    private boolean ends(Task task, HopSearch hops) {
         int known = task.bestTicks();
         if (known > 0) {
             hops.shorterThan(known);
