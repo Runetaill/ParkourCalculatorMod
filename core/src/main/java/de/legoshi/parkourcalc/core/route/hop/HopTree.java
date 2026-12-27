@@ -21,7 +21,7 @@ final class HopTree {
     private static final double SNEAK = Math.sqrt(2.0) * MovementRules.SNEAK_SCALE * MovementRules.INPUT_SCALE;
     private static final double SOFT = 0.4;
     private static final double INSIDE = 0.3;
-    private static final double GRIP = 0.14;
+    private static final double GRIP = MovementRules.LADDER_SPEED;
     private static final double FLUSH = 1.0e-7;
     static final double WEB = 0.25;
     private static final double WEB_FALL = 0.05F;
@@ -175,7 +175,7 @@ final class HopTree {
         boolean surely = false;
         double[] box = node.shade.box();
         for (HopRung rung : scene.rungs) {
-            if (rung != node.left && rung.spans(node.y) && HopRects.touch(rung.cell(), box)) {
+            if (rung != node.left && rung.spans(node.y) && (!node.hits || node.kind == HopNode.Kind.CLIMB || node.kind == HopNode.Kind.START) && HopRects.touch(rung.cell(), box)) {
                 HopShade inside = node.shade.within(rung.cell());
                 if (inside != null) {
                     HopStep step = new HopStep(node, scene, inside, push, friction, !sprints, rung);
