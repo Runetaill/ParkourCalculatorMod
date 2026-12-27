@@ -116,20 +116,24 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
-        BooleanSupplier begun = task.threads > FEW ? spans::isBegun : () -> spans.isThrough(now.get());
+        boolean many = task.threads > FEW;
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
-            boolean joins = joined != null && i == 1 && task.threads > FEW;
+            boolean joins = many && joined != null && i == 1;
             crew.add(task.beside(() -> {
-                work(now, task, joins ? begun : () -> false, found);
-                while (joins && !task.over()) {
+                if (!joins) {
+                    work(now, task, () -> false, found);
+                }
+                while (!task.over()) {
                     if (!joins(now, task, found)) {
                         LockSupport.parkNanos(IDLE_NANOS);
                     }
                 }
             }));
         }
-        work(now, task, begun, found);
+        if (!many) {
+            work(now, task, () -> spans.isThrough(now.get()), found);
+        }
         then.run();
         work(now, task, () -> false, found);
         for (Thread t : crew) {

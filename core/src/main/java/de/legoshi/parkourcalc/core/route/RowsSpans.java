@@ -31,8 +31,7 @@ final class RowsSpans {
     private static final double LEAST_ROOM = 0.5;
     private static final int WILD_ROUNDS = 2;
     private static final double MOST_NANOS = 1.0e10;
-    private static final double BEGUN_NANOS = 5.0e7;
-    private static final double THROUGH_NANOS = 1.6e9;
+    private static final double THROUGH_NANOS = 6.4e9;
     private static final int MOST_RESTING = 60;
     private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
 
@@ -109,7 +108,6 @@ final class RowsSpans {
     private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new LinkedHashSet<Known>();
     private volatile Played through;
-    private volatile boolean begun;
     private Played way;
     private List<Span> spans = new ArrayList<Span>();
 
@@ -134,7 +132,6 @@ final class RowsSpans {
             }
         }
         through = first > THROUGH_NANOS ? now : null;
-        begun |= first > BEGUN_NANOS;
         if (out != null) {
             long nanos = (long) out.asked.nanos(out.whole);
             out.nanos = Math.max(1L, nanos - out.asked.used);
@@ -143,10 +140,6 @@ final class RowsSpans {
             resting.remove(out.known);
         }
         return out;
-    }
-
-    boolean isBegun() {
-        return begun;
     }
 
     boolean isThrough(Played now) {
