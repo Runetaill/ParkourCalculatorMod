@@ -20,6 +20,7 @@ import java.util.Comparator;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -31,6 +32,7 @@ public class StepBounceTest {
     private static final BlockKind PLATE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.4, 1});
     private static final AABB STAIR_TOP = new AABB(new Vec3dCore(34.7, 18.4, -0.3), new Vec3dCore(36.3, 18.4, 1.3));
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     @Test
     public void aWeakerBounceThatReachesStaysOnTheMapBesideAStrongerOne() {
@@ -213,6 +215,38 @@ public class StepBounceTest {
         board.needsParts(lands(before, slime, 32, 0.0), far);
         assertSame(near, before.missed(slime));
         assertNull(before.missed(at(board.map, 11.0)));
+    }
+
+    @Test
+    public void theLowestRungInReachIsTheEasiest() {
+        StepBoard board = besideALadder();
+        StepLand.Node slime = at(board.map, 2.0);
+        StepMap.Step high = step(board.steps, slime, rung(board.map, 5.0));
+        StepMap.Step low = step(board.steps, slime, rung(board.map, 4.0));
+        assertTrue(StepGoals.reaches(low, 0.926, 1.0));
+        assertSame(low, StepGoals.easiest(board.steps, high, 0.926, 1.0));
+        assertFalse(StepGoals.reaches(low, 0.809, 1.0));
+        assertSame(high, StepGoals.easiest(board.steps, high, 0.809, 1.0));
+    }
+
+    private static StepLand.Node rung(StepLand land, double height) {
+        return land.nodes.stream().filter(node -> node.hangs() && node.height == height).findFirst().get();
+    }
+
+    private static StepBoard besideALadder() {
+        FastWorld world = new FastWorld(-20, -10, -20, 40, 40, 20);
+        world.set(0, 8, 0, STONE);
+        world.set(0, 8, -1, STONE);
+        world.set(7, 1, 0, SLIME);
+        for (int y = 4; y <= 6; y++) {
+            world.set(13, y, -2, LADDER);
+            world.set(14, y, -2, STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 9.0, 0.5);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 13.7, 15.3, true, true), Constraint.range(Constraint.Field.Z, -2.3, -0.7, true, true)), 7.0);
+        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
     }
 
     private static StepBoard stairs() {
