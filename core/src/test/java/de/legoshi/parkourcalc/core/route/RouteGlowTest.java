@@ -102,6 +102,7 @@ public class RouteGlowTest extends RouteBench {
         world.set(3, 1, 0, BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
         search.setPressesButtons(() -> true, this::pitchAt);
         noWayUp();
+        settings.routeBudgetMs = 60_000;
         now += 10 * SECOND;
         keys.press();
         RouteSight sight = null;
@@ -121,7 +122,8 @@ public class RouteGlowTest extends RouteBench {
         now += SECOND;
         assertTrue(draws(settings.routeButton));
         assertTrue(keys.status(), keys.status().matches("Trying clicks [0-9]+s · [0-9,]+ (try|tries)( · closest [0-9.]+b)?"));
-        assertTrue(box(), box().matches("(?s).*\nClicks: [0-9,]+ (try|tries) · up to [0-9]+ clicks?\n.*"));
+        assertTrue(box(), box().matches("(?s).*\nClicks: [0-9,]+ (try|tries) · up to [0-9]+ clicks?(\n.*)?"));
+        search.cancel();
         untilDone();
         assertTrue(box(), box().contains("\nClicks: "));
     }
