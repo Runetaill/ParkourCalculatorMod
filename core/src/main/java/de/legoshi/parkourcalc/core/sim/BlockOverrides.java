@@ -131,6 +131,11 @@ public final class BlockOverrides {
         return rows == null ? null : patchBeforeClicks(rows, row);
     }
 
+    public BlockPatch blockAtRow(int x, int y, int z, int row) {
+        List<BlockOverride> rows = byPosition().get(BlockPatch.posKey(x, y, z));
+        return rows == null ? null : patchAtRow(rows, row, true);
+    }
+
     private static BlockPatch patchBeforeClicks(List<BlockOverride> rows, int row) {
         boolean clicked = false;
         for (BlockOverride b : rows) {
