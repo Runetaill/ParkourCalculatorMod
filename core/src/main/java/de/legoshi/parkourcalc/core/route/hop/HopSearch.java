@@ -183,6 +183,8 @@ public final class HopSearch {
     private boolean same;
     private volatile double slack;
     private Closer closer;
+    private HopRest rest;
+    private HopRest.Taken rejoins;
     private Timed timed;
     private final FastWorld[] worlds;
     private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
@@ -309,6 +311,11 @@ public final class HopSearch {
         aim = joint - sooner;
         limit = aim + 1;
         begin();
+    }
+
+    void follows(HopRest rest, HopRest.Taken rejoins) {
+        this.rest = rest;
+        this.rejoins = rejoins;
     }
 
     void tells(RouteEngine.Tries tries) {
@@ -905,11 +912,17 @@ public final class HopSearch {
             boolean passes = path.opens(node, null);
             HopNode tight = passes && whole ? stiff(node) : null;
             path.cap = doors == null ? Long.MAX_VALUE : ENOUGH;
+            boolean[] refused = {false};
             boolean opens = passes && (tight != null || path.opens(node, (keys, yaws, end) -> {
                 node.sides = path.kept();
                 landed[0] |= lands(node, keys, yaws, end);
+                refused[0] = !landed[0];
             }));
             path.cap = Long.MAX_VALUE;
+            if (refused[0] && rest != null && node.tick < limit && rest.joins(node, start, stopped, rejoins)) {
+                landed[0] = true;
+                shorterThan(node.tick);
+            }
             if (opens && !landed[0] && goal.climbs && !goal.swims && node.holds) {
                 landed[0] = clings(node);
             }

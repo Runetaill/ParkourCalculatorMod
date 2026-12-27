@@ -25,7 +25,7 @@ public final class HopRunup {
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
     private static final ThreadLocal<int[][]> OPEN = ThreadLocal.withInitial(() -> new int[NEVER + 1][]);
-    private static final Map<Double, Floors> FLOORS = new ConcurrentHashMap<Double, Floors>();
+    private static volatile Floors[] all = {};
 
     private final int places;
     private final int fast;
@@ -106,7 +106,24 @@ public final class HopRunup {
     }
 
     static Floors floors(double run) {
-        return FLOORS.computeIfAbsent(run, Floors::new);
+        for (Floors known : all) {
+            if (known.run == run) {
+                return known;
+            }
+        }
+        return added(run);
+    }
+
+    private static synchronized Floors added(double run) {
+        for (Floors known : all) {
+            if (known.run == run) {
+                return known;
+            }
+        }
+        Floors[] more = Arrays.copyOf(all, all.length + 1);
+        more[all.length] = new Floors(run);
+        all = more;
+        return more[more.length - 1];
     }
 
     static final class Floors {

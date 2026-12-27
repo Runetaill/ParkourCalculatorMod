@@ -221,8 +221,13 @@ public final class HopShade {
     private static double[][] cut(double[] q, double[] w, double limit, double sign) {
         int n = q.length;
         int inside = 0;
+        int crossed = 0;
+        boolean was = sign * q[n - 1] - limit >= 0.0;
         for (double v : q) {
-            inside += sign * v >= limit ? 1 : 0;
+            boolean in = sign * v - limit >= 0.0;
+            inside += in ? 1 : 0;
+            crossed += in != was ? 1 : 0;
+            was = in;
         }
         if (inside == n) {
             return new double[][]{q, w};
@@ -230,8 +235,8 @@ public final class HopShade {
         if (inside == 0) {
             return new double[0][];
         }
-        double[] a = new double[2 * n + 2];
-        double[] b = new double[2 * n + 2];
+        double[] a = new double[inside + crossed];
+        double[] b = new double[inside + crossed];
         int count = 0;
         for (int i = 0; i < n; i++) {
             int j = i + 1 == n ? 0 : i + 1;
@@ -247,7 +252,7 @@ public final class HopShade {
                 b[count++] = w[i] + part * (w[j] - w[i]);
             }
         }
-        return new double[][]{java.util.Arrays.copyOf(a, count), java.util.Arrays.copyOf(b, count)};
+        return new double[][]{a, b};
     }
 
     HopShade moved(double push, double drag) {

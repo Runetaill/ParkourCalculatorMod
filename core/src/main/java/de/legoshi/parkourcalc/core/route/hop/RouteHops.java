@@ -27,6 +27,8 @@ public class RouteHops implements RouteEngine {
     private long began;
     private volatile boolean landed;
     private boolean spent;
+    private HopRest rest;
+    private HopRest.Taken rejoins;
 
     public RouteHops() {
         this(new HopScenes());
@@ -46,6 +48,12 @@ public class RouteHops implements RouteEngine {
         this.scenes = scenes;
     }
 
+    public RouteHops follows(HopRest rest, HopRest.Taken rejoins) {
+        this.rest = rest;
+        this.rejoins = rejoins;
+        return this;
+    }
+
     @Override
     public boolean search(Task task, Found found) {
         began = THREADS.getCurrentThreadCpuTime();
@@ -54,6 +62,11 @@ public class RouteHops implements RouteEngine {
         if (hops == null) return false;
         paused = hops;
         hops.tells(task.tries);
+        hops.follows(rejoins == null ? null : rest, (keys, yaws, rejoined) -> {
+            boolean taken = rejoins.take(keys, yaws, rejoined);
+            landed |= taken;
+            return taken;
+        });
         search = hops;
         spent = hops.run(() -> over(task, hops), hands, task.threads, task::beside, (keys, yaws) -> {
             if (!found.take(keys, yaws)) {
