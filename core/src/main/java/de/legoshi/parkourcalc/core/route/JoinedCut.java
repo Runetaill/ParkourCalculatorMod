@@ -15,6 +15,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -25,19 +27,54 @@ final class JoinedCut {
     private static final int WHOLE = 230;
     private static final int PART = 110;
     private static final double NEAR = 0.05;
+    private static final double SAME = 1.0e-5;
     private static final int EVERY = 30;
     private static final int REST = 10;
     private static final long LOOK_NANOS = 50_000_000L;
 
-    private static final class Part {
+    private static final class Place {
+        private final Played way;
         private final int from;
         private final int to;
-        private final HopNear near;
 
-        private Part(int from, int to, HopNear near) {
+        private Place(Played way, int from, int to) {
+            this.way = way;
             this.from = from;
             this.to = to;
+        }
+
+        private boolean isLast() {
+            return to == way.keys.length;
+        }
+
+        private boolean isAt(Played now, int at) {
+            int end = at + to - from;
+            if (end > now.keys.length || isLast() != (end == now.keys.length) || !isNear(way.states[from], now.states[at]) || !isNear(way.states[to], now.states[end])) {
+                return false;
+            }
+            for (int i = from; i < to; i++) {
+                if (way.keys[i] != now.keys[i - from + at]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static boolean isNear(FastPlayer a, FastPlayer b) {
+            return a.onGround == b.onGround && Math.abs(a.posX - b.posX) < SAME && Math.abs(a.posY - b.posY) < SAME && Math.abs(a.posZ - b.posZ) < SAME
+                && Math.abs(a.motionX - b.motionX) < SAME && Math.abs(a.motionY - b.motionY) < SAME && Math.abs(a.motionZ - b.motionZ) < SAME;
+        }
+    }
+
+    private static final class Part {
+        private final HopNear near;
+        private final int step;
+        private volatile Place place;
+
+        private Part(HopNear near, int step, Place place) {
             this.near = near;
+            this.step = step;
+            this.place = place;
         }
     }
 
@@ -47,7 +84,6 @@ final class JoinedCut {
     private List<Part> parts = new ArrayList<Part>();
     private int turn;
     private volatile long looked;
-    private volatile int ticks = Integer.MAX_VALUE;
 
     JoinedCut(FastWorld world, RouteGoal goal) {
         this.world = world;
@@ -60,50 +96,69 @@ final class JoinedCut {
     }
 
     boolean next(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
-        Played way;
         List<Part> all;
         int first;
         synchronized (this) {
-            way = now.get();
-            if (way == null) {
+            if (!looks(now, task::over)) {
                 return false;
-            }
-            if (seen == null || !Arrays.equals(seen.keys, way.keys) || !Arrays.equals(seen.yaws, way.yaws)) {
-                parts = parts(way, task::over);
-                seen = way;
             }
             all = parts;
             first = turn++;
         }
-        BooleanSupplier over = () -> task.over() || ticks(now) < way.keys.length;
         for (int i = 0; i < all.size(); i++) {
             Part part = all.get((first + i) % all.size());
-            if (!part.near.isWon() && part.near.next(over, (keys, yaws) -> takes(way, part, keys, yaws, found))) {
+            BooleanSupplier over = () -> task.over() || isGone(part, now, task::over);
+            if (part.place != null && !part.near.isWon() && part.near.next(over, (keys, yaws) -> takes(part, now, task::over, keys, yaws, found))) {
                 return true;
             }
         }
         return false;
     }
 
-    private int ticks(Supplier<Played> now) {
+    private boolean isGone(Part part, Supplier<Played> now, BooleanSupplier over) {
         long time = System.nanoTime();
         if (time - looked > LOOK_NANOS) {
             looked = time;
-            Played way = now.get();
-            ticks = way == null ? 0 : way.keys.length;
+            looks(now, over);
         }
-        return ticks;
+        return part.place == null;
     }
 
-    private List<Part> parts(Played way, BooleanSupplier over) {
+    private synchronized boolean looks(Supplier<Played> now, BooleanSupplier over) {
+        Played way = now.get();
+        if (way == null) {
+            return false;
+        }
+        if (seen == null || !Arrays.equals(seen.keys, way.keys) || !Arrays.equals(seen.yaws, way.yaws)) {
+            List<Part> old = parts;
+            parts = parts(way, old, over);
+            old.stream().filter(part -> !parts.contains(part)).forEach(part -> part.place = null);
+            seen = way;
+        }
+        return true;
+    }
+
+    private List<Part> parts(Played way, List<Part> old, BooleanSupplier over) {
         List<Part> out = new ArrayList<Part>();
         int n = way.keys.length;
         FastPlayer[] states = states(way);
         List<Integer> joints = joints(way);
+        Map<Integer, Part> kept = new TreeMap<Integer, Part>();
+        for (Part part : old) {
+            joints.stream().filter(at -> !part.near.isWon() && part.place.isAt(way, at)).findFirst().ifPresent(at -> kept.put(at, part));
+        }
         int due = 0;
         int last = 0;
         for (int from : joints) {
-            if (from < due || n - from < REST || last == n || over.getAsBoolean()) {
+            Part known = kept.get(from);
+            if (known != null) {
+                known.place = new Place(way, from, from + known.place.to - known.place.from);
+                out.add(known);
+                last = known.place.to;
+                due = from + known.step;
+                continue;
+            }
+            if (from < due || n - from < REST || last == n || over.getAsBoolean() || kept.keySet().stream().anyMatch(at -> at > from && at < from + REST)) {
                 continue;
             }
             int to = n;
@@ -118,11 +173,11 @@ final class JoinedCut {
             line = stuck > 0 && to - from >= EVERY ? line(states, from, to, n, over) : line;
             FastPlayer[] own = Arrays.copyOfRange(states, from, Math.max(from, to) + 1);
             HopTail part = !line.works() ? null : to < n ? line.pinned(own) : line;
+            due = stuck > 0 ? Math.max(from + 1, stuck) : from + EVERY;
             if (part != null) {
-                out.add(new Part(from, to, new HopNear(world, part, own)));
+                out.add(new Part(new HopNear(world, part, own), due - from, new Place(way, from, to)));
                 last = to;
             }
-            due = stuck > 0 ? Math.max(from + 1, stuck) : from + EVERY;
         }
         return out;
     }
@@ -132,15 +187,21 @@ final class JoinedCut {
         return HopTail.of(world, Arrays.copyOfRange(states, from, to + 1), to == n ? stand() : HopGoal.stand(end.posX - NEAR, end.posX + NEAR, end.posZ - NEAR, end.posZ + NEAR, end.posY), over);
     }
 
-    private boolean takes(Played way, Part part, int[] keys, float[] yaws, RouteEngine.Found found) {
+    private boolean takes(Part part, Supplier<Played> now, BooleanSupplier over, int[] keys, float[] yaws, RouteEngine.Found found) {
+        looks(now, over);
+        Place place = part.place;
+        if (place == null) {
+            return false;
+        }
+        Played way = place.way;
         int n = way.keys.length;
-        int at = part.from + keys.length;
-        int saved = part.to - at;
+        int at = place.from + keys.length;
+        int saved = place.to - at;
         int[] allKeys = Arrays.copyOf(way.keys, n - saved);
         float[] allYaws = Arrays.copyOf(way.yaws, n - saved);
-        System.arraycopy(keys, 0, allKeys, part.from, keys.length);
-        System.arraycopy(yaws, 0, allYaws, part.from, keys.length);
-        return saved > 0 && (part.to == n || returns(way, part.to, at, allKeys, allYaws)) && found.take(allKeys, allYaws);
+        System.arraycopy(keys, 0, allKeys, place.from, keys.length);
+        System.arraycopy(yaws, 0, allYaws, place.from, keys.length);
+        return saved > 0 && (place.to == n || returns(way, place.to, at, allKeys, allYaws)) && found.take(allKeys, allYaws);
     }
 
     private boolean returns(Played way, int from, int at, int[] keys, float[] yaws) {
