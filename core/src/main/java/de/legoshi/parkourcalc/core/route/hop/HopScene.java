@@ -81,6 +81,9 @@ final class HopScene {
     private final Map<Set<Box>, HopScene> without = new ConcurrentHashMap<Set<Box>, HopScene>();
     private final List<int[]> webs = new ArrayList<int[]>();
     private final Map<Double, double[][]> caught = new ConcurrentHashMap<Double, double[][]>();
+    private final Map<Long, double[][]> slabs = new ConcurrentHashMap<Long, double[][]>();
+    private double[] lows;
+    private double[] highs;
     private final Map<Double, double[][]> bodies = new ConcurrentHashMap<Double, double[][]>();
     private final Map<List<Double>, double[][]> sweeps = new ConcurrentHashMap<List<Double>, double[][]>();
     final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
@@ -277,6 +280,8 @@ final class HopScene {
     }
 
     private void bottoms() {
+        lows = boxes.stream().mapToDouble(box -> box.low).distinct().sorted().toArray();
+        highs = boxes.stream().mapToDouble(box -> box.high).distinct().sorted().toArray();
         Map<Double, List<double[]>> levels = new HashMap<Double, List<double[]>>();
         for (Box box : boxes) {
             levels.computeIfAbsent(box.low, k -> new ArrayList<double[]>()).add(box.rect);
@@ -372,6 +377,21 @@ final class HopScene {
     }
 
     private double[][] between(double low, double high) {
+        long slab = (long) under(lows, high - EDGE) << 32 | under(highs, Math.nextUp(low + EDGE));
+        double[][] known = slabs.get(slab);
+        if (known == null) {
+            known = cut(low, high);
+            slabs.put(slab, known);
+        }
+        return known;
+    }
+
+    private static int under(double[] sorted, double level) {
+        int at = Arrays.binarySearch(sorted, level);
+        return at < 0 ? -at - 1 : at;
+    }
+
+    private double[][] cut(double low, double high) {
         List<double[]> out = new ArrayList<double[]>();
         for (Box box : boxes) {
             if (box.low < high - EDGE && box.high > low + EDGE) {
