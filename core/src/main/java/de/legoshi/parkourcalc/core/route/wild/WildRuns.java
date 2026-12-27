@@ -29,10 +29,14 @@ public final class WildRuns {
     private static final double STIFF = 1.0e-6;
     private static final double MOST_TURN = 40.0;
     private static final double BLIPS = 0.25;
-    private static final double LOST_BLIPS = 0.5;
+    private static final double LOST_BLIPS = 0.7;
     private static final int CLIMBS = 400;
     private static final int SPEEDS = 4000;
     private static final double COASTS = 7.0;
+    private static final double WAITS = 0.05;
+    private static final int AIMS = 5;
+    private static final int CREEP = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
+    private static final float ASIDE = 45.0F;
     static final double FAR = 9.0;
 
     private final WildSearch search;
@@ -154,9 +158,13 @@ public final class WildRuns {
         double y = p.posY;
         double z = p.posZ;
         int tick = from.tick + i;
+        boolean caught = p.inWeb;
         tick(p, from, next, i);
         if (search.leaves(p, tick + 1)) {
             return false;
+        }
+        if (p.inWeb && !caught) {
+            webs(from, i);
         }
         for (WildTops.Top top : p.posY < y ? search.tops.around(x, z) : new WildTops.Top[0]) {
             if (!top.crossed(y, p)) {
@@ -176,6 +184,16 @@ public final class WildRuns {
         return !search.ends(p);
     }
 
+    private void webs(WildArrival from, int last) {
+        for (WildTops.Top top : search.tops.around(p.posX, p.posZ)) {
+            WildWeb web = top.reached || top.webs.length == 0 ? null : WildWeb.of(top.webs, p);
+            double off = web == null ? FAR : web.misses(ends, this.off, p.posX, p.posZ, p, p);
+            if (web != null && off < web.worst) {
+                search.misses(web, from, next, last + 1, off, SHORTEST + random.nextInt(WildWay.LONGEST - SHORTEST));
+            }
+        }
+    }
+
     private void blips(WildArrival from, WildTops.Top floor, int last) {
         before.copyFrom(from.player);
         for (int i = 0; i < last; i++) {
@@ -183,7 +201,7 @@ public final class WildRuns {
         }
         WildBlip blip = blips.nearest(floor, before, next.yaws[last], next.keys[last]);
         if (blip != null) {
-            search.misses(blip, from, next, last + 1, blip.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[last], next.keys[last])));
+            search.misses(blip, from, next, last + 1, blip.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[last], next.keys[last])), WildWay.LONGEST);
         }
     }
 
@@ -290,18 +308,21 @@ public final class WildRuns {
     }
 
     private void climbs(WildClimb climb) {
-        WildBlip blip = climb.blip;
+        WildAim aim = climb.aim;
         way.takes(climb.way);
         states(climb.from, 0);
         for (int run = 0; run < CLIMBS; run++) {
             next.takes(way);
-            int since = next.bends(random);
+            int since = aim instanceof WildWeb && random.nextDouble() < WAITS ? next.waits(random) : next.bends(random);
             since = random.nextInt(2) == 0 ? since : Math.min(since, next.bends(random));
             next.ends(Math.min(climb.most, way.size + LATER));
-            double off = crosses(climb.from, blip, since);
-            if (blip.holds(p)) {
+            double off = crosses(climb.from, aim, since);
+            if (aim.holds(p)) {
                 speeds(climb);
                 return;
+            }
+            if (off < WildTops.NEAR && aim instanceof WildWeb) {
+                others(climb, (WildWeb) aim);
             }
             if (climb.takes(off, random)) {
                 way.takes(next);
@@ -309,8 +330,8 @@ public final class WildRuns {
             }
         }
         if (climb.nears()) {
-            double least = steps(climb.from, blip, climb.now());
-            if (blip.holds(at[way.size])) {
+            double least = steps(climb.from, aim, climb.now());
+            if (aim.holds(at[way.size])) {
                 next.takes(way);
                 p.copyFrom(at[way.size]);
                 speeds(climb);
@@ -319,14 +340,26 @@ public final class WildRuns {
             climb.steps(least);
         }
         climb.way.takes(way);
-        search.rests(climb);
+        search.rests(climb, CLIMBS);
+    }
+
+    private void others(WildClimb climb, WildWeb aim) {
+        WildWeb web = aim.of(p);
+        double off = web == aim ? FAR : web.misses(ends, this.off, p.posX, p.posZ, p, p);
+        if (off < web.worst) {
+            search.misses(web, climb.from, next, next.size, off, next.size);
+        }
     }
 
     private void speeds(WildClimb climb) {
-        WildTops.Top onto = climb.blip.onto(search.tops);
+        if (climb.aim instanceof WildWeb) {
+            glides(climb, (WildWeb) climb.aim);
+            return;
+        }
+        WildTops.Top onto = climb.aim.onto(search.tops);
         double least = Double.POSITIVE_INFINITY;
         for (int run = 0; run < SPEEDS && onto != null && least > 0.0; run++) {
-            double left = climb.blip.holds(p) ? onto.off(p.posX + COASTS * p.motionX, p.posZ + COASTS * p.motionZ) : FAR;
+            double left = climb.aim.holds(p) ? onto.off(p.posX + COASTS * p.motionX, p.posZ + COASTS * p.motionZ) : FAR;
             if (left < least) {
                 least = left;
                 way.takes(next);
@@ -334,18 +367,63 @@ public final class WildRuns {
                 search.lands(climb.from, p, climb.from.tick + way.size, way, way.size);
             }
             next.takes(way);
-            crosses(climb.from, climb.blip, next.bends(random));
+            crosses(climb.from, climb.aim, next.bends(random));
         }
     }
 
-    private double crosses(WildArrival from, WildBlip blip, int since) {
+    private void glides(WildClimb climb, WildWeb web) {
+        double least = Double.POSITIVE_INFINITY;
+        for (int run = 0; run < SPEEDS && !search.over(); run++) {
+            double ticks = web.holds(p) ? next.size + web.ticks(p) : Double.POSITIVE_INFINITY;
+            if (ticks < least) {
+                WildWay entry = new WildWay();
+                entry.takes(next);
+                if (glides(climb.from, web)) {
+                    least = ticks;
+                    way.takes(entry);
+                    states(climb.from, 0);
+                }
+            }
+            next.takes(way);
+            crosses(climb.from, web, next.bends(random));
+        }
+    }
+
+    private boolean glides(WildArrival from, WildWeb web) {
+        before.copyFrom(p);
+        int size = next.size;
+        for (int aim = 0; aim < AIMS; aim++) {
+            p.copyFrom(before);
+            next.size = size;
+            float yaw = web.toward(p, aim / (AIMS - 1.0)) + ASIDE;
+            while (p.inWeb && next.size < WildWay.MOST && !search.leaves(p, from.tick + next.size)) {
+                next.put(next.size, CREEP, yaw);
+                glide(p, from.tick + next.size++, yaw);
+                if (p.onGround && web.lands(p)) {
+                    search.lands(from, p, from.tick + next.size, next, next.size);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void glide(FastPlayer p, int tick, float yaw) {
+        if (!search.still()) {
+            movement.world(search.world(tick));
+        }
+        p.yaw = yaw;
+        movement.tick(p, CREEP);
+    }
+
+    private double crosses(WildArrival from, WildAim aim, int since) {
         p.copyFrom(at[since]);
         for (int i = since; i < next.size; i++) {
             before.copyFrom(p);
             tick(p, from, next, i);
-            if (blip.crossed(before.posY, p)) {
+            if (aim.crossed(before.posY, p)) {
                 next.size = i + 1;
-                return blip.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[i], next.keys[i]));
+                return aim.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[i], next.keys[i]));
             }
             if (search.leaves(p, from.tick + i + 1)) {
                 return FAR;

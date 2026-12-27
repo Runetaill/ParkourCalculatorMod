@@ -10,6 +10,8 @@ final class WildWay {
 
     static final int LONGEST = 48;
     static final int MOST = 200;
+    private static final int WAITS = 16;
+    private static final int LATER = 6;
     private static final float SIDEWAYS = 45.0F;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int[] HELD = {RUN, RUN, RUN, RUN, RUN, RUN, FastMovement.W, 0, FastMovement.S, RUN | FastMovement.A};
@@ -113,6 +115,27 @@ final class WildWay {
             strafes(at, end(at, 2 + random.nextInt(10)), random.nextInt(3) > 0);
         }
         return Math.max(0, at - wide + 1);
+    }
+
+    int waits(SplittableRandom random) {
+        int at = size - 1 - random.nextInt(Math.min(size, WAITS));
+        while (at > 0 && (keys[at] & FastMovement.JUMP) == 0) {
+            at--;
+        }
+        int count = 1 + random.nextInt(LATER);
+        if (at == 0 || random.nextBoolean()) {
+            count = Math.min(count, size - 1 - at);
+            shifts(at + count, at, size - at - count);
+            size -= count;
+            return at;
+        }
+        count = Math.min(count, MOST - size);
+        shifts(at, at + count, size - at);
+        size += count;
+        for (int i = at; i < at + count; i++) {
+            put(i, keys[at - 1] & ~FastMovement.JUMP, yaws[at - 1]);
+        }
+        return at;
     }
 
     private void strafes(int from, int to, boolean on) {
