@@ -13,7 +13,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Collections;
-import java.util.List;
 
 /** Reads a capture's raw JSON off the classpath. Captures live in the shared {@code /captures/} library and
  *  are named by stem (no extension). */

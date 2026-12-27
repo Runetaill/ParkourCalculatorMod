@@ -190,10 +190,6 @@ public final class GraphContext {
         return stageLocked;
     }
 
-    public void setStageLocked(boolean locked) {
-        this.stageLocked = locked;
-    }
-
     private volatile boolean dualGapRequested;
 
     public boolean dualGapRequested() {

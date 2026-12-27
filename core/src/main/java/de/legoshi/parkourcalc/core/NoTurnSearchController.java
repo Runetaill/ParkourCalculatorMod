@@ -683,11 +683,6 @@ public final class NoTurnSearchController implements StratfinderWindow.Host {
         lastRerankNanos = System.nanoTime();
     }
 
-    private static boolean sameKeys(NoTurnResult a, NoTurnResult b) {
-        return a.ja == b.ja && a.jaAll == b.jaAll && a.warm == b.warm && Arrays.equals(a.combos, b.combos)
-                && Arrays.equals(a.sprint, b.sprint);
-    }
-
     private void apply(NoTurnResult r) {
         int start = startTick;
         if (start < 0 || start >= inputData.size()) return;

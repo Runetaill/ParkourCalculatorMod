@@ -319,12 +319,6 @@ public class InputData {
         rows.addAll(expanded);
     }
 
-    public void removeRowAt(int index) {
-        if (index >= 0 && index < rows.size()) {
-            rows.remove(index);
-        }
-    }
-
     public void removeRows(List<Integer> indices) {
         if (indices == null || indices.isEmpty() || rows.isEmpty()) return;
         int size = rows.size();

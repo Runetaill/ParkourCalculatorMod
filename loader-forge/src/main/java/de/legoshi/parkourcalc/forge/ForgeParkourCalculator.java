@@ -459,87 +459,34 @@ public class ForgeParkourCalculator {
 
         // Drain queued presses; only act when no MC screen owns input. Close path and
         // in-UI handling live in the GuiScreen.
-        boolean toggled = false;
-        while (toggleKeyBinding.isPressed()) {
-            toggled = true;
-        }
-        boolean deselectPressed = false;
-        while (deselectKeyBinding.isPressed()) {
-            deselectPressed = true;
-        }
-        boolean playbackPressed = false;
-        while (playbackKeyBinding.isPressed()) {
-            playbackPressed = true;
-        }
-        boolean landingConstraintsPressed = false;
-        while (landingConstraintsKeyBinding.isPressed()) {
-            landingConstraintsPressed = true;
-        }
-        boolean removeConstraintsPressed = false;
-        while (removeConstraintsKeyBinding.isPressed()) {
-            removeConstraintsPressed = true;
-        }
-        boolean extendPathAndSolvePressed = false;
-        while (extendPathAndSolveKeyBinding.isPressed()) {
-            extendPathAndSolvePressed = true;
-        }
-        boolean applySurfaceStatePressed = false;
-        while (applySurfaceStateKeyBinding.isPressed()) {
-            applySurfaceStatePressed = true;
-        }
-        boolean solvePressed = false;
-        while (solveKeyBinding.isPressed()) {
-            solvePressed = true;
-        }
-        boolean solverStartPressed = false;
-        while (solverStartTickKeyBinding.isPressed()) {
-            solverStartPressed = true;
-        }
-        boolean solverEndPressed = false;
-        while (solverEndTickKeyBinding.isPressed()) {
-            solverEndPressed = true;
-        }
-        boolean solverGoalFromLookPressed = false;
-        while (solverGoalFromLookKeyBinding.isPressed()) {
-            solverGoalFromLookPressed = true;
-        }
+        boolean toggled = clicked(toggleKeyBinding);
+        boolean deselectPressed = clicked(deselectKeyBinding);
+        boolean playbackPressed = clicked(playbackKeyBinding);
+        boolean landingConstraintsPressed = clicked(landingConstraintsKeyBinding);
+        boolean removeConstraintsPressed = clicked(removeConstraintsKeyBinding);
+        boolean extendPathAndSolvePressed = clicked(extendPathAndSolveKeyBinding);
+        boolean applySurfaceStatePressed = clicked(applySurfaceStateKeyBinding);
+        boolean solvePressed = clicked(solveKeyBinding);
+        boolean solverStartPressed = clicked(solverStartTickKeyBinding);
+        boolean solverEndPressed = clicked(solverEndTickKeyBinding);
+        boolean solverGoalFromLookPressed = clicked(solverGoalFromLookKeyBinding);
         boolean routeSearchPressed = clicked(routeSearchKeyBinding);
         boolean routeGoalPressed = clicked(routeGoalKeyBinding);
         boolean routeStartPressed = clicked(routeStartKeyBinding);
         boolean routeEndPressed = clicked(routeEndKeyBinding);
-        boolean rerunSimulationPressed = false;
-        while (rerunSimulationKeyBinding.isPressed()) {
-            rerunSimulationPressed = true;
-        }
-        boolean togglePathPressed = false;
-        while (togglePathKeyBinding.isPressed()) {
-            togglePathPressed = true;
-        }
-        boolean copyTeleportPressed = false;
-        while (copyTeleportKeyBinding.isPressed()) {
-            copyTeleportPressed = true;
-        }
-        boolean placeBlockPressed = false;
-        while (placeBlockKeyBinding.isPressed()) {
-            placeBlockPressed = true;
-        }
+        boolean rerunSimulationPressed = clicked(rerunSimulationKeyBinding);
+        boolean togglePathPressed = clicked(togglePathKeyBinding);
+        boolean copyTeleportPressed = clicked(copyTeleportKeyBinding);
+        boolean placeBlockPressed = clicked(placeBlockKeyBinding);
         boolean captureMomentum = false;
         boolean captureCollision = false;
         boolean captureLand = false;
         boolean clearBlocks = false;
         if (blockCaptureEnabled) {
-            while (captureMomentumBlockKeyBinding.isPressed()) {
-                captureMomentum = true;
-            }
-            while (captureCollisionBlockKeyBinding.isPressed()) {
-                captureCollision = true;
-            }
-            while (captureLandBlockKeyBinding.isPressed()) {
-                captureLand = true;
-            }
-            while (clearBlocksKeyBinding.isPressed()) {
-                clearBlocks = true;
-            }
+            captureMomentum = clicked(captureMomentumBlockKeyBinding);
+            captureCollision = clicked(captureCollisionBlockKeyBinding);
+            captureLand = clicked(captureLandBlockKeyBinding);
+            clearBlocks = clicked(clearBlocksKeyBinding);
         }
         if (mc.currentScreen == null) {
             boolean chordFree = !isCtrlHeld();

@@ -52,13 +52,6 @@ public final class TickInfoPanel implements RenderInterface {
         this.hudMessage = hudMessage;
     }
 
-    private static float wrapDegrees(float value) {
-        float f = value % 360.0f;
-        if (f >= 180.0f) f -= 360.0f;
-        if (f < -180.0f) f += 360.0f;
-        return f;
-    }
-
     private static int clampPrecision(int p) {
         return Math.min(Math.max(p, Settings.MIN_STAT_PRECISION), Settings.MAX_STAT_PRECISION);
     }

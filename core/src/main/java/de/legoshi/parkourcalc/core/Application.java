@@ -1022,10 +1022,7 @@ public final class Application {
         } else {
             // InputRow.yaw is a delta added to states[rowIndex] (pre-row entity yaw) by Simulator.applyYaw.
             float prevTickYaw = boxController.getYaw(rowIndex);
-            float delta = absoluteYaw - prevTickYaw;
-            while (delta > 180.0f) delta -= 360.0f;
-            while (delta < -180.0f) delta += 360.0f;
-            row.setYaw(delta);
+            row.setYaw((float) Angles.wrapDelta(absoluteYaw - prevTickYaw));
         }
         onUserChange(rowIndex);
     }
@@ -1429,10 +1426,6 @@ public final class Application {
 
     public void setSaveStore(FileSystemSaveStore saveStore) {
         saveController.setSaveStore(saveStore);
-    }
-
-    public FileSystemSaveStore getSaveStore() {
-        return saveController.getSaveStore();
     }
 
     public void setPlaybackBridge(PlaybackBridge bridge) {

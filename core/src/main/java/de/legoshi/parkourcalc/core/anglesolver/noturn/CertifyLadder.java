@@ -173,10 +173,6 @@ final class CertifyLadder {
         return passes.length;
     }
 
-    long budget(int pass) {
-        return passes[pass].budget;
-    }
-
     int flown(int pass) {
         return passes[pass].flown;
     }

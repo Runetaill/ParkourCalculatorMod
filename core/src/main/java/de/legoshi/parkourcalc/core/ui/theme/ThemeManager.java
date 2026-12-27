@@ -56,9 +56,6 @@ public final class ThemeManager {
     private static final float[] TABLE_ROW_SELECTED     = rgb(0x89, 0xb4, 0xfa, 0.45f);
     private static final float[] TABLE_HEADER_BG        = BG_DARK;
     private static final float[] TABLE_HEADER_TEXT      = TEXT_MUTED;
-    private static final float[] TABLE_CELL_BORDER      = BORDER;
-    private static final float[] TABLE_FOCUS_RING       = FOCUS;
-    private static final float[] TABLE_POPULATED_BORDER = PANEL_ACTIVE;
 
     private static final float HAIR = 1.0f;
     private static final float XXS = 2.0f;
@@ -345,12 +342,6 @@ public final class ThemeManager {
         if (itemWidth > 0f && itemWidth < avail) {
             ImGui.setCursorPosX(ImGui.getCursorPosX() + (avail - itemWidth) * 0.5f);
         }
-    }
-
-    public static void textCentered(String label) {
-        centerNextItem(ImGui.calcTextSize(label).x);
-        ImGui.alignTextToFramePadding();
-        ImGui.text(label);
     }
 
     public static void textLeft(String text) {
