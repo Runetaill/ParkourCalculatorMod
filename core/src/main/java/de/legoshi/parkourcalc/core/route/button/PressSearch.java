@@ -237,6 +237,7 @@ public final class PressSearch implements RoutePresser {
     private volatile PressShorten shorter;
     private volatile boolean climbed;
     private long leastNanos;
+    private int rows;
     private volatile PressedBlocks trying;
     private final PressSight sight = new PressSight();
     private volatile RuntimeException failure;
@@ -278,6 +279,7 @@ public final class PressSearch implements RoutePresser {
             return false;
         }
         PressWay old = known == null ? null : way(known);
+        rows = old == null ? task.bestTicks() : 0;
         leastNanos = old == null ? 0L : Math.max(KNOWN_LEAST_NANOS, old.keys.length * KNOWN_ROW_NANOS);
         PressShorten shorter = new PressShorten(task, start, () -> old == null ? shortest() : shortest(old), way -> landed(end, way));
         this.shorter = old == null ? null : shorter;
@@ -320,11 +322,14 @@ public final class PressSearch implements RoutePresser {
                     work();
                 }));
             }
-            for (int i = 0; i < all / 2 && !tops.isEmpty(); i++) {
-                crew.add(task.beside(this::goesOn));
+            for (int i = 0; i < all / 2; i++) {
+                crew.add(task.beside(() -> {
+                    goesOn();
+                    shorter.work(false, this::over);
+                }));
             }
             crew.add(task.beside(() -> {
-                times.run(this::over, () -> rests() ? 0 : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
+                times.run(this::over, () -> rests() ? 0 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
                 ends(timing);
             }));
         } else if (timed && !leads && task.threads > HANDS) {
@@ -368,7 +373,7 @@ public final class PressSearch implements RoutePresser {
     private void goesOn() {
         try {
             synchronized (this) {
-                while (!climbed && !over()) {
+                while (!climbed && gainedAt == 0L && !over()) {
                     wait(20L);
                 }
             }
@@ -385,7 +390,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     public boolean needsAll() {
-        return leads || timed && (!tried || climbed) && gainedAt == 0L && task.bestTicks() == 0 && System.nanoTime() - began > SHARED_NANOS;
+        return leads || timed && (!tried || climbed) && gainedAt == 0L && others() == 0 && System.nanoTime() - began > SHARED_NANOS;
     }
 
     private void again(int hands) {
@@ -477,7 +482,7 @@ public final class PressSearch implements RoutePresser {
     private boolean over() {
         long now = System.nanoTime();
         long gained = gainedAt;
-        return failure != null || task.over() || isThrough(now, gained) || gained == 0L && task.bestTicks() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
+        return failure != null || task.over() || isThrough(now, gained) || gained == 0L && others() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
     }
 
     private boolean isThrough(long now, long gained) {
@@ -485,8 +490,13 @@ public final class PressSearch implements RoutePresser {
         return at != Long.MAX_VALUE && now - Math.max(at, gained) > Math.max(KNOWN_QUIET_NANOS, KNOWN_ON * (at - began));
     }
 
+    private int others() {
+        int ticks = task.bestTicks();
+        return ticks == rows ? 0 : ticks;
+    }
+
     private synchronized int limit() {
-        int other = task.bestTicks();
+        int other = others();
         int own = best == null ? MOST_TICKS : best.keys.length;
         return other > 0 ? Math.min(own, other) : own;
     }
@@ -1041,7 +1051,7 @@ public final class PressSearch implements RoutePresser {
                 reached.computeIfAbsent(to.spot, spot -> new ArrayList<PressWay>()).add(way);
                 depths.merge(name(to.spot), depth, Math::min);
                 sight.stands(way);
-            } else if (this.found.take(way.pressed(pitch, goesOn))) {
+            } else if (rows > 0 && way.keys.length >= rows || this.found.take(way.pressed(pitch, goesOn))) {
                 best = way;
                 alike.clear();
                 gainedAt = System.nanoTime();

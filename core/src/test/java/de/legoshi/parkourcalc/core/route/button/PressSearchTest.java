@@ -109,6 +109,15 @@ public class PressSearchTest {
         return sum;
     }
 
+    @Test
+    public void aWayLongerThanTheOldRowsIsNotHandedOut() {
+        List<RoutePresser.Pressed> seen = Collections.synchronizedList(new ArrayList<RoutePresser.Pressed>());
+        long until = System.nanoTime() + 6_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), tower(), 3, () -> 20, () -> System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch(2, Collections.<ButtonHint>emptyList()).search(task, 0.0F, false, null, seen::add));
+        assertTrue(seen.isEmpty());
+    }
+
     private void climbsTwoTrapdoors(PressSearch search) {
         ConstraintGoal goal = tower();
         FastPlayer from = start();
