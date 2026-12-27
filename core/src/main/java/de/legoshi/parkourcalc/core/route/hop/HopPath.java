@@ -439,10 +439,13 @@ final class HopPath {
         for (int round = 0; round < CLAMPS; round++) {
             boolean solved = solveOnce(almost);
             boolean flows = round < CLAMPS - 1 && flows();
+            boolean clamped = (solved || flows || desk.margin > -DEEP) && clamps();
             if (!solved && !flows) {
-                return false;
+                if (!clamped || round == CLAMPS - 1) {
+                    return false;
+                }
+                continue;
             }
-            boolean clamped = clamps();
             boolean stopped = stills && stops(round);
             if (!flows && !clamped && !stopped) {
                 break;
