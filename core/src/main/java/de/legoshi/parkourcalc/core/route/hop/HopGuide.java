@@ -1637,7 +1637,7 @@ final class HopGuide {
         int[] from = node.before != null && node.before.near != null && node.kind == HopNode.Kind.FLY ? node.before.near : every;
         int[] near = new int[from.length];
         HopNode pad = node.before;
-        while (pad != null && !pad.ground && pad.rung == null) {
+        while (pad != null && !pad.ground && pad.rung == null && pad.flow == null) {
             pad = pad.before;
         }
         int off = pad == null || !pad.ground ? HopPad.NONE : place(pad.pad);
