@@ -57,15 +57,23 @@ public final class HopTail {
         List<HopNode> now = Collections.singletonList(root);
         HopPath path = new HopPath(from, goal, over);
         int n = states.length - 1;
+        double[][] guide = new double[2][n + 1];
+        for (int i = 0; i <= n; i++) {
+            guide[0][i] = states[i].posX;
+            guide[1][i] = states[i].posZ;
+        }
         for (int i = 0; i < n; i++) {
             FastPlayer to = states[i + 1];
             boolean last = i == n - 1;
             double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
+            double[] was = {states[i].posX, states[i].posX, states[i].posZ, states[i].posZ};
             Map<List<Object>, HopNode> next = new LinkedHashMap<List<Object>, HopNode>();
-            for (HopNode node : now) {
+            for (int pass = 0; pass < 2 * now.size() && (pass < now.size() || next.isEmpty()); pass++) {
+                HopNode node = now.get(pass % now.size());
+                tree.slips = pass >= now.size();
                 tree.grow(node, scene, child -> {
                     if (child.ends != last || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
-                            || child.hits != to.collidedHorizontally || HopRects.gap(child.shade.box(), spot) > BESIDE) {
+                            || child.hits != to.collidedHorizontally || HopRects.gap(child.shade.box(), spot) > BESIDE || isOff(child.over, was) || isOff(child.into, spot)) {
                         return;
                     }
                     child.bumps = 0;
@@ -76,10 +84,11 @@ public final class HopTail {
                     next.putIfAbsent(key, child);
                 });
             }
+            tree.slips = false;
             List<HopNode> close = new ArrayList<HopNode>(next.values());
             for (HopNode node : close.isEmpty() ? now : Collections.<HopNode>emptyList()) {
                 tree.grow(node, scene, child -> {
-                    if (close.isEmpty() && child.ends == last && Math.abs(child.y - to.posY) < SAME_Y && Math.abs(child.vy - to.motionY) < SAME_SPEED && child.ground == to.onGround) {
+                    if (close.isEmpty() && child.ends == last && Math.abs(child.y - to.posY) < SAME_Y && Math.abs(child.vy - to.motionY) < SAME_SPEED && child.ground == to.onGround && !isOff(child.over, was)) {
                         HopNode held = held(child, states[node.tick], to);
                         if (held != null) {
                             held.bumps = 0;
@@ -98,9 +107,12 @@ public final class HopTail {
             open.sort(Comparator.comparingInt((HopNode node) -> node.late).thenComparingInt(node -> node.odd));
             if (open.size() > MOST || last) {
                 List<HopNode> kept = new ArrayList<HopNode>();
-                for (HopNode node : open) {
-                    if (kept.size() < (last ? 1 : MOST / 2) && (path.opens(node, null) || path.miss < NEAR)) {
-                        kept.add(node);
+                for (int pass = 0; pass < 2 && kept.isEmpty(); pass++) {
+                    path.guide = pass == 0 ? guide : null;
+                    for (HopNode node : open) {
+                        if (kept.size() < (last ? 1 : MOST / 2) && (path.opens(node, null) || path.miss < NEAR)) {
+                            kept.add(node);
+                        }
                     }
                 }
                 if (kept.isEmpty()) {
@@ -113,6 +125,10 @@ public final class HopTail {
             now = open;
         }
         return new HopTail(from, now.get(0).line(), goal, new ConcurrentHashMap<Long, Double>());
+    }
+
+    private static boolean isOff(double[][] rects, double[] spot) {
+        return rects != null && Arrays.stream(rects).noneMatch(rect -> HopRects.gap(rect, spot) <= BESIDE);
     }
 
     private static HopNode held(HopNode like, FastPlayer was, FastPlayer to) {
@@ -128,7 +144,13 @@ public final class HopTail {
         double wall = z ? to.posZ : to.posX;
         double way = z ? to.posZ - was.posZ : to.posX - was.posX;
         double push = z ? Math.cos(Math.toRadians(to.yaw)) : -Math.sin(Math.toRadians(to.yaw));
-        boolean up = Math.abs(way) > SAME_SPEED ? way > 0.0 : push > 0.0;
+        boolean above = false;
+        boolean below = false;
+        for (double[] rect : like.before.scene.body(like.y)) {
+            above |= Math.abs(rect[axis * 2] - wall) < SAME_Y;
+            below |= Math.abs(rect[axis * 2 + 1] - wall) < SAME_Y;
+        }
+        boolean up = above != below ? above : Math.abs(way) > SAME_SPEED ? way > 0.0 : push > 0.0;
         HopNode out = new HopNode(like.before, HopNode.Kind.PRESS, like.y, like.vy, like.ground, like.pad, like.rung, new HopShade(to.posX, to.posZ, to.motionX, to.motionZ));
         copy(like, out);
         out.side = axis * 2 + (up ? 1 : 0);
@@ -270,6 +292,7 @@ public final class HopTail {
         HopNode out = new HopNode(before, old.kind, old.y, old.vy, old.ground, best, null, old.shade);
         copy(old, out);
         out.home = out;
+        out.sides = sides(null, 0, at + 1, 0);
         return out;
     }
 
@@ -317,6 +340,26 @@ public final class HopTail {
             made.home = at.home;
             at = made;
         }
+        if (at.before != null && at.tick > node.tick + 1) {
+            at.before.sides = sides(node, from);
+        }
         return at;
+    }
+
+    private HopSides sides(HopNode node, int from) {
+        HopSides out = null;
+        for (HopNode at = node; at != null && out == null; at = at.before) {
+            out = at.sides;
+        }
+        return sides(out, from + 1, line.length, node.tick - from);
+    }
+
+    private HopSides sides(HopSides known, int from, int to, int later) {
+        HopSides out = known;
+        HopNode end = end();
+        for (HopSides side = end.sides == null ? end.before.sides : end.sides; side != null; side = side.before) {
+            out = side.tick >= from && side.tick < to ? new HopSides(out, side.tick + later, side.side, side.limit) : out;
+        }
+        return out;
     }
 }

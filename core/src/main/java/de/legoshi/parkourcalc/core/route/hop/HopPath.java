@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 final class HopPath {
 
     private static final double SAME = 2.0e-5;
+    private static final double GUIDED = 1.0e-5;
     private static final double MOST_ROOM = 0.02;
     private static final double ENOUGH = 0.004;
     private static final double LEAST = 2.0e-7;
@@ -120,6 +121,7 @@ final class HopPath {
     private double room = KEPT[0];
     private HopSides kept;
     private Right right;
+    double[][] guide;
     private int offset;
     private HopNode[] line;
     private int ticks;
@@ -762,6 +764,16 @@ final class HopPath {
         return null;
     }
 
+    private void offer(PriorityQueue<Way> open, Way way) {
+        for (HopSides side = guide == null ? null : way.sides; side != null; side = side.before) {
+            double off = (guide[side.side / 2][side.tick] - side.limit) * (side.side % 2 == 0 ? 1.0 : -1.0);
+            if (off > GUIDED && !(side.tick > 0 && pinned(side.side / 2, side.tick - 1))) {
+                return;
+            }
+        }
+        open.add(way);
+    }
+
     private void split(Way way, List<Hit> hits, PriorityQueue<Way> open) {
         int n = hits.size();
         double[][] first = new double[4][n + 1];
@@ -774,7 +786,7 @@ final class HopPath {
                 rest[side][k] = rest[side][k + 1] + deep(hits.get(k), side);
             }
             if (rest[side][0] < Double.POSITIVE_INFINITY) {
-                open.add(new Way(past(way.sides, hits, 0, n, side), way.hope + rest[side][0]));
+                offer(open, new Way(past(way.sides, hits, 0, n, side), way.hope + rest[side][0]));
             }
         }
         for (int a = 0; a < 4; a++) {
@@ -782,7 +794,7 @@ final class HopPath {
                 for (int k = 1; k < n && a / 2 != b / 2; k++) {
                     double sum = first[a][k] + rest[b][k];
                     if (sum < Double.POSITIVE_INFINITY) {
-                        open.add(new Way(past(past(way.sides, hits, 0, k, a), hits, k, n, b), way.hope + sum));
+                        offer(open, new Way(past(past(way.sides, hits, 0, k, a), hits, k, n, b), way.hope + sum));
                     }
                 }
             }
@@ -859,7 +871,7 @@ final class HopPath {
                 for (int side = 0; side < 4; side++) {
                     sides = new HopSides(sides, i, side ^ 1, r[side]);
                 }
-                open.add(new Way(sides, way.hope + HopRects.gap(r, at)));
+                offer(open, new Way(sides, way.hope + HopRects.gap(r, at)));
             }
         }
         return true;
