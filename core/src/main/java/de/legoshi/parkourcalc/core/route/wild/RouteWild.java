@@ -29,7 +29,7 @@ public final class RouteWild implements RouteEngine {
         }
         AtomicBoolean taken = new AtomicBoolean();
         FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
-        WildSearch search = new WildSearch(worlds, task.origin(), task.goal, new WildSearch.Route() {
+        WildSearch search = new WildSearch(worlds, task.origin(), task.goal, 0, new WildSearch.Route() {
             @Override
             public double left(FastPlayer p) {
                 return -1.0;

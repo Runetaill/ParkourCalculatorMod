@@ -95,13 +95,17 @@ final class StepBlocks {
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
-    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open) {
+    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room) {
         AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
         double[] to = {Math.max(origin.posX, goal.max.x) + SIDE, Math.max(origin.posY, goal.max.y) + ABOVE, Math.max(origin.posZ, goal.max.z) + SIDE};
+        int[] first = {world.minX(), world.minY(), world.minZ()};
+        int[] last = {world.maxX(), world.maxY(), world.maxZ()};
         for (int i = 0; i < 3; i++) {
             low[i] = (int) Math.floor(from[i]);
             high[i] = (int) Math.floor(to[i]);
+            low[i] = Math.min(low[i], Math.max(low[i] - room, first[i]));
+            high[i] = Math.max(high[i], Math.min(high[i] + room, last[i]));
         }
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0);
         Set<List<Integer>> changing = versions(world, timeline);

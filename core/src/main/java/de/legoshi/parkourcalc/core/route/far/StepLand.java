@@ -107,7 +107,6 @@ final class StepLand {
     private static final double HIGHER = 0.05;
     private static final double OVER = 0.3;
     private static final double SAME = 1.0e-6;
-    private static final int SPARE = 60;
     private static final int SWIM_GAIN = 12;
     private static final int UP = 9;
     private static final int DOWN = 7;
@@ -126,6 +125,7 @@ final class StepLand {
     private static final double IN = 0.001;
     private static final double WEAKER = 0.05;
 
+    final StepScope scope;
     final StepBlocks blocks;
     final List<Node> nodes = new ArrayList<Node>();
     final Node start;
@@ -142,11 +142,16 @@ final class StepLand {
     final double apex;
 
     StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, BooleanSupplier stopped) {
+        this(world, timeline, origin, goal, StepScope.FIRST, stopped);
+    }
+
+    StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, StepScope scope, BooleanSupplier stopped) {
+        this.scope = scope;
         this.goal = goal;
         this.jump = Movement189.jumpMotion(origin.jumpBoost);
         this.apex = StepFlight.apex(jump);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
-        this.blocks = new StepBlocks(world, timeline, origin, goal);
+        this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         for (int i = 0; i < blocks.surfaces.size(); i++) {
@@ -173,6 +178,10 @@ final class StepLand {
         hop(from, to, ticks, false, 0.0);
         reach(from);
         aims(stopped);
+    }
+
+    boolean leadsFurtherThan(StepLand other) {
+        return leads() && (!other.leads() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count());
     }
 
     boolean leads() {
@@ -433,7 +442,7 @@ final class StepLand {
                 continue;
             }
             if (ends.contains(node)) {
-                most = Math.min(most, node.there + SPARE);
+                most = Math.min(most, node.there + scope.spare);
             }
             launch(node);
             reach(node);

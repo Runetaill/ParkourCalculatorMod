@@ -1,0 +1,23 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+final class StepScope {
+
+    private static final int[] ROOMS = {0, 16, 48, 112};
+    private static final double[] SPARES = {60.0, 200.0, 600.0, Double.POSITIVE_INFINITY};
+
+    static final StepScope FIRST = new StepScope(0);
+
+    final int room;
+    final double spare;
+    private final int level;
+
+    private StepScope(int level) {
+        this.level = level;
+        this.room = ROOMS[level];
+        this.spare = SPARES[level];
+    }
+
+    StepScope wider() {
+        return level + 1 < ROOMS.length ? new StepScope(level + 1) : null;
+    }
+}
