@@ -655,13 +655,24 @@ public final class SettingsModal {
         ThemeManager.sectionSpacing();
         sectionHeader("Path and gizmos");
         renderColor("subtick path", settings.subtickPath, flags);
-        renderColor("route closest try", settings.routeClosest, flags);
         renderColor("yaw arrows", settings.yawArrow, flags);
         renderColor("combined arrows", settings.pitchArrow, flags);
         renderColor("hit distance line", settings.hitDistanceLine, flags);
         renderColor("hit distance line (in reach)", settings.hitDistanceLineHit, flags);
         renderColor("yaw gizmo circle", settings.yawGizmoCircle, flags);
         renderColor("yaw gizmo direction", settings.yawGizmoDirection, flags);
+
+        ThemeManager.sectionSpacing();
+        sectionHeader("Route preview");
+        int solid = flags | ImGuiColorEditFlags.NoAlpha;
+        renderColor("route search", settings.routeSearch, solid);
+        renderColor("route button", settings.routeButton, solid);
+        renderColor("route surprise jump", settings.routeQuirk, solid);
+        renderColor("route failing jump", settings.routeStuck, solid);
+        renderColor("route found", settings.routeFound, solid);
+        renderColor("route improve", settings.routeImprove, solid);
+        renderColor("route smooth", settings.routeSmooth, solid);
+        renderColor("route big turn", settings.routeTurn, solid);
 
         ThemeManager.sectionSpacing();
         sectionHeader("Block overrides");
