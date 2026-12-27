@@ -30,6 +30,7 @@ final class RouteHelper {
     private static final int CORES = Runtime.getRuntime().availableProcessors();
     private static final boolean MANY_CORES = CORES >= 8;
     private static final long MOST_MEMORY = MANY_CORES ? 2500L : 900L;
+    private static final int MOST_THREADS = 16;
     private static final long LEAST_MEMORY = 512L;
     private static final long ENOUGH_MEMORY = 900L;
     private static final long REST_NANOS = 120_000_000_000L;
@@ -48,6 +49,7 @@ final class RouteHelper {
     private static volatile boolean starting;
 
     private final Process process;
+    private final long memory;
     private final DataOutputStream out;
     private final ExecutorService sends = Executors.newSingleThreadExecutor(r -> daemon("pkc-route-helper-send", r));
     private volatile boolean ready;
@@ -57,8 +59,9 @@ final class RouteHelper {
     private volatile int runs;
     private volatile int silent;
 
-    private RouteHelper(Process process) {
+    private RouteHelper(Process process, long memory) {
         this.process = process;
+        this.memory = memory;
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
     }
 
@@ -97,7 +100,7 @@ final class RouteHelper {
             }
             ProcessBuilder builder = new ProcessBuilder(command(memory)).directory(new File(System.getProperty("java.io.tmpdir")));
             builder.environment().keySet().removeAll(FOREIGN_FLAGS);
-            RouteHelper h = new RouteHelper(builder.start());
+            RouteHelper h = new RouteHelper(builder.start(), memory);
             daemon("pkc-route-helper-out", h::read).start();
             daemon("pkc-route-helper-err", h::errors).start();
             daemon("pkc-route-helper-watch", h::watch).start();
@@ -109,6 +112,14 @@ final class RouteHelper {
             System.out.println("[PKC-ROUTE] own process not started: " + e);
             starting = false;
         }
+    }
+
+    int threads(int least) {
+        return threads(least, CORES, memory);
+    }
+
+    static int threads(int least, int cores, long memory) {
+        return memory < MOST_MEMORY ? least : Math.max(least, Math.min(MOST_THREADS, cores / 2));
     }
 
     static boolean isWorthIt(long memory, long roomHere) {
