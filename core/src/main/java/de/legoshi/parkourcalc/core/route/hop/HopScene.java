@@ -165,8 +165,8 @@ final class HopScene {
         return out;
     }
 
-    List<double[]> closed(HopScene was, double feet) {
-        return fresh(was, feet).stream().map(box -> box.rect).collect(Collectors.toList());
+    List<double[]> closed(HopScene was, HopNode node) {
+        return HopRects.around(fresh(was, node.y).stream().map(box -> box.rect).toArray(double[][]::new), node.shade.box());
     }
 
     HopScene without(HopScene was, double feet) {
