@@ -1,5 +1,8 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class HopPad {
 
     static final int NONE = -1;
@@ -14,6 +17,7 @@ final class HopPad {
     final boolean slows;
     final double[][] past;
     int id = NONE;
+    private volatile double[][] notches;
 
     HopPad(double height, double[][] tops, double[][] core, float slip, boolean slime, boolean slows) {
         this(height, tops, core, slip, slime, slows, null);
@@ -29,6 +33,19 @@ final class HopPad {
         this.slime = slime;
         this.slows = slows;
         this.past = past;
+    }
+
+    double[][] notches() {
+        double[][] out = notches;
+        if (out == null) {
+            List<double[]> open = new ArrayList<double[]>();
+            open.add(hull);
+            for (double[] top : holds) {
+                open = HopRects.without(open, top);
+            }
+            notches = out = open.toArray(new double[0][]);
+        }
+        return out;
     }
 
     double[][] rects() {

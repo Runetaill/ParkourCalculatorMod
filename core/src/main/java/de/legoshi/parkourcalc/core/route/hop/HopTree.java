@@ -258,6 +258,9 @@ final class HopTree {
                             child(lands ? HopNode.Kind.LAND : kind, pad.height, bounce(pad, vy), true, pad, on, pad.holds, out);
                             surely |= pad.surely(box);
                             landed = true;
+                            if (node.ground && !slips && pool == null && rung == null && pad.past == null && pad.tops.length > 1 && !pad.surely(box)) {
+                                skips(pad, box, out);
+                            }
                             if (!node.ground && rung == null) {
                                 steps(on, pad.tops, node.y, out);
                             }
@@ -276,17 +279,30 @@ final class HopTree {
                     steps(shade, null, roof == null ? y : roof.getKey() - HopScene.TALL, out);
                 }
                 if (roof != null) {
-                    HopShade under = shade.within(HopRects.hull(Arrays.stream(roof.getValue()).filter(rect -> HopRects.touch(rect, box)).toArray(double[][]::new)));
+                    HopShade under = shade.within(HopRects.hull(Arrays.stream(roof.getValue()).filter(rect -> HopRects.over(rect, box)).toArray(double[][]::new)));
                     if (under != null) {
                         child(HopNode.Kind.BUMP, roof.getKey() - HopScene.TALL, fall(0.0), false, null, under, roof.getValue(), out);
                     }
                     for (double[] rect : roof.getValue()) {
-                        surely |= HopRects.across(rect, box) && HopRects.inside(box, rect);
+                        surely |= HopRects.over(rect, box) && HopRects.inside(box, rect);
                     }
                 }
             }
             if (!surely) {
                 child(kind, y, fall(vy), false, null, shade, null, out);
+            }
+        }
+
+        private void skips(HopPad pad, double[] box, Consumer<HopNode> out) {
+            double[][] off = Arrays.stream(pad.notches()).filter(rect -> HopRects.over(rect, box)).toArray(double[][]::new);
+            HopShade from = off.length == 0 ? null : shade.within(HopRects.hull(off));
+            HopShade after = from == null ? null : from.moved(push, drag).within(HopRects.hull(pad.rects()));
+            if (after != null) {
+                HopNode next = next(HopNode.Kind.STEP, pad.height, fall(0.0), true, pad, after);
+                next.over = off;
+                next.into = pad.rects();
+                next.late += ODD;
+                give(next, out);
             }
         }
 

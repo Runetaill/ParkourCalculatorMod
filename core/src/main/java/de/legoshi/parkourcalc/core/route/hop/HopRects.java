@@ -52,6 +52,10 @@ public final class HopRects {
         return a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
     }
 
+    static boolean over(double[] a, double[] b) {
+        return a[0] + TOUCH < b[1] && b[0] + TOUCH < a[1] && a[2] + TOUCH < b[3] && b[2] + TOUCH < a[3];
+    }
+
     static double[] reach(double[] known, double x, double y, double z) {
         return known == null ? new double[]{x, x, y, y, z, z} : new double[]{Math.min(known[0], x), Math.max(known[1], x), Math.min(known[2], y), Math.max(known[3], y), Math.min(known[4], z), Math.max(known[5], z)};
     }
