@@ -485,7 +485,7 @@ public final class HopSearch {
 
     private int same(HopNode node) {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
-        boolean loose = doors != null || node.before != null && !node.before.scene.water.pools.isEmpty();
+        boolean loose = doors != null || scenes.size() > 1 || node.before != null && !node.before.scene.water.pools.isEmpty();
         int same = 0;
         for (int i = 0; i < known.size() && same < mostTwins(); i++) {
             same += known.get(i).home.tick <= node.home.tick && (loose ? node.shade.spans(known.get(i).shade) : node.shade.inside(known.get(i).shade)) && (doors == null || doors.covers(known.get(i).times, node.times)) && !known.get(i).isShut() ? 1 : 0;
