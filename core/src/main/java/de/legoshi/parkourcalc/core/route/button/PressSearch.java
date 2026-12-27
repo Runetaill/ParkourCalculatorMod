@@ -238,7 +238,7 @@ public final class PressSearch implements RoutePresser {
         List<PressedBlocks> near = buttons(plain[0], task.origin());
         PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way));
         List<Thread> crew = new ArrayList<Thread>();
-        int shortens = old == null ? 0 : Math.max(1, task.threads / (times.helps() ? 4 : 2));
+        int shortens = old == null ? 0 : Math.max(1, task.threads * 3 / 4);
         for (int i = 0; i < shortens; i++) {
             boolean stays = i == 0;
             crew.add(task.beside(() -> {
@@ -274,12 +274,15 @@ public final class PressSearch implements RoutePresser {
                 crew.add(task.beside(this::goesOn));
             }
             crew.add(task.beside(() -> times.run(this::over, () -> shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside)));
-        } else if (timed && !leads) {
+        } else if (timed && !leads && task.threads > HANDS) {
             int hands = Math.max(1, beside - beside / 2);
             crew.add(task.beside(() -> times.run(this::over, () -> hands, hands, task::beside)));
         }
         for (int i = shortens + Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
+        }
+        if (old != null) {
+            shorter.work(false, this::over);
         }
         work();
         join(crew);
