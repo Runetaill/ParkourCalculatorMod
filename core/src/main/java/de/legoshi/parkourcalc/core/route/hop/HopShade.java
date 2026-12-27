@@ -464,6 +464,26 @@ public final class HopShade {
         return up - along >= FLAT ? 1.0 : -1.0;
     }
 
+    boolean slowerThan(HopShade other, double by) {
+        for (int way = 0; way < 2; way++) {
+            for (int side = -1; side <= 1; side += 2) {
+                if (speed(way, side) > other.speed(way, side) + by) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private double speed(int way, int side) {
+        double[] all = corners();
+        double out = 0.0;
+        for (int i = first(way), end = end(way); i < end; i++) {
+            out = Math.max(out, side * all[half() + i]);
+        }
+        return out;
+    }
+
     HopShade slowed(double part) {
         double[] all = made();
         Draft out = Draft.begin();
@@ -473,7 +493,7 @@ public final class HopShade {
             }
             out.ends(way);
         }
-        return new HopShade(out, slack);
+        return then(out, shade -> shade.slowed(part));
     }
 
     HopShade clamped(double push, double drag, double limit) {
@@ -504,7 +524,7 @@ public final class HopShade {
             out.add(a + fast[way], fast[way] * drag);
             out.ends(way);
         }
-        return new HopShade(out, slack);
+        return then(out, shade -> shade.clamped(push, drag, limit));
     }
 
     HopShade heading(int heads, double low, double high) {
@@ -531,7 +551,7 @@ public final class HopShade {
             }
             out.ends(way);
         }
-        return new HopShade(out, slack);
+        return then(out, shade -> shade.heading(heads, far, low, high));
     }
 
     HopShade pinned(int axis, double wall) {

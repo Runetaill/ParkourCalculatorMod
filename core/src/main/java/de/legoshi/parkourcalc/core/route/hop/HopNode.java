@@ -10,6 +10,7 @@ final class HopNode {
     enum Kind { START, FLY, JUMP, LAND, BUMP, STEP, EDGE, SLIDE, CLIMB, HANG, PRESS, SWIM }
 
     static final class Anchor {
+        private static final double ALIKE = 0.02;
         final FastPlayer player;
         final int[] keys;
         final float[] yaws;
@@ -18,6 +19,11 @@ final class HopNode {
             this.player = player;
             this.keys = keys;
             this.yaws = yaws;
+        }
+
+        boolean isLike(Anchor other) {
+            FastPlayer p = other.player;
+            return Math.abs(player.posX - p.posX) + Math.abs(player.posZ - p.posZ) + Math.abs(player.motionX - p.motionX) + Math.abs(player.motionZ - p.motionZ) < ALIKE;
         }
     }
 
