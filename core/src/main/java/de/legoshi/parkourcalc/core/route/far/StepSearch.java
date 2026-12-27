@@ -36,6 +36,7 @@ final class StepSearch {
     private static final int LONGEST = 90;
     private static final int CARRIES = 3;
     private static final int TOGETHER = 2;
+    private static final int AIMED = 3;
     private static final int RUN_UPS = 3;
     private static final double PACE = 0.05;
     private static final double DEEPER = 0.15;
@@ -213,6 +214,10 @@ final class StepSearch {
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
         StepMap.Step missed = via.missed;
         if (part >= 0 && step.to.slime && missed != null && missed.from == step.to && via.missedReaches) {
+            if (via.aimed.getOrDefault(board.slot(missed), 0) < StepAims.MOST) {
+                aims(via, step, missed, strongest - StepWindows.SOFTER);
+                return level;
+            }
             HopCarry carry = null;
             for (; carry == null && part < StepGoals.MOST_PARTS; part++) {
                 carry = StepGoals.carry(missed, StepTrial.pad(goal(missed), missed.to), landed, board.map.pace, part);
@@ -237,6 +242,25 @@ final class StepSearch {
         return step.to.hangs() ? StepBoard.DONE : level + 1;
     }
 
+    private void aims(StepArrival via, StepMap.Step step, StepMap.Step missed, double rising) {
+        double[] box = StepAims.box(board, missed, StepTrial.on(goal(missed), missed.to), board.landings(via, step));
+        via.aimed.merge(board.slot(missed), box == null ? StepAims.MOST : 1, Integer::sum);
+        if (box == null) {
+            return;
+        }
+        List<Object> place = Arrays.<Object>asList(System.identityHashCode(via), board.slot(step), box[0], box[1], box[2], box[3]);
+        StepTrial trial;
+        synchronized (board) {
+            SoftReference<StepTrial> rested = rests.remove(place);
+            trial = rested == null ? null : rested.get();
+        }
+        trial = trial == null ? new StepTrial(board, via, step, HopGoal.stand(box[0], box[1], box[2], box[3], step.to.height).rising(rising)) : trial;
+        further(via, trial, budget(step, AIMED), false);
+        if (trial.paused()) {
+            rests(place, trial);
+        }
+    }
+
     private void further(StepArrival via, StepTrial trial, long nanos, boolean runsUp) {
         trial.run(nanos, Integer.MAX_VALUE);
         trial.landings.forEach(landing -> {
@@ -245,6 +269,7 @@ final class StepSearch {
         });
         takes(via, trial);
         trial.landings.forEach(board::triesAgain);
+        trial.landings.clear();
     }
 
     private void rests(List<Object> place, StepTrial trial) {

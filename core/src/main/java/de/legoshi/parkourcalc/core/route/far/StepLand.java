@@ -66,6 +66,10 @@ final class StepLand {
             this.part = -1 - id;
         }
 
+        boolean same(Node other) {
+            return kind == other.kind && slime == other.slime && aim == other.aim && Arrays.equals(region, other.region) && Math.abs(height - other.height) < HIGHER;
+        }
+
         boolean stands() {
             return kind == Kind.STAND;
         }
