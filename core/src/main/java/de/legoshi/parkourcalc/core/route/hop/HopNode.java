@@ -91,7 +91,7 @@ final class HopNode {
         this.ground = ground;
         this.pad = pad;
         this.rung = rung;
-        this.shade = shade;
+        this.shade = shade == null ? null : shade.stays();
         this.held = before == null ? 0 : before.held;
         boolean touches = kind == Kind.PRESS && before.kind != Kind.PRESS;
         this.odd = (before == null ? 0 : before.odd) + (touches || kind == Kind.EDGE ? 1 : 0);

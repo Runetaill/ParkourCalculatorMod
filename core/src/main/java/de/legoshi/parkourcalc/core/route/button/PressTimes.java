@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.hop.HopTimes;
 import de.legoshi.parkourcalc.core.route.hop.HopTimes.Click;
@@ -55,6 +56,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private final boolean bySince;
     private volatile HopSearch search;
     private PressSight sight;
+    private HopScenes scenes = new HopScenes();
     private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
 
@@ -95,6 +97,11 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
 
     private static double apart(double x, double y, double z) {
         return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    PressTimes on(HopScenes known) {
+        scenes = known;
+        return this;
     }
 
     PressTimes tells(PressSight sight) {
@@ -153,7 +160,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
         AtomicIntegerArray[] late = switches.stream().map(press -> from.late(press.button)).toArray(AtomicIntegerArray[]::new);
         boolean spent = false;
         while (!spent && !over.getAsBoolean()) {
-            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, late, this::moved, this, only, held, bySince, from.vain), origin.copy(), goal(), (keys, yaws, way) ->
+            search = search != null ? search : new HopSearch(scenes, new HopTimes(boxes, lasts, delays, late, this::moved, this, only, held, bySince, from.vain), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.counts(sight == null ? null : sight.tries);
             search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));

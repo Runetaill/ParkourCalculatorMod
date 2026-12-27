@@ -7,16 +7,18 @@ final class HopEdge {
     static final class Lane {
         private final double low;
         private final double edge;
-        private final double back;
         private final double dark;
         private final HopRunup open;
         private final byte[] ticks;
         private final HopRunup dim;
         private final byte[] dips;
+        private final int side;
+        private final Lane next;
 
-        private Lane(double back, double last, double low, double lead, double push, double dark, int hop, HopRunup.Floors floors) {
+        private Lane(int side, Lane next, double back, double last, double low, double lead, double push, double dark, int hop, HopRunup.Floors floors) {
+            this.side = side;
+            this.next = next;
             this.low = low;
-            this.back = back;
             this.dark = dark;
             this.edge = Math.min(last, low);
             double need = low - edge - push;
@@ -53,9 +55,7 @@ final class HopEdge {
     private final double[] to;
     private final double lead;
     private final double push;
-    private final double[] lows = new double[HopShade.WAYS];
-    private final double[] highs = new double[HopShade.WAYS];
-    private final Lane[] lanes = new Lane[2 * HopShade.WAYS];
+    private Lane lanes;
 
     HopEdge(double[] floor, double[] edge, double[] to, double lead, double push, double[] dip, int hop) {
         this.floor = floor;
@@ -65,10 +65,6 @@ final class HopEdge {
         this.to = to;
         this.lead = lead;
         this.push = push;
-        for (int way = 0; way < HopShade.WAYS; way++) {
-            lows[way] = HopShade.low(way, to) * scale(way);
-            highs[way] = HopShade.high(way, to) * scale(way);
-        }
     }
 
     private static double scale(int way) {
@@ -77,18 +73,22 @@ final class HopEdge {
 
     int side(int way, double least, double most) {
         double scale = scale(way);
-        return most * scale < lows[way] ? 2 * way : least * scale > highs[way] ? 2 * way + 1 : -1;
+        return most * scale < HopShade.low(way, to) * scale ? 2 * way : least * scale > HopShade.high(way, to) * scale ? 2 * way + 1 : -1;
     }
 
     Lane lane(int side, HopRunup.Floors floors) {
-        Lane out = lanes[side];
+        Lane first = lanes;
+        Lane out = first;
+        while (out != null && out.side != side) {
+            out = out.next;
+        }
         if (out == null) {
             int way = side / 2;
             double scale = scale(way);
             out = side % 2 == 0
-                    ? new Lane(HopShade.low(way, floor) * scale, HopShade.high(way, edge) * scale, lows[way], lead, push, dip == null ? Double.NEGATIVE_INFINITY : HopShade.high(way, dip) * scale, hop, floors)
-                    : new Lane(-HopShade.high(way, floor) * scale, -(HopShade.low(way, edge) * scale), -highs[way], lead, push, dip == null ? Double.NEGATIVE_INFINITY : -HopShade.low(way, dip) * scale, hop, floors);
-            lanes[side] = out;
+                    ? new Lane(side, first, HopShade.low(way, floor) * scale, HopShade.high(way, edge) * scale, HopShade.low(way, to) * scale, lead, push, dip == null ? Double.NEGATIVE_INFINITY : HopShade.high(way, dip) * scale, hop, floors)
+                    : new Lane(side, first, -HopShade.high(way, floor) * scale, -(HopShade.low(way, edge) * scale), -(HopShade.high(way, to) * scale), lead, push, dip == null ? Double.NEGATIVE_INFINITY : -HopShade.low(way, dip) * scale, hop, floors);
+            lanes = out;
         }
         return out;
     }
