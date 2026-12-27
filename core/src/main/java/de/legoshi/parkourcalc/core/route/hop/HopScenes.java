@@ -20,6 +20,7 @@ public final class HopScenes {
     private static final int GRID = 2;
     private static final int MOST = 400;
     private static final int MOST_LEAPS = 2000;
+    private static final double NOWHERE = -1000.0;
 
     private final AtomicInteger made = new AtomicInteger();
     private final Map<Object, Integer> ids = new ConcurrentHashMap<Object, Integer>();
@@ -33,6 +34,7 @@ public final class HopScenes {
     private int[] lowest;
     private int[] highest;
     private HopScene whole;
+    private volatile boolean mapped = true;
 
     private static <T> Map<Object, T> recent(int most) {
         return new LinkedHashMap<Object, T>(16, 0.75F, true) {
@@ -57,6 +59,24 @@ public final class HopScenes {
         ground = world;
         lowest = low;
         highest = high;
+        mapped = false;
+        Thread maker = new Thread(() -> maps(way[0].copy()), "pkc-route-map");
+        maker.setDaemon(true);
+        maker.start();
+    }
+
+    public boolean isMapped() {
+        return mapped;
+    }
+
+    private void maps(FastPlayer first) {
+        double jump = Movement189.jumpMotion(first.jumpBoost);
+        double run = Movement189.sprintSpeed(first.speed, first.slowness);
+        first.posY = NOWHERE;
+        whole = new HopScene(this, made.getAndIncrement(), ground, lowest, highest, first);
+        map(jump, run, HopRunup.PAST).fills();
+        map(jump, run, 0.0).fills();
+        mapped = true;
     }
 
     int id(Object place) {
@@ -111,16 +131,14 @@ public final class HopScenes {
         return maps.computeIfAbsent(Arrays.<Object>asList(jump, run, past), key -> new HopGuide(leaps, Collections.singletonList(whole), next.get(), HopGoal.NOWHERE, jump, run, highest[1], 0.0, past));
     }
 
-    private synchronized HopScene region(FastWorld world, int[] low, int[] high, FastPlayer start) {
+    private HopScene region(FastWorld world, int[] low, int[] high, FastPlayer start) {
+        if (!mapped || world != ground) {
+            return null;
+        }
         for (int axis = 0; axis < 3; axis++) {
-            if (world != ground || low[axis] < lowest[axis] || high[axis] > highest[axis]) {
+            if (low[axis] < lowest[axis] || high[axis] > highest[axis]) {
                 return null;
             }
-        }
-        if (whole == null) {
-            FastPlayer nobody = start.copy();
-            nobody.posY = -1000.0;
-            whole = new HopScene(this, made.getAndIncrement(), ground, lowest, highest, nobody);
         }
         return whole.around(start) ? null : whole;
     }

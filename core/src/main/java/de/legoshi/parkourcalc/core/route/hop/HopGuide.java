@@ -445,6 +445,12 @@ final class HopGuide {
         return out;
     }
 
+    void fills() {
+        for (int to = 0; to < spots.size(); to++) {
+            pairs(to);
+        }
+    }
+
     private synchronized int[][] pairs(int to) {
         if (quicks[to] == null) {
             between(to);
