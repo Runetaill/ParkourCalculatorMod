@@ -909,11 +909,12 @@ public final class HopSearch {
                 return;
             }
             boolean[] landed = {false};
-            boolean passes = path.opens(node, null);
-            HopNode tight = passes && whole ? stiff(node) : null;
+            boolean owed = node.owed && rest != null;
+            boolean passes = owed || path.opens(node, null);
+            HopNode tight = !owed && passes && whole ? stiff(node) : null;
             path.cap = doors == null ? Long.MAX_VALUE : ENOUGH;
-            boolean[] refused = {false};
-            boolean opens = passes && (tight != null || path.opens(node, (keys, yaws, end) -> {
+            boolean[] refused = {owed};
+            boolean opens = owed || passes && (tight != null || path.opens(node, (keys, yaws, end) -> {
                 node.sides = path.kept();
                 landed[0] |= lands(node, keys, yaws, end);
                 refused[0] = !landed[0];
@@ -922,6 +923,11 @@ public final class HopSearch {
             if (refused[0] && rest != null && node.tick < limit && rest.joins(node, start, stopped, rejoins)) {
                 landed[0] = true;
                 shorterThan(node.tick);
+            }
+            if (refused[0] && rest != null && !landed[0] && stopped.getAsBoolean()) {
+                node.owed = true;
+                again(node);
+                return;
             }
             if (opens && !landed[0] && goal.climbs && !goal.swims && node.holds) {
                 landed[0] = clings(node);

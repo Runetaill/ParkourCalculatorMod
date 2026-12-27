@@ -67,7 +67,11 @@ final class HopNode {
     int far;
     HopSides sides;
     boolean vague;
-    volatile List<double[][]> proofs;
+    boolean owed;
+    volatile HopProof[] proofs;
+    volatile HopProof[] kids;
+    HopWalls walls;
+    double[] inputs;
     private final HopNode root;
     HopTimes.State[] times;
     Anchor anchor;

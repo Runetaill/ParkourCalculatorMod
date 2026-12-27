@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.goal.RungGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
@@ -81,13 +83,22 @@ public class RouteHops implements RouteEngine {
 
     private HopSearch begin(Task task) {
         FastPlayer origin = task.origin();
-        AABB pad = task.goal.region();
-        boolean level = pad.max.y - pad.min.y < LEVEL;
-        if (!level && !(origin.onGround && origin.posY >= pad.min.y && origin.posY <= pad.max.y)) return null;
-        HopSearch hops = new HopSearch(scenes, true, task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin,
-                HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY), () -> false, null);
+        HopGoal goal = goal(task.goal, origin);
+        if (goal == null) return null;
+        HopSearch hops = new HopSearch(scenes, true, task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin, goal, () -> false, null);
         hops.takesTies(ties);
         return hops;
+    }
+
+    private static HopGoal goal(RouteGoal goal, FastPlayer origin) {
+        if (goal instanceof RungGoal) {
+            RungGoal rung = (RungGoal) goal;
+            return HopGoal.ladder(rung.x, rung.y, rung.z);
+        }
+        AABB pad = goal.region();
+        boolean level = pad.max.y - pad.min.y < LEVEL;
+        if (!level && !(origin.onGround && origin.posY >= pad.min.y && origin.posY <= pad.max.y)) return null;
+        return HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY);
     }
 
     @Override
