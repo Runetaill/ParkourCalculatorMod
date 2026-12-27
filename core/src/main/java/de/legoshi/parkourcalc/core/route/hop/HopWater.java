@@ -53,7 +53,7 @@ final class HopWater {
 
         double[][] shores(HopScene scene, double[][] known) {
             List<double[]> out = new ArrayList<double[]>(Arrays.asList(known));
-            for (double feet : new double[]{high, high - MovementRules.STEP_HEIGHT / 2.0}) {
+            for (double feet = high; feet > low; feet -= HALF) {
                 for (double[] body : scene.body(feet)) {
                     for (int side = 0; side < 4; side++) {
                         double[] wall = body.clone();

@@ -552,6 +552,7 @@ final class HopGuide {
                 HopLeap leap = new HopLeap(scene, start, goal, null, rung, HopLeap.Effort.SURE, FARTHEST, past > 0.0, hope, () -> false);
                 for (int i = 0; i < HEIGHTS; i++) {
                     seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, RISE));
+                    seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, LOOSE));
                 }
                 seen = Math.min(seen, leap.hang(spot.low, -(MovementRules.LADDER_FALL + MovementRules.GRAVITY) * MovementRules.FALL_DRAG));
                 work += leap.work;
@@ -753,6 +754,7 @@ final class HopGuide {
                     HopLeap leap = new HopLeap(scene, start, goal, null, rung, effort, most, past > 0.0, hope, stopped);
                     for (int i = 0; i < HEIGHTS; i++) {
                         seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, RISE));
+                        seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, LOOSE));
                     }
                     seen = Math.min(seen, leap.hang(spot.low, -(MovementRules.LADDER_FALL + MovementRules.GRAVITY) * MovementRules.FALL_DRAG));
                     work += leap.work;
@@ -1739,7 +1741,7 @@ final class HopGuide {
         best = Math.min(best, Math.max(leaves, time + at.above));
         for (int i = id + 1; i <= at.last && time < best; i++) {
             Spot up = spots.get(i);
-            time = Math.max(ticks + wall + (int) Math.max(0.0, (up.low - high) / RISE), pressed(node, up));
+            time = Math.max(ticks + wall + (int) Math.max(0.0, (up.low - high) / RISE), ticks + wall(node, up, ticks));
             best = Math.min(best, Math.max(leaves, time + Math.min(up.above, up.below)));
         }
         for (int i = id - 1; i >= at.first; i--) {
@@ -1748,10 +1750,6 @@ final class HopGuide {
             best = Math.min(best, slide + Math.min(down.above, down.below));
         }
         return best;
-    }
-
-    private static int pressed(HopNode node, Spot b) {
-        return wall(node, b, 0);
     }
 
     private static int wall(HopNode node, Spot b, int ticks) {
