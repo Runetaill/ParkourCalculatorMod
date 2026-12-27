@@ -370,7 +370,7 @@ public final class PressSearch implements RoutePresser {
             order.add(i);
         }
         int lanes = Math.min(task.threads, worth.length);
-        for (long nanos : worth.length == 1 ? new long[]{CALM_NANOS} : new long[]{QUICK_NANOS, CALM_NANOS}) {
+        for (long nanos : new long[]{QUICK_NANOS, CALM_NANOS}) {
             AtomicInteger next = new AtomicInteger();
             int most = nanos == CALM_NANOS ? lanes : worth.length;
             Runnable lane = () -> {
