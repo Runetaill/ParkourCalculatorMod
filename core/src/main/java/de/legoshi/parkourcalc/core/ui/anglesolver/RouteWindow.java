@@ -22,7 +22,9 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 public final class RouteWindow implements RenderInterface {
@@ -136,6 +138,7 @@ public final class RouteWindow implements RenderInterface {
     private final ImBoolean open = new ImBoolean(false);
     private final ImInt startBuf = new ImInt();
     private final ImInt endBuf = new ImInt();
+    private final Set<String> typing = new HashSet<String>();
     private final ImString endText = new ImString(8);
     private final float[] budgetSlider = new float[1];
     private final ImString budgetText = new ImString(16);
@@ -213,8 +216,7 @@ public final class RouteWindow implements RenderInterface {
         float gap = ImGui.getStyle().getItemInnerSpacing().x;
         float fieldW = Math.max(40f * scale, (ImGui.getContentRegionAvail().x - ImGui.calcTextSize("to").x - 2f * gap) * 0.5f);
         int last = Math.max(0, host.rowCount() - 1);
-        startBuf.set(host.start() + 1);
-        if (Controls.inputInt("##routeStart", startBuf, fieldW)) host.setStart(Math.max(0, Math.min(last, startBuf.get() - 1)));
+        if (tick("##routeStart", startBuf, host.start(), fieldW)) host.setStart(Math.max(0, Math.min(last, startBuf.get() - 1)));
         TooltipUtil.onHover(START_TIP + inBrackets(Key.START));
         ImGui.sameLine(0, gap);
         ThemeManager.pushTextColor(ThemeManager.textDimColor());
@@ -227,12 +229,22 @@ public final class RouteWindow implements RenderInterface {
             endText.set("");
             if (Controls.inputTextHint("##routeGoalEnd", hint, endText, fieldW, ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.EnterReturnsTrue)) end(endText.get(), last);
         } else {
-            endBuf.set(host.end() + 1);
-            if (Controls.inputInt("##routeEnd", endBuf, fieldW)) host.setEnd(Math.max(0, Math.min(last, endBuf.get() - 1)));
+            if (tick("##routeEnd", endBuf, host.end(), fieldW)) host.setEnd(Math.max(0, Math.min(last, endBuf.get() - 1)));
         }
         TooltipUtil.onHover(END_TIP + inBrackets(Key.END));
         ImGui.endGroup();
         if (busy) ImGui.endDisabled();
+    }
+
+    private boolean tick(String id, ImInt typed, int row, float width) {
+        if (!typing.contains(id)) typed.set(row + 1);
+        boolean changed = Controls.inputInt(id, typed, width);
+        if (ImGui.isItemActive()) {
+            typing.add(id);
+        } else {
+            typing.remove(id);
+        }
+        return changed && ImGui.isMouseDown(0) || ImGui.isItemDeactivatedAfterEdit();
     }
 
     private void end(String typed, int last) {
