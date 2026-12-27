@@ -14,11 +14,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 
@@ -101,8 +103,15 @@ final class FastWorldSnapshot {
     private static int meta(BlockState state) {
         if (state.getBlock() instanceof LiquidBlock) return state.getValue(BlockStateProperties.LEVEL);
         if (state.getBlock() instanceof LadderBlock) return side(state) + 2;
-        if (state.getBlock() instanceof TrapDoorBlock) return side(state) | (state.getValue(BlockStateProperties.OPEN) ? 4 : 0);
+        if (state.getBlock() instanceof TrapDoorBlock) return side(state) | open(state) | (state.getValue(BlockStateProperties.HALF) == Half.TOP ? 8 : 0);
+        if (state.getBlock() instanceof FenceGateBlock) {
+            return state.getValue(BlockStateProperties.HORIZONTAL_FACING).get2DDataValue() | open(state) | (state.getValue(BlockStateProperties.POWERED) ? 8 : 0);
+        }
         return 0;
+    }
+
+    private static int open(BlockState state) {
+        return state.getValue(BlockStateProperties.OPEN) ? 4 : 0;
     }
 
     private static int side(BlockState state) {
