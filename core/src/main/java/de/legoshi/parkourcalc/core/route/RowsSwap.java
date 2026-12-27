@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 
 import java.util.Arrays;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 final class RowsSwap {
@@ -24,12 +25,15 @@ final class RowsSwap {
     private static final int RUN_UP = 5;
     private static final int LEAST_FLIGHT = 3;
     private static final int LONGEST_FLIGHT = 40;
+    private static final double ROUND = 1.0e4;
+    private static final long MIX = 0x9E3779B97F4A7C15L;
     private static final double SLACK = 0.3;
     private static final double DROP = 0.6;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
 
     private final FastWorld[] worlds;
     private final RouteGoal goal;
+    private final Set<Long> tried;
     private final BooleanSupplier over;
     private final RouteEngine.Found found;
     private final Movement189 movement;
@@ -43,9 +47,10 @@ final class RowsSwap {
     private int[] triedKeys;
     private float[] triedYaws;
 
-    RowsSwap(FastWorld[] worlds, RouteGoal goal, BooleanSupplier over, RouteEngine.Found found) {
+    RowsSwap(FastWorld[] worlds, RouteGoal goal, Set<Long> tried, BooleanSupplier over, RouteEngine.Found found) {
         this.worlds = worlds;
         this.goal = goal;
+        this.tried = tried;
         this.over = over;
         this.found = found;
         movement = Movement189.on(worlds[0]);
@@ -71,13 +76,28 @@ final class RowsSwap {
     private int joined(int end) {
         for (int from = Math.max(0, end - MOST); from <= end - LEAST; from++) {
             if (over.getAsBoolean()) return -1;
-            if (!states[from].onGround || !bridged(from, end)) continue;
+            if (!states[from].onGround) continue;
+            long name = name(name(worlds.length == 1 ? 0L : from + 1L, states[from]), states[end]) + end - from;
+            if (tried.contains(name)) continue;
+            if (!bridged(from, end)) {
+                if (!over.getAsBoolean()) tried.add(name);
+                continue;
+            }
             keys = triedKeys;
             yaws = triedYaws;
             replay(from);
             return from;
         }
         return -1;
+    }
+
+    private static long name(long before, FastPlayer p) {
+        long name = before;
+        for (double value : new double[]{p.posX, p.posY, p.posZ, p.motionX, p.motionZ}) {
+            name = (name ^ Math.round(value * ROUND)) * MIX;
+            name ^= name >>> 32;
+        }
+        return name;
     }
 
     private void replay(int from) {

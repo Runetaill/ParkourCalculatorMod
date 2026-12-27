@@ -177,6 +177,8 @@ public final class HopSearch {
     }
 
     private final HopTimes doors;
+    private FastPlayer[] way;
+    private int[] losses;
     private HopTail tail;
     private int joint;
     private int free;
@@ -184,6 +186,8 @@ public final class HopSearch {
     private boolean same;
     private volatile double slack;
     private Closer closer;
+    private HopRest rest;
+    private HopRest.Taken rejoins;
     private Timed timed;
     private final FastWorld[] worlds;
     private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
@@ -250,7 +254,11 @@ public final class HopSearch {
     }
 
     public HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(known, whole, worlds, start, goal);
+        this(known, whole, worlds, start, goal, MOST, stopped, found);
+    }
+
+    HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within, BooleanSupplier stopped, Found found) {
+        this(known, whole, null, worlds, start, goal, within > 0 ? Math.min(MOST, within) : MOST);
         this.stopped = stopped;
         this.found = found;
     }
@@ -260,15 +268,15 @@ public final class HopSearch {
     }
 
     public HopSearch(HopTimes doors, FastPlayer start, HopGoal goal, Timed timed) {
-        this(new HopScenes(), false, doors, doors.worlds, start, goal);
+        this(new HopScenes(), false, doors, doors.worlds, start, goal, MOST);
         this.timed = timed;
     }
 
     private HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
-        this(known, whole, null, worlds, start, goal);
+        this(known, whole, null, worlds, start, goal, MOST);
     }
 
-    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within) {
         this.whole = whole;
         this.doors = doors;
         lanes.add(new Lanes(false));
@@ -284,11 +292,11 @@ public final class HopSearch {
         int width = 1;
         for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
-            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST);
+            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within);
             width = times;
         }
         this.rough = best;
-        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0);
+        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0, within);
         this.wide = doors == null && (!whole || isEdgy());
         this.guide = wide ? rough : strict;
         this.order = strict;
@@ -312,8 +320,39 @@ public final class HopSearch {
         begin();
     }
 
+    void follows(HopRest rest, HopRest.Taken rejoins) {
+        this.rest = rest;
+        this.rejoins = rejoins;
+    }
+
     void tells(RouteEngine.Tries tries) {
         this.tries = tries;
+    }
+
+    synchronized void knows(FastPlayer[] way) {
+        this.way = way;
+        learns();
+    }
+
+    private void learns() {
+        if (way == null) {
+            return;
+        }
+        HopScene scene = scene(0);
+        int[] real = new int[way.length];
+        Arrays.fill(real, HopGuide.NEVER);
+        HopNode node = null;
+        for (int tick = 0; tick < way.length; tick++) {
+            int left = way.length - 1 - tick;
+            HopNode seen = new HopTree(goal, way[tick]).root(scene);
+            seen.scene = scene;
+            node = seen.after(node);
+            real[Math.min(left, guide.left(node))] = left;
+        }
+        losses = new int[way.length];
+        for (int far = 1; far < real.length; far++) {
+            losses[far] = Math.max(losses[far - 1], real[far] == HopGuide.NEVER ? 0 : real[far] - far);
+        }
     }
 
     private void begin(HopLeap.Effort next) {
@@ -352,6 +391,7 @@ public final class HopSearch {
         }
         root.times = doors == null ? null : doors.start;
         root.far = root.ends ? 0 : guide.left(root);
+        learns();
         least = root.far;
         put(root);
     }
@@ -405,6 +445,7 @@ public final class HopSearch {
         }
         node.score = sum;
         node.home = node.home();
+        node.loss = losses == null || node.ends ? 0 : losses[Math.max(0, Math.min(losses.length - 1, sum - node.tick))];
         int same = node.ends ? 0 : same(node);
         if (same >= mostTwins()) {
             if (wide) {
@@ -608,7 +649,7 @@ public final class HopSearch {
                 twins.clear();
                 return take();
             }
-            if (!wide && (limit == MOST || tail != null)) {
+            if (!wide) {
                 wide = true;
                 widened = checked;
                 effort = null;
@@ -909,14 +950,26 @@ public final class HopSearch {
                 return;
             }
             boolean[] landed = {false};
-            boolean passes = path.opens(node, null);
-            HopNode tight = passes && whole ? stiff(node) : null;
+            boolean owed = node.owed && rest != null;
+            boolean passes = owed || path.opens(node, null);
+            HopNode tight = !owed && passes && whole ? stiff(node) : null;
             path.cap = doors == null ? Long.MAX_VALUE : ENOUGH;
-            boolean opens = passes && (tight != null || path.opens(node, (keys, yaws, end) -> {
+            boolean[] refused = {owed};
+            boolean opens = owed || passes && (tight != null || path.opens(node, (keys, yaws, end) -> {
                 node.sides = path.kept();
                 landed[0] |= lands(node, keys, yaws, end);
+                refused[0] = !landed[0];
             }));
             path.cap = Long.MAX_VALUE;
+            if (refused[0] && rest != null && node.tick < limit && rest.joins(node, start, stopped, rejoins)) {
+                landed[0] = true;
+                shorterThan(node.tick);
+            }
+            if (refused[0] && rest != null && !landed[0] && stopped.getAsBoolean()) {
+                node.owed = true;
+                again(node);
+                return;
+            }
             if (opens && !landed[0] && goal.climbs && !goal.swims && node.holds) {
                 landed[0] = clings(node);
             }

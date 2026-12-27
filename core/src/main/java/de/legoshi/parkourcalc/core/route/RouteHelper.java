@@ -24,12 +24,14 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Supplier;
 
 final class RouteHelper {
 
     private static final int CORES = Runtime.getRuntime().availableProcessors();
     private static final boolean MANY_CORES = CORES >= 8;
     private static final long MOST_MEMORY = MANY_CORES ? 2500L : 900L;
+    private static final int MOST_THREADS = 16;
     private static final long LEAST_MEMORY = 512L;
     private static final long ENOUGH_MEMORY = 900L;
     private static final long REST_NANOS = 120_000_000_000L;
@@ -48,6 +50,7 @@ final class RouteHelper {
     private static volatile boolean starting;
 
     private final Process process;
+    private final long memory;
     private final DataOutputStream out;
     private final ExecutorService sends = Executors.newSingleThreadExecutor(r -> daemon("pkc-route-helper-send", r));
     private volatile boolean ready;
@@ -57,8 +60,9 @@ final class RouteHelper {
     private volatile int runs;
     private volatile int silent;
 
-    private RouteHelper(Process process) {
+    private RouteHelper(Process process, long memory) {
         this.process = process;
+        this.memory = memory;
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
     }
 
@@ -71,14 +75,15 @@ final class RouteHelper {
         return starting;
     }
 
-    static synchronized void wanted() {
+    static synchronized void wanted(Supplier<String> rules) {
         long now = System.nanoTime();
         wantedAt = now;
         if (current != null && !current.over || starts >= MOST_STARTS || starts > 0 && now - startedAt < START_AGAIN_NANOS) return;
         starts++;
         startedAt = now;
         starting = true;
-        daemon("pkc-route-helper-start", RouteHelper::start).start();
+        String version = rules.get();
+        daemon("pkc-route-helper-start", () -> start(version)).start();
     }
 
     private static Thread daemon(String name, Runnable body) {
@@ -87,7 +92,7 @@ final class RouteHelper {
         return t;
     }
 
-    private static void start() {
+    private static void start(String version) {
         try {
             long memory = Math.min(MOST_MEMORY, Math.min(megabytes("getTotalPhysicalMemorySize") / 5L, megabytes("getFreePhysicalMemorySize") / 2L));
             if (!isWorthIt(memory, roomHere())) {
@@ -95,9 +100,9 @@ final class RouteHelper {
                 starting = false;
                 return;
             }
-            ProcessBuilder builder = new ProcessBuilder(command(memory)).directory(new File(System.getProperty("java.io.tmpdir")));
+            ProcessBuilder builder = new ProcessBuilder(command(memory, version)).directory(new File(System.getProperty("java.io.tmpdir")));
             builder.environment().keySet().removeAll(FOREIGN_FLAGS);
-            RouteHelper h = new RouteHelper(builder.start());
+            RouteHelper h = new RouteHelper(builder.start(), memory);
             daemon("pkc-route-helper-out", h::read).start();
             daemon("pkc-route-helper-err", h::errors).start();
             daemon("pkc-route-helper-watch", h::watch).start();
@@ -105,10 +110,19 @@ final class RouteHelper {
             synchronized (RouteHelper.class) {
                 current = h;
             }
+            RouteWire.json(new RouteAsk());
         } catch (IOException | RuntimeException e) {
             System.out.println("[PKC-ROUTE] own process not started: " + e);
             starting = false;
         }
+    }
+
+    int threads(int least) {
+        return threads(least, CORES, memory);
+    }
+
+    static int threads(int least, int cores, long memory) {
+        return memory < MOST_MEMORY ? least : Math.max(least, Math.min(MOST_THREADS, cores / 2));
     }
 
     static boolean isWorthIt(long memory, long roomHere) {
@@ -120,7 +134,7 @@ final class RouteHelper {
         return game.maxMemory() - game.totalMemory() + game.freeMemory() >> 20;
     }
 
-    private static List<String> command(long memory) throws IOException {
+    private static List<String> command(long memory, String version) throws IOException {
         List<String> all = new ArrayList<String>();
         if (!WINDOWS && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
         File bin = new File(System.getProperty("java.home"), "bin");
@@ -136,7 +150,7 @@ final class RouteHelper {
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.")) all.add("-D" + name + "=" + System.getProperty(name));
         }
-        Collections.addAll(all, "-cp", place(RouteHelper.class) + File.pathSeparator + place(Gson.class), RouteHelper.class.getName() + "Main");
+        Collections.addAll(all, "-cp", place(RouteHelper.class) + File.pathSeparator + place(Gson.class), RouteHelper.class.getName() + "Main", version);
         return all;
     }
 

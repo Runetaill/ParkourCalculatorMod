@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 
 import java.io.BufferedInputStream;
@@ -19,6 +20,7 @@ public final class RouteHelperMain {
 
     private final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16));
     private volatile RouteJob job;
+    private RouteWarmup warmup;
     private volatile int silent;
 
     private RouteHelperMain() {
@@ -33,11 +35,18 @@ public final class RouteHelperMain {
         beat.setDaemon(true);
         beat.start();
         own.send(RouteWire.READY, 0, null);
+        own.warms(args.length == 0 ? null : MovementRules.forVersion(args[0]));
         try {
             own.read(new DataInputStream(new BufferedInputStream(System.in, 1 << 16)));
         } finally {
             Runtime.getRuntime().halt(0);
         }
+    }
+
+    private void warms(MovementRules rules) {
+        if (rules == null) return;
+        warmup = new RouteWarmup(rules);
+        new Thread(warmup::run, "pkc-route-warm").start();
     }
 
     private void beat() {
@@ -61,6 +70,7 @@ public final class RouteHelperMain {
             RouteJob now = job;
             if (type == RouteWire.PRESS) {
                 if (now != null) now.forget();
+                if (warmup != null) warmup.ends();
                 RouteJob.Worlds worlds = RouteWire.worlds(in);
                 RouteAsk ask = RouteWire.read(text, RouteAsk.class);
                 RouteJob next = new RouteJob(ask, worlds, new RouteJob.Told() {

@@ -12,8 +12,11 @@ import java.util.SplittableRandom;
 
 public final class WildRuns {
 
+    private static final double TRIMS = 0.3;
     private static final double EVOLVES = 0.3;
     private static final double REPAIRS = 0.35;
+    private static final double KNOWN_EVOLVES = 0.1;
+    private static final double KNOWN_REPAIRS = 0.5;
     private static final int STARTS = 32;
     private static final int SHORTEST = 10;
     private static final int SPREAD = 21;
@@ -43,12 +46,14 @@ public final class WildRuns {
     private final double[] off = new double[WildTops.AXES];
     private final WildBlips blips;
     private final FastPlayer before = new FastPlayer();
+    private final WildBend bend;
 
     public WildRuns(WildSearch search, long seed) {
         this.search = search;
         this.random = new SplittableRandom(seed);
         this.movement = Movement189.on(search.world(0));
         this.blips = new WildBlips(search.tops, movement);
+        this.bend = search.knows ? new WildBend(WildWay.MOST, movement) : null;
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
         }
@@ -62,13 +67,19 @@ public final class WildRuns {
                 replays(given);
                 continue;
             }
-            WildClimb climb = random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb() : null;
+            WildArrival passed = search.knows && random.nextDouble() < TRIMS ? search.passes(random) : null;
+            if (passed != null) {
+                evolves(passed);
+                continue;
+            }
+            WildClimb climb = !search.knows && random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb() : null;
             if (climb != null) {
                 climbs(climb);
                 continue;
             }
             double dice = random.nextDouble();
-            WildSearch.Pick pick = dice < EVOLVES || dice > EVOLVES + REPAIRS ? null : search.miss();
+            double evolves = search.knows ? KNOWN_EVOLVES : EVOLVES;
+            WildSearch.Pick pick = dice < evolves || dice > evolves + (search.knows ? KNOWN_REPAIRS : REPAIRS) ? null : search.miss();
             if (pick != null) {
                 repairs(pick);
                 continue;
@@ -77,7 +88,7 @@ public final class WildRuns {
             if (from == null) {
                 return;
             }
-            if (dice < EVOLVES && from.before != null) {
+            if (dice < evolves && from.before != null) {
                 evolves(from);
             } else {
                 explores(from);
@@ -352,7 +363,10 @@ public final class WildRuns {
             for (int a = 0; a < WildTops.AXES; a++) {
                 sums[a][a] = STIFF;
             }
-            for (int i = 0; i < way.size; i++) {
+            if (bend != null) {
+                bends(top, by, sums, was);
+            }
+            for (int i = bend == null ? 0 : way.size; i < way.size; i++) {
                 next.takes(way);
                 next.yaws[i] += NUDGE;
                 boolean steady = way.keys[i] % FastMovement.JUMP != 0 && misses(from, top, next, i) < FAR;
@@ -392,7 +406,22 @@ public final class WildRuns {
         return least;
     }
 
-    private static void solves(double[][] sums, double[] out) {
+    private void bends(WildTops.Top top, double[][] by, double[][] sums, double[] was) {
+        FastPlayer start = at[way.size - 1];
+        int end = top.off(start.posX, start.posZ) > 0.0 ? way.size - 1 : way.size;
+        bend.follows(at, end);
+        for (int i = 0; i < way.size; i++) {
+            by[i][0] = i < end && was[0] != 0.0 ? bend.placeX[i] : 0.0;
+            by[i][1] = i < end && was[1] != 0.0 ? bend.placeZ[i] : 0.0;
+            for (int a = 0; a < 2; a++) {
+                for (int b = 0; b <= a; b++) {
+                    sums[a][b] += by[i][a] * by[i][b];
+                }
+            }
+        }
+    }
+
+    static void solves(double[][] sums, double[] out) {
         for (int a = 0; a < out.length; a++) {
             for (int b = 0; b <= a; b++) {
                 double left = sums[a][b];

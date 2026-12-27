@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 public final class HopGoal {
 
+    static final HopGoal NOWHERE = stand(1.0e7, 1.0e7 + 1.0, 1.0e7, 1.0e7 + 1.0, -1.0e6);
     private static final double INSIDE = 0.002;
     private static final double LEVEL = 1.0e-3;
     private static final double EDGE = 1.0e-9;

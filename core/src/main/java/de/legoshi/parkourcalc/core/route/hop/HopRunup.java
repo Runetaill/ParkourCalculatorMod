@@ -25,7 +25,7 @@ public final class HopRunup {
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
     private static final ThreadLocal<int[][]> OPEN = ThreadLocal.withInitial(() -> new int[NEVER + 1][]);
-    private static final Map<Double, Floors> FLOORS = new ConcurrentHashMap<Double, Floors>();
+    private static volatile Floors[] all = {};
 
     private final int places;
     private final int fast;
@@ -38,7 +38,7 @@ public final class HopRunup {
 
     private HopRunup(double length, double run, int low) {
         int[] hops = low == 0 ? new int[]{HOP} : new int[]{low, HOP};
-        this.fast = (int) Math.ceil(FAST * HopTree.scale(run));
+        this.fast = fast(run);
         this.speeds = 2 * fast + 1;
         this.soonest = new AtomicReferenceArray<byte[]>(speeds);
         this.places = (int) Math.round(length / PLACE) + 1 + OVER;
@@ -102,6 +102,10 @@ public final class HopRunup {
         return (int) Math.max(0, Math.min(speeds - 1, Math.round(w / SPEED) + fast));
     }
 
+    private static int fast(double run) {
+        return (int) Math.ceil(FAST * HopTree.scale(run));
+    }
+
     static int low(double room, double jump) {
         double y = 0.0;
         double vy = jump;
@@ -117,15 +121,38 @@ public final class HopRunup {
     }
 
     static Floors floors(double run) {
-        return FLOORS.computeIfAbsent(run, Floors::new);
+        for (Floors known : all) {
+            if (known.run == run) {
+                return known;
+            }
+        }
+        return added(run);
+    }
+
+    private static synchronized Floors added(double run) {
+        for (Floors known : all) {
+            if (known.run == run) {
+                return known;
+            }
+        }
+        Floors[] more = Arrays.copyOf(all, all.length + 1);
+        more[all.length] = new Floors(run);
+        all = more;
+        return more[more.length - 1];
     }
 
     static final class Floors {
         private final double run;
+        private final int fast;
         private final AtomicReferenceArray<HopRunup> known = new AtomicReferenceArray<HopRunup>(MOST_LOW * ((int) (LONGEST / LENGTH) + 1));
 
         private Floors(double run) {
             this.run = run;
+            this.fast = fast(run);
+        }
+
+        int speed(double w) {
+            return (int) Math.max(0, Math.min(2 * fast, Math.round(w / SPEED) + fast));
         }
 
         HopRunup on(double length, int low) {
@@ -225,8 +252,12 @@ public final class HopRunup {
     }
 
     int at(byte[] ticks, double q, double w) {
+        return at(ticks, q, speed(w));
+    }
+
+    int at(byte[] ticks, double q, int speed) {
         int place = (int) Math.max(0L, Math.round(-q / PLACE) + OVER);
         int more = Math.max(0, place - places + 1);
-        return ticks[Math.min(place, places - 1) * speeds + speed(w)] + (int) (more * PLACE / 0.35);
+        return ticks[Math.min(place, places - 1) * speeds + speed] + (more == 0 ? 0 : (int) (more * PLACE / 0.35));
     }
 }

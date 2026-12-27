@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.wild;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -113,7 +114,7 @@ final class WildBlips {
         movement.setPosition(tried, before.posX + blip.shift(before.posX, to.posX, 0), before.posY, before.posZ + blip.shift(before.posZ, to.posZ, 2));
         tried.motionX += blip.faster(before.posX, to.posX, 0);
         tried.motionZ += blip.faster(before.posZ, to.posZ, 2);
-        if (Math.hypot(tried.motionX, tried.motionZ) > Math.max(QUICK, QUICKER * Math.hypot(before.motionX, before.motionZ))) {
+        if (Far.of(tried.motionX, tried.motionZ) > Math.max(QUICK, QUICKER * Far.of(before.motionX, before.motionZ))) {
             return false;
         }
         tried.yaw = yaw;

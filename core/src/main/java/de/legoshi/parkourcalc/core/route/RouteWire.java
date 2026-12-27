@@ -134,22 +134,16 @@ final class RouteWire {
         head.box = new int[]{w.minX(), w.minY(), w.minZ(), w.maxX(), w.maxY(), w.maxZ()};
         Map<BlockKind, Integer> known = new IdentityHashMap<BlockKind, Integer>();
         List<int[]> runs = new ArrayList<int[]>();
-        int[] run = {-1, 0};
-        for (int y = w.minY(); y <= w.maxY(); y++) {
-            for (int z = w.minZ(); z <= w.maxZ(); z++) {
-                for (int x = w.minX(); x <= w.maxX(); x++) {
-                    BlockKind k = w.at(x, y, z);
-                    Integer at = known.get(k);
-                    if (at == null) {
-                        at = known.size();
-                        known.put(k, at);
-                        head.kinds.add(k);
-                    }
-                    if (at != run[0]) runs.add(run = new int[]{at, 0});
-                    run[1]++;
-                }
+        w.runs((kind, cells) -> {
+            if (cells == 0) return;
+            Integer at = known.get(kind);
+            if (at == null) {
+                at = known.size();
+                known.put(kind, at);
+                head.kinds.add(kind);
             }
-        }
+            runs.add(new int[]{at, cells});
+        });
         text(out, json(head));
         out.writeInt(runs.size());
         for (int[] r : runs) {

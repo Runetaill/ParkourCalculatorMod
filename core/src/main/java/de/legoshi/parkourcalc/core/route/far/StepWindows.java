@@ -26,7 +26,7 @@ final class StepWindows {
     private static final double HALVES = 20.0;
 
     static final class Window {
-        private final StepArrival from;
+        private StepArrival from;
         private int level;
         private int possible;
         private int most = Integer.MAX_VALUE;
@@ -70,7 +70,7 @@ final class StepWindows {
                     continue;
                 }
                 int span = to.tick - from.tick;
-                Window window = windows.computeIfAbsent(Arrays.<Object>asList(from, board.slot(step)), k -> new Window(from));
+                Window window = windows.computeIfAbsent(name(from, step), k -> new Window(from));
                 double gains = span - Math.max(least, window.possible);
                 if (window.busy || window.level >= SECONDS.length || Math.min(span, window.most) <= window.possible || span < 2) {
                     continue;
@@ -79,6 +79,7 @@ final class StepWindows {
                 if (worth > most) {
                     most = worth;
                     out = window;
+                    window.from = from;
                     window.way = way;
                     window.end = end;
                 }
@@ -88,6 +89,11 @@ final class StepWindows {
             out.busy = true;
         }
         return out;
+    }
+
+    private List<Object> name(StepArrival from, StepMap.Step step) {
+        FastPlayer p = from.player;
+        return Arrays.<Object>asList(p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, board.task.worlds == null ? 0 : from.tick, board.slot(step));
     }
 
     void search(StepSearch steps, Window window) {
