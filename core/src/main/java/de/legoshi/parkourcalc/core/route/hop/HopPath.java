@@ -135,6 +135,7 @@ final class HopPath {
     private boolean leans;
     private double room = KEPT[0];
     private HopSides kept;
+    HopSides base;
     private Right right;
     double[][] guide;
     private int offset;
@@ -253,8 +254,8 @@ final class HopPath {
         margin = Double.NEGATIVE_INFINITY;
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
         open.add(new Way(known, 0.0));
-        if (known != null) {
-            open.add(new Way(null, 1.0));
+        if (known != base) {
+            open.add(new Way(base, 1.0));
         }
         long from = solves;
         boolean out = false;
