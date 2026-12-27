@@ -241,6 +241,11 @@ final class HopPath {
     }
 
     private boolean opens(HopNode end, HopSides known, boolean exact, Landed landed) {
+        miss = Double.POSITIVE_INFINITY;
+        margin = Double.NEGATIVE_INFINITY;
+        if (ticks > HopDesk.MOST) {
+            return false;
+        }
         desk.warm = 0;
         for (HopNode at = end.before; at != null && desk.warm == 0 && anchor == origin; at = at.before) {
             if (at.inputs != null) {
@@ -250,8 +255,6 @@ final class HopPath {
             }
         }
         Arrays.fill(flowed, null);
-        miss = Double.POSITIVE_INFINITY;
-        margin = Double.NEGATIVE_INFINITY;
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
         open.add(new Way(known, 0.0));
         if (known != base) {

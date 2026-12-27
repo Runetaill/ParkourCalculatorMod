@@ -161,9 +161,9 @@ final class JoinedCut {
             if (from < due || n - from < REST || last == n || over.getAsBoolean() || kept.keySet().stream().anyMatch(at -> at > from && at < from + REST)) {
                 continue;
             }
-            int to = n;
-            for (int i = joints.size() - 1; i >= 0 && n - from > WHOLE; i--) {
-                to = joints.get(i) >= from + PART && joints.get(i) <= n - REST ? joints.get(i) : to;
+            int to = end(joints, from, n);
+            if (to - from < Math.min(EVERY, n - from)) {
+                continue;
             }
             HopTail line = line(states, from, to, n, over);
             int stuck = line.works() ? 0 : from + line.stuck();
@@ -178,6 +178,15 @@ final class JoinedCut {
                 out.add(new Part(new HopNear(world, part, own), due - from, new Place(way, from, to)));
                 last = to;
             }
+        }
+        out.forEach(part -> part.near.sharesWith(out.size()));
+        return out;
+    }
+
+    private static int end(List<Integer> joints, int from, int n) {
+        int out = n - from > WHOLE ? from : n;
+        for (int i = 0; i < joints.size() && out < Math.min(n, from + PART); i++) {
+            out = joints.get(i) > out && joints.get(i) <= Math.min(from + WHOLE, n - REST) ? joints.get(i) : out;
         }
         return out;
     }

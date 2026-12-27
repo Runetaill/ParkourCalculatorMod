@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,6 +54,7 @@ public final class HopNear {
     private static final int TRIES = 3;
     private static final long EXACT_NANOS = 800_000_000L;
     private static final int GONE = 99;
+    private static final long MOST_CLIMBS = Runtime.getRuntime().maxMemory() / 1_000_000L;
 
     private static final class Way {
         private final HopTail tail;
@@ -120,6 +122,7 @@ public final class HopNear {
     private int next;
     private final double[] spent = new double[3];
     private volatile boolean won;
+    private volatile int parts = 1;
     private final AtomicBoolean dropped = new AtomicBoolean();
 
     public HopNear(FastWorld world, HopTail tail, FastPlayer[] states) {
@@ -149,6 +152,10 @@ public final class HopNear {
             }
         }
         windows.sort(Comparator.comparingDouble(window -> window.cost));
+    }
+
+    public void sharesWith(int parts) {
+        this.parts = parts;
     }
 
     public boolean isWon() {
@@ -213,7 +220,15 @@ public final class HopNear {
 
     private synchronized void enters(Climb climb) {
         if (done.add(HopTail.mark(climb.way.tail.end()))) {
-            fresh.add(climb);
+            keeps(fresh, climb);
+        }
+    }
+
+    private synchronized void keeps(List<Climb> open, Climb climb) {
+        open.add(climb);
+        long most = Math.max(1L, HeapFloor.room(MOST_CLIMBS) / (2L * parts));
+        while (open.size() > most) {
+            open.remove(Collections.max(open, Comparator.comparingDouble(Climb::rank)));
         }
     }
 
@@ -227,9 +242,7 @@ public final class HopNear {
             climb.cost = SHIFTED;
             List<Way> next = shifts(way, over);
             next.forEach(one -> enters(new Climb(one, climb.used)));
-            synchronized (this) {
-                climbs.add(climb);
-            }
+            keeps(climbs, climb);
             return false;
         }
         Window window = best(climb);
@@ -244,9 +257,7 @@ public final class HopNear {
         if (spent[0]) {
             climb.tried.put(window.name(), GONE);
         }
-        synchronized (this) {
-            climbs.add(climb);
-        }
+        keeps(climbs, climb);
         Climb closer = next == null ? null : new Climb(next, climb.used);
         if (closer != null && isLanded(closer, over, taken)) {
             return true;
