@@ -133,6 +133,15 @@ public final class HopTimes {
         return out;
     }
 
+    private int open(HopNode node) {
+        int out = 0;
+        for (int i = 0; i < lasts.length; i++) {
+            State state = node.times[i];
+            out |= state.moved && (lasts[i] == 0 || node.tick < state.first + lasts[i]) ? 1 << i : 0;
+        }
+        return out;
+    }
+
     boolean covers(State[] some, State[] others) {
         for (int i = 0; i < some.length; i++) {
             if (some[i].moved != others[i].moved || lasts[i] > 0 && (some[i].first > others[i].first || some[i].last < others[i].last)) {
@@ -359,7 +368,7 @@ public final class HopTimes {
         FastWorld[] plain = new FastWorld[land.tick];
         int bit = 1 << which;
         int was = lasts[which] == 0 && line[click].times[which].moved ? bit : 0;
-        Arrays.setAll(plain, i -> worlds[Arrays.asList(worlds).indexOf(line[i].scene.world) & ~bit | was]);
+        Arrays.setAll(plain, i -> worlds[open(line[i]) & ~bit | was]);
         boolean[] out = {false};
         near.turns(which, plain, origin, Arrays.copyOf(allKeys, land.tick), Arrays.copyOf(allYaws, land.tick), click, (k, y) -> {
             FastPlayer after = ModelReplay.states(plain, 0, origin, k, y)[k.length];
