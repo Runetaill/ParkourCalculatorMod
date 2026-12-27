@@ -31,7 +31,7 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-final class PressTimes implements PressSight.Work {
+final class PressTimes implements PressSight.Work, HopTimes.Near {
 
     private static final int MOST = 5;
     static final int MOST_TICKS = 110;
@@ -153,7 +153,7 @@ final class PressTimes implements PressSight.Work {
         AtomicIntegerArray[] late = switches.stream().map(press -> from.late(press.button)).toArray(AtomicIntegerArray[]::new);
         boolean spent = false;
         while (!spent && !over.getAsBoolean()) {
-            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, late, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
+            search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, late, this::moved, this, only, held, bySince, from.vain), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.counts(sight == null ? null : sight.tries);
             search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));
@@ -305,7 +305,8 @@ final class PressTimes implements PressSight.Work {
         return out;
     }
 
-    private boolean sees(int which, double[] box, double y, FastWorld world) {
+    @Override
+    public boolean at(int which, double[] box, double y, FastWorld world) {
         int[] button = switches.get(which).button;
         double[] xs = {Math.max(box[0], Math.min(box[1], button[0] + 0.5)), box[0], box[1]};
         double[] zs = {Math.max(box[2], Math.min(box[3], button[2] + 0.5)), box[2], box[3]};
@@ -317,6 +318,17 @@ final class PressTimes implements PressSight.Work {
             }
         }
         return false;
+    }
+
+    @Override
+    public void turns(int which, FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, int click, HopSearch.Keys goesOn) {
+        PressedBlocks press = click < 1 ? null : now(worlds[click - 1], switches.get(which));
+        List<PressLook.Start> starts = press == null ? Collections.<PressLook.Start>emptyList() : PressLook.along(worlds, worlds, press, from, keys, yaws, click, click);
+        for (PressLook.Start start : starts.subList(0, Math.min(LOOKS, starts.size()))) {
+            if (goesOn.take(start.keys, start.yaws)) {
+                return;
+            }
+        }
     }
 
     private boolean sees(int[] button, double x, double y, double z, FastWorld world) {

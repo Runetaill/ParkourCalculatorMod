@@ -234,6 +234,10 @@ final class HopPath {
     }
 
     void joins(HopNode end, int from, int to, HopNode.Anchor by, FastPlayer[] old, Landed landed) {
+        joins(end, from, to, by, old, old.length > 0, landed);
+    }
+
+    boolean joins(HopNode end, int from, int to, HopNode.Anchor by, FastPlayer[] old, boolean stands, Landed landed) {
         line = Arrays.copyOfRange(end.line(), from, to + 1);
         ticks = to - from;
         anchor = by;
@@ -251,9 +255,11 @@ final class HopPath {
                 known = new HopSides(known, ticks - i, side, spot[side] + (side % 2 == 0 ? SAME : -SAME));
             }
         }
-        anchors = old.length > 0;
-        join = anchors ? old[0] : null;
-        opens(line[ticks], known, true, landed);
+        anchors = stands;
+        join = old.length > 0 ? old[0] : null;
+        boolean out = opens(line[ticks], known, true, landed);
+        anchors = false;
+        return out;
     }
 
     private boolean opens(HopNode end, HopSides known, boolean exact, Landed landed) {
