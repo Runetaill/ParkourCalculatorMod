@@ -50,7 +50,7 @@ final class HopDesk {
     double margin;
     long steps;
 
-    private static final int ROWS = 10 * MOST + 10;
+    private static final int ROWS = 12 * MOST + 12;
 
     private final boolean[] isZ = new boolean[ROWS];
     private final double[] onAt = new double[ROWS];
@@ -104,6 +104,9 @@ final class HopDesk {
                         row(count++, axis, 1.0, 1.0, push[i], toward[axis][i], pin[axis][i] - more[axis][i] + toward[axis][i] * PRESSED);
                     } else if (edge[axis][i] == edge[axis][i]) {
                         row(count++, axis, 0.0, 1.0, push[i], side[axis][i], edge[axis][i] - more[axis][i]);
+                        if (drag[axis][i] == 0.0) {
+                            row(count++, axis, 0.0, 1.0, push[i], -side[axis][i], -edge[axis][i] - more[axis][i]);
+                        }
                     }
                     plain[i] &= !capped(axis, i);
                 }
