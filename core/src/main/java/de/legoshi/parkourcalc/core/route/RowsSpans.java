@@ -25,8 +25,11 @@ final class RowsSpans {
     private static final double ROUND = 1.0e4;
     private static final int LEAST = 2;
     private static final int EASY_LANDINGS = 3;
-    private static final double HARDER = 4.0;
-    private static final double LEAD_EASE = 4.0;
+    private static final double HARDER = 2.0;
+    private static final double LEAD_EASE = 2.0;
+    private static final double ROOM = 5.0;
+    private static final double LEAST_ROOM = 0.5;
+    private static final int WILD_ROUNDS = 2;
     private static final double MOST_NANOS = 1.0e10;
     private static final double BEGUN_NANOS = 5.0e7;
     private static final double THROUGH_NANOS = 1.6e9;
@@ -35,6 +38,7 @@ final class RowsSpans {
 
     static final class Known {
         private boolean busy;
+        private int proven;
         final Asked hops;
         final Asked wild = new Asked(0);
         private final List<RowsCut.Arrival> arrivals = new ArrayList<RowsCut.Arrival>();
@@ -75,6 +79,7 @@ final class RowsSpans {
         final RowsCut.Arrival lead;
         private final double ease;
         private final double whole;
+        private final int ticks;
         long nanos;
 
         private Span(Known known, Asked asked, int from, int to, RowsCut.Arrival lead, int ticks, double ease) {
@@ -84,6 +89,7 @@ final class RowsSpans {
             this.to = to;
             this.lead = lead;
             this.ease = ease;
+            this.ticks = ticks;
             double size = ticks / SPAN_TICKS;
             whole = SPAN_NANOS * size * size;
         }
@@ -93,9 +99,9 @@ final class RowsSpans {
         }
 
         private double rank() {
-            if (known.busy || asked.done) return Double.POSITIVE_INFINITY;
+            if (known.busy || asked.done || isWild() && asked.level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
             double rest = (asked.nanos(whole) - asked.used) * ease;
-            return isWild() ? rest * Math.pow(2.0, asked.level) : rest;
+            return isWild() ? rest * Math.pow(2.0, asked.level) : rest * ROOM / Math.max(LEAST_ROOM, known.proven > 0 ? ticks - known.proven : ROOM);
         }
     }
 
@@ -153,6 +159,7 @@ final class RowsSpans {
             way = next.joins(known.arrivals) ? null : way;
         }
         known.busy = false;
+        known.proven = known.search == null ? 0 : known.search.provenTicks();
         span.asked.level++;
         span.asked.done |= done;
         if (known.hops.done) known.search = null;
@@ -175,9 +182,10 @@ final class RowsSpans {
                 int to = joints.get(b);
                 if (to - from < LEAST || hangs(way, to, worlds)) continue;
                 Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
-                double ease = Math.pow(HARDER, Math.max(0, b - a - EASY_LANDINGS));
+                int landings = b - a;
+                double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS));
                 out.add(new Span(known, known.hops, from, to, null, to - from, ease));
-                if (b - a <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
+                if (landings <= EASY_LANDINGS) out.add(new Span(known, known.wild, from, to, null, to - from, ease));
                 goesOn(out, way, joints, known, from, b, 1.0 / LEAD_EASE);
             }
         }
@@ -194,7 +202,8 @@ final class RowsSpans {
         for (int i = 0; i < known.arrivals.size(); i++) {
             RowsCut.Arrival lead = known.arrivals.get(i);
             Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(Math.max(0, known.hops.level - 1)));
-            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (to - from - lead.ticks())));
+            int ahead = to - from - lead.ticks();
+            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (ahead * ahead)));
             goesOn(out, way, joints, next, from, then, ease * (i + 1));
         }
     }

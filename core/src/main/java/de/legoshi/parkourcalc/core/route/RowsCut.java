@@ -343,8 +343,7 @@ final class RowsCut {
                 back = same(q, way.states[piece.to]) && !q.sprinting ? returns(piece, at, q) : back;
             }
             if (back.keys == null) {
-                boolean fresh = new Arrival(keys, yaws, p).joins(piece.arrivals);
-                return fresh && piece.lets && bends(piece, keys, yaws, p, found);
+                return new Arrival(keys, yaws, p).joins(piece.arrivals) && !piece.lets && still && rejoins(piece, keys, yaws, found);
             }
         }
         int[] allKeys = Arrays.copyOf(way.keys, n - saved);
@@ -358,37 +357,29 @@ final class RowsCut {
         return found.take(allKeys, allYaws);
     }
 
-    private boolean bends(Piece piece, int[] keys, float[] yaws, FastPlayer came, RouteEngine.Found found) {
+    private boolean rejoins(Piece piece, int[] keys, float[] yaws, RouteEngine.Found found) {
         Played way = piece.way;
-        int n = way.keys.length;
-        int[] allKeys = joined(keys, Arrays.copyOfRange(way.keys, piece.to, n));
-        float[] allYaws = joined(yaws, Arrays.copyOfRange(way.yaws, piece.to, n));
-        FastPlayer[] states = new FastPlayer[allKeys.length + 1];
-        FastPlayer p = way.states[piece.from].copy();
-        FastWorld[] worlds = worlds(piece.from, way.keys.length - piece.to + piece.from + keys.length, allKeys.length);
-        Movement189 movement = Movement189.on(worlds[0]);
-        for (int i = 0; i < keys.length; i++) {
-            states[i] = p.copy();
-            p.yaw = yaws[i];
-            movement.world(worlds[i]);
-            movement.tick(p, keys[i]);
-        }
-        System.arraycopy(way.states, piece.to, states, keys.length, n - piece.to + 1);
-        RowsReturn.Result back = RowsReturn.back(worlds, way.states[piece.from].copy(), allKeys, allYaws, states, keys.length, came, keys.length + 1, allKeys.length, () -> false);
-        if (back.keys == null) return false;
-        System.arraycopy(back.yaws, 0, allYaws, 0, back.ticks);
-        return found.take(joined(Arrays.copyOf(way.keys, piece.from), allKeys), joined(Arrays.copyOf(way.yaws, piece.from), allYaws));
+        int from = piece.from;
+        int to = piece.to;
+        return rest(way, to).joins(states(piece, keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
     }
 
     private FastPlayer played(Piece piece, int[] keys, float[] yaws) {
-        FastPlayer p = piece.way.states[piece.from].copy();
+        return states(piece, keys, yaws)[keys.length];
+    }
+
+    private FastPlayer[] states(Piece piece, int[] keys, float[] yaws) {
+        FastPlayer[] out = new FastPlayer[keys.length + 1];
         Movement189 movement = Movement189.on(before[0]);
+        out[0] = piece.way.states[piece.from].copy();
         for (int i = 0; i < keys.length; i++) {
+            FastPlayer p = out[i].copy();
             p.yaw = yaws[i];
             movement.world(before[Math.min(piece.from + i, before.length - 1)]);
             movement.tick(p, keys[i]);
+            out[i + 1] = p;
         }
-        return p;
+        return out;
     }
 
     private RowsReturn.Result returns(Piece piece, int at, FastPlayer p) {
