@@ -17,6 +17,8 @@ final class StepArrival {
     private static final double SAME_HEIGHT = 0.01;
     private static final double SAME_SPEED = 0.02;
     private static final double APART = 1.5;
+    private static final double ALIKE = 0.3;
+    private static final double ALIKE_SPEED = 0.08;
 
     static final class Missed {
         final StepMap.Step step;
@@ -41,7 +43,7 @@ final class StepArrival {
     final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
     final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
-    int crowd;
+    double crowd;
     int tried;
     int drifts;
     double sure;
@@ -106,6 +108,10 @@ final class StepArrival {
 
     boolean near(FastPlayer other) {
         return Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < APART;
+    }
+
+    boolean alike(FastPlayer other) {
+        return Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < ALIKE && Math.hypot(player.motionX - other.motionX, player.motionZ - other.motionZ) < ALIKE_SPEED;
     }
 
     boolean leadsTo(StepMap.Step step) {
