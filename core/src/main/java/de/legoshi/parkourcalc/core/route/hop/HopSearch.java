@@ -59,6 +59,7 @@ public final class HopSearch {
     private static final int BURST = 8;
     private static final double SHARE = 2.0;
     private static final double PRIOR = 20.0;
+    static final int MOST = 100;
     private static final int CROWDED = 300_000;
     private static final int STRIKES = 2;
     private static final double LINGERS = 16.0;
@@ -168,7 +169,18 @@ public final class HopSearch {
         }
     }
 
+    interface Closer {
+        double at(HopNode end, double miss, double[][][] spots, double[] weight);
+    }
+
     private final HopTimes doors;
+    private HopTail tail;
+    private int joint;
+    private int free;
+    private int aim;
+    private boolean same;
+    private volatile double slack;
+    private Closer closer;
     private Timed timed;
     private final FastWorld[] worlds;
     private final Map<FastWorld, HopScene> scenes = new IdentityHashMap<FastWorld, HopScene>();
@@ -181,7 +193,7 @@ public final class HopSearch {
     private volatile HopGuide guide;
     private volatile HopGuide order;
     private HopLeap.Effort effort;
-    private final Hand first;
+    private Hand first;
     private Found found;
     private volatile BooleanSupplier stopped;
     private volatile RouteEngine.Tries tries = RouteEngine.Tries.NONE;
@@ -200,7 +212,7 @@ public final class HopSearch {
     private long finishing;
     private final Set<HopNode> busy = new HashSet<HopNode>();
     @SuppressWarnings("unchecked")
-    private final PriorityQueue<HopNode>[] near = new PriorityQueue[HopDesk.MOST + 1];
+    private final PriorityQueue<HopNode>[] near = new PriorityQueue[MOST + 1];
     private final List<Lanes> lanes = new ArrayList<Lanes>();
     private final Map<Integer, Integer> nearest = new HashMap<Integer, Integer>();
     private int most;
@@ -214,7 +226,7 @@ public final class HopSearch {
     private HopQueue open;
     private HopQueue learned;
     private HopQueue plain;
-    private volatile int limit = HopDesk.MOST;
+    private volatile int limit = MOST;
     private int ties;
     private int rounds;
     private final List<HopNode> proven = new ArrayList<HopNode>();
@@ -280,9 +292,20 @@ public final class HopSearch {
         if (doors != null) {
             doors.scenes = scenes;
         }
-        this.first = new Hand(() -> true);
         this.learning = doors != null;
         this.due = learning ? Integer.MAX_VALUE : EARLY;
+        begin();
+    }
+
+    void before(HopTail tail, int free, int joint, boolean same, int sooner, double slack, Closer closer) {
+        this.tail = tail;
+        this.free = free;
+        this.joint = joint;
+        this.same = same;
+        this.slack = slack;
+        this.closer = closer;
+        aim = joint - sooner;
+        limit = aim + 1;
         begin();
     }
 
@@ -298,7 +321,7 @@ public final class HopSearch {
         synchronized (this) {
             effort = next;
             due = System.nanoTime() > until ? due * LATER : Integer.MAX_VALUE;
-            learning = whole && next == HopLeap.Effort.QUICK && limit == HopDesk.MOST;
+            learning = whole && next == HopLeap.Effort.QUICK && limit == MOST;
             order = orders ? sharp : order;
             guide = orders ? new HopGuide(rough) : sharp;
             sharpens = false;
@@ -320,7 +343,10 @@ public final class HopSearch {
         strikes.clear();
         proven.clear();
         Arrays.fill(near, null);
-        HopNode root = tree.root(scene(0));
+        HopNode root = tail == null ? tree.root(scene(0)) : tail.root(scene(0), start, free);
+        if (root == null) {
+            return;
+        }
         root.times = doors == null ? null : doors.start;
         root.far = root.ends ? 0 : guide.left(root);
         least = root.far;
@@ -348,7 +374,7 @@ public final class HopSearch {
     }
 
     private int bar() {
-        return ties > 0 && limit < HopDesk.MOST ? limit + 1 : limit;
+        return ties > 0 && limit < MOST ? limit + 1 : limit;
     }
 
     public synchronized int firstPossibleTick() {
@@ -367,6 +393,9 @@ public final class HopSearch {
         int sum = node.tick + node.far;
         if (node.before != null && !node.ends) {
             sum = Math.max(sum, node.before.score);
+        }
+        if (tail != null && sum < bar()) {
+            sum = Math.max(sum, Math.min(aim, limit - 1));
         }
         if (sum >= bar()) {
             return;
@@ -400,7 +429,7 @@ public final class HopSearch {
             lanes.forEach(all -> all.of(node).open.add(node));
             return;
         }
-        int at = Math.min(HopDesk.MOST, node.far + node.doubt);
+        int at = Math.min(MOST, node.far + node.doubt);
         if (near[at] == null) {
             near[at] = new PriorityQueue<HopNode>(Comparator.comparingInt((HopNode other) -> other.rank()).thenComparingInt(other -> -other.tick));
         }
@@ -496,6 +525,7 @@ public final class HopSearch {
         List<Thread> others = new ArrayList<Thread>();
         begin(stopped);
         began = System.nanoTime();
+        first = first == null ? new Hand(() -> true) : first;
         for (int i = 1; i < most; i++) {
             int before = i;
             others.add(crew.apply(new Hand(() -> hands.getAsInt() > before)));
@@ -536,9 +566,9 @@ public final class HopSearch {
         HopLeap.Effort next = null;
         if (!sharpens && !whole && checked >= due) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort == null && checked - widened >= HARD && limit == HopDesk.MOST) {
+        } else if (!sharpens && whole && effort == null && checked - widened >= HARD && limit == MOST) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked - widened >= HARD && (limit < HopDesk.MOST || empty && busy.isEmpty() || checked - widened >= LONG)) {
+        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked - widened >= HARD && (limit < MOST || empty && busy.isEmpty() || checked - widened >= LONG)) {
             next = HopLeap.Effort.SURE;
         }
         sharpens |= next != null;
@@ -569,7 +599,7 @@ public final class HopSearch {
                 twins.clear();
                 return take();
             }
-            if (!wide && limit == HopDesk.MOST) {
+            if (!wide && (limit == MOST || tail != null)) {
                 wide = true;
                 widened = checked;
                 effort = null;
@@ -675,7 +705,8 @@ public final class HopSearch {
 
     private final class Hand implements Runnable {
 
-        private final HopPath path = new HopPath(start, goal, () -> stopped.getAsBoolean());
+        private final HopPath path = new HopPath(tail == null ? start : tail.start, goal, () -> stopped.getAsBoolean());
+        private final HopPath ahead = tail == null ? null : new HopPath(tail.start, tail.goal, () -> stopped.getAsBoolean());
         private final BooleanSupplier wanted;
         private HopGuide known;
         private HopGuide mine;
@@ -741,6 +772,9 @@ public final class HopSearch {
                         node.shut = true;
                         return;
                     }
+                }
+                if (tail != null) {
+                    path.eases(slack);
                 }
                 boolean opens = path.opens(node, null);
                 boolean exact = opens && doors != null && lands(node);
@@ -816,6 +850,9 @@ public final class HopSearch {
 
         private void grow(HopNode node, HopScene scene, List<HopNode> next) {
             tree.grow(node, scene, to -> {
+                if (same && !tail.touches(to, free, joint)) {
+                    return;
+                }
                 to.far = to.ends ? 0 : mine.left(to);
                 to.doubt = to.ends || orders == mine ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
                 next.add(to);
@@ -831,11 +868,37 @@ public final class HopSearch {
             double[] aim = tries.aim();
             double far = tries.left(Math.max(box[0], Math.min(box[1], aim[0])), node.y, Math.max(box[2], Math.min(box[3], aim[1])));
             if (far < least) {
-                tries.near(far, HopPath.looking(start, goal, node));
+                tries.near(far, HopPath.looking(tail == null ? start : tail.start, goal, node));
+            }
+        }
+
+        private void joins(HopNode node) {
+            HopNode full = tail.after(node, joint);
+            double least = slack;
+            long mark = full == null ? 0L : HopTail.mark(full);
+            if (full == null || tail.misses(mark, least)) {
+                return;
+            }
+            ahead.eases(least);
+            if (!ahead.opens(full, null) || ahead.margin < -least) {
+                if (!stopped.getAsBoolean()) {
+                    tail.missed(mark, least);
+                }
+                return;
+            }
+            synchronized (HopSearch.this) {
+                ends++;
+                if (-ahead.margin < slack) {
+                    slack = closer.at(full, -ahead.margin, ahead.spots(), ahead.weight());
+                }
             }
         }
 
         private void ends(HopNode node) {
+            if (tail != null) {
+                joins(node);
+                return;
+            }
             boolean[] landed = {false};
             boolean passes = path.opens(node, null);
             HopNode tight = passes && whole ? stiff(node) : null;
