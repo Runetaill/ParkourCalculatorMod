@@ -42,6 +42,7 @@ final class RouteJob {
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
     private static final long LATE_CALM_NANOS = 2_000_000_000L;
+    private static final long LATE_ROW_NANOS = 60_000_000L;
     private static final long FIRST_VIEW_MILLIS = 300L;
     private static final long VIEW_MILLIS = 500L;
     private static final long SHORTEN_NANOS = 15_000_000_000L;
@@ -146,7 +147,11 @@ final class RouteJob {
     private boolean calmed(int size) {
         long now = System.nanoTime();
         if (ask.smooths) return now - began > ask.budget;
-        return searchedUntil != 0L && now - searchedUntil > Math.min(calmNanos(size), Math.max(LATE_CALM_NANOS, began + ask.budget - searchedUntil));
+        return searchedUntil != 0L && calmed(searchedUntil, size, LATE_CALM_NANOS);
+    }
+
+    private boolean calmed(long since, int size, long least) {
+        return System.nanoTime() - since > Math.min(calmNanos(size), Math.max(least, began + ask.budget - since));
     }
 
     private static long calmNanos(int ticks) {
@@ -387,10 +392,15 @@ final class RouteJob {
 
     private void press() {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = new RouteEngine.Task(plain[0], plain, origin, goal, isKnownWithClicks() ? Math.max(1, ask.threads - 1) : (ask.threads + 1) / PRESS_SHARE, this::bound, () -> over() || !pressed && settled(),
-                work -> group.thread("pkc-route-press", work));
+        RouteEngine.Task task = pressing(plain, () -> over() || !pressed && settled());
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
+        long found = System.nanoTime();
+        presser.calm(pressing(plain, () -> stops > 0 || calmed(found, ticks, Math.max(LATE_CALM_NANOS, ticks * LATE_ROW_NANOS))));
         pressEnds = pressed;
+    }
+
+    private RouteEngine.Task pressing(FastWorld[] plain, BooleanSupplier over) {
+        return new RouteEngine.Task(plain[0], plain, origin, goal, isKnownWithClicks() ? Math.max(1, ask.threads - 1) : (ask.threads + 1) / PRESS_SHARE, this::bound, over, work -> group.thread("pkc-route-press", work));
     }
 
     private RoutePresser.Known known() {

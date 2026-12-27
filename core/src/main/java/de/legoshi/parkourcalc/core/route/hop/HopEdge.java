@@ -14,15 +14,15 @@ final class HopEdge {
         private final HopRunup dim;
         private final byte[] dips;
 
-        private Lane(double back, double last, double low, double lead, double push, double dark, HopRunup.Floors floors) {
+        private Lane(double back, double last, double low, double lead, double push, double dark, int hop, HopRunup.Floors floors) {
             this.low = low;
             this.back = back;
             this.dark = dark;
             this.edge = Math.min(last, low);
             double need = low - edge - push;
-            this.open = floors.on(edge - back, false);
+            this.open = floors.on(edge - back, 0);
             this.ticks = open.ticks(lead, need);
-            this.dim = dark < back ? null : floors.on(edge - back, true);
+            this.dim = dark < back ? null : floors.on(edge - back, hop);
             this.dips = dim == null ? null : dim.ticks(lead, need);
         }
 
@@ -49,6 +49,7 @@ final class HopEdge {
     private final double[] floor;
     private final double[] edge;
     private final double[] dip;
+    private final int hop;
     private final double[] to;
     private final double lead;
     private final double push;
@@ -56,10 +57,11 @@ final class HopEdge {
     private final double[] highs = new double[HopShade.WAYS];
     private final Lane[] lanes = new Lane[2 * HopShade.WAYS];
 
-    HopEdge(double[] floor, double[] edge, double[] to, double lead, double push, double[] dip) {
+    HopEdge(double[] floor, double[] edge, double[] to, double lead, double push, double[] dip, int hop) {
         this.floor = floor;
         this.edge = edge;
         this.dip = dip;
+        this.hop = hop;
         this.to = to;
         this.lead = lead;
         this.push = push;
@@ -84,8 +86,8 @@ final class HopEdge {
             int way = side / 2;
             double scale = scale(way);
             out = side % 2 == 0
-                    ? new Lane(HopShade.low(way, floor) * scale, HopShade.high(way, edge) * scale, lows[way], lead, push, dip == null ? Double.NEGATIVE_INFINITY : HopShade.high(way, dip) * scale, floors)
-                    : new Lane(-HopShade.high(way, floor) * scale, -(HopShade.low(way, edge) * scale), -highs[way], lead, push, dip == null ? Double.NEGATIVE_INFINITY : -HopShade.low(way, dip) * scale, floors);
+                    ? new Lane(HopShade.low(way, floor) * scale, HopShade.high(way, edge) * scale, lows[way], lead, push, dip == null ? Double.NEGATIVE_INFINITY : HopShade.high(way, dip) * scale, hop, floors)
+                    : new Lane(-HopShade.high(way, floor) * scale, -(HopShade.low(way, edge) * scale), -highs[way], lead, push, dip == null ? Double.NEGATIVE_INFINITY : -HopShade.low(way, dip) * scale, hop, floors);
             lanes[side] = out;
         }
         return out;

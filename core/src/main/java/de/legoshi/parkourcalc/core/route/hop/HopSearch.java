@@ -41,6 +41,7 @@ public final class HopSearch {
     private static final int LONG = 6000;
     private static final int PARTS = 4;
     private static final int HARD = 800;
+    private static final double EDGY = 4.0 / 3.0;
     private static final long RECENT = 4000;
     private static final int EARLY = 150;
     private static final int LATER = 4;
@@ -296,7 +297,7 @@ public final class HopSearch {
         }
         this.rough = best;
         this.strict = known.guide(worlds, start, goal, scenes, width, 0.0, within);
-        this.wide = !whole && doors == null;
+        this.wide = doors == null && (!whole || isEdgy());
         this.guide = wide ? rough : strict;
         this.order = strict;
         if (doors != null) {
@@ -482,9 +483,10 @@ public final class HopSearch {
 
     private int same(HopNode node) {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
+        boolean loose = doors != null || node.before != null && !node.before.scene.water.pools.isEmpty();
         int same = 0;
         for (int i = 0; i < known.size() && same < mostTwins(); i++) {
-            same += known.get(i).home.tick <= node.home.tick && node.shade.inside(known.get(i).shade) && (doors == null || doors.covers(known.get(i).times, node.times)) && !known.get(i).isShut() ? 1 : 0;
+            same += known.get(i).home.tick <= node.home.tick && (loose ? node.shade.spans(known.get(i).shade) : node.shade.inside(known.get(i).shade)) && (doors == null || doors.covers(known.get(i).times, node.times)) && !known.get(i).isShut() ? 1 : 0;
         }
         if (same < mostTwins()) {
             known.add(node);
@@ -603,6 +605,11 @@ public final class HopSearch {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private boolean isEdgy() {
+        HopNode root = tree.root(scene(0));
+        return root != null && EDGY * rough.left(root) <= strict.left(root);
     }
 
     private synchronized HopLeap.Effort due() {

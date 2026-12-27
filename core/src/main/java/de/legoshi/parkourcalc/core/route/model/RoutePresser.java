@@ -8,6 +8,8 @@ public interface RoutePresser {
 
     boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Known known, Found found);
 
+    void calm(RouteEngine.Task task);
+
     interface Found {
         boolean take(Pressed route);
     }

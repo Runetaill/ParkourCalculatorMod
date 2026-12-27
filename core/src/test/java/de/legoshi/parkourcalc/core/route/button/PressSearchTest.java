@@ -81,6 +81,33 @@ public class PressSearchTest {
         climbsTwoTrapdoors(new PressSearch(0L));
     }
 
+    @Test
+    public void aWayFoundWhenTheSearchTimeIsUpIsStillSmoothed() {
+        ConstraintGoal goal = tower();
+        FastPlayer from = start();
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        PressSearch search = new PressSearch();
+        assertTrue(search.search(task, 0.0F, false, null, seen::add));
+        RoutePresser.Pressed found = seen.get(seen.size() - 1);
+        search.calm(new RouteEngine.Task(world, null, from, goal, 1, () -> 0, () -> false, Thread::new));
+        RoutePresser.Pressed calm = seen.get(seen.size() - 1);
+        assertTrue(turning(calm.yaws) < turning(found.yaws));
+        assertArrayEquals(found.clicks, calm.clicks);
+        FastWorld[] plain = new FastWorld[calm.keys.length];
+        Arrays.fill(plain, world);
+        assertTrue(GoalReach.of(goal).reached(PressLook.play(calm.worlds.on(plain, 0), from, calm.keys, calm.yaws)[calm.keys.length]));
+    }
+
+    private static double turning(float[] yaws) {
+        double sum = 0.0;
+        for (int i = 1; i < yaws.length; i++) {
+            sum += Math.abs(yaws[i] - yaws[i - 1]);
+        }
+        return sum;
+    }
+
     private void climbsTwoTrapdoors(PressSearch search) {
         ConstraintGoal goal = tower();
         FastPlayer from = start();
