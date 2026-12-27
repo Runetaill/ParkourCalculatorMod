@@ -149,7 +149,7 @@ public final class PressSearch implements RoutePresser {
     private static final int MOST_TICKS = 220;
     private static final int LEG_TICKS = 110;
     private static final long MOST_NODES = Math.min(200_000L, Runtime.getRuntime().maxMemory() / 12_000L);
-    private static final int MOST_PRESSES = 8;
+    private static final int DEEPER = 3;
     private static final int MOST_CLICKS = 12;
     private static final int MOST_EACH = 10;
     private static final int MOST_TOPS = 2;
@@ -221,6 +221,7 @@ public final class PressSearch implements RoutePresser {
     private int busy;
     private final Map<Object, Long> spent = new HashMap<Object, Long>();
     private final Map<Object, Integer> depths = new HashMap<Object, Integer>();
+    private final Map<Object, GoalReach> places = new ConcurrentHashMap<Object, GoalReach>();
     private long onwards;
     private final Set<Object> leading = ConcurrentHashMap.newKeySet();
     private long led;
@@ -588,8 +589,9 @@ public final class PressSearch implements RoutePresser {
         FastWorld world = at.settled();
         List<PressedBlocks> near = buttons(world, at.player);
         List<Job> more = new ArrayList<Job>();
+        FastPlayer[] states = states(at);
         for (Target top : tops(new PressTimes(at, task.goal, near, this::limit, false, way -> false).shut(), world, near, at.player)) {
-            if (!GoalReach.of(top.goal).reached(at.player) && !isPassed(top, at)) {
+            if (!stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
                 Job job = new Job(at, null, null, top, at.keys.length + PER_PRESS * at.presses() + ahead(at.player.posX, at.player.posY, at.player.posZ) - HOPS * LATER, 0);
                 job.hops = true;
                 job.order = order(at, spot);
@@ -780,13 +782,33 @@ public final class PressSearch implements RoutePresser {
         return job.press == null && job.onward != null && (job.hops || leading.contains(job.onward));
     }
 
+    private static Object name(Object spot) {
+        return spot instanceof List ? new ArrayList<Object>(((List<?>) spot).subList(0, 3)) : spot;
+    }
+
+    private FastPlayer[] states(PressWay way) {
+        return ModelReplay.states(way.over(start.worlds, 0), 0, start.player, way.keys, way.yaws);
+    }
+
+    private static boolean stood(FastPlayer[] states, GoalReach place) {
+        return Arrays.stream(states).anyMatch(p -> p.onGround && place.reached(p));
+    }
+
+    private int depth(Target to, PressWay way) {
+        if (to.spot != null) {
+            places.putIfAbsent(to.spot, GoalReach.of(to.goal));
+        }
+        FastPlayer[] states = states(way);
+        return (int) places.entrySet().stream().filter(place -> stood(states, place.getValue())).map(place -> name(place.getKey())).distinct().count();
+    }
+
     private double fed(Job job) {
-        return Math.scalb((double) spent.getOrDefault(job.onward, 0L), -Math.min(MOST_PRESSES, depths.getOrDefault(job.onward, depths.size())));
+        return Math.scalb((double) spent.getOrDefault(job.onward, 0L), -DEEPER * depths.getOrDefault(name(job.onward), 0));
     }
 
     private synchronized void spends(Job job, long nanos) {
         if (job.onward != null) {
-            spent.merge(job.onward, nanos, Long::sum);
+            spent.merge(job.onward, job == lead ? all * nanos : nanos, Long::sum);
         }
         if (job == lead) {
             led += nanos;
@@ -989,6 +1011,7 @@ public final class PressSearch implements RoutePresser {
             return false;
         }
         PressWay way = to == end && found.keys.length < bar() ? found.needed(start, GoalReach.of(end.goal)::reached) : found;
+        int depth = to == end ? 0 : depth(to, way);
         synchronized (this) {
             if (way.keys.length >= bar() || known(to, way.keys.length) || to != end && isAlike(to, way)) {
                 return false;
@@ -1001,7 +1024,7 @@ public final class PressSearch implements RoutePresser {
             }
             if (to != end) {
                 reached.computeIfAbsent(to.spot, spot -> new ArrayList<PressWay>()).add(way);
-                depths.putIfAbsent(to.spot, depths.size());
+                depths.merge(name(to.spot), depth, Math::min);
                 sight.stands(way);
             } else if (this.found.take(way.pressed(pitch, goesOn))) {
                 best = way;
