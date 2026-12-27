@@ -673,8 +673,8 @@ final class StepBoard {
 
     synchronized void shows(StepSight sight) {
         for (Map.Entry<StepLand.Node, List<StepArrival>> there : at.entrySet()) {
-            StepArrival first = Collections.min(there.getValue(), Comparator.comparingInt((StepArrival known) -> known.tick));
-            sight.reaches(first, steps.left(first.node), first.before != null && quirks.get(first.node) == first.before.node);
+            StepArrival first = Collections.min(there.getValue(), Comparator.comparingLong(StepBoard::weakness).thenComparingInt(known -> known.tick));
+            sight.reaches(first, left(first), first.before != null && quirks.get(first.node) == first.before.node);
             for (StepMap.Step step : steps.known(first.node)) {
                 if (!at.containsKey(step.to)) {
                     sight.misses(first, step, steps.left(step.to));
@@ -688,6 +688,17 @@ final class StepBoard {
                 }
             }
         }
+    }
+
+    private static long weakness(StepArrival at) {
+        return at.node.slime ? -Math.round(at.player.motionY / StepMap.STRONGER) : 0L;
+    }
+
+    private double left(StepArrival at) {
+        if (!at.node.slime || at.node.aim) {
+            return steps.left(at.node);
+        }
+        return steps.known(at.node).stream().filter(step -> step.carried(at.player.motionY)).mapToDouble(step -> step.cost(at.player.motionY) + steps.left(step.to)).min().orElse(StepMap.NEVER);
     }
 
     private boolean finishes(StepArrival last) {
