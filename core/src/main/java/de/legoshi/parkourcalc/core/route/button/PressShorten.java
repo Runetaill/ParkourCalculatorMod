@@ -21,10 +21,12 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -158,6 +160,7 @@ final class PressShorten {
         private final int shift;
         private final double near;
         private final List<PressWay> next = new ArrayList<PressWay>();
+        private final Map<PressWay, Integer> clicked = new LinkedHashMap<PressWay, Integer>();
         private Known known;
         private boolean taken;
 
@@ -216,7 +219,30 @@ final class PressShorten {
             known.wild = known.wild == null ? wild(span) : known.wild;
             shorten(span, nanos / WILD_SHARE, known.wild, over);
         }
-        follow(span, span.nanos / (double) (span.to - span.from) / (span.to - span.from), WIDTH, over);
+        double each = span.nanos / (double) (span.to - span.from) / (span.to - span.from);
+        follow(span, each, WIDTH, over);
+        goesOn(span, each / WIDTH, over);
+    }
+
+    private void goesOn(Span span, double each, BooleanSupplier over) {
+        List<PressWay> all = new ArrayList<PressWay>(span.clicked.keySet());
+        all.sort(Comparator.comparingInt(way -> way.keys.length - span.clicked.get(way)));
+        for (PressWay way : all.subList(0, Math.min(WIDTH, all.size()))) {
+            int from = span.clicked.get(way);
+            if (span.taken || over.getAsBoolean()) {
+                return;
+            }
+            Span rest = new Span(span.rows, way, from, span.to, (long) (each * (span.to - from) * (span.to - from)), 0, span.near);
+            shorten(rest, rest.nanos, new RouteHops(scenes), over);
+            follow(rest, each, WIDTH, over);
+            span.taken |= rest.taken;
+        }
+    }
+
+    private static void clicked(Span span, PressWay way, int after) {
+        if (way.isSeen() && way.clear && way.keys.length < after && after < span.to && span.clicked.keySet().stream().noneMatch(other -> span.clicked.get(other) == after && other.keys.length <= way.keys.length && apart(other.player, way.player) < APART)) {
+            span.clicked.put(way, after);
+        }
     }
 
     private static RouteWild wild(Span span) {
@@ -318,7 +344,7 @@ final class PressShorten {
                     Known one = known.computeIfAbsent(name, key -> new Known());
                     double size = (to - from) / SPAN_TICKS;
                     long nanos = one.busy || one.done || one.level > MOST_LEVEL ? -1L : (long) (FIRST_NANOS * size * size) << one.level;
-                    if (nanos >= 0L && nanos < most && nanos << 2 * kind < least) {
+                    if (nanos >= 0L && nanos << 2 * kind < Math.min(most, least)) {
                         least = nanos << 2 * kind;
                         out = new Span(rows, null, from, to, nanos, SHIFTS[kind], NEAR);
                         out.known = one;
@@ -356,7 +382,7 @@ final class PressShorten {
             if (now == null) {
                 return false;
             }
-            if (places(now, keys, yaws)) {
+            if (places(now, keys, yaws, now == span ? (way, after) -> clicked(span, way, after) : (way, after) -> { })) {
                 return true;
             }
             if (best.get() == now.rows.way) {
@@ -382,7 +408,7 @@ final class PressShorten {
         return rows;
     }
 
-    private boolean places(Span span, int[] keys, float[] yaws) {
+    private boolean places(Span span, int[] keys, float[] yaws, BiConsumer<PressWay, Integer> clicked) {
         int at = span.before.keys.length;
         int pressed = span.before.done.stream().mapToInt(press -> press.click + 1).max().orElse(0);
         int saved = span.to - at - keys.length;
@@ -390,7 +416,7 @@ final class PressShorten {
         float[] allYaws = Arrays.copyOfRange(span.before.yaws, pressed, at + keys.length);
         System.arraycopy(keys, 0, allKeys, at - pressed, keys.length);
         System.arraycopy(yaws, 0, allYaws, at - pressed, keys.length);
-        return saved > 0 && place(span.before.cut(start, pressed), span.rows.presses(span.from, span.rows.size), span.to, allKeys, allYaws, saved, way -> arrives(span, way) && (joins(span, way) || later(span, way)));
+        return saved > 0 && place(span.before.cut(start, pressed), span.rows.presses(span.from, span.rows.size), span.to, allKeys, allYaws, saved, clicked, way -> arrives(span, way) && (joins(span, way) || later(span, way)));
     }
 
     private static boolean arrives(Span span, PressWay way) {
@@ -419,7 +445,7 @@ final class PressShorten {
         int saved = span.to - way.keys.length;
         int[] keys = Arrays.copyOfRange(rows.way.keys, span.to, rows.size);
         float[] yaws = back(assumed(way, ahead, saved), way.player, keys, Arrays.copyOfRange(rows.way.yaws, span.to, rows.size), Arrays.copyOfRange(rows.states, span.to, rows.size + 1));
-        return yaws != null && place(way, ahead, rows.size, keys, yaws, saved, whole -> whole.clear && GoalReach.of(task.goal).reached(whole.player) && found.test(whole));
+        return yaws != null && place(way, ahead, rows.size, keys, yaws, saved, (next, after) -> { }, whole -> whole.clear && GoalReach.of(task.goal).reached(whole.player) && found.test(whole));
     }
 
     private static float[] back(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, FastPlayer[] states) {
@@ -436,7 +462,7 @@ final class PressShorten {
         return p.onGround == q.onGround && p.inWater == q.inWater && Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.abs(p.motionY - q.motionY) < SAME_HEIGHT;
     }
 
-    private boolean place(PressWay from, List<Press> ahead, int until, int[] keys, float[] yaws, int saved, Predicate<PressWay> takes) {
+    private boolean place(PressWay from, List<Press> ahead, int until, int[] keys, float[] yaws, int saved, BiConsumer<PressWay, Integer> clicked, Predicate<PressWay> takes) {
         if (ahead.isEmpty() || ahead.get(0).click >= until) {
             return takes.test(from.walk(keys, yaws));
         }
@@ -456,9 +482,10 @@ final class PressShorten {
                 FastPlayer[] states = PressLook.play(worlds, from.player, keys, yaws);
                 yawsAfter = back(assumed(next, rest, saved), next.player, keysAfter, yawsAfter, Arrays.copyOfRange(states, click, states.length));
             }
-            if (yawsAfter != null && place(next, rest, until, keysAfter, yawsAfter, saved, takes)) {
+            if (yawsAfter != null && place(next, rest, until, keysAfter, yawsAfter, saved, clicked, takes)) {
                 return true;
             }
+            clicked.accept(next, press.click + 1);
         }
         return false;
     }
