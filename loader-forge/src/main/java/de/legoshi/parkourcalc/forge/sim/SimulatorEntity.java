@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.forge.sim;
 import com.mojang.authlib.GameProfile;
 import de.legoshi.parkourcalc.core.anglesolver.FlowVector;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.SubtickPath;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -188,6 +189,11 @@ public class SimulatorEntity extends EntityPlayer {
         }
         this.sprintState = new PlayerSprintMachine.State(prevSneak, prevForward,
                 resume.sprintWindow, resume.sprintTicksLeft, resume.sprinting);
+        Hitbox box = resume.hitbox;
+        if (box != null && box.standsAt(this.posX, this.posY, this.posZ)) {
+            this.height = box.height();
+            this.setEntityBoundingBox(new AxisAlignedBB(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ));
+        }
     }
 
     @Override
@@ -535,6 +541,7 @@ public class SimulatorEntity extends EntityPlayer {
         c.width = this.width;
         c.height = this.height;
         c.fallDistance = this.fallDistance;
+        c.hitbox = this.getEntityBoundingBox();
         return c;
     }
 
@@ -559,10 +566,17 @@ public class SimulatorEntity extends EntityPlayer {
         this.setAIMoveSpeed(c.landMovementFactor);
         this.jumpTicks = c.jumpTicks;
         this.isInWeb = c.isInWeb;
-        this.width = c.width;
-        this.height = c.height;
         this.fallDistance = c.fallDistance;
         this.setPosition(c.posX, c.posY, c.posZ);
+        applyHitbox(this, c);
+    }
+
+    public static void applyHitbox(EntityPlayer p, de.legoshi.parkourcalc.core.sim.Checkpoint state) {
+        Checkpoint c = de.legoshi.parkourcalc.forge.sim.paired.PairedCheckpoint.clientPart(state);
+        if (c == null || p.posX != c.posX || p.posY != c.posY || p.posZ != c.posZ) return;
+        p.width = c.width;
+        p.height = c.height;
+        p.setEntityBoundingBox(c.hitbox);
     }
 
     public void teleportRest(double x, double y, double z, double vx, double vy, double vz) {
@@ -617,5 +631,6 @@ public class SimulatorEntity extends EntityPlayer {
         float width;
         float height;
         float fallDistance;
+        AxisAlignedBB hitbox;
     }
 }

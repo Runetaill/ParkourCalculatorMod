@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.ChunkRange;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.LazyEntitySimulator;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.ServerSimEvent;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.ServerTickSample;
@@ -256,6 +257,7 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
         r.sprinting = c.sprinting;
         r.jumpCooldown = c.jumpTicks;
         r.airSprintFactor = c.jumpMovementFactor;
+        r.hitbox = new Hitbox(c.hitbox.minX, c.hitbox.minY, c.hitbox.minZ, c.hitbox.maxX, c.hitbox.maxY, c.hitbox.maxZ);
         if (c.isInWeb) {
             r.stuckMultiplier = new Vec3dCore(0.25, 0.05, 0.25);
         }

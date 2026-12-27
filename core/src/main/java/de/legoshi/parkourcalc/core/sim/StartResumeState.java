@@ -16,6 +16,7 @@ public final class StartResumeState {
     public int jumpCooldown;
     public float airSprintFactor = Float.NaN;
     public Vec3dCore stuckMultiplier;
+    public Hitbox hitbox;
     public final Set<InputRow.Key> heldLastTick = EnumSet.noneOf(InputRow.Key.class);
 
     public StartResumeState copy() {
@@ -29,6 +30,7 @@ public final class StartResumeState {
         c.jumpCooldown = jumpCooldown;
         c.airSprintFactor = airSprintFactor;
         c.stuckMultiplier = stuckMultiplier;
+        c.hitbox = hitbox;
         c.heldLastTick.addAll(heldLastTick);
         return c;
     }
@@ -45,6 +47,7 @@ public final class StartResumeState {
                 && Float.floatToIntBits(airSprintFactor) == Float.floatToIntBits(o.airSprintFactor)
                 && (stuckMultiplier == null ? o.stuckMultiplier == null
                         : o.stuckMultiplier != null && stuckMultiplier.equals(o.stuckMultiplier))
+                && (hitbox == null ? o.hitbox == null : hitbox.equals(o.hitbox))
                 && heldLastTick.equals(o.heldLastTick);
     }
 

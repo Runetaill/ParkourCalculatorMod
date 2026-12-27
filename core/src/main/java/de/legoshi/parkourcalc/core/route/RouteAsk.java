@@ -7,9 +7,11 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -105,6 +107,16 @@ final class RouteAsk {
             p.prevMoveForward = p.sneaking ? forward * 0.3F : forward;
             p.sprintToggleTimer = r.sprintWindow;
             p.sprintingTicksLeft = r.sprintTicksLeft;
+            Hitbox box = r.hitbox;
+            if (box != null && box.standsAt(p.posX, p.posY, p.posZ)) {
+                p.minX = box.minX;
+                p.minY = box.minY;
+                p.minZ = box.minZ;
+                p.maxX = box.maxX;
+                p.maxY = box.maxY;
+                p.maxZ = box.maxZ;
+                p.lowBox = box.height() < MovementRules.HEIGHT;
+            }
         }
     }
 
