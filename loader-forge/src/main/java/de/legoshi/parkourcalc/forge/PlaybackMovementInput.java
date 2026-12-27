@@ -20,5 +20,6 @@ final class PlaybackMovementInput extends MovementInput {
         this.moveForward = state.moveForward;
         this.jump = state.jump;
         this.sneak = state.sneak;
+        bridge.placeBlockBoxes();
     }
 }

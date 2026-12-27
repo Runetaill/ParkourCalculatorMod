@@ -3,7 +3,11 @@ package de.legoshi.parkourcalc.forge;
 import de.legoshi.parkourcalc.core.ports.BlockPicker;
 import de.legoshi.parkourcalc.core.ports.PickedBlock;
 import de.legoshi.parkourcalc.core.sim.AABB;
+//? if <1.12
+//import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+//? if <1.12
+//import de.legoshi.parkourcalc.forge.sim.SharedBlockBoxes;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 //? if >=1.12 {
@@ -29,7 +33,8 @@ public final class ForgeBlockPicker implements BlockPicker {
         IBlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
         //? if <1.12 {
-        /*block.setBlockBoundsBasedOnState(world, pos);
+        /*Hitbox[] shared = SharedBlockBoxes.current();
+        block.setBlockBoundsBasedOnState(world, pos);
         *///?}
 
         List<AxisAlignedBB> mcBoxes = new ArrayList<AxisAlignedBB>();
@@ -48,6 +53,7 @@ public final class ForgeBlockPicker implements BlockPicker {
         AxisAlignedBB bb = block.getSelectedBoundingBox(state, world, pos);
         //?} else {
         /*AxisAlignedBB bb = block.getSelectedBoundingBox(world, pos);
+        SharedBlockBoxes.put(shared);
         *///?}
         AABB hull = bb != null ? toCoreBox(bb)
                 : !boxes.isEmpty() ? hullOf(boxes)

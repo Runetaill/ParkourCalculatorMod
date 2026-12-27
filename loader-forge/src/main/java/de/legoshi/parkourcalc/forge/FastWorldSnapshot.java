@@ -5,7 +5,11 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 //? if >=1.12
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
+//? if <1.12
+//import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.forge.sim.BlockOverridePlacer;
+//? if <1.12
+//import de.legoshi.parkourcalc.forge.sim.SharedBlockBoxes;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockLiquid;
 import net.minecraft.block.state.IBlockState;
@@ -122,7 +126,14 @@ final class FastWorldSnapshot {
         //? if >=1.12 {
         state.addCollisionBoxToList(world, pos, mask, boxes, null, false);
         //?} else {
-        /*block.addCollisionBoxesToList(world, pos, state, mask, boxes, null);
+        /*if (SharedBlockBoxes.has(block)) {
+            Hitbox[] shared = SharedBlockBoxes.current();
+            block.setBlockBoundsBasedOnState(world, pos);
+            block.addCollisionBoxesToList(world, pos, state, mask, boxes, null);
+            SharedBlockBoxes.put(shared);
+        } else {
+            block.addCollisionBoxesToList(world, pos, state, mask, boxes, null);
+        }
         *///?}
         double[] rel = new double[boxes.size() * 6];
         for (int i = 0; i < boxes.size(); i++) {

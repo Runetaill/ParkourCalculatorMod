@@ -4,10 +4,14 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
+//? if <1.12
+//import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.forge.core.lwjgl2.Lwjgl2InputState;
 import de.legoshi.parkourcalc.forge.sim.ForgeSimulator;
 import de.legoshi.parkourcalc.forge.sim.BlockOverridePlacer;
+//? if <1.12
+//import de.legoshi.parkourcalc.forge.sim.SharedBlockBoxes;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBasePressurePlate;
 import net.minecraft.block.state.IBlockState;
@@ -213,9 +217,11 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
         AxisAlignedBB bb = state.getBoundingBox(world, BlockPos.ORIGIN);
         //?} else {
         /*Block block = state.getBlock();
+        Hitbox[] shared = SharedBlockBoxes.current();
         block.setBlockBoundsBasedOnState(new StateAtOrigin(world, state), BlockPos.ORIGIN);
         AxisAlignedBB bb = new AxisAlignedBB(block.getBlockBoundsMinX(), block.getBlockBoundsMinY(), block.getBlockBoundsMinZ(),
                 block.getBlockBoundsMaxX(), block.getBlockBoundsMaxY(), block.getBlockBoundsMaxZ());
+        SharedBlockBoxes.put(shared);
         *///?}
         out.add(new AABB(new Vec3dCore(bb.minX, bb.minY, bb.minZ), new Vec3dCore(bb.maxX, bb.maxY, bb.maxZ)));
         return out;

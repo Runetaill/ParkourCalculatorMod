@@ -377,6 +377,7 @@ public final class PlaybackController {
                     Vec3dCore.GROUND_REST_VELOCITY, currentTickYaw);
             teleportNoticeNanos = clock.getAsLong();
         }
+        bridge.beginRow(runner.getCheckpoint(nextTick + 1));
         InputRow motion = teleportTick ? TELEPORT_NOOP_ROW : row;
         pressedRow = motion;
         for (InputRow.Key key : InputRow.Key.ALL) {

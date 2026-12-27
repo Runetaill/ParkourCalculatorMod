@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
@@ -9,6 +10,8 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class PlaybackRangeTest {
@@ -55,6 +58,27 @@ public class PlaybackRangeTest {
         pc.tick();
         assertEquals(3, pc.currentTick());
         assertEquals("row 3's key is applied first", Boolean.TRUE, bridge.keys.get(keyFor(3)));
+    }
+
+    @Test
+    public void everyRowHandsOverTheCheckpointBehindIt() {
+        InputData data = rows(6);
+        FakePlaybackBridge bridge = new FakePlaybackBridge();
+        SimulationRunner runner = new SimulationRunner(new FakeSimulator() {
+            @Override
+            public Checkpoint saveCheckpoint() {
+                return new Checkpoint() { };
+            }
+        });
+        runner.simulate(data);
+        PlaybackController pc = controller(bridge, runner, data);
+
+        pc.start(3, data.size(), new Vec3dCore(0, 64, 0), Vec3dCore.ZERO, 0f);
+        for (int row = 3; row < data.size(); row++) {
+            pc.tick();
+            assertNotNull(bridge.rowCheckpoint);
+            assertSame(runner.getCheckpoint(row + 1), bridge.rowCheckpoint);
+        }
     }
 
     @Test

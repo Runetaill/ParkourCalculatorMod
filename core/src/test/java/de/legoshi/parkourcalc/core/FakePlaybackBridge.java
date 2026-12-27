@@ -23,6 +23,7 @@ public class FakePlaybackBridge implements PlaybackBridge {
     public Vec3dCore teleportVel;
     public float teleportYaw;
     public Checkpoint teleportCarry;
+    public Checkpoint rowCheckpoint;
     public int teleportInPlaceCalls;
     public Vec3dCore teleportInPlacePos;
     public Vec3dCore teleportInPlaceVel;
@@ -46,6 +47,11 @@ public class FakePlaybackBridge implements PlaybackBridge {
     @Override public boolean isSingleplayer() { return singleplayer; }
     @Override public boolean supportsMultiplayerPlayback() { return multiplayerPlayback; }
     @Override public boolean isGamePaused() { return paused; }
+
+    @Override
+    public void beginRow(Checkpoint after) {
+        rowCheckpoint = after;
+    }
 
     @Override
     public void teleport(Vec3dCore pos, Vec3dCore vel, float yaw, Checkpoint carry) {

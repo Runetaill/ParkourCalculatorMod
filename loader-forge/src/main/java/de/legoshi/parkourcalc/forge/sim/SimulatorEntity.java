@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import de.legoshi.parkourcalc.core.anglesolver.FlowVector;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.sim.Hitbox;
+import de.legoshi.parkourcalc.core.sim.LookedBoxes;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.SubtickPath;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -64,6 +65,8 @@ public class SimulatorEntity extends EntityPlayer {
     private int tickSoulsandCells;
     private FlowVector tickFlow = FlowVector.NONE;
     private boolean tickInWater;
+    private float lookPitch;
+    private LookedBoxes lookedBoxes = LookedBoxes.NONE;
 
     private final ArrayList<Vec3dCore> subtickBuf = new ArrayList<Vec3dCore>(8);
     private boolean capturing = false;
@@ -121,6 +124,21 @@ public class SimulatorEntity extends EntityPlayer {
         this.currentInput = row;
     }
 
+    public float getLookPitch() {
+        return lookPitch;
+    }
+
+    public void setLookPitch(float pitch) {
+        this.lookPitch = pitch;
+    }
+
+    //? if <1.12 {
+    /*public void look(double reach) {
+        this.lookedBoxes = SharedBlockBoxes.look(this, lookPitch, reach, lookedBoxes);
+        SharedBlockBoxes.place(this, lookedBoxes);
+    }
+
+    *///?}
     public void resetPlayer() {
         resetPlayer(null);
     }
@@ -144,8 +162,20 @@ public class SimulatorEntity extends EntityPlayer {
 
         this.currentInput = new InputRow();
         this.sprintState = PlayerSprintMachine.State.initial();
+        this.lookedBoxes = resume != null ? resume.lookedBoxes : LookedBoxes.NONE;
+        //? if >=1.12 {
         this.onUpdate();
         this.onUpdate();
+        //?} else {
+        /*Hitbox[] shared = SharedBlockBoxes.current();
+        try {
+            SharedBlockBoxes.place(this, lookedBoxes);
+            this.onUpdate();
+            this.onUpdate();
+        } finally {
+            SharedBlockBoxes.put(shared);
+        }
+        *///?}
 
         //? if >=1.12 {
         this.setPosition(startPosition.x, startPosition.y, startPosition.z);
@@ -542,6 +572,8 @@ public class SimulatorEntity extends EntityPlayer {
         c.height = this.height;
         c.fallDistance = this.fallDistance;
         c.hitbox = this.getEntityBoundingBox();
+        c.lookPitch = this.lookPitch;
+        c.lookedBoxes = this.lookedBoxes;
         return c;
     }
 
@@ -569,6 +601,8 @@ public class SimulatorEntity extends EntityPlayer {
         this.fallDistance = c.fallDistance;
         this.setPosition(c.posX, c.posY, c.posZ);
         applyHitbox(this, c);
+        this.lookPitch = c.lookPitch;
+        this.lookedBoxes = c.lookedBoxes;
     }
 
     public static void applyHitbox(EntityPlayer p, de.legoshi.parkourcalc.core.sim.Checkpoint state) {
@@ -632,5 +666,11 @@ public class SimulatorEntity extends EntityPlayer {
         float height;
         float fallDistance;
         AxisAlignedBB hitbox;
+        float lookPitch;
+        LookedBoxes lookedBoxes;
+
+        public LookedBoxes lookedBoxes() {
+            return lookedBoxes;
+        }
     }
 }
