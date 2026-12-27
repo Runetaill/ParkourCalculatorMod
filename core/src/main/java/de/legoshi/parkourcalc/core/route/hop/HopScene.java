@@ -78,6 +78,7 @@ final class HopScene {
     private final Map<Set<Box>, HopScene> without = new ConcurrentHashMap<Set<Box>, HopScene>();
     private final List<int[]> webs = new ArrayList<int[]>();
     private final Map<Double, double[][]> caught = new ConcurrentHashMap<Double, double[][]>();
+    private final Map<Double, double[][]> grips = new ConcurrentHashMap<Double, double[][]>();
     private final Map<Double, double[][]> bodies = new ConcurrentHashMap<Double, double[][]>();
     private final Map<List<Double>, double[][]> sweeps = new ConcurrentHashMap<List<Double>, double[][]>();
     final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
@@ -300,6 +301,15 @@ final class HopScene {
             }
         }
         return out.toArray(new double[0][]);
+    }
+
+    double[][] ladders(double y) {
+        double[][] out = grips.get(y);
+        if (out == null) {
+            out = rungs.stream().filter(rung -> rung.spans(y)).map(HopRung::cell).toArray(double[][]::new);
+            grips.put(y, out);
+        }
+        return out;
     }
 
     double[][] webs(double y) {

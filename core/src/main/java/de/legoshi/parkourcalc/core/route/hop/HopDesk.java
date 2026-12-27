@@ -58,7 +58,7 @@ final class HopDesk {
         double force;
     }
 
-    private final Row[] rows = new Row[10 * MOST + 10];
+    private final Row[] rows = new Row[12 * MOST + 12];
     private final int[] first = new int[MOST + 2];
     private final int[] free = new int[MOST + 1];
     private final double[][] gain = new double[MOST][12];
@@ -93,6 +93,9 @@ final class HopDesk {
                     row(count++, axis, 1.0, 1.0, push[i], toward[axis][i], pin[axis][i] - more[axis][i] + toward[axis][i] * PRESSED);
                 } else if (i < ticks && edge[axis][i] == edge[axis][i]) {
                     row(count++, axis, 0.0, 1.0, push[i], side[axis][i], edge[axis][i] - more[axis][i]);
+                    if (drag[axis][i] == 0.0) {
+                        row(count++, axis, 0.0, 1.0, push[i], -side[axis][i], -edge[axis][i] - more[axis][i]);
+                    }
                 }
             }
             free[i] = count;
