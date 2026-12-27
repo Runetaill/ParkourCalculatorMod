@@ -594,6 +594,7 @@ final class HopPath {
             if (next.into != null) {
                 within(i + 1, HopRects.hull(next.into));
             }
+            desk.carry[i + 1] = next.carry;
             if (next.side >= 0) {
                 int axis = next.side / 2;
                 desk.pin[axis][i] = next.wall;

@@ -55,9 +55,14 @@ final class StepTrial {
         this.searches = searches.toArray(new HopSearch[0]);
     }
 
-    static HopGoal on(RouteGoal goal, StepLand.Node node) {
+    static double[] pad(RouteGoal goal, StepLand.Node node) {
         AABB pad = goal.region();
-        return HopGoal.stand(side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3]), node.height);
+        return new double[]{side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3])};
+    }
+
+    static HopGoal on(RouteGoal goal, StepLand.Node node) {
+        double[] pad = pad(goal, node);
+        return HopGoal.stand(pad[0], pad[1], pad[2], pad[3], node.height);
     }
 
     private static double side(double wanted, double there) {

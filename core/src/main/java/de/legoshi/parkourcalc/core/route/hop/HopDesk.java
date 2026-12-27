@@ -40,6 +40,7 @@ final class HopDesk {
     final double[][] high = new double[2][MOST + 1];
     final double[][] nextLow = new double[2][MOST + 1];
     final double[][] nextHigh = new double[2][MOST + 1];
+    final HopCarry[] carry = new HopCarry[MOST + 1];
     final double[][] at = new double[2][MOST + 1];
     final double[][] speed = new double[2][MOST + 1];
     final double[][] input = new double[2][MOST];
@@ -57,6 +58,9 @@ final class HopDesk {
     private static final int ROWS = 12 * MOST + 12;
 
     private final boolean[] isZ = new boolean[ROWS];
+    private final boolean[] slants = new boolean[ROWS];
+    private final double[] slantX = new double[ROWS];
+    private final double[] slantZ = new double[ROWS];
     private final double[] onAt = new double[ROWS];
     private final double[] onSpeed = new double[ROWS];
     private final double[] onInput = new double[ROWS];
@@ -84,6 +88,7 @@ final class HopDesk {
     void clear(int count) {
         ticks = count;
         Arrays.fill(far, 0, count, Double.NaN);
+        Arrays.fill(carry, 0, count + 1, null);
         for (int axis = 0; axis < 2; axis++) {
             Arrays.fill(more[axis], 0, count, 0.0);
             Arrays.fill(pin[axis], 0, count, Double.NaN);
@@ -121,6 +126,13 @@ final class HopDesk {
                 count = pair(count, axis, 0.0, low[axis][i], high[axis][i]);
                 count = pair(count, axis, 1.0, nextLow[axis][i], nextHigh[axis][i]);
             }
+            for (int side = 0; carry[i] != null && side < carry[i].sides.length; side++) {
+                double[] rim = carry[i].sides[side];
+                row(count, 0, 1.0, carry[i].far, 0.0, -1.0, rim[2]);
+                slantX[count] = rim[0];
+                slantZ[count] = rim[1];
+                slants[count++] = true;
+            }
         }
         first[ticks + 1] = count;
     }
@@ -138,6 +150,7 @@ final class HopDesk {
 
     private void row(int k, int axis, double at, double speed, double input, double way, double least) {
         isZ[k] = axis == 1;
+        slants[k] = false;
         onAt[k] = at;
         onSpeed[k] = speed;
         onInput[k] = input;
@@ -145,12 +158,17 @@ final class HopDesk {
         limit[k] = way * least;
     }
 
+    private double slanted(int k, double x, double z, double vx, double vz) {
+        return slantX[k] * (x + onSpeed[k] * vx) + slantZ[k] * (z + onSpeed[k] * vz);
+    }
+
     private double rooms() {
         double least = NONE;
         for (int i = 0; i <= ticks; i++) {
             for (int k = first[i]; k < first[i + 1]; k++) {
                 int axis = isZ[k] ? 1 : 0;
-                double value = onAt[k] * at[axis][i] + onSpeed[k] * speed[axis][i] + (i < ticks ? onInput[k] * input[axis][i] : 0.0);
+                double value = slants[k] ? slanted(k, at[0][i], at[1][i], speed[0][i], speed[1][i])
+                        : onAt[k] * at[axis][i] + onSpeed[k] * speed[axis][i] + (i < ticks ? onInput[k] * input[axis][i] : 0.0);
                 room[k] = sign[k] * value - limit[k];
                 least = Math.min(least, room[k]);
             }
@@ -198,7 +216,12 @@ final class HopDesk {
                 double by = force[k] * sign[k];
                 all += force[k];
                 sum -= force[k] * limit[k];
-                if (isZ[k]) {
+                if (slants[k]) {
+                    atX += by * slantX[k];
+                    atZ += by * slantZ[k];
+                    speedX += by * slantX[k] * onSpeed[k];
+                    speedZ += by * slantZ[k] * onSpeed[k];
+                } else if (isZ[k]) {
                     atZ += by * onAt[k];
                     speedZ += by * onSpeed[k];
                     inZ += by * onInput[k];
@@ -621,7 +644,30 @@ final class HopDesk {
                 qm += g;
                 g *= sign[k];
                 double n = -h * sign[k];
-                if (isZ[k]) {
+                if (slants[k]) {
+                    double nx = slantX[k];
+                    double nz = slantZ[k];
+                    double na = nx * onV;
+                    double nb = nz * onV;
+                    xx += h * nx * nx;
+                    xz += h * nx * nz;
+                    xa += h * nx * na;
+                    xb += h * nx * nb;
+                    xm += n * nx;
+                    zz += h * nz * nz;
+                    za += h * nz * na;
+                    zb += h * nz * nb;
+                    zm += n * nz;
+                    aa += h * na * na;
+                    ab += h * na * nb;
+                    am += n * na;
+                    bb += h * nb * nb;
+                    bm += n * nb;
+                    qx -= g * nx;
+                    qz -= g * nz;
+                    qa -= g * na;
+                    qb -= g * nb;
+                } else if (isZ[k]) {
                     zz += h;
                     zm += n;
                     qz -= g;
@@ -758,8 +804,8 @@ final class HopDesk {
                 }
             }
             for (int k = free[i]; k < first[i + 1]; k++) {
-                double by = isZ[k] ? z : x;
-                if (onSpeed[k] != 0.0) {
+                double by = slants[k] ? slanted(k, x, z, vx, vz) : isZ[k] ? z : x;
+                if (onSpeed[k] != 0.0 && !slants[k]) {
                     by += isZ[k] ? vz : vx;
                 }
                 by = sign[k] * by - rise;
@@ -838,8 +884,8 @@ final class HopDesk {
                 }
             }
             for (int k = free[i]; k < first[i + 1]; k++) {
-                double value = isZ[k] ? z : x;
-                if (onSpeed[k] != 0.0) {
+                double value = slants[k] ? slanted(k, x, z, vx, vz) : isZ[k] ? z : x;
+                if (onSpeed[k] != 0.0 && !slants[k]) {
                     value += isZ[k] ? vz : vx;
                 }
                 sum += renew(k, sign[k] * value - limit[k], less);

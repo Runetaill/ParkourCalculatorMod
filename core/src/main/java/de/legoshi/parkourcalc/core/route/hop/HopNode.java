@@ -45,6 +45,7 @@ final class HopNode {
     boolean rises;
     double[] flow;
     double[] shore;
+    HopCarry carry;
     boolean caught;
     boolean hits;
     boolean slow;
@@ -117,6 +118,7 @@ final class HopNode {
         out.rises = rises;
         out.flow = flow;
         out.shore = shore;
+        out.carry = carry;
         out.caught = caught;
         out.hits = hits;
         out.slow = slow;

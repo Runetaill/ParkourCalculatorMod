@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.Comparator;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -47,6 +48,33 @@ public class StepBounceTest {
         assertTrue(slime.bounce > down.bounce + 0.3);
         assertTrue(up.carried(down.bounce));
         assertTrue(map.left(ledge) < StepMap.NEVER);
+    }
+
+    @Test
+    public void aSlimeLandingThatFallsShortIsAskedForWithMoreSpeed() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 9, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 10.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(5.7, 4.0, -0.3), new Vec3dCore(7.3, 4.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepMap.Step up = step(map, at(land, 1.0), at(land, 4.0));
+        double[] pad = {5.7, 7.3, -0.3, 1.3};
+        assertNotNull(StepGoals.carry(up, pad, Collections.singletonList(falls(2.8, 0.0)), 1.0, 0));
+        assertNull(StepGoals.carry(up, pad, Arrays.asList(falls(2.8, 0.0), falls(3.8, 0.3)), 1.0, 0));
+    }
+
+    private static FastPlayer falls(double x, double speed) {
+        FastPlayer out = new FastPlayer();
+        out.posX = x;
+        out.posZ = 0.5;
+        out.motionX = speed;
+        out.motionY = 0.9;
+        return out;
     }
 
     @Test
