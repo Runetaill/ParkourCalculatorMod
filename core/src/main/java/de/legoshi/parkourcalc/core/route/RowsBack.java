@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -144,7 +145,7 @@ final class RowsBack {
             double bar = room == 0 ? 1.0 : CLEARLY;
             double tight = best[0];
             RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false);
-            calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), Arrays.copyOf(now.yaws, n + rest), turnBefore, n, goal.region(), clicks == null ? null : clicks.views), (keys, yaws) -> {
+            calmer.calm(on, new Path(Arrays.copyOf(now.keys, n + rest), FacingTurn.unwound(from.yaw, Arrays.copyOf(now.yaws, n + rest)), turnBefore, n, goal.region(), clicks == null ? null : clicks.views), (keys, yaws) -> {
                 Fit next = whole.closed(keys, yaws, task::over);
                 if (next == null || next.broken > fit.broken) return false;
                 Played then = whole(next, whole.worlds);

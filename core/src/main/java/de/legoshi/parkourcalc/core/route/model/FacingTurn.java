@@ -58,6 +58,15 @@ public final class FacingTurn {
         return out;
     }
 
+    public static float[] unwound(float facing, float[] yaws) {
+        float[] out = new float[yaws.length];
+        for (int i = 0; i < out.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            out[i] = Math.abs((double) yaws[i] - before) <= 180.0 ? yaws[i] : before + to(before, yaws[i]);
+        }
+        return out;
+    }
+
     public static double near(float facing, double target) {
         return facing + least(target - facing);
     }
