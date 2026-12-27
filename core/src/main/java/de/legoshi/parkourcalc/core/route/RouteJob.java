@@ -58,7 +58,6 @@ final class RouteJob {
     private static final long STOP_MILLIS = 1000L;
     private static final long LOOK_MILLIS = 10L;
     private static final int PRESS_SHARE = 2;
-    private static final int STEP_SHARE = 4;
     private static final int CALMERS = 3;
     private static final long CUT_NANOS = 200_000_000L;
     private static final long JOINT_NANOS = 6_000_000_000L;
@@ -357,10 +356,9 @@ final class RouteJob {
         BooleanSupplier over = () -> over() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
         for (Played way = old; way != null && cuts(way, over); way = now(old)) {
         }
-        int steps = Math.max(1, ask.threads / STEP_SHARE);
-        parts.spans(() -> now(old), task(ask.threads, over), this::lands, ask.threads - steps, () -> {
+        parts.spans(() -> now(old), task(ask.threads, over), this::lands, () -> {
             Played[] way = new Played[1];
-            new StepShorten().shorten(task(steps, over), seeds -> {
+            new StepShorten().shorten(task(1, over), seeds -> {
                 Played now = now(old);
                 way[0] = now == null ? old : now;
                 return seeds.take(way[0].keys, way[0].yaws);

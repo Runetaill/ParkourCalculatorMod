@@ -64,7 +64,7 @@ public class RowsCutTest {
         long until = System.nanoTime() + MOST_NANOS;
         RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 3, () -> rows.size(),
                 () -> calls.get() > 0 && !searching.get() && cut.settled() || System.nanoTime() > until, Thread::new);
-        cut.spans(() -> RouteRows.play(rows, start, worlds), task, (keys, yaws) -> false, 2, () -> { });
+        cut.spans(() -> RouteRows.play(rows, start, worlds), task, (keys, yaws) -> false, () -> { });
         assertFalse(early.get());
         assertTrue(cut.settled());
         assertTrue(calls.get() > 0);
@@ -88,7 +88,7 @@ public class RowsCutTest {
             t.setUncaughtExceptionHandler((thread, e) -> thrown.add(e));
             return t;
         });
-        cut.spans(() -> null, task, (keys, yaws) -> false, 3, () -> { });
+        cut.spans(() -> null, task, (keys, yaws) -> false, () -> { });
         assertTrue(thrown.toString(), thrown.isEmpty());
     }
 }

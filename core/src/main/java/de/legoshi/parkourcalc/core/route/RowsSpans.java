@@ -27,6 +27,9 @@ final class RowsSpans {
     private static final int EASY_LANDINGS = 3;
     private static final double HARDER = 4.0;
     private static final double LEAD_EASE = 4.0;
+    private static final double MOST_NANOS = 1.0e10;
+    private static final double BEGUN_NANOS = 5.0e7;
+    private static final double THROUGH_NANOS = 1.6e9;
     private static final int MOST_RESTING = 60;
     private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
 
@@ -99,6 +102,8 @@ final class RowsSpans {
     private final FastWorld[] worlds;
     private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new LinkedHashSet<Known>();
+    private volatile Played through;
+    private volatile boolean begun;
     private Played way;
     private List<Span> spans = new ArrayList<Span>();
 
@@ -106,20 +111,24 @@ final class RowsSpans {
         this.worlds = worlds;
     }
 
-    synchronized Span next(Played now, long most) {
+    synchronized Span next(Played now) {
         if (now != way) {
             way = now;
             spans = spans(now);
         }
         Span out = null;
         double least = Double.POSITIVE_INFINITY;
+        double first = Double.POSITIVE_INFINITY;
         for (Span span : spans) {
             double rank = span.rank();
-            if (rank < least && span.asked.nanos(span.whole) < most) {
+            first = Math.min(first, rank);
+            if (rank < least && span.asked.nanos(span.whole) < MOST_NANOS) {
                 least = rank;
                 out = span;
             }
         }
+        through = first > THROUGH_NANOS ? now : null;
+        begun |= first > BEGUN_NANOS;
         if (out != null) {
             long nanos = (long) out.asked.nanos(out.whole);
             out.nanos = Math.max(1L, nanos - out.asked.used);
@@ -128,6 +137,14 @@ final class RowsSpans {
             resting.remove(out.known);
         }
         return out;
+    }
+
+    boolean isBegun() {
+        return begun;
+    }
+
+    boolean isThrough(Played now) {
+        return through == now;
     }
 
     synchronized void ends(Span span, boolean done, List<RowsCut.Arrival> arrivals) {
