@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -113,6 +114,39 @@ public class RowsCutTest {
         RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 4, () -> rows.size(), () -> cut.isThrough() || System.nanoTime() > until, Thread::new);
         cut.spans(() -> way, task, (keys, yaws) -> false, () -> { });
         assertTrue(cut.isThrough());
+    }
+
+    @Test
+    public void aSearchThatDoesNotStopIsLeftBehind() throws InterruptedException {
+        FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
+        FastSimulator game = new FastSimulator(Movement189.on(worlds[0]));
+        game.setStartPosition(new Vec3dCore(-8.5, 0.0, 0.5));
+        game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
+        game.resetToStart();
+        FastPlayer start = game.player().copy();
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 6; i++) rows.add(new InputRow());
+        CountDownLatch goes = new CountDownLatch(1);
+        CountDownLatch hangs = new CountDownLatch(1);
+        RouteHops engine = new RouteHops() {
+            @Override
+            public boolean search(Task task, Found found) {
+                hangs.countDown();
+                while (goes.getCount() > 0) {
+                    LockSupport.parkNanos(1_000_000L);
+                }
+                return false;
+            }
+        };
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, () -> engine);
+        RouteRows.Played way = RouteRows.play(rows, start, worlds);
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 3, () -> rows.size(), () -> hangs.getCount() == 0, Thread::new);
+        Thread press = new Thread(() -> cut.spans(() -> way, task, (keys, yaws) -> false, () -> { }));
+        press.start();
+        press.join(MOST_NANOS / 1_000_000L);
+        boolean left = !press.isAlive();
+        goes.countDown();
+        assertTrue(left);
     }
 
     @Test
