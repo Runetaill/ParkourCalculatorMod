@@ -71,6 +71,37 @@ public class RowsCutTest {
     }
 
     @Test
+    public void aRouteWhosePiecesFindNothingForLongIsThrough() {
+        FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
+        FastSimulator game = new FastSimulator(Movement189.on(worlds[0]));
+        game.setStartPosition(new Vec3dCore(-8.5, 0.0, 0.5));
+        game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
+        game.resetToStart();
+        FastPlayer start = game.player().copy();
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 20; i++) rows.add(new InputRow());
+        RouteHops engine = new RouteHops() {
+            @Override
+            public boolean search(Task task, Found found) {
+                LockSupport.parkNanos(1_000_000L);
+                return false;
+            }
+
+            @Override
+            public boolean isSpent() {
+                return false;
+            }
+        };
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, () -> engine);
+        RouteRows.Played way = RouteRows.play(rows, start, worlds);
+        assertFalse(cut.isThrough());
+        long until = System.nanoTime() + MOST_NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 4, () -> rows.size(), () -> cut.isThrough() || System.nanoTime() > until, Thread::new);
+        cut.spans(() -> way, task, (keys, yaws) -> false, () -> { });
+        assertTrue(cut.isThrough());
+    }
+
+    @Test
     public void aRouteThatIsReplacedByOneWithClicksStopsNoThread() {
         FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
         FastSimulator game = new FastSimulator(Movement189.on(worlds[0]));

@@ -38,7 +38,8 @@ final class RowsCut {
     private static final long JOINED_NANOS = 60_000_000_000L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
-    private static final double FEW_NANOS = 6.4e9;
+    private static final double THROUGH_NANOS = 6.4e9;
+    private static final long THROUGH_QUIET_NANOS = 2_000_000_000L;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
     private static final int MOST_ARRIVALS = 8;
@@ -52,6 +53,7 @@ final class RowsCut {
     private final Supplier<RouteHops> engines;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
+    private volatile Through through;
     private volatile JoinedCut joined;
     private volatile Played joinedOn;
     private final AtomicLong joinedFor = new AtomicLong();
@@ -117,6 +119,30 @@ final class RowsCut {
         return settled;
     }
 
+    boolean isThrough() {
+        Through seen = through;
+        return seen != null && System.nanoTime() - seen.at > THROUGH_QUIET_NANOS;
+    }
+
+    private void looks(Played way) {
+        Through seen = through;
+        if (!spans.isThrough(way, THROUGH_NANOS)) {
+            through = null;
+        } else if (seen == null || seen.way != way) {
+            through = new Through(way, System.nanoTime());
+        }
+    }
+
+    private static final class Through {
+        private final Played way;
+        private final long at;
+
+        private Through(Played way, long at) {
+            this.way = way;
+            this.at = at;
+        }
+    }
+
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
         boolean many = task.threads > FEW;
@@ -135,7 +161,7 @@ final class RowsCut {
             }));
         }
         if (!many) {
-            work(now, task, () -> spans.isThrough(now.get(), FEW_NANOS), found);
+            work(now, task, () -> spans.isThrough(now.get(), THROUGH_NANOS), found);
         }
         then.run();
         work(now, task, () -> false, found);
@@ -152,6 +178,7 @@ final class RowsCut {
         while (!task.over() && !ends.getAsBoolean()) {
             Played way = now.get();
             Span span = way == null || joined != null && spans.isThrough(way) ? null : spans.next(way);
+            looks(way);
             if (span == null) {
                 boolean alone = busy.get() == 0;
                 boolean joins = joins(now, task, found);
