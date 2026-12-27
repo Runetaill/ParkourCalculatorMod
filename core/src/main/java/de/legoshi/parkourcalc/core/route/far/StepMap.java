@@ -51,7 +51,7 @@ final class StepMap {
         final boolean beside;
         final double bounce;
         final List<StepLand.Hop> springs;
-        private final Alike alike;
+        final Alike alike;
         private double cost;
         private boolean asked;
         private final int[] missed = new int[StepSearch.MOST_LEVELS];
@@ -168,6 +168,19 @@ final class StepMap {
             return starts < SURE_AFTER ? ticks : (int) Math.max(ticks, Math.min(least, cost));
         }
 
+        boolean untried() {
+            return !alike.begun && !asked;
+        }
+
+        void begins() {
+            alike.begun = true;
+            alike.busy++;
+        }
+
+        void ends() {
+            alike.busy--;
+        }
+
         void lands(double took) {
             double real = Math.max(ticks, took);
             cost = asked && cost < real ? cost : real;
@@ -217,12 +230,18 @@ final class StepMap {
         doubles = Math.max(DOUBLES, SHARE * nanos / 1.0e9);
     }
 
-    private static final class Alike {
+    static final class Alike {
+        private int busy;
         private boolean known;
+        private boolean begun;
         private int failures;
         private long spent;
         private double more = UNKNOWN;
         private double least = UNKNOWN;
+
+        int busy() {
+            return busy;
+        }
 
         private void forgets() {
             known = false;

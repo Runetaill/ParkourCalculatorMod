@@ -57,6 +57,11 @@ final class StepBoard {
     private static final long WILD_QUIET = 2_000_000_000L;
     private static final double LOST_SHARE = 4.0;
     private static final double ALIKE = 0.005;
+    private static final double UNTRIED_SHARE = 0.4;
+    private static final double UNTRIED_TICKS = 0.05;
+    private static final long UNTRIED_AGAIN = 5_000_000L;
+    private static final double SAME_JUMP = 10.0;
+    private static final int SAME_SHARE = 4;
     private static final long WILD_AFTER = 50_000_000L;
     private static final double WILD_SHARE = 0.5;
     private static final double STUCK_SHARE = 1.0;
@@ -69,6 +74,7 @@ final class StepBoard {
         private long began;
         private int level;
         private double worth;
+        private boolean untried;
 
         private Job() {
             this(null, null);
@@ -123,6 +129,7 @@ final class StepBoard {
     volatile StepMap steps;
     volatile StepGround ground;
     final StepWorlds worlds;
+    volatile boolean spreads = true;
     volatile BooleanSupplier rests = () -> false;
     final HopScenes scenes = new HopScenes();
     final StepWindows windows;
@@ -151,6 +158,9 @@ final class StepBoard {
     private long strayed;
     private long gained;
     private int renewed;
+    private int trying;
+    private long triedNew;
+    private long nothingNew;
     private long fresh;
     private long newest;
     private long looked;
@@ -266,6 +276,8 @@ final class StepBoard {
                     job.from.drifting = true;
                     wading += dry(job.from) ? 1 : 0;
                 } else {
+                    trying += job.untried ? 1 : 0;
+                    job.step.begins();
                     job.from.busy.add(slot(job.step));
                     job.from.tried += job.from.levels.getOrDefault(slot(job.step), 0) < StepSearch.QUICK ? 0 : 1;
                 }
@@ -304,6 +316,13 @@ final class StepBoard {
         }
         worked += nanos;
         steps.worked(worked);
+        if (job.step != null) {
+            job.step.ends();
+        }
+        if (job.untried) {
+            trying--;
+            triedNew += nanos;
+        }
         if (job.drifts() && dry(job.from)) {
             waded += nanos;
             wading--;
@@ -318,6 +337,7 @@ final class StepBoard {
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
         Job job = narrow ? window() : null;
         job = job == null ? overdue() : job;
+        job = job == null ? untried() : job;
         job = job == null ? pick() : job;
         return job == null && !narrow ? window() : job;
     }
@@ -366,6 +386,37 @@ final class StepBoard {
         return null;
     }
 
+    private Job untried() {
+        if (!spreads || best < Integer.MAX_VALUE || triedNew > UNTRIED_SHARE * worked || trying > UNTRIED_SHARE * workers || worked < nothingNew) {
+            return null;
+        }
+        Job out = null;
+        for (StepArrival from : arrivals) {
+            if (!leads(from.node, from.tick) || from.node == map.start && from.player.inWeb) {
+                continue;
+            }
+            for (StepMap.Step step : steps.from(from.node)) {
+                if (!step.untried() || from.levels.containsKey(slot(step)) || !offered(from, step, 0)) {
+                    continue;
+                }
+                double worth = Math.max(step.cost(from.player.motionY) + steps.left(step.to), left(from, step)) + UNTRIED_TICKS * from.tick;
+                if ((out == null || worth < out.worth) && opens(from, step) < StepMap.GONE) {
+                    out = new Job(from, step, 0, worth);
+                }
+            }
+        }
+        if (out == null) {
+            nothingNew = worked + UNTRIED_AGAIN;
+        } else {
+            out.untried = true;
+        }
+        return out;
+    }
+
+    private boolean offered(StepArrival from, StepMap.Step step, int level) {
+        return !(step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && open(step, level) && !from.busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY));
+    }
+
     private Job pick() {
         while (!ready.isEmpty()) {
             Job job = ready.poll();
@@ -385,8 +436,12 @@ final class StepBoard {
         return ready.poll();
     }
 
+    private static PriorityQueue<Job> worstFirst() {
+        return new PriorityQueue<Job>(Comparator.comparingDouble((Job job) -> -job.worth));
+    }
+
     private PriorityQueue<Job> ranked() {
-        PriorityQueue<Job> out = new PriorityQueue<Job>(Comparator.comparingDouble((Job job) -> -job.worth));
+        PriorityQueue<Job> out = worstFirst();
         if (worked - looked > OLD) {
             looked = worked;
             bounces = new StepBounces(steps, map.pace);
@@ -400,6 +455,8 @@ final class StepBoard {
         }
         List<StepArrival> order = new ArrayList<StepArrival>(arrivals);
         order.sort(Comparator.comparingDouble(from -> from.sure));
+        int most = spreads ? Math.max(1, workers / SAME_SHARE) : Integer.MAX_VALUE;
+        Map<StepMap.Alike, PriorityQueue<Job>> jumps = new IdentityHashMap<StepMap.Alike, PriorityQueue<Job>>();
         for (StepArrival from : order) {
             if (from.sure >= least(out)) {
                 break;
@@ -417,7 +474,7 @@ final class StepBoard {
             for (StepMap.Step step : steps.from(from.node)) {
                 int slot = slot(step);
                 int level = from.levels.getOrDefault(slot, 0);
-                if (step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK || !from.leadsTo(step) || !open(step, level) || from.busy.contains(slot) || from.node.bounce > 0.0 && !step.carried(from.player.motionY)) {
+                if (!offered(from, step, level)) {
                     continue;
                 }
                 int opens = opens(from, step);
@@ -428,7 +485,16 @@ final class StepBoard {
                         : patient ? ends + rounds(level) + EARLY * from.tick + (steps.onward(step) ? 0.0 : ASIDE)
                         : there + greed * (ends - there) + tries + LONG * Math.max(0, step.ticks - SHORT);
                 if (Math.max(opens, from.tick + Math.max(step.ticks, from.possible.getOrDefault(slot, 0))) + steps.sure(step.to) < best && opens < StepMap.GONE) {
-                    offers(out, new Job(from, step, level, worth));
+                    Job job = new Job(from, step, level, worth + SAME_JUMP * Math.max(0, step.alike.busy() + 1 - most));
+                    PriorityQueue<Job> same = jumps.computeIfAbsent(step.alike, k -> worstFirst());
+                    if (same.size() >= Math.max(1, most - step.alike.busy())) {
+                        if (job.worth >= same.peek().worth) {
+                            continue;
+                        }
+                        out.remove(same.poll());
+                    }
+                    same.add(job);
+                    offers(out, job);
                 }
             }
         }
