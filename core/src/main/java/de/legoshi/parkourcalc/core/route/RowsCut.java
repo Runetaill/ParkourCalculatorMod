@@ -63,7 +63,12 @@ final class RowsCut {
     private final FastWorld[] later;
 
     RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later) {
-        this(route, behind, from, before, later, sharing(new HopScenes()));
+        this(route, behind, from, before, later, new HopScenes());
+    }
+
+    private RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes) {
+        this(route, behind, from, before, later, () -> new RouteHops(scenes));
+        scenes.covers(before[0], old.states);
     }
 
     RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, Supplier<RouteHops> engines) {
@@ -76,10 +81,6 @@ final class RowsCut {
         all.addAll(behind);
         old = RouteRows.play(all, from, worlds(0, size, all.size()));
         spans = new RowsSpans(before);
-    }
-
-    private static Supplier<RouteHops> sharing(HopScenes scenes) {
-        return () -> new RouteHops(scenes);
     }
 
     boolean cut(Played way, int below, BooleanSupplier over, RouteEngine.Found found) {
@@ -181,7 +182,7 @@ final class RowsCut {
             shorten(piece, span.nanos, now, task, known.runs, found);
             return false;
         }
-        known.search = known.search == null ? engines.get() : known.search;
+        known.search = known.search == null ? engines.get().along(Arrays.copyOfRange(piece.way.states, piece.from, piece.to + 1)) : known.search;
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;

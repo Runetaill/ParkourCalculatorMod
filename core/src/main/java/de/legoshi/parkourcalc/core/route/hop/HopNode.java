@@ -65,6 +65,7 @@ final class HopNode {
     boolean rests;
     int score;
     int far;
+    int loss;
     HopSides sides;
     boolean vague;
     boolean owed;
@@ -95,7 +96,7 @@ final class HopNode {
     }
 
     int rank() {
-        return score + late + doubt;
+        return score + late + doubt + loss;
     }
 
     HopNode copy(HopShade other) {
@@ -126,6 +127,16 @@ final class HopNode {
         out.late = late;
         out.times = times;
         out.anchor = anchor;
+        return out;
+    }
+
+    HopNode after(HopNode other) {
+        HopNode out = other == null ? this : new HopNode(other, ground ? Kind.LAND : rung != null ? Kind.SLIDE : Kind.FLY, y, vy, ground, pad, rung, shade);
+        out.scene = scene;
+        out.caught = caught;
+        out.hits = hits;
+        out.slow = slow;
+        out.home = out.home();
         return out;
     }
 
