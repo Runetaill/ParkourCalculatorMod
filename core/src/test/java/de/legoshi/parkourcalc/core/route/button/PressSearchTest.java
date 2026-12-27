@@ -98,8 +98,10 @@ public class PressSearchTest {
         assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
         assertTrue(ButtonRay.hits(world, played[route.clicks[0]], route.yaws[route.clicks[0]], route.pitches[route.clicks[0]], new int[]{4, 2, 0}));
         assertEquals(6, timeline[route.clicks[0]].at(4, 3, 2).meta);
-        assertEquals(2, timeline[route.clicks[1]].at(4, 3, 2).meta);
-        assertEquals(6, timeline[route.clicks[2]].at(4, 3, 2).meta);
+        assertEquals(6, timeline[route.clicks[1]].at(4, 3, 2).meta);
+        assertEquals(2, timeline[route.clicks[1] + 1].at(4, 3, 2).meta);
+        assertEquals(2, timeline[route.clicks[2]].at(4, 3, 2).meta);
+        assertEquals(6, timeline[route.clicks[2] + 1].at(4, 3, 2).meta);
     }
 
     private void hang(int x, int y, int z) {
@@ -110,6 +112,29 @@ public class PressSearchTest {
         PressedBlocks press = PressedBlocks.findByHand(from.worlds[0], at, at).get(0);
         PressLook.Start look = PressLook.atOnce(from.worlds, press, from.player).get(0);
         return from.press(press, look.click, look.keys, look.yaws);
+    }
+
+    @Test
+    public void aTrapdoorThatShutsInTheTickOfTheClickIsInTheWay() {
+        hang(3, 1, 0);
+        FastWorld shut = world.copy();
+        for (int y = 1; y <= 3; y++) {
+            shut.set(2, y, 0, STONE);
+        }
+        PressedBlocks press = PressedBlocks.findByHand(world, new int[]{3, 1, 0}, new int[]{3, 1, 0}).get(0);
+        FastWorld[] worlds = new FastWorld[12];
+        Arrays.fill(worlds, 0, 6, world);
+        Arrays.fill(worlds, 6, 12, shut);
+        FastPlayer[] still = new FastPlayer[12];
+        Arrays.fill(still, start());
+        float[] yaws = new float[12];
+        Arrays.fill(yaws, -90.0F);
+        assertFalse(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 5)));
+        assertTrue(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 6)));
+        Arrays.fill(worlds, 0, 6, shut);
+        Arrays.fill(worlds, 6, 12, world);
+        assertTrue(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 6)));
+        assertFalse(Double.isNaN(PressLook.pitch(worlds, press, still, yaws, 7)));
     }
 
     @Test
@@ -149,6 +174,27 @@ public class PressSearchTest {
         assertTrue(press.opens());
         assertFalse(back.opens());
         assertEquals(world.at(4, 1, 0).meta, back.opened(after[1]).at(4, 1, 0).meta);
+    }
+
+    @Test
+    public void aButtonOpensItsTrapdoorOneTickAfterTheClickAndAHandAtOnce() {
+        world.set(5, 0, 0, STONE);
+        world.set(5, 1, 0, STONE);
+        world.set(4, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(4, 1, 0, BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]));
+        hang(2, 1, 2);
+        FastWorld[] plain = new FastWorld[40];
+        Arrays.fill(plain, world);
+        int[] low = {-5, 0, -5};
+        int[] high = {8, 4, 8};
+        FastWorld[] button = PressedBlocks.findSwitches(world, low, high).get(0).timeline(plain, 5);
+        assertSame(world, button[5]);
+        assertEquals(6, button[6].at(4, 0, 0).meta);
+        assertEquals(6, button[34].at(4, 0, 0).meta);
+        assertSame(world, button[35]);
+        FastWorld[] hand = PressedBlocks.findByHand(world, low, high).get(0).timeline(plain, 5);
+        assertSame(world, hand[4]);
+        assertEquals(2, hand[5].at(2, 1, 2).meta);
     }
 
     @Test

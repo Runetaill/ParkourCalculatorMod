@@ -20,6 +20,7 @@ public final class HopTimes {
     private static final double ROOM = 0.05;
     private static final int PER_CLICK = 2;
     private static final int APART = 5;
+    private static final int SINCE = 4;
 
     public static final class Click {
         public final int which;
@@ -61,21 +62,31 @@ public final class HopTimes {
     Map<FastWorld, HopScene> scenes;
     private final List<List<double[]>> boxes;
     private final int[] lasts;
+    private final int[] delays;
     private final Near near;
     private final List<Click> only;
+    final State[] start;
+    final boolean bySince;
 
-    public HopTimes(List<List<double[]>> boxes, int[] lasts, IntFunction<FastWorld> moved, Near near, List<Click> only) {
+    public HopTimes(List<List<double[]>> boxes, int[] lasts, int[] delays, IntFunction<FastWorld> moved, Near near, List<Click> only, List<Click> held, boolean bySince) {
+        this.bySince = bySince;
         this.only = only;
+        this.start = new State[lasts.length];
+        Arrays.setAll(start, i -> lasts[i] == 0 ? new State(false, 0, 0, null) : new State(false, 1, Integer.MAX_VALUE, null));
+        held.forEach(click -> start[click.which] = new State(true, click.at, click.at, null));
         this.boxes = boxes;
         this.lasts = lasts;
+        this.delays = delays;
         this.near = near;
         this.worlds = new FastWorld[1 << lasts.length];
         Arrays.setAll(worlds, moved);
     }
 
-    State[] still() {
-        State[] out = new State[lasts.length];
-        Arrays.setAll(out, i -> lasts[i] == 0 ? new State(false, 0, 0, null) : new State(false, 1, Integer.MAX_VALUE, null));
+    List<Integer> since(State[] states) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < states.length; i++) {
+            out.add(lasts[i] > 0 && states[i].moved ? Math.floorDiv(states[i].first, SINCE) : null);
+        }
         return out;
     }
 
@@ -116,35 +127,36 @@ public final class HopTimes {
         }
         int now = node.tick;
         int ticks = lasts[which];
+        int clicked = now - delays[which];
         int bit = 1 << which;
         State state = states[which];
         if (!matters(node, boxes.get(which))) {
             chooses(node, which + 1, state.moved && (ticks == 0 || now < state.first + ticks) ? mask | bit : mask, states, clicks, out);
         } else if (ticks == 0) {
             chooses(node, which + 1, state.moved ? mask | bit : mask, with(states, which, new State(state.moved, now, now, state.click)), clicks, out);
-            State click = pressed(node, which, state.first + 1, now);
+            State click = pressed(node, which, state.first + 1 - delays[which], clicked);
             if (click != null) {
                 chooses(node, which + 1, state.moved ? mask : mask | bit, with(states, which, new State(!state.moved, now, now, click.click)), clicks + 1, out);
             }
         } else {
             int first = Math.max(state.first, now - ticks + 1);
-            int last = Math.min(state.last, now);
+            int last = Math.min(state.last, clicked);
             if (state.moved && first <= last) {
                 chooses(node, which + 1, mask | bit, with(states, which, new State(true, first, last, new int[]{first, last})), clicks, out);
             }
             if (!state.moved || state.first + ticks <= now) {
                 int free = state.moved ? state.first + ticks : state.first;
-                State again = pressed(node, which, Math.max(free, now - ticks + 1), now);
+                State again = pressed(node, which, Math.max(free, now - ticks + 1), clicked);
                 if (again != null) {
                     chooses(node, which + 1, mask | bit, with(states, which, again), clicks + 1, out);
                 }
-                chooses(node, which + 1, mask, with(states, which, new State(false, Math.max(now, free), Integer.MAX_VALUE, state.click)), clicks, out);
+                chooses(node, which + 1, mask, with(states, which, new State(false, Math.max(clicked, free), Integer.MAX_VALUE, state.click)), clicks, out);
             }
         }
     }
 
     private static boolean fits(State[] states) {
-        int free = 0;
+        int free = Integer.MIN_VALUE;
         for (int[] click : Arrays.stream(states).map(state -> state.click).filter(Objects::nonNull).sorted(Comparator.comparingInt((int[] click) -> click[1])).toArray(int[][]::new)) {
             free = Math.max(free, click[0]);
             if (free > click[1]) {
@@ -202,12 +214,13 @@ public final class HopTimes {
         for (int i = 0; i < lasts.length; i++) {
             int ticks = lasts[i];
             State held = null;
-            State was = still()[i];
+            State was = start[i];
             for (int t = 0; t < end.tick; t++) {
                 State now = line[t].times[i];
                 if (ticks == 0 && was.moved != now.moved) {
-                    State click = pressed(line[t], i, was.first + 1, t);
-                    out.add(new Click(i, click.first, click.last));
+                    State click = pressed(line[t], i, was.first + 1 - delays[i], t - delays[i]);
+                    int[] span = click == null ? now.click : click.click;
+                    out.add(new Click(i, span[0], span[1]));
                 } else if (ticks > 0) {
                     boolean fresh = now.moved && was.moved && now.first >= was.first + ticks;
                     if (held != null && (fresh || !now.moved)) {
@@ -221,6 +234,7 @@ public final class HopTimes {
                 out.add(new Click(i, held.first, held.last));
             }
         }
+        out.removeIf(click -> click.last < 1);
         out.sort(Comparator.comparingInt((Click click) -> click.first + click.last));
         return Collections.unmodifiableList(out);
     }

@@ -109,7 +109,7 @@ final class PressWay {
                 continue;
             }
             int from = out.keys.length;
-            if (!p.finds(out.worlds[Math.max(0, p.click - from - 1)])) {
+            if (!p.finds(PressLook.at(out.worlds, p.click - from))) {
                 return null;
             }
             out = out.press(p.blocks, p.click - from, Arrays.copyOfRange(keys, from, p.click + 1), Arrays.copyOfRange(yaws, from, p.click + 1));
@@ -118,6 +118,32 @@ final class PressWay {
             }
         }
         return out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
+    }
+
+    FastWorld settled() {
+        return worlds[worlds.length - 1];
+    }
+
+    PressWay cut(PressWay start, int row) {
+        PressWay out = start;
+        for (Press press : done) {
+            int from = out.keys.length;
+            if (press.click < row) {
+                out = out.press(press.blocks, press.click - from, Arrays.copyOfRange(keys, from, press.click + 1), Arrays.copyOfRange(yaws, from, press.click + 1), press.pitch);
+            }
+        }
+        return out.walk(Arrays.copyOfRange(keys, out.keys.length, row), Arrays.copyOfRange(yaws, out.keys.length, row));
+    }
+
+    List<Integer> joints(FastPlayer[] states) {
+        List<Integer> out = new ArrayList<Integer>(Arrays.asList(0));
+        for (int t = 1; t < keys.length; t++) {
+            if (states[t].onGround && !states[t - 1].onGround) {
+                out.add(t);
+            }
+        }
+        out.add(keys.length);
+        return out;
     }
 
     PressWay walk(int[] keys, float[] yaws) {
@@ -133,7 +159,7 @@ final class PressWay {
         FastPlayer[] states = PressLook.play(now, player, keys, yaws);
         List<Press> all = new ArrayList<Press>(done);
         double pitch = PressLook.pitch(worlds, press, states, yaws, click);
-        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, worlds[Math.max(0, click - 1)]));
+        all.add(new Press(press, this.keys.length + click, Double.isNaN(pitch) ? known : pitch, PressLook.at(worlds, click)));
         return next(now, press.flicked(later(now, keys.length)), keys, yaws, all);
     }
 
@@ -214,7 +240,7 @@ final class PressWay {
 
     private static void blocks(Press p, List<BlockOverride> out) {
         PressedBlocks press = p.blocks;
-        int first = p.click + 1 + press.after;
+        int first = p.click + 1 + press.delay;
         int last = press.stays() ? BlockOverride.NO_END : p.click + press.ticks;
         for (int[] at : press.hatches) {
             BlockKind k = p.seen.at(at[0], at[1], at[2]);
@@ -233,7 +259,7 @@ final class PressWay {
         int[] at = press.button;
         BlockKind k = p.seen.at(at[0], at[1], at[2]);
         if (PressedBlocks.isLever(k)) {
-            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
+            out.add(new BlockOverride(p.click + 1, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
         }
     }
 }

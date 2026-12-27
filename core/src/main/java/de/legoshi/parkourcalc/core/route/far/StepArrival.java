@@ -43,6 +43,7 @@ final class StepArrival {
     WildArrival wild;
     StepArrival askedFrom;
     StepMap.Step asked;
+    StepMap.Step missed;
     Set<StepMap.Step> toward;
 
     StepArrival(StepLand.Node node, FastPlayer player) {
