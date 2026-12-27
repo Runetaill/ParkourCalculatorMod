@@ -1465,7 +1465,7 @@ public final class Application {
         if (!blockCheckPending.isEmpty() && mc.isReady() && blockCheckPending.anyLoaded(blockReach)) checkBlockOverrides();
         if (practiceMacro != null && !playback.isRunning()) practiceMacro.tick();
         if (turnProfile != null) turnProfile.tick();
-        if (routeSearch != null && (settings.viewAngleSolver || settings.viewRoute)) routeSearch.windowShown(solverEngine.isSolving());
+        if (routeSearch != null && settings.viewRoute) routeSearch.windowShown(solverEngine.isSolving());
     }
 
     public String hudBadgeLabel() {

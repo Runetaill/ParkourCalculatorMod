@@ -37,7 +37,7 @@ final class RouteWarmup {
     private final MovementRules rules;
     private boolean over;
     volatile int routes;
-    private volatile RouteJob job;
+    volatile RouteJob job;
 
     RouteWarmup(MovementRules rules) {
         this.rules = rules;
@@ -48,6 +48,8 @@ final class RouteWarmup {
             practises();
         } catch (IOException e) {
             e.printStackTrace();
+        } finally {
+            job = null;
         }
     }
 
@@ -55,7 +57,7 @@ final class RouteWarmup {
         RouteAsk.Route[] found = new RouteAsk.Route[1];
         practises(ask(), world(false), route -> {
             found[0] = route;
-            job.forget();
+            forgets();
         });
         if (found[0] == null) return;
         RouteAsk again = ask();
@@ -66,7 +68,12 @@ final class RouteWarmup {
 
     synchronized void ends() {
         over = true;
-        if (job != null) job.forget();
+        forgets();
+    }
+
+    private void forgets() {
+        RouteJob now = job;
+        if (now != null) now.forget();
     }
 
     private void practises(RouteAsk ask, RouteWorld world, Consumer<RouteAsk.Route> found) throws IOException {

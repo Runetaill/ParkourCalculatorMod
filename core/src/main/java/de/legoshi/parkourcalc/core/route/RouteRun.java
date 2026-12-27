@@ -73,6 +73,8 @@ final class RouteRun implements RouteJob.Told {
             failed.failure = "Route search failed: " + t;
             failed.over = true;
             progress = failed;
+        } finally {
+            job = null;
         }
     }
 
@@ -141,20 +143,23 @@ final class RouteRun implements RouteJob.Told {
 
     synchronized void hurry() {
         hurries = true;
-        if (job != null) job.hurry();
+        RouteJob own = job;
+        if (own != null) own.hurry();
         if (sent) helper.tell(RouteWire.HURRY, this);
     }
 
     synchronized void stop() {
         stops++;
-        if (job != null) job.stop();
+        RouteJob own = job;
+        if (own != null) own.stop();
         if (sent) helper.tell(RouteWire.STOP, this);
     }
 
     synchronized void forget() {
         stops = 2;
         forgotten = true;
-        if (job != null) job.forget();
+        RouteJob own = job;
+        if (own != null) own.forget();
         if (sent) helper.tell(RouteWire.FORGET, this);
     }
 }

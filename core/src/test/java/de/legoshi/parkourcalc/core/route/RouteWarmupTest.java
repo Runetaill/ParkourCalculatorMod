@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteWarmupTest {
@@ -24,6 +25,7 @@ public class RouteWarmupTest {
             practice.ends();
             run.join(3000L);
             assertFalse(rules.version, run.isAlive());
+            assertNull(rules.version, practice.job);
         }
     }
 
