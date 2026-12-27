@@ -45,6 +45,7 @@ final class RowsCut {
     private static final long THROUGH_QUIET_NANOS = 2_000_000_000L;
     private static final long ROW_NANOS = 100_000_000L;
     private static final long LOOK_NANOS = 20_000_000L;
+    private static final long LEFT_NANOS = 1_000_000_000L;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
     private static final int MOST_ARRIVALS = 8;
@@ -172,14 +173,24 @@ final class RowsCut {
             boolean joins = task.threads >= MANY && i == 1;
             crew.add(task.beside(() -> work(now, task, () -> false, joins, found)));
         }
-        work(now, task, begins, false, found);
-        then.run();
-        work(now, task, () -> false, false, found);
+        crew.add(task.beside(() -> {
+            work(now, task, begins, false, found);
+            then.run();
+            work(now, task, () -> false, false, found);
+        }));
+        try {
+            waits(crew, task);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {
+        long over = 0L;
         for (Thread t : crew) {
-            try {
-                t.join();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            while (t.isAlive() && (over == 0L || System.nanoTime() - over < LEFT_NANOS)) {
+                t.join(LOOK_NANOS / 1_000_000L);
+                over = over == 0L && task.over() ? System.nanoTime() : over;
             }
         }
     }
