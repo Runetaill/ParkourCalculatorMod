@@ -49,9 +49,9 @@ public final class HopNear {
     private static final int PAIRS = 30;
     private static final long MOST_SOLVES = 20L;
     private static final long MORE_SOLVES = 80L;
-    private static final int LONGEST = 32;
+    private static final int LONGEST = 64;
     private static final int TRIES = 3;
-    private static final long EXACT_NANOS = 4_000_000_000L;
+    private static final long EXACT_NANOS = 800_000_000L;
     private static final int GONE = 99;
 
     private static final class Way {
@@ -132,6 +132,7 @@ public final class HopNear {
             spots[1][1][i] = states[i].motionZ;
         }
         old = new Way(tail, 0.0, spots, null);
+        scenes.covers(world, states);
         List<Integer> joints = joints(old.line);
         for (int from : joints) {
             for (int to : joints) {

@@ -180,6 +180,7 @@ public final class HopSearch {
     private FastPlayer[] way;
     private int[] losses;
     private HopTail tail;
+    private HopSides before;
     private int joint;
     private int free;
     private int aim;
@@ -386,6 +387,7 @@ public final class HopSearch {
         proven.clear();
         Arrays.fill(near, null);
         HopNode root = tail == null ? tree.root(scene(0)) : tail.root(scene(0), start, free);
+        before = root == null || tail == null ? null : root.sides;
         if (root == null) {
             return;
         }
@@ -825,6 +827,7 @@ public final class HopSearch {
                 }
                 if (tail != null) {
                     path.eases(slack);
+                    path.base = before;
                 }
                 boolean opens = path.opens(node, null);
                 boolean exact = opens && doors != null && lands(node);
@@ -930,6 +933,7 @@ public final class HopSearch {
                 return;
             }
             ahead.eases(least);
+            ahead.base = tail.around(free, joint, node.tick);
             if (!ahead.opens(full, null) || ahead.margin < -least) {
                 if (!stopped.getAsBoolean()) {
                     tail.missed(mark, least);
