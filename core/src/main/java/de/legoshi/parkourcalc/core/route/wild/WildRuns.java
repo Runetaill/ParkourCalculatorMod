@@ -46,12 +46,14 @@ public final class WildRuns {
     private final double[] off = new double[WildTops.AXES];
     private final WildBlips blips;
     private final FastPlayer before = new FastPlayer();
+    private final WildBend bend;
 
     public WildRuns(WildSearch search, long seed) {
         this.search = search;
         this.random = new SplittableRandom(seed);
         this.movement = Movement189.on(search.world(0));
         this.blips = new WildBlips(search.tops, movement);
+        this.bend = search.knows ? new WildBend(WildWay.MOST, movement) : null;
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
         }
@@ -361,7 +363,10 @@ public final class WildRuns {
             for (int a = 0; a < WildTops.AXES; a++) {
                 sums[a][a] = STIFF;
             }
-            for (int i = 0; i < way.size; i++) {
+            if (bend != null) {
+                bends(top, by, sums, was);
+            }
+            for (int i = bend == null ? 0 : way.size; i < way.size; i++) {
                 next.takes(way);
                 next.yaws[i] += NUDGE;
                 boolean steady = way.keys[i] % FastMovement.JUMP != 0 && misses(from, top, next, i) < FAR;
@@ -401,7 +406,22 @@ public final class WildRuns {
         return least;
     }
 
-    private static void solves(double[][] sums, double[] out) {
+    private void bends(WildTops.Top top, double[][] by, double[][] sums, double[] was) {
+        FastPlayer start = at[way.size - 1];
+        int end = top.off(start.posX, start.posZ) > 0.0 ? way.size - 1 : way.size;
+        bend.follows(at, end);
+        for (int i = 0; i < way.size; i++) {
+            by[i][0] = i < end && was[0] != 0.0 ? bend.placeX[i] : 0.0;
+            by[i][1] = i < end && was[1] != 0.0 ? bend.placeZ[i] : 0.0;
+            for (int a = 0; a < 2; a++) {
+                for (int b = 0; b <= a; b++) {
+                    sums[a][b] += by[i][a] * by[i][b];
+                }
+            }
+        }
+    }
+
+    static void solves(double[][] sums, double[] out) {
         for (int a = 0; a < out.length; a++) {
             for (int b = 0; b <= a; b++) {
                 double left = sums[a][b];
