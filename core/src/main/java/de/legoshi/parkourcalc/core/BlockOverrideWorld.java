@@ -254,10 +254,16 @@ public final class BlockOverrideWorld {
             if (!want.valid() || changedByTheServer(want) && row + 1 < b.startTick + SERVER_CHANGE_TICKS) continue;
             String actual = reader.blockAt(b.x, b.y, b.z);
             if (actual == null || matches(want, BlockOverride.Spec.parse(actual))) continue;
+            if (row + 1 > b.startTick && alreadyAsInTheNextTick(b, actual)) continue;
             boolean expectedPlaced = b.activeAtRow(row);
             replayProblems.put(BlockPatch.posKey(b.x, b.y, b.z), (expectedPlaced ? "Not placed at tick " : "Still there at tick ") + (row + 1));
             onDesync.desync(b, row + 1, expectedPlaced);
         }
+    }
+
+    private boolean alreadyAsInTheNextTick(BlockOverride b, String actual) {
+        BlockPatch next = inputData.getBlockOverrides().blockAtRow(b.x, b.y, b.z, replayRow);
+        return next != null && matches(BlockOverride.Spec.parse(next.block), BlockOverride.Spec.parse(actual));
     }
 
     private static boolean changedByTheServer(BlockOverride.Spec want) {

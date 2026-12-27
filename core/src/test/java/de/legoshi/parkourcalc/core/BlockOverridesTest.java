@@ -610,6 +610,30 @@ public class BlockOverridesTest {
     }
 
     @Test
+    public void aTrapdoorThatShutsByItselfAfterItsLastTickIsNotReportedAsMissing() {
+        assertTrue(warningsWhenTheBlockShutsAt(30).isEmpty());
+        assertEquals(Collections.singletonList("29:true"), warningsWhenTheBlockShutsAt(29));
+        assertEquals(Collections.singletonList("31:false"), warningsWhenTheBlockShutsAt(32));
+    }
+
+    private static List<String> warningsWhenTheBlockShutsAt(int shutRow) {
+        InputData data = rows(40);
+        data.getBlockOverrides().add(new BlockOverride(20, 30, 5, 36, 5, OPEN, CLOSED, true));
+        BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(new FakeMinecraftAccess()));
+        world.setPatcher(new FakePatcher());
+        final String[] worldBlock = {CLOSED};
+        world.setBlockReader((x, y, z) -> worldBlock[0]);
+        final List<String> warnings = new ArrayList<String>();
+        world.setOnDesync((row, tick, expectedPlaced) -> warnings.add(tick + ":" + expectedPlaced));
+        for (int row = 10; row < 39; row++) {
+            worldBlock[0] = row >= 19 && row < shutRow ? OPEN : CLOSED;
+            world.setReplayRow(row);
+            world.tick();
+        }
+        return warnings;
+    }
+
+    @Test
     public void aPlayerRowThatEndsIsNotPutBackByAnAutoRowButAnAutoRowThatEndsIs() {
         BlockOverrides overrides = new BlockOverrides();
         overrides.add(new BlockOverride(1, BlockOverride.NO_END, 5, 36, 5, OPEN, OPEN));
