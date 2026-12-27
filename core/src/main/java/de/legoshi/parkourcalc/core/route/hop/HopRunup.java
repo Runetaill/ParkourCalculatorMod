@@ -120,6 +120,21 @@ public final class HopRunup {
         return ticks;
     }
 
+    static double pace(int hop, double run) {
+        double w = 0.0;
+        double way = 0.0;
+        for (int round = 0; round < NEVER; round++) {
+            way = w + run + MovementRules.SPRINT_JUMP_PUSH;
+            w = way * GRIP;
+            for (int i = 1; i < hop; i++) {
+                w += MovementRules.SPRINT_AIR_PUSH;
+                way += w;
+                w *= MovementRules.AIR_DRAG;
+            }
+        }
+        return way / hop;
+    }
+
     static Floors floors(double run) {
         for (Floors known : all) {
             if (known.run == run) {
