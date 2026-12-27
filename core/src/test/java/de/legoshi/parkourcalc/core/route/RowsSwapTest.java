@@ -21,6 +21,7 @@ import static org.junit.Assert.assertTrue;
 public class RowsSwapTest {
 
     private static final double NEAR = 0.3;
+    private static final int OPEN = 76;
 
     @Test
     public void aDetourIsSwappedAndTheRestIsKept() {
@@ -48,6 +49,21 @@ public class RowsSwapTest {
             return true;
         }).swap(way);
         assertTrue("still " + size[0], size[0] < rows.size());
+    }
+
+    @Test
+    public void aLongRunOverAnOpenFloorBecomesJumpsInARow() {
+        FastWorld[] worlds = {ArrayWorldAccess.floor(60)};
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 90; i++) rows.add(row(i == 0 ? -90.0F : 0.0F, i == 78));
+        Played way = RouteRows.play(rows, standing(worlds[0]), worlds);
+        FastPlayer end = way.end();
+        int[] size = {rows.size()};
+        new RowsSwap(worlds, new NearGoal(end.posX, end.posY, end.posZ, NEAR), new HashSet<Long>(), () -> false, (keys, yaws) -> {
+            size[0] = keys.length;
+            return true;
+        }).swap(way);
+        assertTrue("still " + size[0], size[0] <= OPEN);
     }
 
     @Test
