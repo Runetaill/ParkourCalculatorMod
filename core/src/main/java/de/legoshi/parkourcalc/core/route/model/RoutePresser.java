@@ -39,14 +39,16 @@ public interface RoutePresser {
         public final int[] clicks;
         public final List<BlockOverride> blocks;
         public final Blocks worlds;
+        public final boolean exact;
 
-        public Pressed(int[] keys, float[] yaws, Float[] pitches, int[] clicks, List<BlockOverride> blocks, Blocks worlds) {
+        public Pressed(int[] keys, float[] yaws, Float[] pitches, int[] clicks, List<BlockOverride> blocks, Blocks worlds, boolean exact) {
             this.keys = keys;
             this.yaws = yaws;
             this.pitches = pitches;
             this.clicks = clicks;
             this.blocks = blocks;
             this.worlds = worlds;
+            this.exact = exact;
         }
     }
 }

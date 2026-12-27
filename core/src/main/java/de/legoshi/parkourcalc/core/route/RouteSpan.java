@@ -570,6 +570,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         return settings.routeBudgetMs;
     }
 
+    boolean isLockstep() {
+        return settings.lockstepReplay;
+    }
+
     public void setBudgetMs(int ms) {
         int kept = Math.max(LEAST_BUDGET_MS, ms);
         if (search.isRunning() || settings.routeBudgetMs == kept) return;

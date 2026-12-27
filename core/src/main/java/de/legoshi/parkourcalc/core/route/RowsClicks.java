@@ -21,6 +21,7 @@ final class RowsClicks {
     final int behind;
     private final List<InputRow> old;
     private final double[] pitches;
+    private final LateBlocks late;
     private String lost;
 
     private RowsClicks(RouteAsk ask, FastPlayer origin, FastWorld[] worlds) {
@@ -38,7 +39,9 @@ final class RowsClicks {
             }
         }
         behind = old.size() - 1 - last;
-        if (lost == null && ask.blocks.stream().noneMatch(o -> PressedBlocks.isPiston(o.block))) {
+        boolean plain = lost == null && ask.blocks.stream().noneMatch(o -> PressedBlocks.isPiston(o.block));
+        late = plain ? new LateBlocks(worlds, ask.blocks, ask.first, old.size(), ask.goal()) : null;
+        if (plain) {
             views.keeps(new LateBlocks(worlds, ask.blocks, ask.first, old.size(), ask.goal()), played.keys, played.states, played.yaws, Arrays.stream(views.ticks()).mapToDouble(tick -> pitches[tick]).toArray());
         }
     }
@@ -64,6 +67,10 @@ final class RowsClicks {
 
     String lost() {
         return lost;
+    }
+
+    boolean isExact(Played played) {
+        return late != null && !views.survives(late, played.keys, played.states, played.yaws);
     }
 
     boolean aims(List<InputRow> rows, Played played) {

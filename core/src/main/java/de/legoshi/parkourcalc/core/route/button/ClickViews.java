@@ -136,6 +136,11 @@ public final class ClickViews implements HeldViews {
         late = blocks;
     }
 
+    public boolean survives(LateBlocks blocks, int[] keys, FastPlayer[] states, float[] yaws) {
+        double[] pitches = pitches(states, yaws);
+        return blocks.survives(keys, states, yaws, played -> sees(played, yaws, pitches));
+    }
+
     public boolean survives(int[] keys, FastPlayer[] states, float[] yaws, double[] pitches) {
         return late == null || late.survives(keys, states, yaws, played -> sees(played, yaws, pitches));
     }

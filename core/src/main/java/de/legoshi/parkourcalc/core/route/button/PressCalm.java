@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.button;
 
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
@@ -27,6 +28,15 @@ final class PressCalm {
                     FastPlayer[] played = PressLook.play(worlds, origin, keys, yaws);
                     return PressWay.isClear(worlds, played, found.done) && calmer.test(found.turned(played, keys, yaws));
                 });
+    }
+
+    static boolean isExact(RouteGoal goal, PressWay start, PressWay way) {
+        if (way.done.stream().anyMatch(press -> !press.blocks.pistons.isEmpty())) {
+            return false;
+        }
+        FastWorld[] worlds = way.over(start.worlds, 0);
+        FastPlayer[] states = PressLook.play(worlds, start.player, way.keys, way.yaws);
+        return !new ClickViews(way.done).survives(new LateBlocks(worlds, way.blocks(), 0, way.keys.length, goal), way.keys, states, way.yaws);
     }
 
     static double worth(RouteEngine.Task task, FastWorld[] plain, PressWay way) {

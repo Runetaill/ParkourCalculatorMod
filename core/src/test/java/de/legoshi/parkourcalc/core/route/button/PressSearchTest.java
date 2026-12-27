@@ -225,6 +225,27 @@ public class PressSearchTest {
     }
 
     @Test
+    public void aWayWithoutASpareTickAroundItsTrapdoorIsExact() {
+        world.set(1, 0, 0, STONE);
+        world.set(1, 1, 0, STONE);
+        world.set(0, -4, 0, STONE);
+        world.set(0, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 10, 0.6F, new double[]{0, 0.8125, 0, 1, 1, 1}));
+        world.set(0, 1, 0, BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]));
+        FastWorld[] plain = new FastWorld[60];
+        Arrays.fill(plain, world);
+        PressWay start = new PressWay(start(), plain);
+        ConstraintGoal goal = new ConstraintGoal(Collections.singletonList(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, -3.0)), -3.0);
+        PressedBlocks press = PressedBlocks.findSwitches(world, new int[]{0, 1, 0}, new int[]{0, 1, 0}).get(0);
+        PressWay way = start.press(press, 0, new int[1], new float[]{-90.0F});
+        while (!GoalReach.of(goal).reached(way.player) && way.keys.length < 50) {
+            way = way.walk(new int[1], new float[]{way.player.yaw});
+        }
+        assertTrue(GoalReach.of(goal).reached(way.player));
+        assertTrue(PressCalm.isExact(goal, start, way));
+        assertFalse(PressCalm.isExact(goal, start, way.walk(new int[1], new float[]{way.player.yaw})));
+    }
+
+    @Test
     public void aBlockInFrontHidesTheButton() {
         world.set(4, 1, 0, STONE);
         world.set(4, 1, -1, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));

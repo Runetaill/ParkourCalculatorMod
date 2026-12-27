@@ -183,6 +183,11 @@ public class RouteButtonsTest extends RouteBench {
         assertArrayEquals(BUTTONS[0], seenAt(9));
         assertArrayEquals(BUTTONS[1], seenAt(18));
         assertEquals(blocks, inputs.getBlockOverrides().all());
+        assertFalse(box(), box().contains("Lockstep"));
+        search.shown().exact = true;
+        assertTrue(box(), box().endsWith("\nExact to the tick. Turn on Lockstep replay to replay it."));
+        settings.lockstepReplay = true;
+        assertFalse(box(), box().contains("Lockstep"));
         assertEquals(end.position.x, stateAt(50).position.x, 0.005);
         assertEquals(end.position.z, stateAt(50).position.z, 0.005);
     }

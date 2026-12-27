@@ -406,6 +406,7 @@ final class RouteJob {
         Route route = route(rows, seen, after -> found.worlds.on(after, size));
         if (route == null) return false;
         route.clicks = found.clicks;
+        route.exact = found.exact;
         for (BlockOverride b : found.blocks) {
             route.blocks.add(b.withTicks(b.startTick + ask.first, b.endTick == BlockOverride.NO_END ? b.endTick : b.endTick + ask.first));
         }
@@ -505,8 +506,13 @@ final class RouteJob {
         if (route == null) return false;
         if (lead > 0) route.rows = rows;
         route.lead = lead;
-        told.route(route);
+        told.route(timed(route));
         return true;
+    }
+
+    private Route timed(Route route) {
+        route.exact = clicks != null && clicks.isExact(RouteRows.play(route.rows, origin, worlds));
+        return route;
     }
 
     private RouteEngine.Task task(Path way) {
@@ -619,7 +625,7 @@ final class RouteJob {
     private synchronized boolean calms(int size, RowsBack.Fit next) {
         if (ticks != size || pressed) return false;
         fit = next;
-        told.route(fitted(new Route(), next));
+        told.route(timed(fitted(new Route(), next)));
         return true;
     }
 

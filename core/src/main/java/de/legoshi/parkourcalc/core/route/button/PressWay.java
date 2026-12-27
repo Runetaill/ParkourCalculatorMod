@@ -208,7 +208,7 @@ final class PressWay {
         return Arrays.copyOfRange(worlds, Math.min(from, worlds.length - 1), worlds.length);
     }
 
-    RoutePresser.Pressed pressed(float rest, boolean goesOn) {
+    RoutePresser.Pressed pressed(float rest, boolean goesOn, boolean exact) {
         Float[] pitches = new Float[keys.length];
         int[] clicks = new int[done.size()];
         float now = rest;
@@ -222,7 +222,7 @@ final class PressWay {
             from = soon ? click : i + 1 == clicks.length && goesOn ? Math.max(click, Math.min(click + RAMP, keys.length - 1)) : click + RAMP;
             look(pitches, click, (float) p.pitch, from, now);
         }
-        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks(), this::over);
+        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks(), this::over, exact);
     }
 
     private static void look(Float[] pitches, int from, float before, int to, float after) {

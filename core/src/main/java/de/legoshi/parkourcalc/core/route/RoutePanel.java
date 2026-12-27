@@ -159,7 +159,8 @@ public final class RoutePanel {
             int back = search.shown().back;
             panel.row("After End", back == 0 ? "Runs as before" : count(back) + (back == 1 ? " differs" : " differ") + ", then the same");
         }
-        return runtime(panel);
+        runtime(panel);
+        return search.shown().exact && !span.isLockstep() ? panel.warn(null, "Exact to the tick. Turn on Lockstep replay to replay it.") : panel;
     }
 
     private String foundHeader(int ticks) {

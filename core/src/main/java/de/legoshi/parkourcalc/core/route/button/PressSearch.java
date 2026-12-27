@@ -390,12 +390,16 @@ public final class PressSearch implements RoutePresser {
     }
 
     private synchronized boolean calmer(double now, PressWay way, double[] worth, int which, double[] least) {
-        if (now >= worth[which] || now < least[0] && !found.take(way.pressed(pitch, goesOn))) {
+        if (now >= worth[which] || now < least[0] && !found.take(pressed(way))) {
             return false;
         }
         worth[which] = now;
         least[0] = Math.min(least[0], now);
         return true;
+    }
+
+    private Pressed pressed(PressWay way) {
+        return way.pressed(pitch, goesOn, PressCalm.isExact(end.goal, start, way));
     }
 
     private static void join(List<Thread> crew) {
@@ -879,7 +883,7 @@ public final class PressSearch implements RoutePresser {
             if (to != end) {
                 reached.computeIfAbsent(to.spot, spot -> new ArrayList<Integer>()).add(way.keys.length);
                 depths.putIfAbsent(to.spot, depths.size());
-            } else if (this.found.take(way.pressed(pitch, goesOn))) {
+            } else if (this.found.take(pressed(way))) {
                 best = way;
                 alike.clear();
                 gainedAt = System.nanoTime();

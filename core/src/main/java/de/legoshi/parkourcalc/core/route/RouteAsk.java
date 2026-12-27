@@ -110,6 +110,7 @@ final class RouteAsk {
         List<InputRow> after = new ArrayList<InputRow>();
         int back;
         int[] clicks = {};
+        boolean exact;
         List<BlockOverride> blocks = new ArrayList<BlockOverride>();
 
         int ticks() {
