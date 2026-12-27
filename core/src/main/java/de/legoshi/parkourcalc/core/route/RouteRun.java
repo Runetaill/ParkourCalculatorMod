@@ -50,7 +50,7 @@ final class RouteRun implements RouteJob.Told {
             RouteJob.Worlds worlds = read(ask, mc);
             Sines.follow(mc::sineAndCosine);
             if (helper != null) {
-                ask.threads = Integer.getInteger("pkc.route.threads", ask.threads);
+                ask.threads = Integer.getInteger("pkc.route.threads", helper.threads(ask.threads));
                 synchronized (this) {
                     if (forgotten) return;
                     helper.press(this, ask, worlds);
