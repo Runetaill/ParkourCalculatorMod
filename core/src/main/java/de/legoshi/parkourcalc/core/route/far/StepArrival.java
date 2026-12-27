@@ -18,6 +18,18 @@ final class StepArrival {
     private static final double SAME_SPEED = 0.02;
     private static final double APART = 1.5;
 
+    static final class Missed {
+        final StepMap.Step step;
+        final boolean reaches;
+        final double left;
+
+        Missed(StepMap.Step step, boolean reaches, double left) {
+            this.step = step;
+            this.reaches = reaches;
+            this.left = left;
+        }
+    }
+
     final StepArrival before;
     final StepLand.Node node;
     final FastPlayer player;
@@ -43,10 +55,8 @@ final class StepArrival {
     WildArrival wild;
     StepArrival askedFrom;
     StepMap.Step asked;
-    StepMap.Step missed;
-    boolean missedReaches;
+    final Map<StepLand.Node, Missed> missed = new ConcurrentHashMap<StepLand.Node, Missed>();
     final Map<Integer, Integer> aimed = new HashMap<Integer, Integer>();
-    double missedLeft;
     boolean goesOn;
     final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();
     Set<StepMap.Step> toward;
@@ -67,6 +77,11 @@ final class StepArrival {
     void asks(StepArrival via, StepMap.Step step) {
         askedFrom = via;
         asked = step;
+    }
+
+    StepMap.Step missed(StepLand.Node node) {
+        Missed known = missed.get(node);
+        return known == null ? null : known.step;
     }
 
     int[] allKeys() {

@@ -151,7 +151,7 @@ final class StepBounces {
         return node.slime && !node.aim;
     }
 
-    private static double strength(double vy, double rise) {
+    static double strength(double vy, double rise) {
         double y = 0.0;
         double speed = vy;
         while (speed > 0.0 || y + speed >= rise) {

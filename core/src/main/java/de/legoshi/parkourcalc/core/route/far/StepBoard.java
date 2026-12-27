@@ -55,6 +55,7 @@ final class StepBoard {
     private static final long LOOK_MILLIS = 100L;
     private static final long WILD_QUIET = 2_000_000_000L;
     private static final double LOST_SHARE = 4.0;
+    private static final double ALIKE = 0.005;
     private static final long WILD_AFTER = 50_000_000L;
     private static final double WILD_SHARE = 0.5;
     private static final double STUCK_SHARE = 1.0;
@@ -528,14 +529,20 @@ final class StepBoard {
         return step.beside ? BESIDE : ends(step) ? AIM : step.to.id;
     }
 
-    synchronized int soonest(StepMap.Step step) {
+    synchronized int soonest(StepArrival from, StepMap.Step step) {
         int out = Integer.MAX_VALUE;
+        double springs = springs(from, step);
         for (StepArrival there : ends(step) ? Collections.<StepArrival>emptyList() : at.getOrDefault(step.to, Collections.<StepArrival>emptyList())) {
-            if ((step.bounce <= 0.0 || there.player.motionY >= step.bounce - StepMap.STRONGER) && !bouncedTwice(there)) {
+            if ((step.bounce <= 0.0 || there.player.motionY >= step.bounce - StepMap.STRONGER) && !bouncedTwice(there) && !(Math.abs(there.player.motionY - springs) > ALIKE)) {
                 out = Math.min(out, there.tick);
             }
         }
         return out;
+    }
+
+    private double springs(StepArrival from, StepMap.Step step) {
+        boolean once = StepBounces.springs(from.node) && StepBounces.springs(step.to) && StepGoals.reaches(step, from.player.motionY, map.pace);
+        return once ? StepBounces.strength(from.player.motionY, step.to.height - step.from.height) : Double.NaN;
     }
 
     private boolean bouncedTwice(StepArrival there) {
@@ -591,7 +598,7 @@ final class StepBoard {
     }
 
     synchronized void wantsParts(StepArrival from, StepMap.Step step) {
-        if (soonest(step) == Integer.MAX_VALUE) {
+        if (soonest(from, step) == Integer.MAX_VALUE) {
             wantsParts(from, step, false);
         }
     }
@@ -627,21 +634,21 @@ final class StepBoard {
     private boolean misses(StepArrival via, StepArrival from, StepMap.Step step, boolean needed) {
         boolean reaches = StepGoals.reaches(step, from.player.motionY, map.pace);
         double left = from.node.slime ? bounces.left(step, from.player.motionY) : steps.left(step.to);
-        boolean nearer = via.missed == null || reaches && !via.missedReaches || reaches == via.missedReaches && left < via.missedLeft;
-        if (!needed && !nearer || !via.wanted.add(step)) {
+        StepArrival.Missed known = via.missed.get(step.from);
+        boolean nearer = known == null || reaches && !known.reaches || reaches == known.reaches && left < known.left;
+        if (!nearer && !(needed && reaches) || !via.wanted.add(step)) {
             return false;
         }
-        via.missed = step;
-        via.missedReaches = reaches;
-        via.missedLeft = left;
+        via.missed.put(step.from, new StepArrival.Missed(step, reaches, left));
         return true;
     }
 
     synchronized void triesAgain(StepArrival landing) {
-        if (landing.node.bounce > 0.0 && landing.before.missed != null && at.getOrDefault(landing.node, Collections.<StepArrival>emptyList()).contains(landing)) {
+        StepMap.Step missed = landing.before.missed(landing.node);
+        if (landing.node.bounce > 0.0 && missed != null && at.getOrDefault(landing.node, Collections.<StepArrival>emptyList()).contains(landing)) {
             newest = worked;
-            landing.levels.putIfAbsent(slot(landing.before.missed), StepSearch.QUICK - 1);
-            due.add(new Job(landing, landing.before.missed));
+            landing.levels.putIfAbsent(slot(missed), StepSearch.QUICK - 1);
+            due.add(new Job(landing, missed));
         }
     }
 

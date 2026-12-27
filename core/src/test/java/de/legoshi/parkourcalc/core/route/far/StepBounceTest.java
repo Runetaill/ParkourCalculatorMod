@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepBounceTest {
@@ -181,6 +182,51 @@ public class StepBounceTest {
         double[] box = StepAims.box(board, up, StepTrial.on(goal, up.to), Collections.singletonList(new StepArrival(board.start, slime, landed, new int[30], new float[30])));
         assertTrue(box[2] > 0.0);
         assertTrue(box[3] > 0.9);
+    }
+
+    @Test
+    public void aSlimeCountsAsReachedOnlyByABounceOfTheSameStrength() {
+        StepBoard board = stairs();
+        StepLand.Node low = at(board.map, 11.0);
+        StepLand.Node high = at(board.map, 24.0);
+        StepArrival from = lands(board.start, high, 50, high.bounce);
+        StepMap.Step down = step(board.steps, from.node, low);
+        double strength = StepBounces.strength(high.bounce, -13.0);
+        int flies = StepGoals.flies(down, high.bounce);
+        board.takes(lands(from, low, flies, strength + 0.03));
+        assertEquals(Integer.MAX_VALUE, board.soonest(from, down));
+        StepArrival same = lands(from, low, flies, strength);
+        same.further = true;
+        board.takes(same);
+        assertEquals(50 + flies, board.soonest(from, down));
+    }
+
+    @Test
+    public void aJumpOutOfReachDoesNotReplaceTheMissedOneThatCanBeReached() {
+        StepBoard board = stairs();
+        StepLand.Node slime = at(board.map, 24.0);
+        StepMap.Step near = step(board.steps, slime, at(board.map, 11.0));
+        StepMap.Step far = step(board.steps, slime, at(board.map, 14.0));
+        StepArrival before = lands(board.start, at(board.map, 30.0), 30, 1.0);
+        board.needsParts(lands(before, slime, 30, 1.09), near);
+        assertSame(near, before.missed(slime));
+        board.needsParts(lands(before, slime, 32, 0.0), far);
+        assertSame(near, before.missed(slime));
+        assertNull(before.missed(at(board.map, 11.0)));
+    }
+
+    private static StepBoard stairs() {
+        FastWorld world = slimes();
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, STAIR_TOP.min.x, STAIR_TOP.max.x, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 18.4);
+        return RouteSteps.board(new RouteEngine.Task(world, null, above(world), goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+    }
+
+    private static StepArrival lands(StepArrival from, StepLand.Node node, int ticks, double speed) {
+        FastPlayer player = from.player.copy();
+        player.posX = node.x;
+        player.posY = node.height;
+        player.motionY = speed;
+        return new StepArrival(from, node, player, new int[ticks], new float[ticks]);
     }
 
     private static FastPlayer above(FastWorld world) {
