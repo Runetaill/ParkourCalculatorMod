@@ -29,6 +29,7 @@ public class RouteHops implements RouteEngine {
     private long began;
     private volatile boolean landed;
     private boolean spent;
+    private FastPlayer[] way;
     private HopRest rest;
     private HopRest.Taken rejoins;
 
@@ -48,6 +49,11 @@ public class RouteHops implements RouteEngine {
         this.hands = hands;
         this.ties = ties;
         this.scenes = scenes;
+    }
+
+    public RouteHops along(FastPlayer[] way) {
+        this.way = way;
+        return this;
     }
 
     public RouteHops follows(HopRest rest, HopRest.Taken rejoins) {
@@ -85,8 +91,9 @@ public class RouteHops implements RouteEngine {
         FastPlayer origin = task.origin();
         HopGoal goal = goal(task.goal, origin);
         if (goal == null) return null;
-        HopSearch hops = new HopSearch(scenes, true, task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin, goal, () -> false, null);
+        HopSearch hops = new HopSearch(scenes, true, task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin, goal, task.bestTicks(), () -> false, null);
         hops.takesTies(ties);
+        hops.knows(way);
         return hops;
     }
 

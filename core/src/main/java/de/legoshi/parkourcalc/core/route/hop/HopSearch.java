@@ -176,6 +176,8 @@ public final class HopSearch {
     }
 
     private final HopTimes doors;
+    private FastPlayer[] way;
+    private int[] losses;
     private HopTail tail;
     private int joint;
     private int free;
@@ -251,7 +253,11 @@ public final class HopSearch {
     }
 
     public HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, BooleanSupplier stopped, Found found) {
-        this(known, whole, worlds, start, goal);
+        this(known, whole, worlds, start, goal, MOST, stopped, found);
+    }
+
+    HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within, BooleanSupplier stopped, Found found) {
+        this(known, whole, null, worlds, start, goal, within > 0 ? Math.min(MOST, within) : MOST);
         this.stopped = stopped;
         this.found = found;
     }
@@ -261,15 +267,15 @@ public final class HopSearch {
     }
 
     public HopSearch(HopTimes doors, FastPlayer start, HopGoal goal, Timed timed) {
-        this(new HopScenes(), false, doors, doors.worlds, start, goal);
+        this(new HopScenes(), false, doors, doors.worlds, start, goal, MOST);
         this.timed = timed;
     }
 
     private HopSearch(HopScenes known, boolean whole, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
-        this(known, whole, null, worlds, start, goal);
+        this(known, whole, null, worlds, start, goal, MOST);
     }
 
-    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal) {
+    private HopSearch(HopScenes known, boolean whole, HopTimes doors, FastWorld[] worlds, FastPlayer start, HopGoal goal, int within) {
         this.whole = whole;
         this.doors = doors;
         lanes.add(new Lanes(false));
@@ -285,11 +291,11 @@ public final class HopSearch {
         int width = 1;
         for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
-            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST);
+            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within);
             width = times;
         }
         this.rough = best;
-        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0);
+        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0, within);
         this.wide = !whole && doors == null;
         this.guide = wide ? rough : strict;
         this.order = strict;
@@ -320,6 +326,32 @@ public final class HopSearch {
 
     void tells(RouteEngine.Tries tries) {
         this.tries = tries;
+    }
+
+    synchronized void knows(FastPlayer[] way) {
+        this.way = way;
+        learns();
+    }
+
+    private void learns() {
+        if (way == null) {
+            return;
+        }
+        HopScene scene = scene(0);
+        int[] real = new int[way.length];
+        Arrays.fill(real, HopGuide.NEVER);
+        HopNode node = null;
+        for (int tick = 0; tick < way.length; tick++) {
+            int left = way.length - 1 - tick;
+            HopNode seen = new HopTree(goal, way[tick]).root(scene);
+            seen.scene = scene;
+            node = seen.after(node);
+            real[Math.min(left, guide.left(node))] = left;
+        }
+        losses = new int[way.length];
+        for (int far = 1; far < real.length; far++) {
+            losses[far] = Math.max(losses[far - 1], real[far] == HopGuide.NEVER ? 0 : real[far] - far);
+        }
     }
 
     private void begin(HopLeap.Effort next) {
@@ -358,6 +390,7 @@ public final class HopSearch {
         }
         root.times = doors == null ? null : doors.start;
         root.far = root.ends ? 0 : guide.left(root);
+        learns();
         least = root.far;
         put(root);
     }
@@ -411,6 +444,7 @@ public final class HopSearch {
         }
         node.score = sum;
         node.home = node.home();
+        node.loss = losses == null || node.ends ? 0 : losses[Math.max(0, Math.min(losses.length - 1, sum - node.tick))];
         int same = node.ends ? 0 : same(node);
         if (same >= mostTwins()) {
             if (wide) {
