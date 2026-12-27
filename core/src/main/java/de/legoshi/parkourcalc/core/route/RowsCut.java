@@ -38,6 +38,8 @@ final class RowsCut {
     private static final long JOINED_NANOS = 60_000_000_000L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
+    private static final int MANY = 5;
+    private static final double SOON_NANOS = 4.0e8;
     private static final double THROUGH_NANOS = 6.4e9;
     private static final long THROUGH_QUIET_NANOS = 2_000_000_000L;
     private static final int AGAIN = 6;
@@ -145,14 +147,13 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
-        boolean many = task.threads > FEW;
+        double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
+        BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
-            boolean joins = many && joined != null && i == 1;
+            boolean joins = task.threads > FEW && joined != null && i == 1;
             crew.add(task.beside(() -> {
-                if (!joins) {
-                    work(now, task, () -> false, found);
-                }
+                work(now, task, joins ? begins : () -> false, found);
                 while (!task.over()) {
                     if (!joins(now, task, found)) {
                         LockSupport.parkNanos(IDLE_NANOS);
@@ -160,9 +161,7 @@ final class RowsCut {
                 }
             }));
         }
-        if (!many) {
-            work(now, task, () -> spans.isThrough(now.get(), THROUGH_NANOS), found);
-        }
+        work(now, task, begins, found);
         then.run();
         work(now, task, () -> false, found);
         for (Thread t : crew) {

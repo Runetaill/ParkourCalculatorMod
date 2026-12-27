@@ -23,6 +23,7 @@ public final class FastWorld {
     private byte[] nearFlags;
     private final int fx, fy, fz;
     private final int wy;
+    private final char[] blank;
     private long[] boxed;
     private long[] tall;
     private volatile boolean kindsShared;
@@ -45,7 +46,8 @@ public final class FastWorld {
         this.sy = maxY - minY + 1;
         this.sz = maxZ - minZ + 1;
         this.layers = new char[sy][];
-        Arrays.fill(layers, new char[sx * sz]);
+        this.blank = new char[sx * sz];
+        Arrays.fill(layers, blank);
         this.cx = (sx + 3) >> 2;
         this.cy = (sy + 3) >> 2;
         this.cz = (sz + 3) >> 2;
@@ -75,6 +77,7 @@ public final class FastWorld {
         o.share();
         share();
         this.layers = o.layers;
+        this.blank = o.blank;
         this.cx = o.cx;
         this.cy = o.cy;
         this.cz = o.cz;
@@ -167,6 +170,32 @@ public final class FastWorld {
     public int maxX() { return x0 + sx - 1; }
     public int maxY() { return y0 + sy - 1; }
     public int maxZ() { return z0 + sz - 1; }
+
+    public interface Runs {
+        void adds(BlockKind kind, int cells);
+    }
+
+    public void runs(Runs out) {
+        int cells = 0;
+        char last = 0;
+        for (char[] layer : layers) {
+            if (layer == blank && last == 0) {
+                cells += layer.length;
+                continue;
+            }
+            int since = 0;
+            for (int i = 0; i < layer.length; i++) {
+                if (layer[i] != last) {
+                    out.adds(lookup[last], cells + i - since);
+                    last = layer[i];
+                    cells = 0;
+                    since = i;
+                }
+            }
+            cells += layer.length - since;
+        }
+        out.adds(lookup[last], cells);
+    }
 
     public BlockKind at(int x, int y, int z) {
         int dx = x - x0, dy = y - y0, dz = z - z0;

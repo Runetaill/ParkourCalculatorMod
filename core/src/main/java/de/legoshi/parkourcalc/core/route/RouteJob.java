@@ -359,8 +359,10 @@ final class RouteJob {
         cut = parts;
         long patience = Math.max(SHORTEN_ENDS_NANOS, patience(rows.size()));
         BooleanSupplier over = () -> over() || parts.isThrough() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
-        for (Played way = old; way != null && cuts(way, over); way = now(old)) {
-        }
+        Thread cuts = task(1, over).beside(() -> {
+            for (Played way = old; way != null && cuts(way, over); way = now(old)) {
+            }
+        });
         parts.spans(() -> now(old), task(ask.threads, over), this::lands, () -> {
             Played[] way = new Played[1];
             new StepShorten().shorten(task(1, over), seeds -> {
@@ -375,6 +377,11 @@ final class RouteJob {
                 return true;
             });
         });
+        try {
+            cuts.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private boolean cuts(Played way, BooleanSupplier over) {
