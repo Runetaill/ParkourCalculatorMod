@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.ui;
 
+import com.google.gson.annotations.SerializedName;
+
 public final class Settings {
 
     public static final float[] PRESET_SCALES = {0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f};
@@ -130,7 +132,7 @@ public final class Settings {
     private static final boolean DEFAULT_DISABLE_FLIGHT_DURING_PLAYBACK = true;
     private static final boolean DEFAULT_PAIRED_SIMULATION = false;
     private static final boolean DEFAULT_PAIRED_DAMAGE = true;
-    private static final boolean DEFAULT_LOCKSTEP_REPLAY = false;
+    private static final boolean DEFAULT_LOCKSTEP_REPLAY = true;
 
     private static final float DEFAULT_YAW_FLICK_SPEED = 7200.0f;
     public static final float MIN_YAW_FLICK_SPEED = 30.0f;
@@ -308,6 +310,7 @@ public final class Settings {
     public boolean disableFlightDuringPlayback = DEFAULT_DISABLE_FLIGHT_DURING_PLAYBACK;
     public boolean pairedSimulation = DEFAULT_PAIRED_SIMULATION;
     public boolean pairedDamage = DEFAULT_PAIRED_DAMAGE;
+    @SerializedName("replayInLockstep")
     public boolean lockstepReplay = DEFAULT_LOCKSTEP_REPLAY;
     public int replayStartDelayTicks = DEFAULT_REPLAY_START_DELAY_TICKS;
     public boolean replayKeystrokesScroll = DEFAULT_REPLAY_KEYSTROKES_SCROLL;
