@@ -165,6 +165,9 @@ final class StepPatch {
     }
 
     void widen(boolean corners, StepPatch walls) {
+        if (top > bottom) {
+            return;
+        }
         if (spare == null) {
             spare = new long[bits.length];
         }
