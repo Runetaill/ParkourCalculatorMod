@@ -433,6 +433,24 @@ final class HopScene {
         return null;
     }
 
+    List<double[]> ledges(HopRung rung, int side, double feet) {
+        List<double[]> out = new ArrayList<double[]>();
+        double[] cell = rung.cell();
+        int axis = side / 2;
+        int other = 2 - axis * 2;
+        double full = wall(rung, side, feet);
+        double sign = side % 2 == 0 ? -1.0 : 1.0;
+        for (double[] rect : body(feet)) {
+            double near = side % 2 == 0 ? rect[axis * 2 + 1] : rect[axis * 2];
+            boolean whole = rect[other] <= cell[other] && rect[other + 1] >= cell[other + 1];
+            boolean touches = rect[other] < cell[other + 1] && rect[other + 1] > cell[other];
+            if (!whole && touches && near > cell[axis * 2] && near < cell[axis * 2 + 1] && !(sign * (near - full) >= 0.0)) {
+                out.add(rect);
+            }
+        }
+        return out;
+    }
+
     double wall(HopRung rung, int side, double feet) {
         int axis = side / 2;
         double sign = side % 2 == 0 ? -1.0 : 1.0;

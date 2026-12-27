@@ -22,7 +22,7 @@ final class JoinedCut {
 
     private static final double LEVEL = 1.0e-3;
     private static final double FARTHEST = 1.0e7;
-    private static final int WHOLE = 150;
+    private static final int WHOLE = 230;
     private static final int PART = 110;
     private static final double NEAR = 0.05;
     private static final int EVERY = 30;
