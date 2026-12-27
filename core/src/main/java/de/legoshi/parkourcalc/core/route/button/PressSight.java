@@ -43,7 +43,6 @@ final class PressSight {
     private final Queue<PressWay> stood = new ConcurrentLinkedQueue<PressWay>();
     private final Map<PressWay, Walked> walked = new IdentityHashMap<PressWay, Walked>();
     private final Map<List<Long>, double[]> pads = new LinkedHashMap<List<Long>, double[]>();
-    private final Map<List<Long>, double[]> hops = new LinkedHashMap<List<Long>, double[]>();
     private volatile PressWay start;
     private int mostClicks;
     private int turn;
@@ -80,7 +79,6 @@ final class PressSight {
             now.get(i).shows(this);
         }
         sight.clickedPads.addAll(pads.values());
-        sight.clickedHops.addAll(hops.values());
         sight.clicked = pads.size();
         sight.mostClicks = mostClicks;
         sight.tries = tries.sum();
@@ -93,39 +91,25 @@ final class PressSight {
         }
         Walked walked = walked(way);
         double[] end = walked.places.get(walked.places.size() - 1);
-        int last = way.done.get(way.presses() - 1).click;
-        pad(new double[]{end[0] - 0.3, end[0] + 0.3, end[2] - 0.3, end[2] + 0.3, end[1]}, RouteSight.flat(walked.places.subList(last, walked.places.size())));
+        pad(new double[]{end[0] - 0.3, end[0] + 0.3, end[2] - 0.3, end[2] + 0.3, end[1]});
         mostClicks = Math.max(mostClicks, way.presses());
     }
 
-    private void pad(double[] pad, double[] hop) {
-        List<Long> name = name((pad[0] + pad[1]) / 2.0, pad[4], (pad[2] + pad[3]) / 2.0);
+    private void pad(double[] pad) {
         if (pads.size() < MOST_PADS) {
-            pads.putIfAbsent(name, pad);
+            pads.putIfAbsent(Arrays.asList((long) Math.floor((pad[0] + pad[1]) / 2.0), Math.round(pad[4] * PART), (long) Math.floor((pad[2] + pad[3]) / 2.0)), pad);
         }
-        if (hop != null && hops.size() < MOST_PADS) {
-            hops.putIfAbsent(name, hop);
-        }
-    }
-
-    private static List<Long> name(double x, double y, double z) {
-        return Arrays.asList((long) Math.floor(x), Math.round(y * PART), (long) Math.floor(z));
     }
 
     void stood(Collection<double[]> places) {
         for (double[] place : places) {
-            pad(place, null);
+            pad(place);
         }
     }
 
     void blocks(PressWay from, RouteSight seen) {
         for (double[] pad : seen.pads) {
-            pad(pad, null);
-        }
-        for (double[] hop : seen.hops) {
-            if (hops.size() < MOST_PADS) {
-                hops.putIfAbsent(name(hop[hop.length - 3], hop[hop.length - 2], hop[hop.length - 1]), hop);
-            }
+            pad(pad);
         }
         if (seen.way.length > 3) {
             double[][] rest = new double[seen.way.length / 3][];

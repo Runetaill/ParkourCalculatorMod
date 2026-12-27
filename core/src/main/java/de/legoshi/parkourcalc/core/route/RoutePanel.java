@@ -22,6 +22,7 @@ public final class RoutePanel {
     private static final int MOST_CLICKS = 3;
     private static final String NOTHING_TO_PRESS = "No button, lever or wooden trapdoor nearby can move anything.";
     private static final int LONG_TICKS = 150;
+    private static final long MILLION = 1_000_000L;
 
     private final RouteSpan span;
     private final RouteSearchController search;
@@ -113,6 +114,7 @@ public final class RoutePanel {
     }
 
     private static String tries(RouteSight sight) {
+        if (sight.tries >= MILLION) return String.format(Locale.ROOT, "%.2fM tries", sight.tries / (double) MILLION);
         return String.format(Locale.ROOT, sight.tries == 1L ? "%,d try" : "%,d tries", sight.tries);
     }
 

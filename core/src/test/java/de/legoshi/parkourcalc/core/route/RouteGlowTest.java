@@ -11,7 +11,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -42,6 +44,16 @@ public class RouteGlowTest extends RouteBench {
         Triangles faces = new Triangles();
         glow.render(new GlowPen(faces, 0.0, 4.0, 6.0, Double.POSITIVE_INFINITY));
         return faces.corners.stream().mapToInt(corner -> corner >>> 24).max().orElse(0);
+    }
+
+    private List<Double> whites() {
+        Triangles faces = new Triangles();
+        glow.render(new GlowPen(faces, 0.0, 4.0, 6.0, Double.POSITIVE_INFINITY));
+        List<Double> out = new ArrayList<Double>();
+        for (int i = 0; i < faces.corners.size(); i++) {
+            if ((faces.corners.get(i) & 0xFFFFFF) == 0xFFFFFF) for (double at : faces.places.get(i)) out.add(at);
+        }
+        return out;
     }
 
     private boolean draws(float[] color) {
@@ -123,6 +135,16 @@ public class RouteGlowTest extends RouteBench {
         assertTrue(draws(settings.routeButton));
         assertTrue(keys.status(), keys.status().matches("Trying clicks [0-9]+s · [0-9,]+ (try|tries)( · closest [0-9.]+b)?"));
         assertTrue(box(), box().matches("(?s).*\nClicks: [0-9,]+ (try|tries) · up to [0-9]+ clicks?(\n.*)?"));
+        List<Double> ball = whites();
+        assertFalse(ball.isEmpty());
+        for (int i = 0; i < 3 && search.isRunning(); i++) {
+            sight = search.sight();
+            while (search.isRunning() && search.sight() == sight) {
+                search.poll();
+                Thread.sleep(5L);
+            }
+            if (search.isRunning()) assertEquals(ball, whites());
+        }
         search.cancel();
         untilDone();
         assertTrue(box(), box().contains("\nClicks: "));
