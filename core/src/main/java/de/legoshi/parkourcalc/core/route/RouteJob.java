@@ -67,6 +67,8 @@ final class RouteJob {
     private static final double ROUGH = 30.0;
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH_ROUTE = 1.0;
+    private static final double CALM_ROUTE = 0.05;
+    private static final int IDLE_ROUNDS = 2;
 
     interface Told {
         void route(Route route);
@@ -105,6 +107,7 @@ final class RouteJob {
     private volatile int ticks;
     private volatile int hands;
     private int quickFor;
+    private volatile int calmings;
     private volatile long gainedAt;
     private long searchedUntil;
     private volatile RowsBack.Fit fit;
@@ -653,6 +656,7 @@ final class RouteJob {
     private void smooth() {
         int fullFor = 0;
         int round = 0;
+        int idle = 0;
         while (true) {
             Path now;
             boolean quick;
@@ -675,9 +679,13 @@ final class RouteJob {
                 now = path;
                 quickFor = ticks;
                 calmer.round(round);
-                if (!quick) fullFor = ask.smooths && ++round < SMOOTH_ROUNDS ? 0 : ticks;
+                if (!quick) fullFor = ticks;
             }
+            int before = calmings;
             calm(now, quick);
+            if (quick || !ask.smooths) continue;
+            idle = calmings > before ? 0 : idle + 1;
+            if (++round < SMOOTH_ROUNDS && idle < IDLE_ROUNDS && RouteCalmed.worth(task(now), now) > CALM_ROUTE * ticks) fullFor = 0;
         }
     }
 
@@ -708,6 +716,7 @@ final class RouteJob {
             synchronized (this) {
                 if (ticks != size || pressed || offer.isOutdone()) return false;
                 path = calm;
+                calmings++;
                 shows(offer);
             }
             return true;
@@ -717,6 +726,7 @@ final class RouteJob {
     private synchronized boolean calms(int size, RowsBack.Fit next) {
         if (ticks != size || pressed) return false;
         fit = next;
+        calmings++;
         told.route(fitted(new Route(), next));
         return true;
     }
