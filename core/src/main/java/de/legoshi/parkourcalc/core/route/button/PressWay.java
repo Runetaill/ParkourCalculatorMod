@@ -53,6 +53,7 @@ final class PressWay {
     final List<Press> done;
     final boolean clear;
     private final Map<List<Integer>, AtomicIntegerArray> late = new ConcurrentHashMap<List<Integer>, AtomicIntegerArray>();
+    final Map<List<Object>, Boolean> vain = new ConcurrentHashMap<List<Object>, Boolean>();
 
     PressWay(FastPlayer player, FastWorld[] worlds) {
         this(player, worlds, new int[0], new float[0], Collections.<Press>emptyList(), true);

@@ -25,6 +25,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 public final class HopSearch {
@@ -163,6 +164,14 @@ public final class HopSearch {
             stuck = Math.max(stuck, Math.min(tick, end.tick));
         }
 
+        private boolean still(HopNode land, HopNode.Anchor by) {
+            HopPath path = new HopPath(start, goal, () -> stopped.getAsBoolean());
+            path.cap = QUICK;
+            boolean out = by.keys.length >= land.tick || path.joins(land, by.keys.length, land.tick, by, new FastPlayer[0], true, (k, y, to) -> { });
+            solves += path.solves;
+            return out || stopped.getAsBoolean();
+        }
+
         public void joins(int tick, FastPlayer from, FastPlayer[] old, int[] keys, float[] yaws, long most, Keys taken) {
             boolean[] done = {false};
             int last = Math.min(end.tick - tick, old.length - 1);
@@ -217,6 +226,7 @@ public final class HopSearch {
     private volatile HopGuide order;
     private HopLeap.Effort effort;
     private Hand first;
+    private volatile IntSupplier hands;
     private Found found;
     private volatile BooleanSupplier stopped;
     private volatile RouteEngine.Tries tries = RouteEngine.Tries.NONE;
@@ -321,10 +331,29 @@ public final class HopSearch {
         this.order = strict;
         if (doors != null) {
             doors.scenes = scenes;
+            doors.origin = start;
+            waits(width, within, reach);
         }
         this.learning = doors != null;
         this.due = learning ? Integer.MAX_VALUE : EARLY;
         begin();
+    }
+
+    private boolean holds(HopScene scene) {
+        return scene.pads.stream().anyMatch(pad -> goal.level(pad.height) && Arrays.stream(pad.rects()).anyMatch(rect -> rect[0] <= goal.box[1] && rect[1] >= goal.box[0] && rect[2] <= goal.box[3] && rect[3] >= goal.box[2]));
+    }
+
+    private void waits(int width, int within, double[] reach) {
+        for (int i = 0; i < doors.start.length; i++) {
+            int bit = 1 << i;
+            FastWorld[] shut = IntStream.range(0, worlds.length).filter(mask -> (mask & bit) == 0).mapToObj(mask -> worlds[mask]).toArray(FastWorld[]::new);
+            boolean holds = IntStream.range(0, worlds.length).filter(mask -> (mask & bit) != 0).mapToObj(mask -> scenes.get(worlds[mask])).anyMatch(this::holds);
+            if (doors.ticks(i) > 0 && !holds) {
+                HopGuide still = known.guide(shut, start, goal, scenes, width, 0.0, within, reach);
+                doors.waitsFor(i, still.left(tree.root(scenes.get(worlds[0]))) >= HopGuide.NEVER);
+                return;
+            }
+        }
     }
 
     void before(HopTail tail, int free, int joint, boolean same, int sooner, double slack, Closer closer) {
@@ -612,7 +641,8 @@ public final class HopSearch {
         List<Thread> others = new ArrayList<Thread>();
         begin(stopped);
         began = System.nanoTime();
-        first = first == null ? new Hand(() -> true) : first;
+        this.hands = hands;
+        first = first == null ? new Hand(() -> doors == null || this.hands.getAsInt() > 0) : first;
         for (int i = 1; i < most; i++) {
             int before = i;
             others.add(crew.apply(new Hand(() -> hands.getAsInt() > before)));
@@ -738,9 +768,10 @@ public final class HopSearch {
     private boolean takes(HopNode node, int[] keys, float[] yaws) {
         Way way = new Way(node);
         boolean out = timed.take(keys, yaws, way);
+        boolean vain = !out && !stopped.getAsBoolean() && doors.learns(node, way.stuck, keys, yaws, way::still);
         synchronized (this) {
             lanes.forEach(all -> all.of(node).spent += way.solves);
-            if (!out) {
+            if (!out && !vain) {
                 node.line()[way.stuck].home.tight += ENDS_BLAME;
                 strikes(node, way.stuck);
                 doors.blames(node, way.stuck, CLICK_BLAME);
@@ -842,6 +873,12 @@ public final class HopSearch {
         }
 
         private void visit(HopNode node) {
+            if (doors != null && doors.isVain(node)) {
+                synchronized (HopSearch.this) {
+                    node.shut = true;
+                }
+                return;
+            }
             if (node.ends && doors != null) {
                 List<Integer> plan = doors.plan(node);
                 if (begins(node, plan)) {

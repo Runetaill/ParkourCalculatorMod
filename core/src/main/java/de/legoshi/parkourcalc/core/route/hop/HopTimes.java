@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
@@ -44,10 +46,16 @@ public final class HopTimes {
 
     public interface Near {
         boolean at(int which, double[] box, double y, FastWorld world);
+
+        void turns(int which, FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, int click, HopSearch.Keys goesOn);
     }
 
     public static AtomicIntegerArray late() {
         return new AtomicIntegerArray(HopSearch.MOST + 1);
+    }
+
+    interface Lands {
+        boolean still(HopNode end, HopNode.Anchor by);
     }
 
     static final class Press {
@@ -80,16 +88,21 @@ public final class HopTimes {
 
     final FastWorld[] worlds;
     Map<FastWorld, HopScene> scenes;
+    FastPlayer origin;
     private final List<List<double[]>> boxes;
     private final int[] lasts;
     private final int[] delays;
     private final Near near;
     private final List<Click> only;
     private final AtomicIntegerArray[] late;
+    private final Map<List<Object>, Boolean> vain;
     final State[] start;
     final boolean bySince;
+    private int hatch = -1;
+    private boolean opens;
 
-    public HopTimes(List<List<double[]>> boxes, int[] lasts, int[] delays, AtomicIntegerArray[] late, IntFunction<FastWorld> moved, Near near, List<Click> only, List<Click> held, boolean bySince) {
+    public HopTimes(List<List<double[]>> boxes, int[] lasts, int[] delays, AtomicIntegerArray[] late, IntFunction<FastWorld> moved, Near near, List<Click> only, List<Click> held, boolean bySince, Map<List<Object>, Boolean> vain) {
+        this.vain = vain;
         this.bySince = bySince;
         this.only = only;
         this.start = new State[lasts.length];
@@ -129,13 +142,36 @@ public final class HopTimes {
         return true;
     }
 
+    void waitsFor(int hatch, boolean opens) {
+        this.hatch = hatch;
+        this.opens = opens && !start[hatch].moved;
+    }
+
+    int ticks(int which) {
+        return lasts[which];
+    }
+
+    private int early(HopNode node) {
+        int before = node.before == null ? 0 : node.before.early;
+        boolean seen = node.before != null && allows(hatch, node.tick) && isNear(node, hatch);
+        return before > 0 ? before : seen ? node.tick : 0;
+    }
+
+    private int least(HopNode node) {
+        State state = hatch < 0 ? null : node.times[hatch];
+        if (state == null || !state.moved && !(opens && state.click == null)) {
+            return 0;
+        }
+        return (state.moved ? state.first : Math.max(state.first, node.early > 0 ? node.early : node.tick)) + lasts[hatch] + 1;
+    }
+
     void grow(HopNode node, BiConsumer<HopNode, HopScene> out) {
         chooses(node, 0, 0, node.times, 0, out);
     }
 
     private void chooses(HopNode node, int which, int mask, State[] states, int clicks, BiConsumer<HopNode, HopScene> out) {
         if (which == lasts.length) {
-            if (clicks > 0 && !fits(states)) {
+            if ((clicks > 0 || isNarrower(node.times, states)) && !fits(states)) {
                 return;
             }
             HopNode as = node.copy(node.shade);
@@ -144,6 +180,8 @@ public final class HopTimes {
             as.score = node.score;
             as.late += clicks * PER_CLICK;
             as.times = states;
+            as.early = hatch < 0 ? 0 : early(node);
+            as.score = Math.max(node.score, least(as));
             as.press = clicks > 0 ? newest(node.times, states) : null;
             out.accept(as, scenes.get(worlds[mask]));
             return;
@@ -173,7 +211,7 @@ public final class HopTimes {
                 if (again != null) {
                     chooses(node, which + 1, mask | bit, with(states, which, again), clicks + 1, out);
                 }
-                chooses(node, which + 1, mask, with(states, which, new State(false, Math.max(clicked, free), Integer.MAX_VALUE, state.click)), clicks, out);
+                chooses(node, which + 1, mask, with(states, which, new State(false, Math.max(clicked, free), Integer.MAX_VALUE, state.moved && state.click != null ? new int[]{state.click[0], Math.min(state.click[1], now - ticks)} : state.click)), clicks, out);
             }
         }
     }
@@ -196,6 +234,15 @@ public final class HopTimes {
                 return;
             }
         }
+    }
+
+    private static boolean isNarrower(State[] old, State[] now) {
+        for (int i = 0; i < now.length; i++) {
+            if (now[i].click != null && old[i].click != null && (now[i].click[0] > old[i].click[0] || now[i].click[1] < old[i].click[1])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean fits(State[] states) {
@@ -223,13 +270,103 @@ public final class HopTimes {
     private State pressed(HopNode from, int which, int first, int last) {
         int low = 0;
         int high = 0;
+        HopNode sure = null;
         for (HopNode at = from; at != null && at.tick >= Math.max(1, first); at = at.before) {
-            if (at.tick <= last && allows(which, at.tick) && near.at(which, at.shade.box(), at.y, at.before.scene.world)) {
+            if (at.tick <= last && allows(which, at.tick) && isNear(at, which) && !isVain(sure, which, at.tick)) {
                 low = at.tick;
                 high = Math.max(high, low);
             }
+            sure = isLanding(at) ? at : sure;
         }
         return high == 0 ? null : new State(true, low, high, new int[]{low, high});
+    }
+
+    private boolean isNear(HopNode node, int which) {
+        return near.at(which, node.shade.box(), node.y, node.before.scene.world);
+    }
+
+    private static boolean isLanding(HopNode node) {
+        return node.ground && node.before != null && !node.before.ground;
+    }
+
+    private static List<Object> leg(HopNode land) {
+        if (land.leg == null) {
+            List<Object> out = new ArrayList<Object>();
+            for (HopNode at = land; at != null; at = at.before) {
+                if (isLanding(at)) {
+                    out.addAll(Arrays.<Object>asList(at.tick, at.place(), (float) at.y));
+                }
+            }
+            land.leg = out;
+        }
+        return land.leg;
+    }
+
+    private boolean isVain(HopNode land, int which, int tick) {
+        return land != null && !vain.isEmpty() && vain.getOrDefault(Arrays.<Object>asList(late[which], tick, leg(land)), false);
+    }
+
+    private static HopNode landing(HopNode[] line, int tick) {
+        for (int t = tick + 1; t < line.length; t++) {
+            if (isLanding(line[t])) {
+                return line[t];
+            }
+        }
+        return null;
+    }
+
+    boolean isVain(HopNode end) {
+        if (vain.isEmpty()) {
+            return false;
+        }
+        HopNode[] line = end.line();
+        for (Click click : clicks(end)) {
+            boolean out = true;
+            for (int t = Math.max(1, click.first); t <= click.last && out; t++) {
+                out = isVain(landing(line, t), click.which, t);
+            }
+            if (out) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean learns(HopNode end, int stuck, int[] keys, float[] yaws, Lands lands) {
+        HopNode[] line = end.line();
+        for (Click click : clicks(end)) {
+            HopNode land = click.last < stuck ? null : landing(line, click.last);
+            if (click.last >= stuck && land != null) {
+                int first = Math.max(1, click.first);
+                while (first > 1 && !isLanding(line[first])) {
+                    first--;
+                }
+                boolean out = true;
+                for (int t = first; t < land.tick; t++) {
+                    if (landing(line, t) == land && isNear(line[t], click.which)) {
+                        boolean can = turns(land, line, click.which, t, keys, yaws, lands);
+                        vain.merge(Arrays.<Object>asList(late[click.which], t, leg(land)), !can, Boolean::logicalAnd);
+                        out &= !can || t < click.first || t > click.last;
+                    }
+                }
+                return out;
+            }
+        }
+        return false;
+    }
+
+    private boolean turns(HopNode land, HopNode[] line, int which, int click, int[] allKeys, float[] allYaws, Lands lands) {
+        FastWorld[] plain = new FastWorld[land.tick];
+        int bit = 1 << which;
+        int was = lasts[which] == 0 && line[click].times[which].moved ? bit : 0;
+        Arrays.setAll(plain, i -> worlds[Arrays.asList(worlds).indexOf(line[i].scene.world) & ~bit | was]);
+        boolean[] out = {false};
+        near.turns(which, plain, origin, Arrays.copyOf(allKeys, land.tick), Arrays.copyOf(allYaws, land.tick), click, (k, y) -> {
+            FastPlayer after = ModelReplay.states(plain, 0, origin, k, y)[k.length];
+            out[0] = lands.still(land, new HopNode.Anchor(after, k, y));
+            return out[0];
+        });
+        return out[0];
     }
 
     private static boolean matters(HopNode node, List<double[]> boxes) {

@@ -9,9 +9,11 @@ import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
@@ -19,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -142,18 +145,7 @@ public class PressTimesTest {
 
     @Test
     public void twoButtonsLiftThePlayerOverTheEdgeOfAnOpenTrapdoorBesideCobwebs() {
-        for (int y = 0; y <= 8; y++) {
-            for (int z = 3; z <= 6; z++) {
-                world.set(6, y, z, STONE);
-            }
-        }
-        world.set(5, 2, 4, HATCH);
-        world.set(5, 2, 5, BUTTON);
-        world.set(5, 4, 4, HATCH);
-        world.set(5, 4, 5, BUTTON);
-        world.set(4, 4, 3, WEB);
-        world.set(5, 4, 3, WEB);
-        world.set(4, 4, 4, WEB);
+        twoHatches();
         FastPlayer start = new FastPlayer();
         Movement189.on(world).setPosition(start, 5.5, 2.1875, 4.5);
         start.motionY = -0.0784000015258789;
@@ -178,6 +170,45 @@ public class PressTimesTest {
         assertEquals(way.done.get(0).click, rest.done.get(0).click);
         assertTrue(rest.keys.length <= 60);
         assertTrue(GoalReach.of(goal).reached(rest.player));
+    }
+
+    private void twoHatches() {
+        for (int y = 0; y <= 8; y++) {
+            for (int z = 3; z <= 6; z++) {
+                world.set(6, y, z, STONE);
+            }
+        }
+        world.set(5, 2, 4, HATCH);
+        world.set(5, 2, 5, BUTTON);
+        world.set(5, 4, 4, HATCH);
+        world.set(5, 4, 5, BUTTON);
+        world.set(4, 4, 3, WEB);
+        world.set(5, 4, 3, WEB);
+        world.set(4, 4, 4, WEB);
+    }
+
+    @Test
+    public void aTrapdoorWhoseButtonIsStillPressedOnLandingIsOpenedAgainLater() {
+        twoHatches();
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, 5.5, 2.1875, 4.5);
+        start.motionY = -0.0784000015258789;
+        start.onGround = true;
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 5, 4, STONE);
+        }
+        ConstraintGoal goal = around(1.5, 4.5, 0.8, 6.0);
+        long until = System.nanoTime() + SECONDS * 1_000_000_000L;
+        List<RoutePresser.Pressed> seen = new CopyOnWriteArrayList<RoutePresser.Pressed>();
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() >= until, Thread::new);
+
+        assertTrue(new PressSearch().search(task, 0.0F, false, null, seen::add));
+
+        RoutePresser.Pressed way = seen.get(0);
+        assertTrue(way.clicks.length >= 3);
+        FastWorld[] plain = new FastWorld[way.keys.length];
+        Arrays.fill(plain, world);
+        assertTrue(GoalReach.of(goal).reached(ModelReplay.states(way.worlds.on(plain, 0), 0, start, way.keys, way.yaws)[way.keys.length]));
     }
 
     @Test

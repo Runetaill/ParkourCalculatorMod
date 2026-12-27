@@ -51,6 +51,7 @@ public final class PressSearch implements RoutePresser {
         volatile Leg leg;
         PressTimes times;
         Object onward;
+        private int order;
         boolean hops;
 
         Job(PressWay at, PressedBlocks press, List<Target> then, Target to, double rank, int turn) {
@@ -77,6 +78,7 @@ public final class PressSearch implements RoutePresser {
         Job later() {
             Job out = new Job(at, press, then, to, rank + (hops ? 2.0 * LATER : LATER), turn + 1);
             out.hops = hops;
+            out.order = order;
             out.leg = leg;
             out.times = times;
             out.onward = onward;
@@ -148,6 +150,7 @@ public final class PressSearch implements RoutePresser {
     private static final int LEG_TICKS = 110;
     private static final long MOST_NODES = 200_000L;
     private static final int MOST_PRESSES = 8;
+    private static final int MOST_CLICKS = 12;
     private static final int MOST_EACH = 10;
     private static final int MOST_TOPS = 2;
     private static final int LATER_SHARE = 3;
@@ -157,6 +160,8 @@ public final class PressSearch implements RoutePresser {
     private static final double OVER = 0.5;
     private static final Object PART = new Object();
     private static final int DEEP = 3;
+    private static final long REST_NANOS = 500_000_000L;
+    private static final int REST_SHARE = 3;
     private static final int WIDE = 2;
     private static final int BOTH = 24;
     private static final double PER_BLOCK = 4.0;
@@ -165,7 +170,7 @@ public final class PressSearch implements RoutePresser {
     private static final double PER_START = 3.0;
     private static final double LATER = 6.0;
     private static final int HOPS = 3;
-    private static final int HOP_TURNS = 4;
+    private static final int HOP_TURNS = 7;
     private static final int LEAD_SHARE = 2;
     private static final double SIDE = 0.2999;
     private static final int AGAIN = 8;
@@ -302,7 +307,7 @@ public final class PressSearch implements RoutePresser {
                 List<PressWay> stood = new CopyOnWriteArrayList<PressWay>();
                 PressTimes onto = new PressTimes(start, top.goal, near, this::limit, false, way -> stood.stream().noneMatch(other -> beside(other, way)) && landed(top, way) && (climbed = stood.add(way))).tells(sight);
                 crew.add(task.beside(() -> {
-                    onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), () -> Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size()), Math.max(all, beside), task::beside);
+                    onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), () -> rests() ? 0 : Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size()), Math.max(all, beside), task::beside);
                     busy.decrementAndGet();
                     ends(timing);
                     work();
@@ -312,7 +317,7 @@ public final class PressSearch implements RoutePresser {
                 crew.add(task.beside(this::goesOn));
             }
             crew.add(task.beside(() -> {
-                times.run(this::over, () -> shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
+                times.run(this::over, () -> rests() ? 0 : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
                 ends(timing);
             }));
         } else if (timed && !leads && task.threads > HANDS) {
@@ -343,6 +348,10 @@ public final class PressSearch implements RoutePresser {
 
     private int shared(int hands) {
         return Math.max(1, goesOnward() ? (hands + 1) / 2 : hands);
+    }
+
+    private boolean rests() {
+        return goesOnward() && (System.nanoTime() - began) / REST_NANOS % REST_SHARE != 0L;
     }
 
     private boolean goesOnward() {
@@ -505,7 +514,20 @@ public final class PressSearch implements RoutePresser {
                 }
             }
         }
+        for (PressedBlocks press : buttons(at.settled(), at.player)) {
+            for (Target to : at.holds(press.button) ? targets(at, press, press.opened(at.settled()), presses) : Collections.<Target>emptyList()) {
+                if (lifts(at, press, to)) {
+                    more.add(lift(at, press, to, at.keys.length + press.after + PER_PRESS * at.presses()));
+                }
+            }
+        }
         add(more);
+    }
+
+    private Job lift(PressWay at, PressedBlocks press, Target to, double from) {
+        Job job = new Job(at, press, null, to, from + PER_PRESS + ahead(to), 0);
+        job.onward = to.spot;
+        return job;
     }
 
     private double[] seenFrom(PressWay at, int[] button, int[] hatch, double[] b) {
@@ -536,7 +558,7 @@ public final class PressSearch implements RoutePresser {
         List<Target> all = new ArrayList<Target>(Arrays.asList(end));
         for (int[] hatch : press.moved()) {
             BlockKind k = moved.at(hatch[0], hatch[1], hatch[2]);
-            if (k.boxCount > 0 && at.presses() + 1 < MOST_PRESSES) {
+            if (k.boxCount > 0 && at.presses() + 1 < MOST_CLICKS) {
                 Target onto = new Target(top(hatch, highest(k.boxes), null), Arrays.asList(hatch[0], hatch[1], hatch[2], k.meta, states(moved, presses)));
                 if (!inside(onto.goal.region())) {
                     all.add(onto);
@@ -552,7 +574,7 @@ public final class PressSearch implements RoutePresser {
             BlockKind shut = world.at(hatch[0], hatch[1], hatch[2]);
             out.add(new Target(top(hatch, shut.boxes, null), Arrays.asList(hatch[0], hatch[1], hatch[2], shut.meta, states(world, presses))));
         }
-        out.removeIf(top -> inside(top.goal.region()));
+        out.removeIf(top -> inside(top.goal.region()) || GoalReach.of(top.goal).reached(from));
         out.sort((a, b) -> Double.compare(beyond(a, from), beyond(b, from)));
         return out.subList(0, Math.min(MOST_TOPS, out.size()));
     }
@@ -570,6 +592,7 @@ public final class PressSearch implements RoutePresser {
             if (!GoalReach.of(top.goal).reached(at.player) && !isPassed(top, at)) {
                 Job job = new Job(at, null, null, top, at.keys.length + PER_PRESS * at.presses() + ahead(at.player.posX, at.player.posY, at.player.posZ) - HOPS * LATER, 0);
                 job.hops = true;
+                job.order = order(at, spot);
                 job.onward = spot;
                 more.add(job);
             }
@@ -596,10 +619,7 @@ public final class PressSearch implements RoutePresser {
 
     private void tries(PressWay at, PressedBlocks press, List<Target> targets, double from, List<PressedBlocks> presses, List<Job> more) {
         for (Target to : targets) {
-            boolean lifts = lifts(at, press, to);
-            Job job = new Job(at, press, null, to, from + (lifts ? PER_PRESS + ahead(to) : over(at.player, press, to)), 0);
-            job.onward = lifts ? to.spot : null;
-            more.add(job);
+            more.add(lifts(at, press, to) ? lift(at, press, to, from) : new Job(at, press, null, to, from + over(at.player, press, to), 0));
         }
         List<PressWay> starts = atOnce(at, press);
         goes(at, press, targets, starts, from, more);
@@ -745,15 +765,19 @@ public final class PressSearch implements RoutePresser {
     }
 
     private Job onward() {
-        Job out = lead != null || LEAD_SHARE * led > onwards + others ? null : open.stream().filter(this::leads).min(Comparator.comparingDouble(this::fed).thenComparingInt(job -> job.turn).thenComparingDouble(job -> job.rank)).orElse(null);
+        Job out = lead != null || LEAD_SHARE * led > onwards + others ? null : open.stream().filter(this::leads).min(Comparator.comparingDouble(this::fed).thenComparingInt(job -> job.turn + job.order).thenComparingDouble(job -> job.rank)).orElse(null);
         lead = out != null ? out : lead;
         out = out != null ? out : open.stream().filter(job -> job.onward != null && (onwards <= others || spent.getOrDefault(job.onward, 0L) < FRESH_NANOS)).min(Comparator.comparingDouble(this::fed).thenComparingDouble(job -> job.rank - LATER * job.turn).thenComparingInt(job -> -job.turn)).orElse(null);
         open.remove(out);
         return out;
     }
 
+    private synchronized int order(PressWay at, Object spot) {
+        return Math.max(0, reached.getOrDefault(spot, Collections.<PressWay>emptyList()).indexOf(at));
+    }
+
     private boolean leads(Job job) {
-        return job.press == null && !job.hops && job.onward != null && leading.contains(job.onward);
+        return job.press == null && job.onward != null && (job.hops || leading.contains(job.onward));
     }
 
     private double fed(Job job) {
@@ -850,7 +874,8 @@ public final class PressSearch implements RoutePresser {
         if (job.hops || job.press != null && job.then == null && lifts(at, job.press, job.to)) {
             job.times = job.times == null ? new PressTimes(at, job.to.goal, job.hops ? buttons(at.settled(), at.player) : Collections.singletonList(job.press), this::limit, false, way -> landed(job.to, way)).tells(sight) : job.times;
             long until = System.nanoTime() + (LIFT_NANOS << job.turn);
-            return job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), () -> 1, 1, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
+            int hands = job.hops && job == lead ? all : 1;
+            return job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), () -> hands, hands, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
         }
         FastWorld[] worlds = job.press == null ? at.worlds : job.then == null ? job.press.openFrom(at.worlds, 1)
                 : job.to.bare < 0 ? at.worlds : without(at.worlds, job.press.button, job.to.bare);
@@ -993,6 +1018,7 @@ public final class PressSearch implements RoutePresser {
         if (!GoalReach.of(end.goal).reached(way.player) || !landed(end, way)) {
             Job job = new Job(way, null, null, end, way.keys.length + PER_PRESS * way.presses() + ahead(way.player.posX, way.player.posY, way.player.posZ), 0);
             job.onward = way.presses() > 0 ? to.spot : null;
+            job.order = order(way, to.spot);
             add(Collections.singletonList(job));
         }
         expand(way);

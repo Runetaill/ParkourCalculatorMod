@@ -77,8 +77,10 @@ final class HopNode {
     private final HopNode root;
     HopTimes.State[] times;
     HopTimes.Press press;
+    List<Object> leg;
     Anchor anchor;
     int asked;
+    int early;
 
     HopNode(HopNode before, Kind kind, double y, double vy, boolean ground, HopPad pad, HopRung rung, HopShade shade) {
         this.before = before;
