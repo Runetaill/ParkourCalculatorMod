@@ -680,6 +680,7 @@ final class HopTree {
                     HopNode end = next.copy(there);
                     end.into = into;
                     end.shore = goal.beyond(next);
+                    end.carry = goal.carry();
                     end.ends = true;
                     out.accept(end);
                 }

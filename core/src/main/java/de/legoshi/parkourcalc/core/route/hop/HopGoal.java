@@ -26,6 +26,7 @@ public final class HopGoal {
     private int deep;
     private double least = Double.NEGATIVE_INFINITY;
     private double pace;
+    private HopCarry carry;
 
     private HopGoal(double[] box, double height, boolean climbs, boolean swims, double rises) {
         this.box = box;
@@ -82,6 +83,7 @@ public final class HopGoal {
 
     HopShade within(HopNode node) {
         HopShade out = node.shade.within(box);
+        out = out == null || carry == null ? out : carry.on(out);
         return out == null || dips < 0 ? out : out.heading(dips / 2, beyond(node)[0], beyond(node)[1]);
     }
 
@@ -125,7 +127,19 @@ public final class HopGoal {
     }
 
     public HopGoal rising(double speed) {
-        return new HopGoal(box, height, climbs, swims, speed);
+        HopGoal out = new HopGoal(box, height, climbs, swims, speed);
+        out.carry = carry;
+        return out;
+    }
+
+    public HopGoal carrying(HopCarry carry) {
+        HopGoal out = new HopGoal(box, height, climbs, swims, rises);
+        out.carry = carry;
+        return out;
+    }
+
+    HopCarry carry() {
+        return carry;
     }
 
     private boolean floats(double y, double vy) {
@@ -165,7 +179,7 @@ public final class HopGoal {
 
     boolean reached(FastPlayer p, FastWorld world) {
         boolean inside = p.posX >= box[0] - EDGE && p.posX <= box[1] + EDGE && p.posZ >= box[2] - EDGE && p.posZ <= box[3] + EDGE;
-        if (!inside || p.onGround == climbs || !rises(p.motionY) || !level(p.posY) || !floats(p.posY, p.motionY) || !carries(p)) {
+        if (!inside || p.onGround == climbs || !rises(p.motionY) || !level(p.posY) || !floats(p.posY, p.motionY) || !carries(p) || carry != null && !carry.holds(p)) {
             return false;
         }
         return dipsInto(p, world) || swims && rises > 0.0 || !climbs || !swims && world.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);

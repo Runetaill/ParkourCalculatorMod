@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
@@ -172,6 +173,14 @@ final class StepSearch {
         List<FastPlayer> landed = board.landed(via, step);
         RouteGoal goal = part < 0 ? goal(step) : step.to.stands() || step.to.dips() ? StepGoals.further(step.to, board.after(step.to, via.tick + step.ticks), landed, part) : null;
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
+        if (part >= 0 && step.to.slime && via.missed != null && via.missed.from == step.to && via.missed.springs.size() == 1 && via.missed.to.stands()) {
+            HopCarry carry = StepGoals.carry(via.missed, StepTrial.pad(goal(via.missed), via.missed.to), landed, board.map.pace, part);
+            if (carry != null) {
+                HopGoal enough = StepTrial.on(goal(step), step.to).rising(strongest - StepWindows.SOFTER).carrying(carry);
+                further(via, new StepTrial(board, via, step, enough), budget(step, QUICK), false);
+            }
+            return level + 1;
+        }
         StepTrial trial = step.to.swims() ? boost(via, step, step.to.sides[part]) : hops(via, step, goal, strongest - StepWindows.SOFTER);
         further(via, trial, budget(step, part < 0 ? QUICK : 1), false);
         RouteGoal back = part >= 0 && part < RUN_UPS && step.to.stands() ? StepGoals.runUp(step.to, board.after(step.to, via.tick + step.ticks), board.landed(via, step)) : null;

@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
@@ -15,6 +16,7 @@ import java.util.stream.IntStream;
 final class StepGoals {
 
     private static final int[][] PARTS = {{0, 2}, {1, 2}, {0, 4}, {1, 4}, {2, 2}, {3, 2}, {0, Integer.MAX_VALUE}};
+    private static final double[] REACHES = {1.0, 0.95, 0.9, 0.8, 0.7, 0.6};
     static final int MOST_PARTS = PARTS.length - 1;
     static final int NO_NEARER = MOST_PARTS;
     private static final double RUN_UP = 0.6;
@@ -30,6 +32,26 @@ final class StepGoals {
     static RouteGoal further(StepLand.Node node, StepLand.Node next, List<FastPlayer> landed, int part) {
         int most = PARTS[part][1];
         return beyond(node, next, landed, PARTS[part][0], gap -> gap / most);
+    }
+
+    static HopCarry carry(StepMap.Step next, double[] pad, List<FastPlayer> landed, double pace, int part) {
+        HopCarry out = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (FastPlayer p : landed) {
+            int ticks = next.springs.size() == 1 ? StepLand.flies(p.motionY, next.springs.get(0)) - 1 : 0;
+            double[] off = StepFlight.offSlime(ticks, pace);
+            double x = p.posX + off[0] * p.motionX;
+            double z = p.posZ + off[0] * p.motionZ;
+            double gapX = Math.max(0.0, Math.max(pad[0] - x, x - pad[1]));
+            double gapZ = Math.max(0.0, Math.max(pad[2] - z, z - pad[3]));
+            double gap = Math.hypot(gapX, gapZ);
+            double wants = off[1] * REACHES[part];
+            if (ticks > 0 && gap - wants < least) {
+                least = gap - wants;
+                out = new HopCarry(off[0], wants, pad, x < pad[0] + pad[1] - x, z < pad[2] + pad[3] - z);
+            }
+        }
+        return least > 0.0 ? out : null;
     }
 
     static RouteGoal runUp(StepLand.Node node, StepLand.Node next, List<FastPlayer> landed) {

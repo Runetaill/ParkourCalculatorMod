@@ -466,6 +466,10 @@ public final class HopShade {
     }
 
     HopShade heading(int heads, double low, double high) {
+        return heading(heads, 1.0, low, high);
+    }
+
+    HopShade heading(int heads, double far, double low, double high) {
         Draft out = Draft.begin();
         for (int way = 0; way < WAYS; way++) {
             if (way != heads) {
@@ -474,13 +478,13 @@ public final class HopShade {
             }
             int first = out.count;
             for (int i = first(way); i < end(way); i++) {
-                out.add(all[i] + all[half() + i], all[half() + i]);
+                out.add(all[i] + far * all[half() + i], all[half() + i]);
             }
             if (!out.cuts(first, low, high)) {
                 return null;
             }
             for (int i = first; i < out.count; i++) {
-                out.at[i] -= out.speed[i];
+                out.at[i] -= far * out.speed[i];
             }
             out.ends(way);
         }

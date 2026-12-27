@@ -19,6 +19,7 @@ final class StepFlight {
     private static final double QUICKER = 0.11;
     private static final double RUN_PUSH = 0.13;
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
+    private static final double SLIME = 0.8F * MovementRules.AIR_DRAG;
     private static final double SWIM = 0.02;
     private static final double SINKS = 0.12;
     private static final double SWUM = 0.2;
@@ -132,6 +133,23 @@ final class StepFlight {
 
     static double falling(double vy) {
         return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+    }
+
+    static double[] offSlime(int ticks, double pace) {
+        double push = RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0);
+        double carry = 0.0;
+        double reach = 0.0;
+        double kept = 1.0;
+        double speed = 0.0;
+        for (int tick = 0; tick < ticks; tick++) {
+            double drag = tick == 0 ? SLIME : MovementRules.AIR_DRAG;
+            speed += tick == 0 ? push : MovementRules.SPRINT_AIR_PUSH;
+            carry += kept;
+            reach += speed;
+            kept *= drag;
+            speed *= drag;
+        }
+        return new double[]{carry, reach};
     }
 
     static double apex(double vy) {
