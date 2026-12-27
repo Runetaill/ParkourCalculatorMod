@@ -47,6 +47,7 @@ public final class RouteSteps implements RouteEngine {
         private Paused(StepBoard board, BooleanSupplier rests) {
             if (board != null) {
                 board.rests = rests;
+                board.spreads = false;
             }
             crew = board == null ? null : new Crew(board);
             leads = board != null && board.map.leads();

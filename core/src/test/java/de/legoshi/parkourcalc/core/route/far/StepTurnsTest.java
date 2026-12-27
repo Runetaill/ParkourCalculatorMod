@@ -1,0 +1,81 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.Assert.assertTrue;
+
+public class StepTurnsTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
+
+    private StepBoard board(int workers) {
+        for (int x = -2; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(5, 0, 0, STONE);
+        world.set(5, 0, 3, STONE);
+        world.set(5, 0, -3, STONE);
+        world.set(8, 0, 0, STONE);
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 7.7, 9.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(0.5), goal, workers, () -> 0, () -> false, Thread::new);
+        return RouteSteps.board(task, (keys, yaws) -> true);
+    }
+
+    private StepBoard crowded(int workers) {
+        StepBoard out = board(workers);
+        for (int i = 0; i < workers; i++) {
+            lands(out, stands(-1.5 + 0.4 * i), 5 + i);
+        }
+        return out;
+    }
+
+    private StepArrival lands(StepBoard board, FastPlayer player, int ticks) {
+        StepArrival out = new StepArrival(board.start, board.start.node, player, new int[ticks], new float[ticks]);
+        board.takes(out);
+        return out;
+    }
+
+    private FastPlayer stands(double x) {
+        FastPlayer out = new FastPlayer();
+        Movement189.on(world).reset(out, x, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        out.onGround = true;
+        return out.following();
+    }
+
+    @Test
+    public void jumpsNobodyTriedComeFirst() {
+        StepBoard board = crowded(8);
+        Set<StepMap.Alike> asked = new HashSet<StepMap.Alike>();
+        for (int i = 0; i <= board.workers * 2 / 5; i++) {
+            StepBoard.Job job = board.next();
+            assertTrue(job.step.to.x + " " + job.step.to.z + " again", asked.add(job.step.alike));
+        }
+    }
+
+    @Test
+    public void onlyAQuarterOfTheThreadsWorksOnTheSameJump() {
+        StepBoard board = crowded(8);
+        Map<StepMap.Alike, Integer> busy = new HashMap<StepMap.Alike, Integer>();
+        for (int i = 0; i < board.workers; i++) {
+            busy.merge(board.next().step.alike, 1, Integer::sum);
+        }
+        assertTrue(busy.values().toString(), busy.values().stream().allMatch(count -> count <= 2));
+    }
+}
