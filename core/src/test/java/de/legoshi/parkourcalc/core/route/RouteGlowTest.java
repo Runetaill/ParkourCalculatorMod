@@ -4,10 +4,14 @@ import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.render.GlowPen;
 import de.legoshi.parkourcalc.core.render.Triangles;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+
+import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -90,6 +94,36 @@ public class RouteGlowTest extends RouteBench {
         assertTrue(strongest() < full);
         now += SECOND;
         assertFalse(glow.shown());
+    }
+
+    @Test
+    public void triesWithClicksAreDrawnAndCounted() throws InterruptedException {
+        ArrayWorldAccess.fill(world, 3, 0, 1, 4, 3, 2);
+        world.set(3, 1, 0, BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        search.setPressesButtons(() -> true, this::pitchAt);
+        noWayUp();
+        now += 10 * SECOND;
+        keys.press();
+        RouteSight sight = null;
+        while (search.isRunning() && (sight == null || sight.presses.isEmpty() || sight.mostClicks == 0)) {
+            search.poll();
+            sight = search.sight();
+            Thread.sleep(5L);
+        }
+        assertTrue(search.isRunning());
+        assertTrue(sight.tries > 0L);
+        double[] from = {stateAt(2).position.x, stateAt(2).position.y, stateAt(2).position.z};
+        for (RouteSight.Press one : sight.presses) {
+            assertArrayEquals(from, Arrays.copyOf(one.way, 3), 1.0e-3);
+            assertEquals(0, one.clicks.length % 6);
+        }
+        assertTrue(glow.shown());
+        now += SECOND;
+        assertTrue(draws(settings.routeButton));
+        assertTrue(keys.status(), keys.status().matches("Trying clicks [0-9]+s · [0-9,]+ (try|tries)( · closest [0-9.]+b)?"));
+        assertTrue(box(), box().matches("(?s).*\nClicks: [0-9,]+ (try|tries) · up to [0-9]+ clicks?\n.*"));
+        untilDone();
+        assertTrue(box(), box().contains("\nClicks: "));
     }
 
     @Test

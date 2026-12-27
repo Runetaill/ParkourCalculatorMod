@@ -7,6 +7,11 @@ public final class RouteSight {
 
     public enum Stage { JUMPS, BLOCKS, BUTTONS }
 
+    public static final class Press {
+        public double[] way = {};
+        public double[] clicks = {};
+    }
+
     private static final double PER_BLOCK = 1000.0;
 
     public Stage stage = Stage.JUMPS;
@@ -22,6 +27,28 @@ public final class RouteSight {
     public double[] stuckPad;
     public double[] button;
     public List<double[]> opened = new ArrayList<double[]>();
+    public double[] clicks = {};
+    public List<Press> presses = new ArrayList<Press>();
+    public List<double[]> clickedPads = new ArrayList<double[]>();
+    public List<double[]> clickedHops = new ArrayList<double[]>();
+    public int clicked;
+    public int mostClicks;
+    public long tries;
+
+    public RouteSight blocks() {
+        RouteSight out = new RouteSight();
+        out.stage = stage;
+        out.way = way;
+        out.reached = reached;
+        out.pads = pads;
+        out.hops = hops;
+        out.quirks = quirks;
+        out.quirkPads = quirkPads;
+        out.tried = tried;
+        out.stuck = stuck;
+        out.stuckPad = stuckPad;
+        return out;
+    }
 
     public static double[] flat(List<double[]> places) {
         double[] out = new double[3 * places.size()];

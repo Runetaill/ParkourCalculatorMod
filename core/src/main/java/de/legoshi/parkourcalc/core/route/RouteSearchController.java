@@ -449,7 +449,7 @@ public final class RouteSearchController {
     }
 
     private void sees(RouteSight now) {
-        if (sight != null && ((now.closest < sight.closest || Double.isNaN(sight.closest) && now.closest > 0.0) || now.reached > sight.reached)) gainedAt = seconds;
+        if (sight != null && ((now.closest < sight.closest || Double.isNaN(sight.closest) && now.closest > 0.0) || now.reached > sight.reached || now.clicked > sight.clicked || now.mostClicks > sight.mostClicks)) gainedAt = seconds;
         sight = now;
     }
 

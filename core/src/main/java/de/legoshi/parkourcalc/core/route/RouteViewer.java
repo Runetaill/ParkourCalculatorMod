@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
@@ -40,6 +41,8 @@ final class RouteViewer implements RouteEngine.Tries {
     private final double start;
     private double closest;
     private double[] way = new double[0];
+    private double[] clicks = new double[0];
+    private boolean clicked;
     private PressedBlocks press;
     private long pressedAt;
 
@@ -93,7 +96,7 @@ final class RouteViewer implements RouteEngine.Tries {
         blocks = over ? null : look;
     }
 
-    RouteSight looks(PressedBlocks trying) {
+    RouteSight looks(PressSearch presser) {
         nearest(taken());
         Consumer<RouteSight> look = blocks;
         if (look != null) {
@@ -101,13 +104,14 @@ final class RouteViewer implements RouteEngine.Tries {
             look.accept(now);
             board = now;
         }
-        RouteSight sight = board == null ? new RouteSight() : board;
-        for (double[] hop : sight.hops) ends(hop);
-        ends(sight.way);
+        RouteSight sight = board == null ? new RouteSight() : board.blocks();
+        for (double[] hop : sight.hops) clicked &= !ends(hop);
+        clicked &= !ends(sight.way);
+        if (presser != null) presses(sight, presser);
         begins();
-        if (sight.way.length <= 3) sight.way = way;
+        if (sight.way.length <= 3 || clicked) sight.way = way;
+        if (clicked) sight.clicks = clicks;
         sight.closest = closest < start ? closest : Double.NaN;
-        presses(sight, trying);
         return sight;
     }
 
@@ -126,7 +130,10 @@ final class RouteViewer implements RouteEngine.Tries {
             double[][] places = from.way.get();
             if (places != null) {
                 double[] found = RouteSight.flat(Arrays.asList(places));
-                if (ends(found)) way = found;
+                if (ends(found)) {
+                    way = found;
+                    clicked = false;
+                }
                 return;
             }
             from = from.before;
@@ -141,7 +148,8 @@ final class RouteViewer implements RouteEngine.Tries {
         return true;
     }
 
-    private void presses(RouteSight sight, PressedBlocks trying) {
+    private void presses(RouteSight sight, PressSearch presser) {
+        PressedBlocks trying = presser.trying();
         long now = System.nanoTime();
         if (trying != null && trying != press && (press == null || now - pressedAt > HOLD_NANOS)) {
             press = trying;
@@ -151,5 +159,12 @@ final class RouteViewer implements RouteEngine.Tries {
         sight.stage = RouteSight.Stage.BUTTONS;
         sight.button = press.face(world);
         sight.opened = press.pads(world);
+        presser.shows(sight);
+        for (RouteSight.Press one : sight.presses) {
+            if (!ends(one.way)) continue;
+            way = one.way;
+            clicks = one.clicks;
+            clicked = true;
+        }
     }
 }

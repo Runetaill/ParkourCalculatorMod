@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,6 +18,8 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -172,6 +175,16 @@ public final class HopSearch {
         }
     }
 
+    public static final class Seen {
+        public final double[][] places;
+        public final List<HopTimes.Click> clicks;
+
+        private Seen(double[][] places, List<HopTimes.Click> clicks) {
+            this.places = places;
+            this.clicks = clicks;
+        }
+    }
+
     interface Closer {
         double at(HopNode end, double miss, double[][][] spots, double[] weight);
     }
@@ -205,6 +218,9 @@ public final class HopSearch {
     private Found found;
     private volatile BooleanSupplier stopped;
     private volatile RouteEngine.Tries tries = RouteEngine.Tries.NONE;
+    private volatile LongAdder tried;
+    private volatile HopNode nearestTried;
+    private final Map<Integer, double[]> stood = new ConcurrentHashMap<Integer, double[]>();
     private volatile boolean over;
     private volatile boolean spent;
     private boolean sharpens;
@@ -328,6 +344,28 @@ public final class HopSearch {
 
     void tells(RouteEngine.Tries tries) {
         this.tries = tries;
+    }
+
+    public void counts(LongAdder tried) {
+        this.tried = tried;
+    }
+
+    public Seen seen() {
+        HopNode node = nearestTried;
+        nearestTried = null;
+        double[][] places = node == null ? null : HopPath.looking(start, goal, node).get();
+        return places == null ? null : new Seen(places, doors == null ? Collections.<HopTimes.Click>emptyList() : doors.clicks(node));
+    }
+
+    public Collection<double[]> stood() {
+        return stood.values();
+    }
+
+    private void stands(HopNode node) {
+        if (tried != null && node.pad != null && !stood.containsKey(node.pad.id) && !doors.clicks(node).isEmpty()) {
+            double[] r = HopRects.hull(node.pad.rects());
+            stood.put(node.pad.id, new double[]{r[0], r[1], r[2], r[3], node.y});
+        }
     }
 
     synchronized void knows(FastPlayer[] way) {
@@ -853,6 +891,7 @@ public final class HopSearch {
                                 anchored(node).add(sure[0]);
                                 proven.add(sure[0]);
                                 line(sure[0]);
+                                stands(node);
                             }
                             again(node);
                         }
@@ -913,6 +952,12 @@ public final class HopSearch {
         }
 
         private void tells(HopNode node) {
+            LongAdder count = tried;
+            if (count != null) {
+                count.increment();
+                HopNode best = nearestTried;
+                nearestTried = best == null || node.far <= best.far ? node : best;
+            }
             double least = tries.least();
             if (least <= 0.0) {
                 return;

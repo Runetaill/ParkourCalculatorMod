@@ -29,7 +29,7 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-final class PressTimes {
+final class PressTimes implements PressSight.Work {
 
     private static final int MOST = 5;
     static final int MOST_TICKS = 110;
@@ -51,7 +51,8 @@ final class PressTimes {
     private final Set<List<List<Integer>>> failed = ConcurrentHashMap.newKeySet();
     private final List<Click> held = new ArrayList<Click>();
     private final boolean bySince;
-    private HopSearch search;
+    private volatile HopSearch search;
+    private PressSight sight;
     private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
 
@@ -94,6 +95,23 @@ final class PressTimes {
         return Math.sqrt(x * x + y * y + z * z);
     }
 
+    PressTimes tells(PressSight sight) {
+        this.sight = sight;
+        return this;
+    }
+
+    @Override
+    public void shows(PressSight sight) {
+        HopSearch now = search;
+        HopSearch.Seen seen = now == null ? null : now.seen();
+        if (now != null) {
+            sight.stood(now.stood());
+        }
+        if (seen != null) {
+            sight.tries(from, seen.places, seen.clicks.stream().map(click -> switches.get(click.which)).collect(Collectors.toList()), seen.clicks.stream().map(click -> click.at).collect(Collectors.toList()));
+        }
+    }
+
     boolean helps() {
         return switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(from.worlds).allMatch(world -> world == plain);
     }
@@ -115,6 +133,18 @@ final class PressTimes {
     }
 
     boolean run(BooleanSupplier over, IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
+        if (sight == null) {
+            return works(over, hands, threads, crew);
+        }
+        sight.begins(this);
+        try {
+            return works(over, hands, threads, crew);
+        } finally {
+            sight.ends(this);
+        }
+    }
+
+    private boolean works(BooleanSupplier over, IntSupplier hands, int threads, Function<Runnable, Thread> crew) {
         List<List<double[]>> boxes = switches.stream().map(this::boxes).collect(Collectors.toList());
         int[] lasts = switches.stream().mapToInt(press -> press.stays() ? 0 : press.ticks).toArray();
         int[] delays = switches.stream().mapToInt(press -> press.delay).toArray();
@@ -122,6 +152,7 @@ final class PressTimes {
         while (!spent && !over.getAsBoolean()) {
             search = search != null ? search : new HopSearch(new HopTimes(boxes, lasts, delays, this::moved, this::sees, only, held, bySince), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
+            search.counts(sight == null ? null : sight.tries);
             search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));
             spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew);
             if (found == null) {
