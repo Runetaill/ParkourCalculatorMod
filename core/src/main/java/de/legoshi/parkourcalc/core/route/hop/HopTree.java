@@ -255,7 +255,7 @@ final class HopTree {
                         HopShade on = over ? null : on(pad);
                         if (on != null) {
                             boolean lands = kind != HopNode.Kind.SLIDE || pad.height >= y;
-                            child(lands ? HopNode.Kind.LAND : kind, pad.height, bounce(pad, vy), true, pad, on, pad.tops, out);
+                            child(lands ? HopNode.Kind.LAND : kind, pad.height, bounce(pad, vy), true, pad, on, pad.holds, out);
                             surely |= pad.surely(box);
                             landed = true;
                             if (!node.ground && rung == null) {

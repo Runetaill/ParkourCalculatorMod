@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
@@ -13,18 +14,25 @@ public final class HopRest {
     }
 
     private static final int MOST = 50;
+    private static final int LONGEST = 90;
     private static final double NEAR = 0.05;
     private static final double HELD = 0.005;
+    private static final double CLOSE = 2.0e-4;
     private static final long MOST_SOLVES = 300L;
 
     private final FastWorld world;
     private final FastPlayer[] states;
+    private final int within;
+    private final HopGoal goal;
     private HopTail tail;
+    private volatile HopTail close;
     private boolean built;
 
-    public HopRest(FastWorld world, FastPlayer[] way, int from) {
+    public HopRest(FastWorld world, FastPlayer[] way, int from, RouteGoal goal) {
         this.world = world;
-        states = still(Arrays.copyOfRange(way, from, Math.min(way.length, from + MOST + 1)));
+        states = still(Arrays.copyOfRange(way, from, Math.min(way.length, from + LONGEST + 1)));
+        within = Math.min(MOST, states.length - 1);
+        this.goal = goal != null && from + within == way.length - 1 ? RouteHops.goal(goal, states[within]) : null;
     }
 
     public boolean joins(FastPlayer[] played, BooleanSupplier stopped, Taken taken) {
@@ -35,7 +43,16 @@ public final class HopRest {
 
     boolean joins(HopNode node, FastPlayer start, BooleanSupplier stopped, Taken taken) {
         HopTail rest = tail(stopped);
-        HopNode full = rest == null ? null : rest.after(like(node), 0);
+        boolean[] landed = {false};
+        if (rest == null || joins(rest, node, start, stopped, taken, landed)) {
+            return rest != null;
+        }
+        HopTail closer = landed[0] && close != null && !stopped.getAsBoolean() ? close : null;
+        return closer != null && joins(closer, node, start, stopped, taken, landed);
+    }
+
+    private boolean joins(HopTail rest, HopNode node, FastPlayer start, BooleanSupplier stopped, Taken taken, boolean[] landed) {
+        HopNode full = rest.after(like(node), 0);
         if (full == null) {
             return false;
         }
@@ -45,7 +62,10 @@ public final class HopRest {
             return false;
         }
         boolean[] out = {false};
-        path.opens(full, (keys, yaws, end) -> out[0] |= keys.length == full.tick && taken.take(keys, yaws, full.tick - node.tick));
+        path.opens(full, (keys, yaws, end) -> {
+            landed[0] = true;
+            out[0] |= keys.length == full.tick && taken.take(keys, yaws, full.tick - node.tick);
+        });
         return out[0];
     }
 
@@ -57,10 +77,15 @@ public final class HopRest {
     }
 
     private synchronized HopTail tail(BooleanSupplier stopped) {
-        int to = built ? 0 : landing(states.length - 1);
+        if (!built && tail == null && goal != null) {
+            HopTail line = HopTail.of(world, Arrays.copyOf(states, within + 1), goal, stopped);
+            tail = line.works() ? line : null;
+        }
+        int to = built ? 0 : landing(within) == 0 ? later() : landing(within);
         while (to > 0 && tail == null && !stopped.getAsBoolean()) {
             FastPlayer[] part = Arrays.copyOf(states, to + 1);
             HopTail line = HopTail.of(world, part, around(states[to]), stopped);
+            close = line.works() ? line.pinned(part, CLOSE) : null;
             tail = line.works() ? line.pinned(part, HELD) : null;
             to = landing(line.works() ? to - 1 : Math.min(to, line.stuck()) - 1);
         }
@@ -70,10 +95,22 @@ public final class HopRest {
 
     private int landing(int most) {
         int at = most;
-        while (at > 0 && !(states[at].onGround && !states[at - 1].onGround)) {
+        while (at > 0 && !lands(at)) {
             at--;
         }
         return Math.max(0, at);
+    }
+
+    private int later() {
+        int at = within + 1;
+        while (at < states.length && !lands(at)) {
+            at++;
+        }
+        return at < states.length ? at : 0;
+    }
+
+    private boolean lands(int at) {
+        return states[at].onGround && !states[at - 1].onGround;
     }
 
     private static HopGoal around(FastPlayer p) {
