@@ -35,13 +35,15 @@ final class RowsCut {
 
     private static final double SAME_HEIGHT = 1.0e-9;
     private static final double NEAR = 0.1;
-    private static final long JOINED_NANOS = 60_000_000_000L;
+    private static final double JOINED_NANOS = 2.0e8;
+    private static final double JOINED_SHARE = 5.6;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
     private static final int MANY = 5;
     private static final double SOON_NANOS = 4.0e8;
     private static final double THROUGH_NANOS = 6.4e9;
     private static final long THROUGH_QUIET_NANOS = 2_000_000_000L;
+    private static final long LOOK_NANOS = 20_000_000L;
     private static final int AGAIN = 6;
     private static final int LATE = 6;
     private static final int MOST_ARRIVALS = 8;
@@ -57,8 +59,12 @@ final class RowsCut {
     private volatile boolean settled;
     private volatile Through through;
     private volatile JoinedCut joined;
-    private volatile Played joinedOn;
-    private final AtomicLong joinedFor = new AtomicLong();
+    private Played joinedOn;
+    private long joinedFor;
+    private int joining;
+    private boolean dry;
+    private volatile Played seen;
+    private final AtomicLong looked = new AtomicLong();
     private final Map<Integer, HopRest> rests = new HashMap<Integer, HopRest>();
     private Played restsOf;
     private final boolean still;
@@ -122,17 +128,22 @@ final class RowsCut {
     }
 
     boolean isThrough() {
-        Through seen = through;
-        return seen != null && System.nanoTime() - seen.at > THROUGH_QUIET_NANOS;
+        long last = looked.get();
+        if (System.nanoTime() - last > LOOK_NANOS && looked.compareAndSet(last, System.nanoTime())) {
+            looks(seen);
+        }
+        Through quiet = through;
+        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS;
     }
 
     private void looks(Played way) {
-        Through seen = through;
-        if (!spans.isThrough(way, THROUGH_NANOS)) {
-            through = null;
-        } else if (seen == null || seen.way != way) {
-            through = new Through(way, System.nanoTime());
+        Through last = through;
+        seen = way;
+        if (last != null && last.way == way) {
+            return;
         }
+        boolean ends = spans.isThrough(way, THROUGH_NANOS) && joinedRank(way) > THROUGH_NANOS;
+        through = ends ? new Through(way, System.nanoTime()) : null;
     }
 
     private static final class Through {
@@ -151,19 +162,12 @@ final class RowsCut {
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
-            boolean joins = task.threads > FEW && joined != null && i == 1;
-            crew.add(task.beside(() -> {
-                work(now, task, joins ? begins : () -> false, found);
-                while (!task.over()) {
-                    if (!joins(now, task, found)) {
-                        LockSupport.parkNanos(IDLE_NANOS);
-                    }
-                }
-            }));
+            boolean joins = task.threads >= MANY && i == 1;
+            crew.add(task.beside(() -> work(now, task, () -> false, joins, found)));
         }
-        work(now, task, begins, found);
+        work(now, task, begins, false, found);
         then.run();
-        work(now, task, () -> false, found);
+        work(now, task, () -> false, false, found);
         for (Thread t : crew) {
             try {
                 t.join();
@@ -173,16 +177,19 @@ final class RowsCut {
         }
     }
 
-    private void work(Supplier<Played> now, RouteEngine.Task task, BooleanSupplier ends, RouteEngine.Found found) {
+    private void work(Supplier<Played> now, RouteEngine.Task task, BooleanSupplier ends, boolean joins, RouteEngine.Found found) {
         while (!task.over() && !ends.getAsBoolean()) {
             Played way = now.get();
-            Span span = way == null || joined != null && spans.isThrough(way) ? null : spans.next(way);
             looks(way);
+            if (way != null && (joins || spans.isThrough(way, joinedRank(way))) && joins(way, now, task, found)) {
+                continue;
+            }
+            Span span = way == null || joined != null && spans.isThrough(way) ? null : spans.next(way);
             if (span == null) {
                 boolean alone = busy.get() == 0;
-                boolean joins = joins(now, task, found);
-                settled = alone && !joins && busy.get() == 0 || way != null && way == joinedOn && joinedFor.get() > JOINED_NANOS;
-                if (!joins) {
+                boolean any = way != null && joins(way, now, task, found);
+                settled = alone && !any && busy.get() == 0;
+                if (!any) {
                     LockSupport.parkNanos(IDLE_NANOS);
                 }
                 continue;
@@ -231,23 +238,47 @@ final class RowsCut {
         return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from));
     }
 
-    private boolean joins(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
+    private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
+        if (joined == null) {
+            return false;
+        }
         busy.incrementAndGet();
-        long began = System.nanoTime();
+        joins(way);
+        boolean any = true;
         try {
-            return joined != null && joined.next(now, task, found);
+            any = joined.next(now, task, found);
+            return any;
         } finally {
-            joined(now.get(), System.nanoTime() - began);
+            joined(way, any);
             busy.decrementAndGet();
         }
     }
 
-    private synchronized void joined(Played way, long nanos) {
+    private synchronized void joins(Played way) {
         if (way != joinedOn) {
             joinedOn = way;
-            joinedFor.set(0L);
+            joinedFor = 0L;
+            joining = 0;
+            dry = false;
         }
-        joinedFor.addAndGet(nanos);
+        joinedFor -= System.nanoTime();
+        joining++;
+    }
+
+    private synchronized void joined(Played way, boolean any) {
+        if (way == joinedOn) {
+            joinedFor += System.nanoTime();
+            joining--;
+            dry |= !any && joining == 0;
+        }
+    }
+
+    private synchronized double joinedRank(Played way) {
+        if (joined == null || way == null || dry && way == joinedOn) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double nanos = way == joinedOn ? joinedFor + joining * System.nanoTime() : 0.0;
+        return JOINED_NANOS + nanos * JOINED_SHARE / way.keys.length;
     }
 
     static final class Arrival {
