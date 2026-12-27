@@ -334,7 +334,7 @@ final class RouteJob {
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         hands = 1;
         if (given != null) given.join();
-        if (ticks == 0 && !over() && !isKnownWithClicks()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        if (ticks == 0 && !far && !over() && !isKnownWithClicks()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
