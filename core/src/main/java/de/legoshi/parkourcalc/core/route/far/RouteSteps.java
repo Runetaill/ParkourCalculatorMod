@@ -75,6 +75,7 @@ public final class RouteSteps implements RouteEngine {
         private final StepWebs webs;
         private final StepWalks walks;
         private final StepSwims swims;
+        private final StepKicks kicks;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -83,11 +84,13 @@ public final class RouteSteps implements RouteEngine {
             this.webs = new StepWebs(board);
             this.walks = new StepWalks(board);
             this.swims = new StepSwims(board);
+            this.kicks = new StepKicks(board);
         }
 
         private void work() {
             for (StepBoard.Job job = board.next(); job != null; job = board.next()) {
                 try {
+                    kicks.searchSoaked();
                     work(job);
                 } finally {
                     board.done(job);
@@ -105,6 +108,7 @@ public final class RouteSteps implements RouteEngine {
                 return;
             }
             if (!job.drifts()) {
+                kicks.search(job.from);
                 runs.search(job.from);
                 walks.search(job.from);
                 swims.search(job.from);
