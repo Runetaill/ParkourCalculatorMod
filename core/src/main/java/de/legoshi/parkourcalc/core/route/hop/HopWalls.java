@@ -39,7 +39,7 @@ final class HopWalls {
         if (node.y != next.y) {
             add(rects, kinds, scene.near(Math.min(node.y, next.y), Math.max(node.y, next.y) + HopScene.TALL, here, WIDE), here, HERE);
         }
-        if (next.side < 0 && next.kind != HopNode.Kind.EDGE) {
+        if ((next.side < 0 || !scene.world.rules().longAxisFirst) && next.kind != HopNode.Kind.EDGE) {
             add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, across, WIDE), across, ACROSS);
         }
         add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, there, WIDE), there, AFTER);
