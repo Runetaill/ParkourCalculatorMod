@@ -33,6 +33,7 @@ final class StepBoard {
     private static final double LATER = 6.0;
     private static final int FRESH = 3;
     private static final double CROWD = 1.5;
+    private static final double OTHERS = 0.2;
     private static final double TRIED = 1.5;
     private static final double LONG = 0.3;
     private static final int SHORT = 12;
@@ -794,7 +795,7 @@ final class StepBoard {
         for (StepArrival known : there) {
             if (known.toward == null && next.toward == null && known.near(next.player)) {
                 boolean weaker = StepBounces.springs(next.node) && known.tick + bounces.way(known.node, known.player.motionY).left > next.tick + bounces.way(next.node, next.player.motionY).left;
-                (weaker || known.tick > next.tick ? known : next).crowd++;
+                (weaker || known.tick > next.tick ? known : next).crowd += !spreads || known.alike(next.player) ? 1.0 : OTHERS;
             }
         }
         fresh = there.isEmpty() ? worked : fresh;

@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class StepTurnsTest {
@@ -77,5 +78,27 @@ public class StepTurnsTest {
             busy.merge(board.next().step.alike, 1, Integer::sum);
         }
         assertTrue(busy.values().toString(), busy.values().stream().allMatch(count -> count <= 2));
+    }
+
+    @Test
+    public void aLaterButFasterLandingDoesNotWaitForAllSlowerOnes() {
+        assertTrue(waitsLess(board(8)));
+    }
+
+    @Test
+    public void aStepSearchInsideASearchWithClicksKeepsItsOrder() {
+        StepBoard board = board(8);
+        board.spreads = false;
+        assertFalse(waitsLess(board));
+    }
+
+    private boolean waitsLess(StepBoard board) {
+        StepArrival last = null;
+        for (int i = 0; i < 6; i++) {
+            last = lands(board, stands(1.5 + 0.03 * i), 5);
+        }
+        FastPlayer fast = stands(1.5);
+        fast.motionX = 0.25;
+        return lands(board, fast, 9).crowd < last.crowd;
     }
 }
