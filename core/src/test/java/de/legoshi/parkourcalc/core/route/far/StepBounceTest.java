@@ -17,6 +17,7 @@ import org.junit.Test;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -26,6 +27,8 @@ import static org.junit.Assert.assertTrue;
 public class StepBounceTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind PLATE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.4, 1});
+    private static final AABB STAIR_TOP = new AABB(new Vec3dCore(34.7, 18.4, -0.3), new Vec3dCore(36.3, 18.4, 1.3));
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
 
     @Test
@@ -120,6 +123,53 @@ public class StepBounceTest {
         assertEquals(west + 0.2, StepGoals.runUp(floor, next, Collections.singletonList(landed)).region().max.x, 1.0e-6);
         landed.posX = west + 0.05;
         assertNull(StepGoals.runUp(floor, next, Collections.singletonList(landed)));
+    }
+
+    @Test
+    public void aSlimeIsLeftForTheOneThatStillLeadsToTheGoal() {
+        FastWorld world = slimes();
+        StepLand land = new StepLand(world, null, above(world), STAIR_TOP, () -> false);
+        StepMap map = new StepMap(land, STAIR_TOP);
+        StepBounces bounces = new StepBounces(map, 1.0);
+        StepBounces.Way strong = bounces.way(at(land, 24.0), 1.09);
+        assertEquals(11.0, strong.next.to.height, 0.0);
+        assertTrue(strong.left < 200.0);
+        assertNull(bounces.way(at(land, 17.0), 0.36).next);
+    }
+
+    @Test(timeout = 60000)
+    public void oneBouncePerSlimeReachesTheGoal() {
+        FastWorld world = slimes();
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, STAIR_TOP.min.x, STAIR_TOP.max.x, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 18.4);
+        AtomicBoolean found = new AtomicBoolean();
+        long until = System.nanoTime() + 50_000_000_000L;
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, above(world), goal, 2, () -> 0, () -> found.get() || System.nanoTime() > until, Thread::new), (keys, yaws) -> {
+            found.set(true);
+            return true;
+        });
+        long began = System.nanoTime();
+        assertTrue(RouteSteps.run(board));
+        System.out.println("STAIR " + board.best() + " after " + (System.nanoTime() - began) / 1_000_000L + " ms");
+    }
+
+    private static FastPlayer above(FastWorld world) {
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 38.0, 0.5);
+        start.onGround = true;
+        return start;
+    }
+
+    private static FastWorld slimes() {
+        FastWorld world = new FastWorld(-20, -10, -20, 60, 60, 20);
+        for (int x = -2; x <= 2; x++) {
+            world.set(x, 37, 0, STONE);
+        }
+        int[][] tops = {{6, 30}, {12, 24}, {19, 11}, {26, 14}, {32, 17}};
+        for (int[] top : tops) {
+            world.set(top[0], top[1] - 1, 0, SLIME);
+        }
+        world.set(35, 18, 0, PLATE);
+        return world;
     }
 
     @Test

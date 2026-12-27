@@ -21,6 +21,8 @@ final class StepGoals {
     static final int NO_NEARER = MOST_PARTS;
     private static final double RUN_UP = 0.6;
     private static final double LEAST_RUN_UP = 0.1;
+    private static final double FASTEST_FALL = 0.29;
+    static final int LANDING = 2;
 
     private StepGoals() {
     }
@@ -38,13 +40,11 @@ final class StepGoals {
         HopCarry out = null;
         double least = Double.POSITIVE_INFINITY;
         for (FastPlayer p : landed) {
-            int ticks = next.springs.size() == 1 ? StepLand.flies(p.motionY, next.springs.get(0)) - 1 : 0;
+            int ticks = flies(next, p.motionY);
             double[] off = StepFlight.offSlime(ticks, pace);
             double x = p.posX + off[0] * p.motionX;
             double z = p.posZ + off[0] * p.motionZ;
-            double gapX = Math.max(0.0, Math.max(pad[0] - x, x - pad[1]));
-            double gapZ = Math.max(0.0, Math.max(pad[2] - z, z - pad[3]));
-            double gap = Math.hypot(gapX, gapZ);
+            double gap = gap(new double[]{x, x, z, z}, pad);
             double wants = off[1] * REACHES[part];
             if (ticks > 0 && gap - wants < least) {
                 least = gap - wants;
@@ -52,6 +52,36 @@ final class StepGoals {
             }
         }
         return least > 0.0 ? out : null;
+    }
+
+    static boolean reaches(StepMap.Step next, double vy, double pace) {
+        return next.springs.size() == 1 && next.to.stands() && !tooFar(next, vy, pace);
+    }
+
+    static boolean tooFar(StepMap.Step next, double vy, double pace) {
+        return next.springs.size() == 1 && gap(next) >= reach(flies(next, vy), pace);
+    }
+
+    static double reach(int ticks, double pace) {
+        double[] off = StepFlight.offSlime(ticks, pace);
+        return off[0] * FASTEST_FALL * pace + off[1];
+    }
+
+    static double gap(StepMap.Step next) {
+        return gap(next.from.region, next.to.region);
+    }
+
+    static boolean bouncesTwice(StepMap.Step step, double vy, int took) {
+        int once = flies(step, vy);
+        return once > 0 && took > once + LANDING;
+    }
+
+    static int flies(StepMap.Step next, double vy) {
+        return next.springs.size() == 1 ? StepLand.flies(vy, next.springs.get(0)) - 1 : 0;
+    }
+
+    private static double gap(double[] from, double[] to) {
+        return Math.hypot(Math.max(0.0, Math.max(to[0] - from[1], from[0] - to[1])), Math.max(0.0, Math.max(to[2] - from[3], from[2] - to[3])));
     }
 
     static RouteGoal runUp(StepLand.Node node, StepLand.Node next, List<FastPlayer> landed) {
