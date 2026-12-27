@@ -17,6 +17,7 @@ public class PlanCalmModelTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind EDGE = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final double EDGE_FROM = 0.7;
     private static final double CEILING_TO = 0.3;
     private static final int TICKS = 12;
@@ -118,6 +119,31 @@ public class PlanCalmModelTest {
         assertTrue(staysOver(model.rows(), 1, -0.3));
     }
 
+    @Test
+    public void aBounceOnASingleSlimeKeepsThePlayerOverIt() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -2; x < 3; x++) {
+            for (int z = -2; z < 3; z++) world.set(x, 0, z, x == 0 && z == 0 ? SLIME : STONE);
+        }
+        FastPlayer player = new FastPlayer();
+        new Movement189(world).setPosition(player, 0.02, 2.0, 0.02);
+        player.motionY = -0.6;
+        int[] keys = new int[4];
+        float[] yaws = new float[keys.length];
+        FastPlayer[] trace = played(world, player, keys, yaws);
+        int bounce = 1;
+        while (!trace[bounce].collidedVertically) bounce++;
+
+        PlanCalmModel model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{-1.0, 2.0, -1.0, 2.0}, false, null);
+        double[][] place = places(trace);
+        model.freeze(place);
+        assertTrue(staysOver(model.rows(), bounce, 0, 0.0) && staysOver(model.rows(), bounce, 1, 0.0));
+        place[0][bounce] = -0.02;
+        place[1][bounce] = -0.01;
+        model.freeze(place);
+        assertTrue(staysOver(model.rows(), bounce, 0, 0.0) && staysOver(model.rows(), bounce, 1, 0.0));
+    }
+
     private static FastPlayer[] played(FastWorld world, FastPlayer player, int[] keys, float[] yaws) {
         FastPlayer[] trace = new FastPlayer[keys.length + 1];
         trace[0] = player.copy();
@@ -148,8 +174,12 @@ public class PlanCalmModelTest {
     }
 
     private static boolean staysOver(PlanCalmModel.Rows rows, int tick, double from) {
+        return staysOver(rows, tick, 1, from);
+    }
+
+    private static boolean staysOver(PlanCalmModel.Rows rows, int tick, int axis, double from) {
         for (int i = 0; i < rows.count; i++) {
-            if (rows.tick[i] == tick && rows.axis[i] == 1 && rows.sign[i] < 0.0 && Math.abs(rows.limit[i] - from) < 1.0e-3) return true;
+            if (rows.tick[i] == tick && rows.axis[i] == axis && rows.sign[i] < 0.0 && Math.abs(rows.limit[i] - from) < 1.0e-3) return true;
         }
         return false;
     }

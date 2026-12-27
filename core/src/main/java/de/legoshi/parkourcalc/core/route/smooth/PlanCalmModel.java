@@ -145,6 +145,7 @@ final class PlanCalmModel {
     private final List<List<double[]>> blips = new ArrayList<List<double[]>>();
     private final List<List<double[]>> vines = new ArrayList<List<double[]>>();
     private final List<List<double[]>> odd = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> alike = new ArrayList<List<double[]>>();
     private final List<List<double[]>> bogs = new ArrayList<List<double[]>>();
     private final List<List<double[]>> snares = new ArrayList<List<double[]>>();
     private final List<List<double[]>> leaps = new ArrayList<List<double[]>>();
@@ -535,7 +536,9 @@ final class PlanCalmModel {
         vines.add(beside);
         leaps.add(leap);
         ledges.add(ledge);
-        odd.add(strange(w, t));
+        List<double[]> same = new ArrayList<double[]>();
+        odd.add(strange(w, t, same));
+        alike.add(same);
         bogs.add(touched(t, b, BlockKind.SOUL_SAND, false));
         snares.add(touched(t, b, BlockKind.WEB, b.inWeb));
         bodies.add(body);
@@ -603,7 +606,7 @@ final class PlanCalmModel {
         return kept;
     }
 
-    private List<double[]> strange(FastWorld w, int t) {
+    private List<double[]> strange(FastWorld w, int t, List<double[]> same) {
         FastPlayer a = trace[t];
         List<double[]> out = new ArrayList<double[]>();
         boolean lands = t > 0 && a.collidedVertically;
@@ -618,10 +621,9 @@ final class PlanCalmModel {
         boolean bounces = before.at(x, low, z).has(BlockKind.SLIME);
         for (int bx = floor(a.posX - NEAR); bx <= floor(a.posX + NEAR); bx++) {
             for (int bz = floor(a.posZ - NEAR); bz <= floor(a.posZ + NEAR); bz++) {
-                if (ground[t] && w.at(bx, floor(a.posY) - 1, bz).slipperiness != slip
-                        || lands && before.at(bx, low, bz).has(BlockKind.SLIME) != bounces) {
-                    out.add(new double[]{bx, bx + 1, bz, bz + 1});
-                }
+                boolean other = ground[t] && w.at(bx, floor(a.posY) - 1, bz).slipperiness != slip
+                        || lands && before.at(bx, low, bz).has(BlockKind.SLIME) != bounces;
+                (other ? out : same).add(new double[]{bx, bx + 1, bz, bz + 1});
             }
         }
         return out;
@@ -704,6 +706,11 @@ final class PlanCalmModel {
         }
         if (!soles.get(t).isEmpty()) {
             stay(soles.get(t), t, place);
+        }
+        for (double[] box : odd.get(t)) {
+            if (within(box, place[0][t], place[1][t])) {
+                stay(alike.get(t), t, place);
+            }
         }
         if (rungCounts[t] && rung[t]) {
             stay(rungs.get(t), t, place);
