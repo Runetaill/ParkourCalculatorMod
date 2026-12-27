@@ -216,6 +216,7 @@ final class HopGuide {
             this.steps = new byte[spots];
             heights[0] = y;
             for (int k = 1; k < LONGEST; k++) {
+                vy = Math.abs(vy) < MovementRules.SPEED_CUT_1_8 ? 0.0 : vy;
                 heights[k] = heights[k - 1] + vy;
                 if (vy > 0.0 && heights[k] > roof) {
                     heights[k] = roof;
