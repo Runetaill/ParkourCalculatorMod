@@ -555,9 +555,10 @@ final class HopTree {
             if (into == null) {
                 return;
             }
+            double high = node.ground ? node.y + MovementRules.STEP_HEIGHT : like.ground ? like.y + MovementRules.STEP_HEIGHT : like.y;
             for (int side = 0; side < 4; side++) {
                 double wall = scene.wall(to, side, like.y);
-                if (!(wall == wall)) {
+                if (!(wall == wall) || scene.wall(to, side, high) != wall) {
                     continue;
                 }
                 int axis = side / 2;

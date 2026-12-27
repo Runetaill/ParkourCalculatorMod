@@ -331,9 +331,13 @@ public final class HopTail {
         made.left = next.left;
     }
 
+    private static boolean isLike(HopPad a, HopPad b) {
+        return a == b || a != null && b != null && a.slip == b.slip && a.slime == b.slime && a.slows == b.slows;
+    }
+
     HopNode after(HopNode node, int from) {
         HopNode old = line[from];
-        if (node.hits != old.hits || node.slow != old.slow || node.ground != old.ground) {
+        if (node.hits != old.hits || node.slow != old.slow || node.ground != old.ground || Math.abs(node.vy - old.vy) > SAME_SPEED || node.ground && !isLike(node.pad, old.pad)) {
             return null;
         }
         HopNode at = node.copy(node.shade);
