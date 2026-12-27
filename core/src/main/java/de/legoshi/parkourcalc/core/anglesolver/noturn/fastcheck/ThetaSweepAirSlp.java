@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.anglesolver.noturn.fastcheck;
 
-import de.legoshi.parkourcalc.core.anglesolver.graph.Scoring;
 import de.legoshi.parkourcalc.core.anglesolver.noturn.FastCheck;
 import de.legoshi.parkourcalc.core.anglesolver.noturn.FastCheckVerdict;
 import de.legoshi.parkourcalc.core.anglesolver.noturn.NoTurnProblem;
@@ -11,7 +10,6 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.JumpConstraintCompiler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpPhysicsInputs;
 import de.legoshi.parkourcalc.core.anglesolver.solver.JumpSpec;
 import de.legoshi.parkourcalc.core.anglesolver.solver.SlpSolve;
-import de.legoshi.parkourcalc.core.anglesolver.solver.StartBox;
 import de.legoshi.parkourcalc.core.anglesolver.solver.WorkDeadline;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 

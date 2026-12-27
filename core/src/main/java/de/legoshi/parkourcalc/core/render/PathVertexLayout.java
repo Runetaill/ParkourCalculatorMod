@@ -18,18 +18,6 @@ public final class PathVertexLayout {
     private PathVertexLayout() {
     }
 
-    public static int faceMainOffset(int boxIndex) {
-        return boxIndex * FACE_VERTS_PER_BOX;
-    }
-
-    public static int lineMainOffset(int boxIndex) {
-        return boxIndex * LINE_VERTS_PER_BOX;
-    }
-
-    public static int hitboxRegionBase(int boxCount) {
-        return boxCount * FACE_VERTS_PER_BOX;
-    }
-
     /** edges per hitbox: 12 (full wireframe), 4 (floor outline), or 0 (hidden). */
     public static int hitboxEdges(boolean showHitbox, boolean showFullHitbox) {
         if (showFullHitbox) return 12;
@@ -50,11 +38,5 @@ public final class PathVertexLayout {
         }
         starts[n] = acc;
         return starts;
-    }
-
-    /** Arrow region vertex count in the faces buffer (0 when arrows are hidden / fewer than 2 boxes). */
-    public static int arrowRegionVertices(int boxCount, int arrowsPerBox) {
-        if (arrowsPerBox <= 0 || boxCount < 2) return 0;
-        return (boxCount - 1) * arrowsPerBox * ARROW_VERTS_PER_BOX;
     }
 }

@@ -64,10 +64,6 @@ public final class StartStateTable {
         expanded = !expanded;
     }
 
-    public void setExpanded(boolean value) {
-        expanded = value;
-    }
-
     public ImDrawList drawerDrawList() {
         return drawerDrawList;
     }

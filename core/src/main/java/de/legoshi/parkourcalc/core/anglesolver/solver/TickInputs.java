@@ -57,10 +57,6 @@ public final class TickInputs {
         return a == d ? 0 : a ? 1 : -1;
     }
 
-    public TickInputs withSprint(boolean on) {
-        return on == sprint ? this : new TickInputs(w, a, s, d, on);
-    }
-
     public void applyTo(JumpPhysicsInputs sc, int t) {
         if (diagonal()) {
             sc.strafePerTick[t] = true;

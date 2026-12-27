@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.AttemptTracker;
 import de.legoshi.parkourcalc.core.TurnAttempt;
 import de.legoshi.parkourcalc.core.TurnProfileController;
 import de.legoshi.parkourcalc.core.TurnReference;
-import de.legoshi.parkourcalc.core.TurnTiming;
 import de.legoshi.parkourcalc.core.anglesolver.profile.AttemptSampler;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
@@ -39,8 +38,6 @@ public final class TurnProfileWindow implements RenderInterface {
     private static final float LINE_WIDTH = 2f;
     private static final float SAMPLE_SIZE = 1.5f;
     private static final float SAMPLE_SPREAD = 0.3f;
-    private static final float DENSITY_REACH = 3f;
-    private static final float DENSITY_ALPHA_MIN = 0.22f;
     private static final double MIN_SPAN_DEG = 20.0;
 
     private static final int MAX_SCATTER_SAMPLES = 250;

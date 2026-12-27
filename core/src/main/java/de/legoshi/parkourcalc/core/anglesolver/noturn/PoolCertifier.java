@@ -16,7 +16,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -446,7 +445,6 @@ final class PoolCertifier {
     private static final int FAMILY_COST_TURN = 1;
     private static final int RETRY_TURN = 3;
     private static final int TURNS = 4;
-    private static final int VALUE_TURN = 2;
     private static final double FLASH_WEIGHT = 4.0;
     private static final double SHORT_WEIGHT = 2.0;
     private static final double RETRY_WEIGHT = 1.0;

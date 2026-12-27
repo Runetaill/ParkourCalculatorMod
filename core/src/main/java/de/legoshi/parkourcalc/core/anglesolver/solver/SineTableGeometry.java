@@ -219,10 +219,6 @@ public final class SineTableGeometry {
         return i == 0 || i >= FIRST_INDEX_WITH_NEGATIVE_SLIP;
     }
 
-    private static int firstSlip(int index) {
-        return slipExists(index, -1) ? -1 : 0;
-    }
-
     private static int certifiedWindow(double[] strongest, double rMax, double rMin, double offNominal) {
         if (!(rMax > 0.0)) return WINDOW_LADDER[0];
         if (offNominal > SLOP_IDX * INDEX_STEP) return 0;

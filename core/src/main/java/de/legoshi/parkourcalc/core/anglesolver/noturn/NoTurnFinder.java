@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class NoTurnFinder {
@@ -57,10 +56,6 @@ public final class NoTurnFinder {
         this.cfg = cfg;
         this.cancel = cancel;
         this.progress = progress != null ? progress : (s, f) -> { };
-    }
-
-    public List<NoTurnResult> results() {
-        return feasible;
     }
 
     private static final class Scored {

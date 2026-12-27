@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.anglesolver.graph.GraphBuilder;
 import de.legoshi.parkourcalc.core.anglesolver.graph.Guarantee;
 import de.legoshi.parkourcalc.core.anglesolver.graph.GraphContext;
 import de.legoshi.parkourcalc.core.anglesolver.graph.GraphRunner;
-import de.legoshi.parkourcalc.core.anglesolver.graph.Scoring;
 import de.legoshi.parkourcalc.core.anglesolver.graph.SolverGraph;
 import de.legoshi.parkourcalc.core.anglesolver.noturn.fastcheck.CascadeCheck;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;

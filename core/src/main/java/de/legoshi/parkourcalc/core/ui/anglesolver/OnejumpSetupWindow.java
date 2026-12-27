@@ -41,7 +41,6 @@ public final class OnejumpSetupWindow implements RenderInterface {
     private static final float MIN_W = 520f;
     private static final float MIN_H = 300f;
     private static final int MIN_TABLE_ROWS = 4;
-    private static final int PAGE_SIZE = 50;
     private static final int LATEST = 5;
     private static final String[] DOTS = {"", ".", "..", "..."};
 
@@ -52,7 +51,6 @@ public final class OnejumpSetupWindow implements RenderInterface {
     private final ImBoolean open = new ImBoolean(false);
     private boolean openClearModal;
     private boolean showChecks;
-    private int attemptsPage;
     private TurnTiming.Onset onsetCache;
     private int onsetVersion = -1;
     private int onsetTick = -1;
