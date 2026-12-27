@@ -49,9 +49,9 @@ public final class HopNear {
     private static final int PAIRS = 30;
     private static final long MOST_SOLVES = 20L;
     private static final long MORE_SOLVES = 80L;
-    private static final int LONGEST = 32;
+    private static final int LONGEST = 64;
     private static final int TRIES = 3;
-    private static final long EXACT_NANOS = 4_000_000_000L;
+    private static final long EXACT_NANOS = 800_000_000L;
     private static final int GONE = 99;
 
     private static final class Way {
@@ -132,6 +132,7 @@ public final class HopNear {
             spots[1][1][i] = states[i].motionZ;
         }
         old = new Way(tail, 0.0, spots, null);
+        scenes.covers(world, states);
         List<Integer> joints = joints(old.line);
         for (int from : joints) {
             for (int to : joints) {
@@ -405,7 +406,11 @@ public final class HopNear {
         double z = way.spots[0][1][window.to];
         HopGoal goal = window.to == way.line.length - 1 ? way.tail.goal : HopGoal.stand(x - AROUND, x + AROUND, z - AROUND, z + AROUND, end.y);
         long until = System.nanoTime() + (long) window.nanos;
-        HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, player(way, window.from), goal, null, null);
+        double[] reach = null;
+        for (int i = window.from; i <= window.to; i++) {
+            reach = HopRects.reach(reach, way.spots[0][0][i], way.line[i].y, way.spots[0][1][i]);
+        }
+        HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, player(way, window.from), goal, HopSearch.MOST, reach, null, null);
         Way[] out = {null};
         search.before(tail, window.from, window.to, window.same, sooner, window.slack, (full, miss, spots, weight) -> {
             out[0] = new Way(way.tail.like(full), miss, spots, weight);

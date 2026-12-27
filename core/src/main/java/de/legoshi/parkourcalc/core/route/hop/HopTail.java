@@ -286,11 +286,15 @@ public final class HopTail {
 
     HopNode root(HopScene scene, FastPlayer state, int at) {
         HopNode old = line[at];
-        HopNode before = old.before == null ? null : old.before.copy(old.before.shade);
-        if (before != null) {
-            before.scene = scene;
-            before.home = old.before.home;
+        if (at == 0) {
+            HopNode out = new HopTree(goal, start).root(scene).copy(old.shade);
+            out.home = out;
+            out.sides = sides(null, 0, 1, 0);
+            return out;
         }
+        HopNode before = old.before.copy(old.before.shade);
+        before.scene = scene;
+        before.home = old.before.home;
         double[] spot = {state.posX, state.posX, state.posZ, state.posZ};
         HopPad best = null;
         double least = Double.POSITIVE_INFINITY;
@@ -365,6 +369,10 @@ public final class HopTail {
             at.before.sides = sides(node, from);
         }
         return at;
+    }
+
+    HopSides around(int free, int joint, int at) {
+        return sides(sides(null, 0, free + 1, 0), joint + 1, line.length, at - joint);
     }
 
     private HopSides sides(HopNode node, int from) {
