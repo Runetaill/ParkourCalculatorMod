@@ -36,6 +36,7 @@ final class HopGuide {
     private static final double HOPPED = 1.5;
     private static final double WALK = 0.3;
     private static final double RISE = (MovementRules.LADDER_CLIMB - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+    private static final double LOOSE = (RISE - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     static final double[] LEAD = new double[LONGEST];
     static final double[] PUSH = new double[LONGEST];
     private static final double[] GLIDE = new double[LONGEST];
@@ -121,6 +122,8 @@ final class HopGuide {
         private int down = NEVER;
         private int above = NEVER;
         private int below = NEVER;
+        private int leaves;
+        private boolean leads;
         private int first;
         private int last;
         private double tip;
@@ -929,12 +932,26 @@ final class HopGuide {
             int from = i;
             spots.get(i).next = IntStream.range(0, n).filter(to -> leads[to] && quicks[to][from] < NEVER).toArray();
         }
+        for (Spot spot : spots) {
+            spot.leads = spot.climbs && !spot.swims && leads(spot);
+        }
         for (boolean moved = true; moved; ) {
             moved = false;
             for (int i = 0; i < n; i++) {
                 moved |= spots.get(i).climbs ? climbs(i) : leaves(i);
             }
         }
+    }
+
+    private boolean leads(Spot spot) {
+        for (int i = spot.id + 1; i <= spot.last; i++) {
+            for (int to : spots.get(i).next) {
+                if (!same(spot, spots.get(to)) && Arrays.binarySearch(spot.next, to) < 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void between(int to) {
@@ -1093,6 +1110,12 @@ final class HopGuide {
         Spot from = spots.get(id);
         int up = from.up;
         int down = from.down;
+        int leaves = NEVER;
+        for (int next : from.next) {
+            Spot to = spots.get(next);
+            leaves = same(from, to) ? leaves : Math.min(leaves, quicks[next][id] + to.slow);
+        }
+        from.leaves = from.leads ? leaves : 0;
         for (int next : from.next) {
             Spot to = spots.get(next);
             boolean rises = to.low >= from.high;
@@ -1101,7 +1124,7 @@ final class HopGuide {
             }
             if (same(from, to)) {
                 int cost = cost(id, next, false);
-                up = rises ? Math.min(up, cost + Math.min(to.up, to.down)) : up;
+                up = rises ? Math.min(up, Math.max(from.leaves, cost + Math.min(to.up, to.down))) : up;
                 down = rises ? down : Math.min(down, cost + to.down);
                 continue;
             }
@@ -1207,9 +1230,10 @@ final class HopGuide {
             if (least > reach || b.low - SINK[k] > top + OUT || low + SINK[b.climbs ? k : k + 1] >= b.high + (b.climbs ? 0.0 : LEVEL)) {
                 continue;
             }
-            double climbs = Math.max(0.0, Math.ceil((b.low - high - SINK[k]) / RISE - LEVEL));
+            double up = b.low - high - SINK[k];
+            double climbs = Math.max(0.0, Math.ceil(up / RISE - LEVEL));
             if (!b.climbs && low + climbs * RISE + SINK[k + 1] >= b.high + LEVEL) {
-                climbs += DETOUR;
+                climbs += Math.min(DETOUR, Math.max(0.0, Math.ceil((up - (climbs - 1.0) * RISE) / LOOSE - LEVEL) - 1.0));
             }
             double waits = Math.max(wall + climbs, (gap - reach) / MovementRules.LADDER_SPEED);
             best = Math.min(best, (int) Math.max(0.0, Math.ceil(waits - LEVEL)) + k + (b.climbs ? 0 : 1));
@@ -1543,24 +1567,32 @@ final class HopGuide {
         Spot at = spots.get(cell(node));
         int flight = flight(node.y, node.vy, Double.POSITIVE_INFINITY);
         double top = node.y;
+        int wall = node.side >= 0 ? 0 : wall(node, at, 0);
+        double high = node.y;
         for (int k = 1; heights[k] > top; k++) {
             top = heights[k];
+            high = Math.max(high, top - Math.max(0, k - wall) * RISE);
         }
-        int wall = node.side >= 0 ? 0 : wall(node, at, 0);
-        best = climbs(node, cell(node), node.y, node.y, 0, wall, best);
+        int leaves = NEVER;
         for (int id : at.next) {
             Spot b = spots.get(id);
             if (sorted && b.left >= best) {
+                leaves = Math.min(leaves, best);
                 break;
             }
-            if (b.slow >= best || same(at, b)) {
+            if (same(at, b)) {
                 continue;
             }
-            int ticks = Math.min(ticks(node, b, flight), off(node.y, node.y, at.tip, b, gap(box, b), 0.0, b.low > top ? wall : 0));
+            if (b.slow >= best) {
+                leaves = Math.min(leaves, b.slow);
+                continue;
+            }
+            int ticks = Math.min(ticks(node, b, flight), off(node.y, high, at.tip, b, gap(box, b), 0.0, b.low > top ? wall : 0));
             int cost = leaps(cell(node), id, Math.max(1, ticks), false);
+            leaves = Math.min(leaves, Math.max(1, ticks) + b.slow);
             best = Math.min(best, Math.max(cost + b.slow, enters(node.shade, box, id, cost, best)));
         }
-        return best;
+        return climbs(node, cell(node), node.y, high, 0, wall, at.leads ? leaves : 0, best);
     }
 
     private static int climbs(double up, Spot b) {
@@ -1678,7 +1710,7 @@ final class HopGuide {
             if (ticks < NEVER) {
                 near[count++] = id;
                 if (b.climbs && !b.swims) {
-                    ticks = Math.max(after, climbs(node, id, b.low, b.high, ticks, wall(node, b, ticks), best)) - b.left;
+                    ticks = Math.max(after, climbs(node, id, b.low, b.high, ticks, wall(node, b, ticks), ticks + b.leaves, best)) - b.left;
                 }
                 best = Math.min(best, enters(node.shade, box, id, ticks, best));
             }
@@ -1700,15 +1732,15 @@ final class HopGuide {
         return Math.min(best, wet);
     }
 
-    private int climbs(HopNode node, int id, double low, double high, int ticks, int wall, int most) {
+    private int climbs(HopNode node, int id, double low, double high, int ticks, int wall, int leaves, int most) {
         Spot at = spots.get(id);
         int best = Math.min(most, ticks + at.below);
         int time = ticks + wall;
-        best = Math.min(best, time + at.above);
+        best = Math.min(best, Math.max(leaves, time + at.above));
         for (int i = id + 1; i <= at.last && time < best; i++) {
             Spot up = spots.get(i);
             time = Math.max(ticks + wall + (int) Math.max(0.0, (up.low - high) / RISE), pressed(node, up));
-            best = Math.min(best, time + Math.min(up.above, up.below));
+            best = Math.min(best, Math.max(leaves, time + Math.min(up.above, up.below)));
         }
         for (int i = id - 1; i >= at.first; i--) {
             Spot down = spots.get(i);
