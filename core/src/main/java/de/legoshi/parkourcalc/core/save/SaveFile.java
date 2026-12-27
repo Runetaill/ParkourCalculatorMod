@@ -44,6 +44,7 @@ public final class SaveFile {
         public Float airSprintFactor;
         public double[] stuck;
         public double[] hitbox;
+        public Map<String, double[]> lookedBoxes;
         public List<String> heldLastTick;
     }
 

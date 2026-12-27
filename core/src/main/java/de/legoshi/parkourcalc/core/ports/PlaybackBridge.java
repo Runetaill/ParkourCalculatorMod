@@ -31,6 +31,8 @@ public interface PlaybackBridge {
         teleport(pos, vel, yaw, null);
     }
 
+    default void beginRow(Checkpoint after) {}
+
     void setKey(InputRow.Key key, boolean pressed);
 
     void setYaw(float absoluteYaw);

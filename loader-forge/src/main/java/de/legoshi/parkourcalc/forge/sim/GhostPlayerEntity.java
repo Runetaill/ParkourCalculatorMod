@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.forge.sim;
 
 import com.mojang.authlib.GameProfile;
+import de.legoshi.parkourcalc.core.sim.LookedBoxes;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.forge.core.sim.PlayerSprintMachine;
 //? if >=1.12
@@ -27,6 +28,7 @@ public class GhostPlayerEntity extends AbstractClientPlayer {
 
     private InputRow currentInput = new InputRow();
     private PlayerSprintMachine.State sprintState = PlayerSprintMachine.State.initial();
+    private LookedBoxes lookedBoxes;
 
     public GhostPlayerEntity(World world, GameProfile profile) {
         super(world, profile);
@@ -34,6 +36,10 @@ public class GhostPlayerEntity extends AbstractClientPlayer {
 
     public void setInput(InputRow row) {
         this.currentInput = row;
+    }
+
+    public void setLookedBoxes(LookedBoxes boxes) {
+        this.lookedBoxes = boxes;
     }
 
     public void applyCarry(de.legoshi.parkourcalc.core.sim.Checkpoint carry) {
@@ -48,6 +54,8 @@ public class GhostPlayerEntity extends AbstractClientPlayer {
     @Override
     public void onLivingUpdate() {
         applyMovementInput();
+        //? if <1.12
+        //if (lookedBoxes != null) SharedBlockBoxes.place(this, lookedBoxes);
         super.onLivingUpdate();
     }
 

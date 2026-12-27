@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.Hitbox;
+import de.legoshi.parkourcalc.core.sim.LookedBoxes;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -372,6 +373,7 @@ public final class SaveIO {
             resume.stuckMultiplier = new Vec3dCore(r.stuck[0], r.stuck[1], r.stuck[2]);
         }
         resume.hitbox = Hitbox.of(r.hitbox);
+        resume.lookedBoxes = LookedBoxes.of(r.lookedBoxes);
         if (r.heldLastTick != null) {
             for (String key : r.heldLastTick) {
                 try {
@@ -398,6 +400,7 @@ public final class SaveIO {
             r.stuck = new double[] { resume.stuckMultiplier.x, resume.stuckMultiplier.y, resume.stuckMultiplier.z };
         }
         r.hitbox = resume.hitbox == null ? null : resume.hitbox.values();
+        r.lookedBoxes = resume.lookedBoxes.isEmpty() ? null : resume.lookedBoxes.values();
         if (!resume.heldLastTick.isEmpty()) {
             List<String> held = new ArrayList<>(resume.heldLastTick.size());
             for (InputRow.Key key : resume.heldLastTick) held.add(key.name());

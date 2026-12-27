@@ -1,10 +1,16 @@
 package de.legoshi.parkourcalc.forge;
 
 import de.legoshi.parkourcalc.core.ports.PlaybackBridge;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.LookedBoxes;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.forge.sim.GhostPlayerEntity;
 import de.legoshi.parkourcalc.forge.sim.MovementEffects;
+//? if <1.12
+//import de.legoshi.parkourcalc.forge.sim.SharedBlockBoxes;
+import de.legoshi.parkourcalc.forge.sim.SimulatorEntity;
+import de.legoshi.parkourcalc.forge.sim.paired.PairedCheckpoint;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.multiplayer.WorldClient;
@@ -41,6 +47,7 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
     private final InputRow currentRow = new InputRow();
     private MovementInput originalInput;
     private boolean ghostMode;
+    private LookedBoxes lookedBoxes;
     private GhostPlayerEntity ghost;
     private MouseHelper originalMouseHelper;
 
@@ -201,6 +208,7 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
 
     @Override
     public void teleport(Vec3dCore pos, Vec3dCore vel, float yaw, de.legoshi.parkourcalc.core.sim.Checkpoint carry) {
+        lookedBoxes = null;
         if (!isSingleplayer()) {
             beginGhostPlayback(pos, vel, yaw, carry);
             return;
@@ -282,6 +290,20 @@ public final class ForgePlaybackBridge implements PlaybackBridge {
         return server.getPlayerList().getPlayerByUUID(uuid);
         //?} else {
         /*return server.getConfigurationManager().getPlayerByUUID(uuid);
+        *///?}
+    }
+
+    @Override
+    public void beginRow(Checkpoint after) {
+        SimulatorEntity.Checkpoint c = PairedCheckpoint.clientPart(after);
+        lookedBoxes = c == null ? null : c.lookedBoxes();
+        if (ghost != null) ghost.setLookedBoxes(lookedBoxes);
+    }
+
+    void placeBlockBoxes() {
+        //? if <1.12 {
+        /*EntityPlayerSP p = McClient.player();
+        if (p != null && lookedBoxes != null) SharedBlockBoxes.place(p, lookedBoxes);
         *///?}
     }
 
