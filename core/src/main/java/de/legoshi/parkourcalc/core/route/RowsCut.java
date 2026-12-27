@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopRest;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.Far;
@@ -20,7 +21,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
@@ -50,6 +53,9 @@ final class RowsCut {
     private volatile JoinedCut joined;
     private volatile Played joinedOn;
     private final AtomicLong joinedFor = new AtomicLong();
+    private final Map<Integer, HopRest> rests = new HashMap<Integer, HopRest>();
+    private Played restsOf;
+    private final boolean still;
     private final int size;
     private final FastWorld[] before;
     private final FastWorld[] later;
@@ -63,6 +69,7 @@ final class RowsCut {
         this.before = before;
         this.later = later;
         size = route.size();
+        still = Arrays.stream(before).allMatch(world -> world == before[0]);
         List<InputRow> all = new ArrayList<InputRow>(route);
         all.addAll(behind);
         old = RouteRows.play(all, from, worlds(0, size, all.size()));
@@ -169,8 +176,26 @@ final class RowsCut {
             return false;
         }
         known.search = known.search == null ? engines.get() : known.search;
+        Played way = piece.way;
+        int from = piece.from;
+        int to = piece.to;
+        if (still && to < way.keys.length) {
+            known.search.follows(rest(way, to), (keys, yaws, rejoined) -> {
+                Piece longer = new Piece(way, from, to + rejoined, piece.lead);
+                piece.taken |= takes(longer, joined(piece.lead.keys, keys), joined(piece.lead.yaws, yaws), now, found);
+                return piece.taken;
+            });
+        }
         shorten(piece, span.nanos, now, task, known.search, found);
         return known.search.isSpent();
+    }
+
+    private synchronized HopRest rest(Played way, int to) {
+        if (way != restsOf) {
+            restsOf = way;
+            rests.clear();
+        }
+        return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from));
     }
 
     private boolean joins(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
