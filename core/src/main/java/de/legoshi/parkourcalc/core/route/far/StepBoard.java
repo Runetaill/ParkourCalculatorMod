@@ -200,7 +200,9 @@ final class StepBoard {
         List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
         for (StepArrival from : old.arrivals()) {
             if (from.node == old.map.start) {
-                now.put(from, known.get(now.size()));
+                StepArrival same = known.get(now.size());
+                now.put(from, same);
+                remembers(old, from, same);
                 continue;
             }
             StepArrival before = now.get(from.before);
@@ -213,6 +215,26 @@ final class StepBoard {
                 now.put(from, next);
                 put(next);
                 learns(next);
+                remembers(old, from, next);
+            }
+        }
+    }
+
+    private void remembers(StepBoard old, StepArrival from, StepArrival next) {
+        for (StepMap.Step was : old.steps.from(from.node)) {
+            int slot = old.slot(was);
+            int level = from.levels.getOrDefault(slot, 0);
+            StepMap.Step step = level == 0 || level >= FIRST_PART || was.beside ? null : steps.from(next.node).stream().filter(now -> !now.beside && now.to.same(was.to)).findFirst().orElse(null);
+            if (step == null) {
+                continue;
+            }
+            int possible = from.possible.getOrDefault(slot, 0);
+            next.levels.put(slot(step), level);
+            next.possible.put(slot(step), possible);
+            next.expected.put(slot(step), from.expected.getOrDefault(slot, 0));
+            step.misses(possible, level - 1, next.player.motionY);
+            if (level >= StepSearch.QUICK && next.node.slime) {
+                wantsParts(next, step);
             }
         }
     }
@@ -535,7 +557,11 @@ final class StepBoard {
     }
 
     synchronized List<FastPlayer> landed(StepArrival via, StepMap.Step step) {
-        return at.getOrDefault(step.to, Collections.<StepArrival>emptyList()).stream().filter(known -> known.before == via).map(known -> known.player).collect(Collectors.toList());
+        return landings(via, step).stream().map(known -> known.player).collect(Collectors.toList());
+    }
+
+    synchronized List<StepArrival> landings(StepArrival via, StepMap.Step step) {
+        return at.getOrDefault(step.to, Collections.<StepArrival>emptyList()).stream().filter(known -> known.before == via).collect(Collectors.toList());
     }
 
     synchronized StepMap.Step step(StepLand.Node from, StepLand.Node to) {
@@ -614,8 +640,13 @@ final class StepBoard {
     synchronized void triesAgain(StepArrival landing) {
         if (landing.node.bounce > 0.0 && landing.before.missed != null && at.getOrDefault(landing.node, Collections.<StepArrival>emptyList()).contains(landing)) {
             newest = worked;
+            landing.levels.putIfAbsent(slot(landing.before.missed), StepSearch.QUICK - 1);
             due.add(new Job(landing, landing.before.missed));
         }
+    }
+
+    synchronized boolean tried(StepArrival from, StepMap.Step step) {
+        return from.levels.getOrDefault(slot(step), 0) >= StepSearch.QUICK;
     }
 
     synchronized void goesOn(StepArrival landing) {

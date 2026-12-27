@@ -45,6 +45,7 @@ final class StepArrival {
     StepMap.Step asked;
     StepMap.Step missed;
     boolean missedReaches;
+    final Map<Integer, Integer> aimed = new HashMap<Integer, Integer>();
     double missedLeft;
     boolean goesOn;
     final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();

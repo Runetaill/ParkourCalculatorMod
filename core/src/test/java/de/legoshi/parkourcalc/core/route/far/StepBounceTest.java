@@ -152,6 +152,37 @@ public class StepBounceTest {
         System.out.println("STAIR " + board.best() + " after " + (System.nanoTime() - began) / 1_000_000L + " ms");
     }
 
+    @Test
+    public void aSlimeBesideAWallIsAskedForOnTheSideThatLeadsOn() {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 40, 20);
+        world.set(0, 0, 0, SLIME);
+        world.set(-4, 3, 2, STONE);
+        world.set(3, 8, 0, STONE);
+        for (int x = -5; x <= -3; x++) {
+            for (int y = 1; y <= 6; y++) {
+                for (int z = -3; z <= 1; z++) {
+                    world.set(x, y, z, STONE);
+                }
+            }
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 3.5, 9.0, 0.5);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, -3.8, -3.2, true, true), Constraint.range(Constraint.Field.Z, 2.3, 2.7, true, true)), 4.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+        StepLand.Node slime = at(board.map, 1.0);
+        StepMap.Step up = step(board.steps, slime, at(board.map, 4.0));
+        FastPlayer landed = start.copy();
+        new Movement189(world).setPosition(landed, 0.8, 1.0, 0.08);
+        landed.motionX = -0.21;
+        landed.motionY = 0.96;
+        landed.motionZ = 0.07;
+        landed.sprinting = true;
+        double[] box = StepAims.box(board, up, StepTrial.on(goal, up.to), Collections.singletonList(new StepArrival(board.start, slime, landed, new int[30], new float[30])));
+        assertTrue(box[2] > 0.0);
+        assertTrue(box[3] > 0.9);
+    }
+
     private static FastPlayer above(FastWorld world) {
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 38.0, 0.5);
