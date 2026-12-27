@@ -14,7 +14,6 @@ import java.io.PrintStream;
 
 public final class RouteHelperMain {
 
-    private static final int PRIORITY = Integer.getInteger("pkc.route.priority", Thread.NORM_PRIORITY);
     private static final int MOST_SILENT = 60;
     private static final long BEAT_MILLIS = 1000L;
 
@@ -81,9 +80,7 @@ public final class RouteHelperMain {
                     }
                 });
                 job = next;
-                Thread search = new Thread(next::run, "pkc-route");
-                search.setPriority(PRIORITY);
-                search.start();
+                new Thread(next::run, "pkc-route").start();
             } else if (type == RouteWire.STOP && now != null) {
                 now.stop();
             } else if (type == RouteWire.HURRY && now != null) {
