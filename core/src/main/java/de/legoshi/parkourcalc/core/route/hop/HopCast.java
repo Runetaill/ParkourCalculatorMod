@@ -88,20 +88,22 @@ final class HopCast {
     private int later(Later at, int side, int gone) {
         int way = side / 2;
         double scale = (way < 2 ? 1.0 : 1.0 / DIAGONAL) * (side % 2 == 0 ? 1.0 : -1.0);
-        double[] q = shade.places(way);
-        double[] v = shade.speeds(way);
-        if (at.places[side].length < q.length) {
-            at.places[side] = new double[q.length + SIDES];
-            at.speeds[side] = new double[q.length + SIDES];
-            at.steps[side] = new int[q.length + SIDES];
+        double[] all = shade.corners();
+        int first = shade.first(way);
+        int half = shade.half() + first;
+        int count = shade.end(way) - first;
+        if (at.places[side].length < count) {
+            at.places[side] = new double[count + SIDES];
+            at.speeds[side] = new double[count + SIDES];
+            at.steps[side] = new int[count + SIDES];
         }
-        for (int i = 0; i < q.length; i++) {
-            double speed = v[i] * scale;
-            at.places[side][i] = q[i] * scale + (speed * HopGuide.LEAD[gone] + HopGuide.PUSH[gone]);
+        for (int i = 0; i < count; i++) {
+            double speed = all[half + i] * scale;
+            at.places[side][i] = all[first + i] * scale + (speed * HopGuide.LEAD[gone] + HopGuide.PUSH[gone]);
             at.speeds[side][i] = speed * HopShade.kept(gone) + HopShade.gained(gone);
             at.steps[side][i] = floors.speed(at.speeds[side][i]);
         }
-        at.counts[side] = q.length;
-        return q.length;
+        at.counts[side] = count;
+        return count;
     }
 }
