@@ -634,6 +634,24 @@ public class BlockOverridesTest {
     }
 
     @Test
+    public void deletingTheFirstRowOfAPositionKeepsTheBlockOfTheWorld() {
+        InputData data = rows(60);
+        BlockOverrides overrides = data.getBlockOverrides();
+        overrides.add(new BlockOverride(27, BlockOverride.NO_END, 5, 36, 5, CLOSED, OPEN, true));
+        overrides.add(new BlockOverride(49, BlockOverride.NO_END, 5, 36, 5, OPEN, CLOSED, true));
+        BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(new FakeMinecraftAccess()));
+        FakePatcher patcher = new FakePatcher();
+        world.setPatcher(patcher);
+        world.tick();
+        overrides.remove(0);
+        world.tick();
+        assertEquals(Collections.singletonList(patch(5, 36, 5, OPEN)), patcher.last());
+        overrides.remove(0);
+        world.tick();
+        assertEquals(Collections.singletonList(patch(5, 36, 5, OPEN)), patcher.last());
+    }
+
+    @Test
     public void aPlayerRowThatEndsIsNotPutBackByAnAutoRowButAnAutoRowThatEndsIs() {
         BlockOverrides overrides = new BlockOverrides();
         overrides.add(new BlockOverride(1, BlockOverride.NO_END, 5, 36, 5, OPEN, OPEN));
