@@ -144,6 +144,24 @@ public final class HopRects {
         return Arrays.copyOf(all, kept);
     }
 
+    static List<double[]> around(double[][] rects, double[] box) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : rects) {
+            double[] part = touch(rect, box) ? part(rect, box) : null;
+            boolean more = part != null;
+            for (int i = out.size() - 1; i >= 0 && more; i--) {
+                more = !inside(part, out.get(i));
+                if (more && inside(part(out.get(i), box), rect)) {
+                    out.remove(i);
+                }
+            }
+            if (more) {
+                out.add(rect);
+            }
+        }
+        return out;
+    }
+
     static double[] part(double[] a, double[] b) {
         return new double[]{Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
     }

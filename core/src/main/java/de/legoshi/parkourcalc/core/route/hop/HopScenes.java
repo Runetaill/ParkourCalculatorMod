@@ -105,8 +105,9 @@ public final class HopScenes {
         }
         List<Integer> place = Arrays.asList(low[0], low[1], low[2], high[0], high[1], high[2]);
         List<HopScene> all = new ArrayList<HopScene>();
+        HopScene shared = Arrays.stream(worlds).allMatch(world -> world == ground) ? region(low, high, start) : null;
         for (FastWorld world : worlds) {
-            HopScene scene = used.containsKey(world) ? used.get(world) : scene(place, world, low, high, start);
+            HopScene scene = used.containsKey(world) ? used.get(world) : shared != null ? shared : scene(place, world, low, high, start);
             used.put(world, scene);
             if (!all.contains(scene)) {
                 all.add(scene);
@@ -143,8 +144,8 @@ public final class HopScenes {
         return maps.computeIfAbsent(Arrays.<Object>asList(jump, run, past), key -> new HopGuide(leaps, Collections.singletonList(whole), next.get(), HopGoal.NOWHERE, jump, run, highest[1], 0.0, past));
     }
 
-    private HopScene region(FastWorld world, int[] low, int[] high, FastPlayer start) {
-        if (!mapped || world != ground) {
+    private HopScene region(int[] low, int[] high, FastPlayer start) {
+        if (!mapped) {
             return null;
         }
         for (int axis = 0; axis < 3; axis++) {
@@ -156,10 +157,6 @@ public final class HopScenes {
     }
 
     private HopScene scene(List<Integer> place, FastWorld world, int[] low, int[] high, FastPlayer start) {
-        HopScene shared = region(world, low, high, start);
-        if (shared != null) {
-            return shared;
-        }
         List<HopScene> known;
         synchronized (scenes) {
             known = new ArrayList<HopScene>(scenes.computeIfAbsent(place, key -> new ArrayList<HopScene>()));

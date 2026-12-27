@@ -170,21 +170,7 @@ final class HopWater {
     }
 
     List<double[]> around(double[] box, double feet) {
-        List<double[]> out = new ArrayList<double[]>();
-        for (double[] pool : at(feet)) {
-            double[] part = HopRects.touch(pool, box) ? HopRects.part(pool, box) : null;
-            boolean more = part != null;
-            for (int i = out.size() - 1; i >= 0 && more; i--) {
-                more = !HopRects.inside(part, out.get(i));
-                if (more && HopRects.inside(HopRects.part(out.get(i), box), pool)) {
-                    out.remove(i);
-                }
-            }
-            if (more) {
-                out.add(pool);
-            }
-        }
-        return out;
+        return HopRects.around(at(feet), box);
     }
 
     double[] flow(double[] box, double feet) {

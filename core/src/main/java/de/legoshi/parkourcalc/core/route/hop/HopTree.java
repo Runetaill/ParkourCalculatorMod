@@ -97,7 +97,7 @@ final class HopTree {
             node.scene = was;
         } else {
             node.scene = scene;
-            List<double[]> shut = was == null ? Collections.<double[]>emptyList() : scene.closed(was, node.y);
+            List<double[]> shut = was == null ? Collections.<double[]>emptyList() : scene.closed(was, node);
             for (double[] rect : shut) {
                 HopShade caught = node.shade.within(rect);
                 double[][] into = node.into == null ? new double[][]{rect} : HopRects.meet(node.into, rect);
