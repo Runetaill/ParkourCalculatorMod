@@ -20,7 +20,7 @@ final class HopTree {
     private static final double STILL = 0.6;
     private static final double SNEAK = Math.sqrt(2.0) * MovementRules.SNEAK_SCALE * MovementRules.INPUT_SCALE;
     private static final double SOFT = 0.4;
-    private static final double INSIDE = 0.3;
+    private static final double INSIDE = 1.0e-3;
     private static final double GRIP = MovementRules.LADDER_SPEED;
     private static final double FLUSH = 1.0e-7;
     static final double WEB = 0.25;
@@ -255,7 +255,7 @@ final class HopTree {
                         HopShade on = over ? null : on(pad);
                         if (on != null) {
                             boolean lands = kind != HopNode.Kind.SLIDE || pad.height >= y;
-                            child(lands ? HopNode.Kind.LAND : kind, pad.height, bounce(pad, vy), true, pad, on, pad.tops, out);
+                            child(lands ? HopNode.Kind.LAND : kind, pad.height, bounce(pad, vy), true, pad, on, pad.holds, out);
                             surely |= pad.surely(box);
                             landed = true;
                             if (!node.ground && rung == null) {

@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRest;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
@@ -70,6 +71,7 @@ final class RowsCut {
     private final Map<Integer, HopRest> rests = new HashMap<Integer, HopRest>();
     private Played restsOf;
     private final boolean still;
+    private volatile RouteGoal goal;
     private final int size;
     private final FastWorld[] before;
     private final FastWorld[] later;
@@ -164,6 +166,7 @@ final class RowsCut {
     }
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
+        goal = task.goal;
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
@@ -242,7 +245,7 @@ final class RowsCut {
             restsOf = way;
             rests.clear();
         }
-        return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from));
+        return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from, goal));
     }
 
     private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
