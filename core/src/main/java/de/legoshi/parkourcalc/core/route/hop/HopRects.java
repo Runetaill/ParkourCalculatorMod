@@ -8,10 +8,20 @@ import java.util.List;
 
 public final class HopRects {
 
+    static final double TOUCH = 1.0e-6;
+
     private static final double SAME = 1.0e-9;
     private static final double NEAR = 1.0e-6;
 
     private HopRects() {
+    }
+
+    static double[][] shrunk(double[][] rects, double by) {
+        double[][] out = new double[rects.length][];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = new double[]{rects[i][0] + by, rects[i][1] - by, rects[i][2] + by, rects[i][3] - by};
+        }
+        return out;
     }
 
     public static double[] hull(double[][] rects) {
