@@ -195,11 +195,11 @@ public class PressSearchTest {
         Arrays.fill(yaws, -90.0F);
         way = way.walk(keys, yaws);
         assertEquals(0.1875, way.player.posY, 1.0e-6);
-        PressWay needed = way.needed(start, p -> Math.abs(p.posY - 0.1875) < 1.0e-6 && p.onGround);
+        PressWay needed = way.needed(start, one -> Math.abs(one.player.posY - 0.1875) < 1.0e-6 && one.player.onGround);
         assertEquals(1, needed.presses());
         assertArrayEquals(new int[]{2, 0, 0}, needed.done.get(0).blocks.button);
         assertArrayEquals(way.keys, needed.keys);
-        assertEquals(0, way.needed(start, p -> true).presses());
+        assertEquals(0, way.needed(start, one -> true).presses());
     }
 
     @Test

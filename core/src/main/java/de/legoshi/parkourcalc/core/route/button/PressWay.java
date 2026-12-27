@@ -102,11 +102,21 @@ final class PressWay {
         return out;
     }
 
-    PressWay needed(PressWay start, Predicate<FastPlayer> lands) {
+    boolean settlesAs(PressWay whole) {
+        FastWorld now = settled();
+        FastWorld then = whole.settled();
+        return timers() == whole.timers() && whole.done.stream().flatMap(press -> press.blocks.moved().stream()).allMatch(at -> now.at(at[0], at[1], at[2]).meta == then.at(at[0], at[1], at[2]).meta);
+    }
+
+    private long timers() {
+        return done.stream().filter(press -> !press.blocks.stays()).count();
+    }
+
+    PressWay needed(PressWay start, Predicate<PressWay> lands) {
         for (Press one : done) {
             for (Press other : done) {
                 PressWay out = other != one && !Arrays.equals(other.blocks.button, one.blocks.button) ? null : without(start, one, other);
-                if (out != null && out.clear && lands.test(out.player)) {
+                if (out != null && out.clear && lands.test(out)) {
                     return out.needed(start, lands);
                 }
             }
