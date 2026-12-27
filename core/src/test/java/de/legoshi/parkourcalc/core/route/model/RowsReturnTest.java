@@ -90,6 +90,18 @@ public class RowsReturnTest {
     @Test
     public void aNudgeMovesACalmWayOntoTheOldRowsWithoutShakingIt() {
         floor();
+        assertTrue(nudged(-90.0F, 4.0F, 2.0e-4, -1.5e-4));
+    }
+
+    @Test
+    public void aNudgeKeepsTheSpeedOnItsSideOfWhereThePlayerStops() {
+        floor();
+        int back = 0;
+        for (int k = 0; k < 4 * CASES; k++) back += nudged(-105.0F + 0.05F * k, 0.5F, 2.0e-4, k % 2 == 0 ? 1.5e-4 : -1.5e-4) ? 1 : 0;
+        assertTrue(back + " of " + 4 * CASES + " came back", back > 3.8 * CASES);
+    }
+
+    private boolean nudged(float first, float turn, double awayX, double awayZ) {
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
         start.onGround = true;
@@ -97,21 +109,22 @@ public class RowsReturnTest {
         int[] keys = new int[TICKS];
         float[] yaws = new float[TICKS];
         for (int i = 0; i < TICKS; i++) {
-            yaws[i] = -90.0F + 4.0F * i;
+            yaws[i] = first + turn * i;
             keys[i] = FastMovement.W | FastMovement.SPRINT;
         }
         FastPlayer[] calm = play(start, keys, yaws);
         FastPlayer[] old = play(start, keys, yaws);
         for (int t = joint; t <= TICKS; t++) {
-            new Movement189(world).setPosition(old[t], old[t].posX + 2.0e-4, old[t].posY, old[t].posZ - 1.5e-4);
+            new Movement189(world).setPosition(old[t], old[t].posX + awayX, old[t].posY, old[t].posZ + awayZ);
         }
         FastWorld[] timeline = new FastWorld[TICKS];
         Arrays.fill(timeline, world);
         RowsReturn.Result hit = RowsReturn.nudged(timeline, start, keys, yaws, old, joint, calm[joint], TICKS, RowsReturn.CLOSE, () -> false);
-        assertNotNull(hit.keys);
+        if (hit.keys == null) return false;
         FastPlayer end = play(start, Arrays.copyOf(hit.keys, hit.ticks), Arrays.copyOf(hit.yaws, hit.ticks))[hit.ticks];
         assertEquals(old[hit.ticks].posX, end.posX, RowsReturn.CLOSE);
         assertEquals(old[hit.ticks].posZ, end.posZ, RowsReturn.CLOSE);
         for (int t = 0; t < hit.ticks; t++) assertEquals(yaws[t], hit.yaws[t], 1.0F);
+        return true;
     }
 }

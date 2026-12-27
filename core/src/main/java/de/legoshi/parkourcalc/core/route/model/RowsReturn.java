@@ -19,6 +19,7 @@ public final class RowsReturn {
     private static final int TRIES = 30;
     private static final int[] NUDGES = {0, 2, 5, 9, 14, 20, 30};
     private static final int OUTER = 7;
+    private static final double STANDS = 0.005;
     private static final int BREAKS = 14;
     private static final double MARGIN = 2.0e-5;
     private static final double SPEED = 8.0;
@@ -67,6 +68,7 @@ public final class RowsReturn {
     private final int[] sign = new int[ROWS];
     private final double[] shift = new double[ROWS];
     private final double[] tight = new double[ROWS];
+    private final boolean[] pace = new boolean[ROWS];
     private final double[] want = new double[ROWS];
     private final double[][] coef;
     private final double[] atPlace = new double[ROWS];
@@ -108,6 +110,7 @@ public final class RowsReturn {
         damp = new double[2][end];
         hit = new boolean[2][end];
         coef = new double[ROWS][end];
+        pace[2] = pace[3] = true;
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int least, int most) {
@@ -256,12 +259,16 @@ public final class RowsReturn {
             if ((q.medium & Movement189.MEDIUM_SOUL_SAND) != 0) f *= 0.4;
             for (int a = 0; a < 2; a++) {
                 boolean clings = (q.medium & Movement189.MEDIUM_LADDER) != 0 && Math.abs(q.place(a) - p.place(a)) > 0.1499999;
-                kin[a][t] = Math.abs(p.motion(a)) < 0.005 ? 0.0 : 1.0;
+                kin[a][t] = stands(p, a) ? 0.0 : 1.0;
                 gain[a][t] = clings ? 0.0 : p.inWeb ? 0.25 : 1.0;
                 damp[a][t] = clings || p.inWeb ? 0.0 : f;
                 hit[a][t] = q.isHeld(a);
             }
         }
+    }
+
+    private static boolean stands(FastPlayer p, int a) {
+        return Math.abs(p.motion(a)) < STANDS;
     }
 
     private void coefficients(int m, int since) {
@@ -272,8 +279,8 @@ public final class RowsReturn {
             }
             int a = axis[j];
             int base = Math.min(since, rowAt[j]);
-            double place = j == 2 || j == 3 ? 0.0 : 1.0;
-            double drift = j == 2 || j == 3 ? SPEED : 0.0;
+            double place = pace[j] ? 0.0 : 1.0;
+            double drift = pace[j] ? SPEED : 0.0;
             double[] c = coef[j];
             Arrays.fill(c, rowAt[j], end, 0.0);
             for (int t = rowAt[j]; t >= 0; t--) {
@@ -314,8 +321,7 @@ public final class RowsReturn {
     }
 
     private double away(int j) {
-        boolean speed = j == 2 || j == 3;
-        return apart(j, sim[rowAt[j]], old[rowAt[j]], speed ? 0.0 : 1.0, speed ? SPEED : 0.0);
+        return apart(j, sim[rowAt[j]], old[rowAt[j]], pace[j] ? 0.0 : 1.0, pace[j] ? SPEED : 0.0);
     }
 
     private double value(double[] at, int m, boolean slopes) {
@@ -449,6 +455,14 @@ public final class RowsReturn {
             }
             if (!replay(m)) {
                 if (!contact() || breaks++ == BREAKS || !linear(m, broken - 1)) return false;
+                aim(m);
+                it = -1;
+                before = Double.POSITIVE_INFINITY;
+                continue;
+            }
+            int stop = nudges ? stops(m) : -1;
+            if (stop >= 0) {
+                if (breaks++ == BREAKS || !keepsPace(stop / 2, stop % 2) || !linear(m, 0)) return false;
                 aim(m);
                 it = -1;
                 before = Double.POSITIVE_INFINITY;
@@ -659,11 +673,31 @@ public final class RowsReturn {
         return limit(0, broken, ex, 0.5 * ex) | limit(1, broken, ez, 0.5 * ez);
     }
 
+    private int stops(int m) {
+        for (int t = 1; t < m; t++) {
+            for (int a = 0; a < 2; a++) {
+                if (stands(sim[t], a) != stands(old[t], a)) return 2 * t + a;
+            }
+        }
+        return -1;
+    }
+
+    private boolean keepsPace(int t, int a) {
+        double now = sim[t].motion(a);
+        double then = old[t].motion(a);
+        double edge = Math.copySign(STANDS, stands(old[t], a) ? now : then);
+        return limit(a, t, now - then, SPEED * (edge - then), true);
+    }
+
     private boolean limit(int a, int at, double toward, double bound) {
+        return limit(a, at, toward, bound, false);
+    }
+
+    private boolean limit(int a, int at, double toward, double bound, boolean speed) {
         int way = toward > 0.0 ? 1 : -1;
         if (at <= 0) return false;
         for (int j = ENDS; j < rows; j++) {
-            if (axis[j] != a || rowAt[j] != at || sign[j] != way) continue;
+            if (axis[j] != a || rowAt[j] != at || sign[j] != way || pace[j] != speed) continue;
             double tighter = shift[j] - way * tight[j];
             tight[j] *= 3.0;
             shift[j] = way * bound < way * tighter ? bound : tighter;
@@ -674,6 +708,7 @@ public final class RowsReturn {
         rowAt[rows] = at;
         sign[rows] = way;
         shift[rows] = bound;
+        pace[rows] = speed;
         tight[rows++] = 2.0 * MARGIN;
         return true;
     }
