@@ -2,11 +2,13 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +46,14 @@ public final class HopScenes {
                 return size() > most;
             }
         };
+    }
+
+    private static void shrinks(Map<?, ?> known) {
+        Iterator<?> eldest = known.values().iterator();
+        for (long over = known.size() - HeapFloor.room(MOST); over > 0; over--) {
+            eldest.next();
+            eldest.remove();
+        }
     }
 
     public void covers(FastWorld world, FastPlayer[] way) {
@@ -119,6 +129,7 @@ public final class HopScenes {
             out = mapped ? new HopGuide(map(jump, run, past), whole, goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past);
             synchronized (guides) {
                 guides.put(key, out);
+                shrinks(guides);
             }
         }
         return new HopGuide(out);
@@ -162,6 +173,7 @@ public final class HopScenes {
         synchronized (scenes) {
             if (!out.opened) {
                 scenes.computeIfAbsent(place, key -> new ArrayList<HopScene>()).add(out);
+                shrinks(scenes);
             }
         }
         return out;

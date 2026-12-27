@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 public final class HopShade {
@@ -42,8 +43,7 @@ public final class HopShade {
             speed[count++] = w;
         }
 
-        private void adds(HopShade from, int way) {
-            double[] all = from.all;
+        private void adds(HopShade from, double[] all, int way) {
             int half = from.half();
             for (int i = from.first(way), end = from.end(way); i < end; i++) {
                 add(all[i], all[half + i]);
@@ -106,18 +106,28 @@ public final class HopShade {
     }
 
     private final double slack;
-    private final double[] all;
+    private final double[] bounds = new double[SPAN];
+    private final HopShade source;
+    private final UnaryOperator<HopShade> made;
+    private volatile double[] all;
+    private boolean stays;
     private final char end0;
     private final char end1;
     private final char end2;
     private final char end3;
 
     private HopShade(Draft from, double slack) {
+        this(from, slack, null, null);
+    }
+
+    private HopShade(Draft from, double slack, HopShade source, UnaryOperator<HopShade> made) {
         this.slack = slack;
+        this.source = source;
+        this.made = made;
         int n = from.count;
-        double[] out = new double[SPAN + 2 * n];
-        System.arraycopy(from.at, 0, out, SPAN, n);
-        System.arraycopy(from.speed, 0, out, SPAN + n, n);
+        double[] out = new double[2 * n];
+        System.arraycopy(from.at, 0, out, 0, n);
+        System.arraycopy(from.speed, 0, out, n, n);
         for (int way = 0, i = 0; way < WAYS; way++) {
             double low = Double.POSITIVE_INFINITY;
             double high = Double.NEGATIVE_INFINITY;
@@ -125,14 +135,35 @@ public final class HopShade {
                 low = Math.min(low, from.at[i]);
                 high = Math.max(high, from.at[i]);
             }
-            out[way] = low;
-            out[WAYS + way] = high;
+            bounds[way] = low;
+            bounds[WAYS + way] = high;
         }
         all = out;
-        end0 = (char) (SPAN + from.ends[0]);
-        end1 = (char) (SPAN + from.ends[1]);
-        end2 = (char) (SPAN + from.ends[2]);
-        end3 = (char) (SPAN + from.ends[3]);
+        end0 = from.ends[0];
+        end1 = from.ends[1];
+        end2 = from.ends[2];
+        end3 = from.ends[3];
+    }
+
+    void rests() {
+        if (made != null) {
+            all = null;
+        }
+    }
+
+    HopShade stays() {
+        stays = true;
+        return this;
+    }
+
+    private HopShade then(Draft out, UnaryOperator<HopShade> step) {
+        UnaryOperator<HopShade> first = made;
+        return stays || first == null ? new HopShade(out, slack, this, step) : new HopShade(out, slack, source, from -> step.apply(first.apply(from)));
+    }
+
+    private double[] made() {
+        double[] out = all;
+        return out == null ? made.apply(source).made() : out;
     }
 
     HopShade(double x, double z, double vx, double vz) {
@@ -172,7 +203,7 @@ public final class HopShade {
     }
 
     int first(int way) {
-        return way == 0 ? SPAN : way == 1 ? end0 : way == 2 ? end1 : end2;
+        return way == 0 ? 0 : way == 1 ? end0 : way == 2 ? end1 : end2;
     }
 
     int end(int way) {
@@ -180,11 +211,16 @@ public final class HopShade {
     }
 
     int half() {
-        return end3 - SPAN;
+        return end3;
     }
 
     double[] corners() {
-        return all;
+        double[] out = all;
+        if (out == null) {
+            out = made();
+            all = out;
+        }
+        return out;
     }
 
     private static double along(int way, double x, double z) {
@@ -200,15 +236,16 @@ public final class HopShade {
     }
 
     double least(int way) {
-        return all[way];
+        return bounds[way];
     }
 
     double most(int way) {
-        return all[WAYS + way];
+        return bounds[WAYS + way];
     }
 
     double fastest(int way) {
         double out = 0.0;
+        double[] all = corners();
         int half = half();
         for (int i = first(way), end = end(way); i < end; i++) {
             out = Math.max(out, Math.abs(all[half + i]));
@@ -238,8 +275,8 @@ public final class HopShade {
     }
 
     private boolean holds(int way, HopShade other) {
-        double[] q = all;
-        double[] a = other.all;
+        double[] q = corners();
+        double[] a = other.corners();
         int first = first(way);
         int end = end(way);
         int half = half();
@@ -273,6 +310,7 @@ public final class HopShade {
     }
 
     boolean reaches(double[] box, double lead, double push) {
+        double[] all = corners();
         int half = half();
         for (int way = 0; way < WAYS; way++) {
             double low = Double.POSITIVE_INFINITY;
@@ -291,7 +329,7 @@ public final class HopShade {
     }
 
     void spans(double lead, double push, double[] out) {
-        double[] all = this.all;
+        double[] all = corners();
         int half = half();
         for (int way = 0; way < WAYS; way++) {
             double low = Double.POSITIVE_INFINITY;
@@ -316,6 +354,7 @@ public final class HopShade {
     }
 
     int presses(int way, double sign, double wall, double lead, double push, int ticks) {
+        double[] all = corners();
         double kept = KEPT[ticks];
         int best = LONGEST;
         int half = half();
@@ -373,29 +412,30 @@ public final class HopShade {
         if (whole) {
             return this;
         }
+        double[] all = made();
         Draft out = Draft.begin();
         for (int way = 0; way < WAYS; way++) {
             int first = out.count;
-            out.adds(this, way);
+            out.adds(this, all, way);
             if (!out.cuts(first, low(way, box), high(way, box))) {
                 return null;
             }
             out.ends(way);
         }
-        return new HopShade(out, slack);
+        return then(out, shade -> shade.within(rect));
     }
 
     HopShade moved(double push, double drag) {
+        double[] all = made();
         Draft out = Draft.begin();
         for (int way = 0; way < WAYS; way++) {
-            moved(out, way, way < 2 ? push : push * DIAGONAL, drag);
+            moved(out, all, way, way < 2 ? push : push * DIAGONAL, drag);
             out.ends(way);
         }
-        return new HopShade(out, slack);
+        return then(out, shade -> shade.moved(push, drag));
     }
 
-    private void moved(Draft out, int way, double push, double drag) {
-        double[] all = this.all;
+    private void moved(Draft out, double[] all, int way, double push, double drag) {
         int half = half();
         int from = first(way);
         int end = end(way);
@@ -425,6 +465,7 @@ public final class HopShade {
     }
 
     HopShade slowed(double part) {
+        double[] all = made();
         Draft out = Draft.begin();
         for (int way = 0; way < WAYS; way++) {
             for (int i = first(way); i < end(way); i++) {
@@ -436,6 +477,7 @@ public final class HopShade {
     }
 
     HopShade clamped(double push, double drag, double limit) {
+        double[] all = made();
         double[] slow = new double[WAYS];
         double[] fast = new double[WAYS];
         for (int way = 0; way < 2; way++) {
@@ -470,10 +512,11 @@ public final class HopShade {
     }
 
     HopShade heading(int heads, double far, double low, double high) {
+        double[] all = made();
         Draft out = Draft.begin();
         for (int way = 0; way < WAYS; way++) {
             if (way != heads) {
-                out.adds(this, way);
+                out.adds(this, all, way);
                 continue;
             }
             int first = out.count;
@@ -492,6 +535,7 @@ public final class HopShade {
     }
 
     HopShade pinned(int axis, double wall) {
+        double[] all = made();
         Draft out = Draft.begin();
         int from = first(1 - axis);
         int end = end(1 - axis);
@@ -513,6 +557,6 @@ public final class HopShade {
             }
             out.ends(way);
         }
-        return new HopShade(out, slack);
+        return then(out, shade -> shade.pinned(axis, wall));
     }
 }

@@ -330,7 +330,7 @@ final class PressShorten {
                 stands.accept(way);
             }
             return joins;
-        });
+        }).on(scenes);
     }
 
     long throughAt() {

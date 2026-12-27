@@ -296,8 +296,8 @@ public final class HopSearch {
         this(new HopScenes(), true, worlds, start, goal);
     }
 
-    public HopSearch(HopTimes doors, FastPlayer start, HopGoal goal, Timed timed) {
-        this(new HopScenes(), false, doors, doors.worlds, start, goal, MOST, null);
+    public HopSearch(HopScenes known, HopTimes doors, FastPlayer start, HopGoal goal, Timed timed) {
+        this(known, false, doors, doors.worlds, start, goal, MOST, null);
         this.timed = timed;
     }
 
@@ -750,6 +750,10 @@ public final class HopSearch {
         }
         grown++;
         next.forEach(this::put);
+        node.shade.rests();
+        if (doors != null) {
+            next.forEach(child -> child.shade.rests());
+        }
         if (doors != null && size > HeapFloor.room(CROWDED)) {
             List<HopNode> kept = proven.stream().filter(one -> rounds % AFRESH != AFRESH - 1 && !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
@@ -960,6 +964,7 @@ public final class HopSearch {
                 mine = new HopGuide(by);
                 orders = by == order || whole ? mine : new HopGuide(order);
             }
+            node.shade.corners();
             List<HopNode> next = new ArrayList<HopNode>();
             if (doors == null) {
                 grow(node, scene(node.tick), next);
