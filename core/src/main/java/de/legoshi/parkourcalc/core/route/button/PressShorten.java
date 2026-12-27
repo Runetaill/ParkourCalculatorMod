@@ -104,7 +104,7 @@ final class PressShorten {
                 FastWorld[] worlds = way.over(start.worlds, 0);
                 int end = from;
                 while (end < size && worlds[Math.min(end, worlds.length - 1)] == worlds[Math.min(from, worlds.length - 1)]) end++;
-                return new HopRest(worlds[Math.min(from, worlds.length - 1)], Arrays.copyOf(states, end + 1), from);
+                return new HopRest(worlds[Math.min(from, worlds.length - 1)], Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
             });
         }
 

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteCourseFile;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
@@ -35,14 +36,9 @@ public class HopRestTest {
         RouteCourseFile course = RouteCourseFile.named(name);
         RouteEngine.Task task = course.task(() -> 0, () -> false);
         FastPlayer[] old = play(task, course.keys, course.yaws, course.keys.length);
-        int landing = 2;
-        while (!old[landing].onGround || old[landing - 1].onGround) {
-            landing++;
-        }
-        float[] turned = course.yaws.clone();
-        turned[landing - 1] += OFF;
-        FastPlayer[] played = play(task, course.keys, turned, landing);
-        HopRest rest = new HopRest(task.world, old, landing);
+        int landing = landing(old);
+        FastPlayer[] played = turned(task, course, landing);
+        HopRest rest = new HopRest(task.world, old, landing, null);
         int from = landing;
         int[] back = {0};
         assertTrue(rest.joins(played, () -> false, (keys, yaws, rejoined) -> {
@@ -58,6 +54,35 @@ public class HopRestTest {
             return true;
         }));
         assertTrue(back[0] > 0);
+    }
+
+    @Test
+    public void rowsUpToTheEndOnlyHaveToReachTheGoal() {
+        RouteCourseFile course = RouteCourseFile.named(name);
+        RouteEngine.Task task = course.task(() -> 0, () -> false);
+        FastPlayer[] old = play(task, course.keys, course.yaws, course.keys.length);
+        int landing = landing(old);
+        HopRest rest = new HopRest(task.world, old, landing, task.goal);
+        int[] rows = {0};
+        assertTrue(rest.joins(turned(task, course, landing), () -> false, (keys, yaws, rejoined) -> {
+            rows[0] = keys.length;
+            return GoalReach.of(task.goal).reached(play(task, keys, yaws, keys.length)[keys.length]);
+        }));
+        assertEquals(course.keys.length, rows[0]);
+    }
+
+    private static int landing(FastPlayer[] old) {
+        int landing = 2;
+        while (!old[landing].onGround || old[landing - 1].onGround) {
+            landing++;
+        }
+        return landing;
+    }
+
+    private static FastPlayer[] turned(RouteEngine.Task task, RouteCourseFile course, int landing) {
+        float[] yaws = course.yaws.clone();
+        yaws[landing - 1] += OFF;
+        return play(task, course.keys, yaws, landing);
     }
 
     private static FastPlayer[] play(RouteEngine.Task task, int[] keys, float[] yaws, int ticks) {
