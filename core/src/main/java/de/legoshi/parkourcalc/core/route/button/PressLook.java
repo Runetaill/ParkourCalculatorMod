@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 
@@ -59,22 +60,9 @@ final class PressLook {
         return -Math.toDegrees(Math.atan2(left, ahead));
     }
 
-    static FastPlayer[] play(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws) {
-        FastPlayer[] out = new FastPlayer[keys.length + 1];
-        Movement189 movement = Movement189.on(worlds[0]);
-        out[0] = from;
-        for (int i = 0; i < keys.length; i++) {
-            out[i + 1] = out[i].copy();
-            out[i + 1].yaw = yaws[i];
-            movement.world(worlds[Math.min(i, worlds.length - 1)]);
-            movement.tick(out[i + 1], keys[i]);
-        }
-        return out;
-    }
-
     static int apart(FastWorld[] one, FastWorld[] other, FastPlayer from, int[] keys, float[] yaws) {
-        FastPlayer[] a = play(one, from, keys, yaws);
-        FastPlayer[] b = play(other, from, keys, yaws);
+        FastPlayer[] a = ModelReplay.states(one, 0, from, keys, yaws);
+        FastPlayer[] b = ModelReplay.states(other, 0, from, keys, yaws);
         for (int t = 1; t < a.length; t++) {
             if (far(a[t], b[t])) {
                 return t;
@@ -88,7 +76,7 @@ final class PressLook {
     }
 
     static List<Start> along(FastWorld[] plain, FastWorld[] open, PressedBlocks press, FastPlayer from, int[] keys, float[] yaws, int first, int last) {
-        FastPlayer[] old = play(open, from, keys, yaws);
+        FastPlayer[] old = ModelReplay.states(open, 0, from, keys, yaws);
         List<Start> out = new ArrayList<Start>();
         for (int click = first; click <= Math.min(last, keys.length - 1); click++) {
             if (!ButtonRay.near(old[click], press.button, 0.0)) {
@@ -97,13 +85,13 @@ final class PressLook {
             int[] k = Arrays.copyOf(keys, click + 1);
             float[] y = Arrays.copyOf(yaws, click + 1);
             FastWorld[] worlds = press.timeline(plain, click);
-            FastPlayer[] states = play(worlds, from, k, y);
+            FastPlayer[] states = ModelReplay.states(worlds, 0, from, k, y);
             if (far(states[click], old[click])) {
                 break;
             }
             Start best = holds(plain, press, states, y, click) ? new Start(click, k, y, 0.0) : null;
             if (best == null) {
-                double[] seen = seen(at(plain, click), states[click], press.button);
+                double[] seen = seen(ModelReplay.at(plain, click), states[click], press.button);
                 List<Look> now = looks(seen, states[click], keys[click], yaws[click]);
                 for (Look b : looks(seen, states[click - 1], keys[click - 1], yaws[click - 1])) {
                     for (Look c : now) {
@@ -116,7 +104,7 @@ final class PressLook {
                         nextKeys[click] = c.keys;
                         nextYaws[click - 1] = FacingTurn.follow(click == 1 ? from.yaw : y[click - 2], b.yaw);
                         nextYaws[click] = FacingTurn.follow(nextYaws[click - 1], c.yaw);
-                        if (holds(plain, press, play(worlds, from, nextKeys, nextYaws), nextYaws, click)) {
+                        if (holds(plain, press, ModelReplay.states(worlds, 0, from, nextKeys, nextYaws), nextYaws, click)) {
                             best = new Start(click, nextKeys, nextYaws, b.loss + c.loss);
                         }
                     }
@@ -145,12 +133,12 @@ final class PressLook {
                     if (jump >= 0 && jump <= click && from.onGround) {
                         keys[jump] |= FastMovement.JUMP;
                     }
-                    FastPlayer[] played = play(press.timeline(plain, click), from, keys, yaws);
+                    FastPlayer[] played = ModelReplay.states(press.timeline(plain, click), 0, from, keys, yaws);
                     for (int again = 0; again < 2; again++) {
-                        double yaw = nearest(at(plain, click), played[click], press.button, from.yaw);
+                        double yaw = nearest(ModelReplay.at(plain, click), played[click], press.button, from.yaw);
                         if (!Double.isNaN(yaw)) {
                             Arrays.fill(yaws, FacingTurn.follow(from.yaw, (float) yaw));
-                            played = play(press.timeline(plain, click), from, keys, yaws);
+                            played = ModelReplay.states(press.timeline(plain, click), 0, from, keys, yaws);
                         }
                     }
                     if (holds(plain, press, played, yaws, click)) {
@@ -164,15 +152,11 @@ final class PressLook {
 
     static double pitch(FastWorld[] plain, PressedBlocks press, FastPlayer[] states, float[] yaws, int click) {
         float before = click == 0 ? states[0].yaw : yaws[click - 1];
-        double pitch = ButtonRay.pitch(at(plain, click), states[click], press.button, before, yaws[click]);
-        FastWorld old = at(plain, Math.max(0, click - 1));
-        boolean steady = Double.isNaN(pitch) || old == at(plain, click)
+        double pitch = ButtonRay.pitch(ModelReplay.at(plain, click), states[click], press.button, before, yaws[click]);
+        FastWorld old = ModelReplay.at(plain, Math.max(0, click - 1));
+        boolean steady = Double.isNaN(pitch) || old == ModelReplay.at(plain, click)
                 || ButtonRay.hits(old, states[click], before, pitch, press.button) && ButtonRay.hits(old, states[click], yaws[click], pitch, press.button);
         return steady ? pitch : Double.NaN;
-    }
-
-    static FastWorld at(FastWorld[] worlds, int tick) {
-        return worlds[Math.min(tick, worlds.length - 1)];
     }
 
     private static boolean holds(FastWorld[] plain, PressedBlocks press, FastPlayer[] states, float[] yaws, int click) {

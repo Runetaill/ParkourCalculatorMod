@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.wild;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
@@ -84,7 +85,7 @@ public final class RouteWild implements RouteEngine {
         WildArrival at = search.starts(null, origin, 0, new int[0], new float[0], origin, -1.0);
         for (int i = 0; i < keys.length; i++) {
             boolean stood = p.onGround;
-            movement.world(worlds[Math.min(i, worlds.length - 1)]);
+            movement.world(ModelReplay.at(worlds, i));
             p.yaw = yaws[i];
             movement.tick(p, keys[i]);
             boolean last = i + 1 == keys.length;

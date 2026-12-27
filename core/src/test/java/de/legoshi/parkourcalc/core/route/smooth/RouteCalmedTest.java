@@ -60,7 +60,7 @@ public class RouteCalmedTest {
     }
 
     private double landed(int[] keys, float[] yaws) {
-        assertTrue(ModelReplay.replay(world, null, from, keys, yaws, GoalReach.of(goal())));
+        assertTrue(GoalReach.of(goal()).reached(ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws)[keys.length]));
         return RouteCalmed.worth(task(), shortest.with(keys, yaws));
     }
 

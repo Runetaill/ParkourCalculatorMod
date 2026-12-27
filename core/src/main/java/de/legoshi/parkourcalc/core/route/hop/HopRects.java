@@ -144,8 +144,12 @@ public final class HopRects {
         return Arrays.copyOf(all, kept);
     }
 
+    static double[] part(double[] a, double[] b) {
+        return new double[]{Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+    }
+
     static double[] meet(double[] a, double[] b) {
-        double[] out = {Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+        double[] out = part(a, b);
         return out[0] < out[1] && out[2] < out[3] ? out : null;
     }
 

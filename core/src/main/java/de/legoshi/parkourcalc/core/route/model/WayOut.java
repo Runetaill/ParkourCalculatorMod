@@ -35,7 +35,7 @@ public final class WayOut {
     }
 
     public static WayOut nearest(RouteEngine.Task task) {
-        IntFunction<FastWorld> worlds = t -> task.worlds == null ? task.world : task.worlds[Math.min(t, task.worlds.length - 1)];
+        IntFunction<FastWorld> worlds = t -> ModelReplay.at(task.world, task.worlds, t);
         WayOut best = null;
         double least = Double.POSITIVE_INFINITY;
         for (WayOut way : all(worlds, task.origin(), task.goal, MOST_TICKS)) {

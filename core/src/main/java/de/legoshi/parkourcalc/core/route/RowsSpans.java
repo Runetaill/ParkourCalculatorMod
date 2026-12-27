@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.far.StepWorlds;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 
 import java.util.ArrayList;
@@ -21,7 +22,6 @@ final class RowsSpans {
 
     private static final double SPAN_TICKS = 12.0;
     private static final double SPAN_NANOS = 5.0e6;
-    private static final double SAME = 1.0e-5;
     private static final double ROUND = 1.0e4;
     private static final int LEAST = 2;
     private static final int EASY_LANDINGS = 3;
@@ -273,20 +273,15 @@ final class RowsSpans {
     }
 
     private static boolean hangs(Played way, int tick, FastWorld[] worlds) {
-        return tick < way.keys.length && StepWorlds.climbs(way.states[tick], worlds[Math.min(tick, worlds.length - 1)]);
+        return tick < way.keys.length && StepWorlds.climbs(way.states[tick], ModelReplay.at(worlds, tick));
     }
 
     static int place(Played way, FastPlayer p, int since) {
         for (int i = since; i < way.states.length; i++) {
-            if (near(way.states[i], p)) {
+            if (way.states[i].isAt(p)) {
                 return i;
             }
         }
         return -1;
-    }
-
-    private static boolean near(FastPlayer p, FastPlayer q) {
-        return Math.abs(p.posX - q.posX) < SAME && Math.abs(p.posZ - q.posZ) < SAME && Math.abs(p.posY - q.posY) < SAME && p.onGround == q.onGround
-                && Math.abs(p.motionX - q.motionX) < SAME && Math.abs(p.motionZ - q.motionZ) < SAME && Math.abs(p.motionY - q.motionY) < SAME;
     }
 }

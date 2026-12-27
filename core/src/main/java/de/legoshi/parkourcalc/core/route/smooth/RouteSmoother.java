@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.HeldViews;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -132,7 +133,7 @@ public interface RouteSmoother {
         }
 
         public FastWorld worldAt(int tick) {
-            return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+            return ModelReplay.at(world, worlds, tick);
         }
 
         public boolean over() {

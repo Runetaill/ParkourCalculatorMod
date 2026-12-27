@@ -66,10 +66,6 @@ public final class HopScenes {
         maker.start();
     }
 
-    public boolean isMapped() {
-        return mapped;
-    }
-
     private void maps(FastPlayer first) {
         double jump = Movement189.jumpMotion(first.jumpBoost);
         double run = Movement189.sprintSpeed(first.speed, first.slowness);

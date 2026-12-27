@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -104,7 +105,7 @@ final class RouteRows {
                 states[i].yaw = i == 0 ? from.yaw : yaws[i - 1];
                 keys[i] = sim.keys();
                 yaws[i] = sim.player().yaw;
-                movement.world(worlds[Math.min(i, worlds.length - 1)]);
+                movement.world(ModelReplay.at(worlds, i));
                 sim.tick();
             }
             states[n] = sim.player().copy();

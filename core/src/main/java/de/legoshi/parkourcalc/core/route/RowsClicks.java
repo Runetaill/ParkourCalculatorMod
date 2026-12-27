@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.button.ClickViews;
 import de.legoshi.parkourcalc.core.route.button.LateBlocks;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -44,8 +45,8 @@ final class RowsClicks {
     }
 
     private static FastWorld[] seen(RouteAsk ask, FastWorld[] worlds, int tick) {
-        FastWorld before = worlds[Math.min(Math.max(0, tick - 1), worlds.length - 1)];
-        FastWorld now = worlds[Math.min(tick, worlds.length - 1)];
+        FastWorld before = ModelReplay.at(worlds, Math.max(0, tick - 1));
+        FastWorld now = ModelReplay.at(worlds, tick);
         if (now == before) return new FastWorld[]{now};
         FastWorld out = now.copy();
         for (BlockOverride o : ask.blocks) {

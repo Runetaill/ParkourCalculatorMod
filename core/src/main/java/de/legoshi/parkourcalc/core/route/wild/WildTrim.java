@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
@@ -108,7 +109,7 @@ final class WildTrim {
     }
 
     private void tick(FastPlayer p, WildWay way, int i) {
-        movement.world(worlds[Math.min(i, worlds.length - 1)]);
+        movement.world(ModelReplay.at(worlds, i));
         p.yaw = way.yaws[i];
         movement.tick(p, way.keys[i]);
     }

@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
@@ -188,8 +189,8 @@ final class PressAgain {
         joints = new ArrayList<Source>();
         Map<List<Object>, Source> old = known;
         known = new HashMap<List<Object>, Source>();
-        FastPlayer[] states = PressLook.play(way.over(start.worlds, 0), start.player, way.keys, way.yaws);
-        for (int row : way.joints(states)) {
+        FastPlayer[] states = ModelReplay.states(way.over(start.worlds, 0), 0, start.player, way.keys, way.yaws);
+        for (int row : ModelReplay.landings(states)) {
             if (row > 0 && row < way.keys.length) {
                 PressWay before = way.cut(start, row);
                 List<Object> name = Arrays.<Object>asList(row, before.player.posX, before.player.posZ, before.clicks());

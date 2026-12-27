@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
@@ -97,7 +98,7 @@ public class PressSearchTest {
         assertArrayEquals(found.clicks, calm.clicks);
         FastWorld[] plain = new FastWorld[calm.keys.length];
         Arrays.fill(plain, world);
-        assertTrue(GoalReach.of(goal).reached(PressLook.play(calm.worlds.on(plain, 0), from, calm.keys, calm.yaws)[calm.keys.length]));
+        assertTrue(GoalReach.of(goal).reached(ModelReplay.states(calm.worlds.on(plain, 0), 0, from, calm.keys, calm.yaws)[calm.keys.length]));
     }
 
     private static double turning(float[] yaws) {
@@ -121,7 +122,7 @@ public class PressSearchTest {
         FastWorld[] plain = new FastWorld[route.keys.length];
         Arrays.fill(plain, world);
         FastWorld[] timeline = route.worlds.on(plain, 0);
-        FastPlayer[] played = PressLook.play(timeline, from, route.keys, route.yaws);
+        FastPlayer[] played = ModelReplay.states(timeline, 0, from, route.keys, route.yaws);
         assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
         assertTrue(ButtonRay.hits(world, played[route.clicks[0]], route.yaws[route.clicks[0]], route.pitches[route.clicks[0]], new int[]{4, 2, 0}));
         assertEquals(6, timeline[route.clicks[0]].at(4, 3, 2).meta);
@@ -285,7 +286,7 @@ public class PressSearchTest {
         FastWorld[] plain = new FastWorld[route.keys.length];
         Arrays.fill(plain, world);
         FastWorld[] timeline = route.worlds.on(plain, 0);
-        FastPlayer[] played = PressLook.play(timeline, from, route.keys, route.yaws);
+        FastPlayer[] played = ModelReplay.states(timeline, 0, from, route.keys, route.yaws);
         assertTrue(GoalReach.of(goal).reached(played[played.length - 1]));
         for (int t = 0; t + 1 < played.length; t++) {
             assertFalse(PistonMove.touches(timeline[Math.min(t, timeline.length - 1)], played[t], played[t + 1]));
@@ -314,7 +315,7 @@ public class PressSearchTest {
         FastWorld[] plain = new FastWorld[route.keys.length];
         Arrays.fill(plain, world);
         FastWorld[] timeline = route.worlds.on(plain, 0);
-        assertTrue(GoalReach.of(goal).reached(PressLook.play(timeline, from, route.keys, route.yaws)[route.keys.length]));
+        assertTrue(GoalReach.of(goal).reached(ModelReplay.states(timeline, 0, from, route.keys, route.yaws)[route.keys.length]));
         int click = route.clicks[0];
         assertEquals(BlockKind.EMPTY, timeline[click - 1].at(4, 1, 3));
         assertEquals(STONE, timeline[click].at(4, 1, 3));
@@ -374,7 +375,7 @@ public class PressSearchTest {
             return true;
         }));
         assertTrue(best[0] != null && best[0].keys.length <= old.keys.length - IDLE + 2);
-        FastPlayer[] played = PressLook.play(best[0].worlds.on(plain, 0), from, best[0].keys, best[0].yaws);
+        FastPlayer[] played = ModelReplay.states(best[0].worlds.on(plain, 0), 0, from, best[0].keys, best[0].yaws);
         assertTrue(GoalReach.of(goal).reached(played[best[0].keys.length]));
         int click = best[0].clicks[0];
         assertEquals(1, best[0].clicks.length);

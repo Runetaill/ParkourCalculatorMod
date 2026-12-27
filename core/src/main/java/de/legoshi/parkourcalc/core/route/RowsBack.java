@@ -8,7 +8,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
@@ -261,14 +261,9 @@ final class RowsBack {
             FastPlayer[] all = states.clone();
             System.arraycopy(newKeys, 0, allKeys, 0, n);
             System.arraycopy(newYaws, 0, allYaws, 0, n);
-            FastPlayer p = start.copy();
-            Movement189 movement = Movement189.on(worlds[0]);
-            for (int i = 0; i < n; i++) {
-                all[i] = p.copy();
-                p.yaw = newYaws[i];
-                movement.world(worlds[i]);
-                movement.tick(p, newKeys[i]);
-            }
+            FastPlayer[] played = ModelReplay.states(worlds, 0, start, newKeys, newYaws);
+            FastPlayer p = played[n];
+            System.arraycopy(played, 0, all, 0, n);
             for (int window : WINDOWS) {
                 int s = Math.max(0, n - window);
                 RowsReturn.Result back = RowsReturn.back(Arrays.copyOfRange(worlds, s, worlds.length), s == n ? p.copy() : all[s].copy(), Arrays.copyOfRange(allKeys, s, allKeys.length),

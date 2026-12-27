@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
@@ -167,13 +168,8 @@ final class RowsSwap {
 
     private void replay(int from) {
         FastPlayer[] next = Arrays.copyOf(states, keys.length + 1);
-        player.copyFrom(states[from]);
-        for (int t = from; t < keys.length; t++) {
-            player.yaw = yaws[t];
-            movement.world(world(t));
-            movement.tick(player, keys[t]);
-            next[t + 1] = player.copy();
-        }
+        FastPlayer[] played = ModelReplay.states(worlds, from, states[from], Arrays.copyOfRange(keys, from, keys.length), Arrays.copyOfRange(yaws, from, keys.length));
+        System.arraycopy(played, 0, next, from, played.length);
         states = next;
     }
 
@@ -185,7 +181,7 @@ final class RowsSwap {
     }
 
     private FastWorld world(int tick) {
-        return worlds[Math.min(tick, worlds.length - 1)];
+        return ModelReplay.at(worlds, tick);
     }
 
     private double slip(int tick, FastPlayer p) {
@@ -288,14 +284,13 @@ final class RowsSwap {
             step(t, t - from < split ? first : second);
         }
         FastPlayer old = states[end];
-        if (!RowsCut.same(player, old)) return false;
+        if (!player.isLevelWith(old)) return false;
         landed.copyFrom(player);
         if (follows(from + n, saved)) return true;
         if (end == keys.length) return false;
         FastWorld[] after = new FastWorld[size - from - n + 1];
         for (int i = 0; i < after.length; i++) after[i] = world(from + n + i);
-        RowsReturn.Result back = RowsReturn.back(after, landed.copy(), Arrays.copyOfRange(keys, end, keys.length), Arrays.copyOfRange(yaws, end, keys.length),
-                Arrays.copyOfRange(states, end, states.length), 0, null, 1, keys.length, over);
+        RowsReturn.Result back = RowsReturn.after(after, landed.copy(), keys, yaws, states, end, over);
         if (back.keys == null) return false;
         player.copyFrom(landed);
         for (int t = from + n; t < size; t++) {

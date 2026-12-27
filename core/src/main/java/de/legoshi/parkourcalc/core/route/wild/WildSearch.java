@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -126,7 +127,7 @@ public final class WildSearch {
     }
 
     FastWorld world(int tick) {
-        return worlds[Math.min(tick, worlds.length - 1)];
+        return ModelReplay.at(worlds, tick);
     }
 
     boolean still() {

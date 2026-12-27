@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 
@@ -175,7 +176,7 @@ final class PressSight {
             walked.clear();
         }
         Walked fresh = new Walked();
-        for (FastPlayer at : PressLook.play(way.over(start.worlds, 0), start.player, way.keys, way.yaws)) {
+        for (FastPlayer at : ModelReplay.states(way.over(start.worlds, 0), 0, start.player, way.keys, way.yaws)) {
             fresh.places.add(new double[]{at.posX, at.posY, at.posZ});
         }
         for (PressWay.Press press : way.done) {

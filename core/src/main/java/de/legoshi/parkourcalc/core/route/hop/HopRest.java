@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
@@ -30,13 +31,13 @@ public final class HopRest {
 
     public HopRest(FastWorld world, FastPlayer[] way, int from, RouteGoal goal) {
         this.world = world;
-        states = still(Arrays.copyOfRange(way, from, Math.min(way.length, from + LONGEST + 1)));
+        states = ModelReplay.still(Arrays.copyOfRange(way, from, Math.min(way.length, from + LONGEST + 1)));
         within = Math.min(MOST, states.length - 1);
         this.goal = goal != null && from + within == way.length - 1 ? RouteHops.goal(goal, states[within]) : null;
     }
 
     public boolean joins(FastPlayer[] played, BooleanSupplier stopped, Taken taken) {
-        FastPlayer[] line = still(played);
+        FastPlayer[] line = ModelReplay.still(played);
         HopTail known = HopTail.of(world, line, around(line[line.length - 1]), stopped);
         return known.works() && joins(known.end(), line[0], stopped, taken);
     }
@@ -115,14 +116,5 @@ public final class HopRest {
 
     private static HopGoal around(FastPlayer p) {
         return HopGoal.stand(p.posX - NEAR, p.posX + NEAR, p.posZ - NEAR, p.posZ + NEAR, p.posY);
-    }
-
-    private static FastPlayer[] still(FastPlayer[] states) {
-        FastPlayer[] out = new FastPlayer[states.length];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = states[i].copy();
-            out[i].follows = false;
-        }
-        return out;
     }
 }

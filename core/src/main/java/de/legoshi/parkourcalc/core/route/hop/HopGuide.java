@@ -538,18 +538,29 @@ final class HopGuide {
                 out[grips ? 1 : 0][to] = Math.min(out[grips ? 1 : 0][to], ticks);
             }
         };
+        int seen = leaps(scene, start, at, calm, HopLeap.Effort.SURE, FARTHEST, hope, () -> false);
+        seen = seen == NEVER ? 0 : seen;
+        for (int to = 0; to < spots.size(); to++) {
+            out[0][to] = Math.min(out[0][to], seen);
+            out[1][to] = Math.min(out[1][to], seen);
+        }
+        return out;
+    }
+
+    private int leaps(HopScene scene, FastPlayer start, int at, boolean calm, HopLeap.Effort effort, int most, HopLeap.Hope hope, BooleanSupplier stopped) {
+        Spot spot = spots.get(at);
         int seen = NEVER;
         for (HopPad pad : scene.pads) {
             if (places[pad.id] == at) {
-                HopLeap leap = new HopLeap(scene, start, goal, pad, null, HopLeap.Effort.SURE, FARTHEST, past > 0.0, hope, () -> false);
+                HopLeap leap = new HopLeap(scene, start, goal, pad, null, effort, most, past > 0.0, hope, stopped);
                 seen = Math.min(seen, leap.stand(calm, HopTree.scale(run)));
                 work += leap.work;
             }
         }
         for (HopRung rung : scene.rungs) {
             int part = at - places[rung.id];
-            if (spot.climbs && part >= 0 && part < (rung.top - rung.low) * PARTS) {
-                HopLeap leap = new HopLeap(scene, start, goal, null, rung, HopLeap.Effort.SURE, FARTHEST, past > 0.0, hope, () -> false);
+            if (effort != HopLeap.Effort.QUICK && spot.climbs && part >= 0 && part < (rung.top - rung.low) * PARTS) {
+                HopLeap leap = new HopLeap(scene, start, goal, null, rung, effort, most, past > 0.0, hope, stopped);
                 for (int i = 0; i < HEIGHTS; i++) {
                     seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, RISE));
                     seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, LOOSE));
@@ -558,12 +569,7 @@ final class HopGuide {
                 work += leap.work;
             }
         }
-        seen = seen == NEVER ? 0 : seen;
-        for (int to = 0; to < spots.size(); to++) {
-            out[0][to] = Math.min(out[0][to], seen);
-            out[1][to] = Math.min(out[1][to], seen);
-        }
-        return out;
+        return seen;
     }
 
     private int nearest(HopNode node) {
@@ -741,25 +747,7 @@ final class HopGuide {
         };
         int seen = NEVER;
         for (HopScene scene : scenes) {
-            for (HopPad pad : scene.pads) {
-                if (places[pad.id] == at) {
-                    HopLeap leap = new HopLeap(scene, start, goal, pad, null, effort, most, past > 0.0, hope, stopped);
-                    seen = Math.min(seen, leap.stand(calm, HopTree.scale(run)));
-                    work += leap.work;
-                }
-            }
-            for (HopRung rung : scene.rungs) {
-                int part = at - places[rung.id];
-                if (sure && spot.climbs && part >= 0 && part < (rung.top - rung.low) * PARTS) {
-                    HopLeap leap = new HopLeap(scene, start, goal, null, rung, effort, most, past > 0.0, hope, stopped);
-                    for (int i = 0; i < HEIGHTS; i++) {
-                        seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, RISE));
-                        seen = Math.min(seen, leap.hang(spot.high - LEVEL - i * PART / HEIGHTS, LOOSE));
-                    }
-                    seen = Math.min(seen, leap.hang(spot.low, -(MovementRules.LADDER_FALL + MovementRules.GRAVITY) * MovementRules.FALL_DRAG));
-                    work += leap.work;
-                }
-            }
+            seen = Math.min(seen, leaps(scene, start, at, calm, effort, most, hope, stopped));
         }
         if (seen == NEVER && sure) {
             return null;
