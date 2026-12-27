@@ -9,6 +9,7 @@ import java.util.List;
 public final class Triangles implements BoxRenderer {
 
     public final List<Integer> corners = new ArrayList<Integer>();
+    public final List<double[]> places = new ArrayList<double[]>();
     public final List<AABB> boxes = new ArrayList<AABB>();
 
     @Override
@@ -31,5 +32,8 @@ public final class Triangles implements BoxRenderer {
         corners.add(argb1);
         corners.add(argb2);
         corners.add(argb3);
+        places.add(new double[]{x1, y1, z1});
+        places.add(new double[]{x2, y2, z2});
+        places.add(new double[]{x3, y3, z3});
     }
 }

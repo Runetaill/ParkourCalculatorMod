@@ -29,8 +29,13 @@ public final class RouteGlow implements WorldMarks.Glow {
     private static final double FAINT_WIDE = 0.1;
     private static final double FAINT_CORE = 0.016;
     private static final double BESIDE = 0.4;
-    private static final double TRY_SECONDS = 0.4;
-    private static final double PAST = 0.2;
+    private static final double KNOWN = 0.4;
+    private static final double NEW_SECONDS = 2.0;
+    private static final double TRY_POINTS_PER_SECOND = 20.0;
+    private static final double TRY_LONGEST = 3.0;
+    private static final double TRY_STAYS = 1.0;
+    private static final double TRY_FADES = 0.5;
+    private static final int TRIES_APART = 4;
     private static final int CLICK = 6;
     private static final double LIT_TICKS = 7.0;
     private static final double TICKS_PER_SECOND = 21.0;
@@ -92,8 +97,11 @@ public final class RouteGlow implements WorldMarks.Glow {
     private final Map<Integer, Long> padSince = new HashMap<Integer, Long>();
     private double[] button;
     private long buttonAt;
-    private long seenAt;
     private long clickedAt;
+    private RouteSight.Press attempt;
+    private long attemptAt;
+    private int attemptShares;
+    private final Deque<double[]> attemptEnds = new ArrayDeque<double[]>();
 
     public RouteGlow(RouteSpan span, RouteSearchController search, RouteGame game, Settings settings) {
         this.span = span;
@@ -135,6 +143,8 @@ public final class RouteGlow implements WorldMarks.Glow {
         sight = null;
         button = null;
         clickedAt = 0L;
+        attempt = null;
+        attemptEnds.clear();
         tries.clear();
         padSince.clear();
         old = null;
@@ -181,7 +191,6 @@ public final class RouteGlow implements WorldMarks.Glow {
         if (next == null) return;
         long at = clock.getAsLong();
         grounds.clear();
-        seenAt = at;
         if (clickedAt == 0L && next.tries > 0L) clickedAt = at;
         for (double[] pad : next.clickedPads) padSince.putIfAbsent(Arrays.hashCode(pad), at);
         for (double[] pad : next.pads) {
@@ -300,18 +309,19 @@ public final class RouteGlow implements WorldMarks.Glow {
         int blue = BoxStyle.rgb(settings.routeSearch);
         int gold = BoxStyle.rgb(settings.routeQuirk);
         for (double[] pad : sight.quirkPads) pen.pad(pad, gold, 0.95 * onGround(pad[4]));
-        double beside = clickedAt == 0L ? 1.0 : 1.0 - (1.0 - BESIDE) * GlowPen.ease(since(clickedAt) / REACH_SECONDS);
+        double lines = clickedAt == 0L ? 1.0 : 1.0 - GlowPen.ease(since(clickedAt) / REACH_SECONDS);
+        double beside = BESIDE + (1.0 - BESIDE) * lines;
         for (double[] pad : sight.pads) pen.pad(pad, blue, beside * onGround(pad[4]) * fresh(pad));
         for (double[] hop : sight.hops) {
-            double alpha = 0.6 * beside * onGround(hop[hop.length - 2]);
+            double alpha = 0.6 * lines * onGround(hop[hop.length - 2]);
             faint(pen, GlowPen.lifted(hop), blue, i -> alpha);
         }
-        for (double[] hop : sight.tried) if (!Arrays.equals(hop, sight.stuck)) shorts(pen, hop, blue, 0.7, false);
-        if (sight.stuck != null) stuck(pen);
-        if (sight.button != null) button(pen);
+        for (double[] hop : sight.tried) if (!Arrays.equals(hop, sight.stuck)) shorts(pen, hop, blue, 0.7 * lines, false);
+        if (sight.stuck != null) stuck(pen, lines, beside);
+        if (sight.button != null && clickedAt == 0L) button(pen);
         clicks(pen);
         if (sight.stage == RouteSight.Stage.JUMPS) jumps(pen, blue);
-        else if (sight.way.length > 3) bright(pen, GlowPen.lifted(sight.way), blue, i -> 1.0, light(sight.way.length / 3, since(gainedAt)));
+        else if (sight.way.length > 3) bright(pen, GlowPen.lifted(sight.way), blue, i -> 1.0, clickedAt == 0L ? light(sight.way.length / 3, since(gainedAt)) : -1.0);
         for (double[] hop : sight.quirks) {
             double alpha = 0.95 * onGround(hop[hop.length - 2]);
             faint(pen, GlowPen.lifted(hop), gold, i -> alpha);
@@ -324,29 +334,78 @@ public final class RouteGlow implements WorldMarks.Glow {
 
     private void clicks(GlowPen pen) {
         int yellow = BoxStyle.rgb(settings.routeButton);
-        for (double[] pad : sight.clickedPads) pen.pad(pad, yellow, fresh(pad));
-        for (double[] hop : sight.clickedHops) faint(pen, GlowPen.lifted(hop), yellow, i -> PAST);
-        for (RouteSight.Press one : sight.presses) tried(pen, one, yellow);
-        beams(pen, sight.clicks, yellow, 1.0);
-    }
-
-    private void tried(GlowPen pen, RouteSight.Press one, int yellow) {
-        double[] way = GlowPen.lifted(one.way);
-        int n = way.length / 3;
-        double upto = search.isRunning() ? GlowPen.ease(since(seenAt) / TRY_SECONDS) * (n - 1) : n - 1;
-        faint(pen, way, yellow, i -> GlowPen.clamp(upto + 1.0 - i));
-        int at = 3 * (int) upto;
-        pen.disc(way[at], way[at + 1], way[at + 2], 0.35, yellow, 0.7, true);
-        pen.disc(way[at], way[at + 1], way[at + 2], 0.08, 0xFFFFFF, 1.0, false);
-        beams(pen, one.clicks, yellow, 0.6);
-    }
-
-    private void beams(GlowPen pen, double[] clicks, int yellow, double alpha) {
-        for (int i = 0; i < clicks.length; i += CLICK) {
-            double[] face = Arrays.copyOfRange(clicks, i + 3, i + CLICK);
-            pen.dashes(Arrays.copyOfRange(clicks, i, i + 3), face, yellow, 0.9 * alpha, 0.015, beat());
-            pen.disc(face[0], face[1], face[2], 0.3, yellow, 0.7 * alpha, true);
+        for (double[] pad : sight.clickedPads) {
+            double age = since(padSince.getOrDefault(Arrays.hashCode(pad), 0L));
+            pen.pad(pad, yellow, fresh(pad) * (1.0 - (1.0 - KNOWN) * GlowPen.ease((age - NEW_SECONDS) / REACH_SECONDS)));
         }
+        for (int i = 0; i < sight.clicks.length; i += CLICK) beam(pen, sight.clicks, i, yellow, 0.35);
+        if (!search.isRunning()) return;
+        if (attempt == null || since(attemptAt) > drawSeconds() + TRY_STAYS + TRY_FADES) attempts();
+        if (attempt != null) attempt(pen, yellow);
+    }
+
+    private double drawSeconds() {
+        return Math.min(TRY_LONGEST, (attempt.way.length / 3 - 1 - attemptShares) / TRY_POINTS_PER_SECOND);
+    }
+
+    private void attempts() {
+        double[] before = attempt == null ? new double[0] : attempt.way;
+        attempt = null;
+        double most = -1.0;
+        for (RouteSight.Press one : sight.presses) {
+            double apart = one.way.length <= 3 ? -1.0 : Double.MAX_VALUE;
+            for (double[] end : attemptEnds) apart = Math.min(apart, apart(one.way, one.way.length - 3, end));
+            if (apart <= most) continue;
+            most = apart;
+            attempt = one;
+        }
+        if (attempt == null) return;
+        attemptAt = clock.getAsLong();
+        double[] way = attempt.way;
+        int shares = 0;
+        while (shares < Math.min(before.length, way.length) && before[shares] == way[shares]) shares++;
+        attemptShares = Math.max(0, Math.min(shares / 3, way.length / 3 - 1) - 1);
+        attemptEnds.addFirst(Arrays.copyOfRange(way, way.length - 3, way.length));
+        if (attemptEnds.size() > TRIES_APART) attemptEnds.removeLast();
+    }
+
+    private static double apart(double[] way, int at, double[] place) {
+        double x = way[at] - place[0];
+        double y = way[at + 1] - place[1];
+        double z = way[at + 2] - place[2];
+        return x * x + y * y + z * z;
+    }
+
+    private void attempt(GlowPen pen, int yellow) {
+        double[] way = GlowPen.lifted(attempt.way);
+        double seconds = since(attemptAt);
+        double drawn = drawSeconds();
+        double left = 1.0 - GlowPen.ease((seconds - drawn - TRY_STAYS) / TRY_FADES);
+        double shared = 0.45 * left * GlowPen.ease(seconds / TRY_FADES);
+        double upto = attemptShares + (drawn == 0.0 ? 1.0 : GlowPen.clamp(seconds / drawn)) * (way.length / 3 - 1 - attemptShares);
+        faint(pen, way, yellow, i -> i < attemptShares ? shared : left * GlowPen.clamp(upto + 1.0 - i));
+        int at = 3 * (int) upto;
+        pen.disc(way[at], way[at + 1], way[at + 2], 0.28, yellow, 0.6 * left, true);
+        pen.disc(way[at], way[at + 1], way[at + 2], 0.07, 0xFFFFFF, left, false);
+        for (int i = 0; i < attempt.clicks.length; i += CLICK) {
+            int tick = tickOf(attempt.clicks, i);
+            if (tick >= attemptShares && tick <= upto) beam(pen, attempt.clicks, i, yellow, 0.8 * left);
+        }
+    }
+
+    private int tickOf(double[] clicks, int click) {
+        double[] feet = {clicks[click], clicks[click + 1] - EYES, clicks[click + 2]};
+        int best = 0;
+        for (int i = 3; i < attempt.way.length; i += 3) {
+            best = apart(attempt.way, i, feet) < apart(attempt.way, best, feet) ? i : best;
+        }
+        return best / 3;
+    }
+
+    private static void beam(GlowPen pen, double[] clicks, int at, int yellow, double alpha) {
+        double[] face = Arrays.copyOfRange(clicks, at + 3, at + CLICK);
+        pen.dashes(Arrays.copyOfRange(clicks, at, at + 3), face, yellow, 0.9 * alpha, 0.015, 0.0);
+        pen.disc(face[0], face[1], face[2], 0.3, yellow, 0.7 * alpha, true);
     }
 
     private static boolean isWide(double[] pad) {
@@ -366,10 +425,10 @@ public final class RouteGlow implements WorldMarks.Glow {
         }
     }
 
-    private void stuck(GlowPen pen) {
+    private void stuck(GlowPen pen, double lines, double beside) {
         int red = BoxStyle.rgb(settings.routeStuck);
-        shorts(pen, sight.stuck, red, 0.95, true);
-        if (sight.stuckPad != null) pen.pad(sight.stuckPad, red, 0.75 + 0.25 * Math.sin(since(gainedAt) * 6.6));
+        shorts(pen, sight.stuck, red, 0.95 * lines, true);
+        if (sight.stuckPad != null) pen.pad(sight.stuckPad, red, beside * (0.75 + 0.25 * lines * Math.sin(since(gainedAt) * 6.6)));
     }
 
     private void jumps(GlowPen pen, int blue) {
@@ -404,7 +463,7 @@ public final class RouteGlow implements WorldMarks.Glow {
         double reach = GlowPen.ease(since(buttonAt) / REACH_SECONDS);
         pen.disc(b[0], b[1], b[2], 0.32 + 0.1 * Math.sin(beat() * 2.0 * Math.PI), yellow, 0.85, true);
         pen.frame(b, 0.2, 0.13, 0.018, yellow);
-        if (sight.way.length >= 3 && sight.presses.isEmpty() && sight.clicks.length == 0) {
+        if (sight.way.length >= 3) {
             pen.dashes(new double[]{sight.way[0], sight.way[1] + EYES, sight.way[2]}, b, yellow, 0.9, 0.015, beat());
         }
         for (double[] pad : sight.opened) {

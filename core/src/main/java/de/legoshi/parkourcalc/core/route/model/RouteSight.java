@@ -30,7 +30,6 @@ public final class RouteSight {
     public double[] clicks = {};
     public List<Press> presses = new ArrayList<Press>();
     public List<double[]> clickedPads = new ArrayList<double[]>();
-    public List<double[]> clickedHops = new ArrayList<double[]>();
     public int clicked;
     public int mostClicks;
     public long tries;
