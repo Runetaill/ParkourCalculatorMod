@@ -4,6 +4,7 @@ import org.junit.Test;
 
 import java.util.Random;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -57,5 +58,20 @@ public class FacingTurnTest {
             edges += FacingTurn.pushesAlike(target + FacingTurn.to(target, facing), facing) ? 0 : 1;
         }
         assertTrue(edges + " of 200000 miss the cell", edges < 1000);
+    }
+
+    @Test
+    public void unwoundFacingsTurnTheShortWayToTheSameDirections() {
+        float[] yaws = {30f, 729.3f, 701.37f, -171.2f, -160.3f, -900.4f, -889.7f};
+        float[] out = FacingTurn.unwound(10f, yaws);
+        float before = 10f;
+        for (int i = 0; i < yaws.length; i++) {
+            assertTrue(before + " to " + out[i], Math.abs(out[i] - before) <= 180.02f);
+            assertEquals(out[i] + " like " + yaws[i], 0.0, Math.IEEEremainder((double) out[i] - yaws[i], 360.0), 3.0 * FacingTurn.CELL);
+            before = out[i];
+        }
+        assertEquals(30f, out[0], 0f);
+        float[] near = {-20f, 90f, 200f, 210f};
+        assertArrayEquals(near, FacingTurn.unwound(10f, near), 0f);
     }
 }
