@@ -34,11 +34,13 @@ final class RowsSpans {
     private static final double WILD_EASE = 0.25;
     private static final double REFUSED = 1.0;
     private static final double MOST_NANOS = 1.0e10;
+    private static final long LATE_NANOS = 1_000_000_000L;
     private static final int MOST_RESTING = 200;
     private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 12_000L;
 
     static final class Known {
         private Asked running;
+        private long until;
         private int proven;
         private double due;
         final Asked hops;
@@ -101,6 +103,7 @@ final class RowsSpans {
         }
 
         private double rank() {
+            if (known.running != null && System.nanoTime() - known.until > 0L) return Double.POSITIVE_INFINITY;
             int level = asked == known.running ? asked.level + 1 : asked.level;
             double nanos = asked.nanos(whole, level);
             if (asked.done || nanos >= MOST_NANOS || isWild() && level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
@@ -156,6 +159,7 @@ final class RowsSpans {
             out.nanos = Math.max(1L, nanos - out.asked.used);
             out.asked.used = nanos;
             out.known.running = out.asked;
+            out.known.until = System.nanoTime() + LATE_NANOS + 2L * out.nanos;
             resting.remove(out.known);
         }
         return out;
