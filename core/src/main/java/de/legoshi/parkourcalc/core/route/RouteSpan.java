@@ -13,7 +13,6 @@ import de.legoshi.parkourcalc.core.ui.InputOverlay;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
-import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
 
 import java.util.Collections;
@@ -27,6 +26,8 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
 
     enum End { NONE, REFUSED, STOPPED, EDITED, BROKEN, UNCHANGED, NO_ROUTE, FOUND }
 
+    public enum Run { SEARCH, IMPROVE, SMOOTH }
+
     enum After { NONE, CHECKING, SAME, MISSED }
 
     static final int SEARCH = 0;
@@ -34,6 +35,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     static final int SMOOTH = 2;
     static final String SEARCHING = "Route is still searching";
     private static final String SEAM_SLOT = "seam";
+    private static final String IN_AIR = "Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it";
+    private static final String GOAL_HINT = "Goal";
+    private static final String NO_GOAL_HINT = "Not set";
+    private static final int LEAST_BUDGET_MS = 1000;
     private static final int NONE = -1;
     private static final int NEVER = -2;
 
@@ -43,8 +48,11 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     private final Settings settings;
     private final SelectionManager selection;
     private final RouteGame game;
-    private RouteWindow.Mode mode = RouteWindow.Mode.EXTEND;
-    private RouteWindow.Mode searched = RouteWindow.Mode.EXTEND;
+    private Run run = Run.SEARCH;
+    private boolean range;
+    private boolean arrived;
+    private boolean undone;
+    private boolean loaded;
     private RouteSeams.Change change = RouteSeams.Change.BEGUN;
     private List<int[]> seamsWere = Collections.emptyList();
     private Set<Integer> markedWith;
@@ -56,9 +64,9 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     private int seam = NONE;
     private boolean seamGone;
     private boolean keepsGoal;
-    private boolean recalculated;
     private int startBeforeKept = NEVER;
-    private boolean extendedLast;
+    private boolean startChosen;
+    private int rowsBeforeGoal = NEVER;
     private boolean stoodOnGoal = true;
     private int touches;
     private boolean[] groundAfter = new boolean[0];
@@ -75,6 +83,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         this.selection = selection;
         this.game = game;
         search.setPressesButtons(() -> settings.routeButtons, game::pitchAt);
+        search.setBudget(() -> settings.routeBudgetMs);
         search.setOnWritten(this::written);
     }
 
@@ -84,7 +93,8 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     public boolean isMarked() {
-        return mode != RouteWindow.Mode.EXTEND && start() >= 0 && end() > start();
+        follow();
+        return range && !arrived && start() >= 0 && end() > start();
     }
 
     public int rowCount() {
@@ -96,23 +106,16 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         return search.isRunning();
     }
 
-    public RouteWindow.Mode mode() {
-        return mode;
+    public boolean isRange() {
+        follow();
+        return range;
     }
 
-    public void setMode(RouteWindow.Mode wanted) {
-        if (search.isRunning() || wanted == mode && !keepsGoal && !recalculated) return;
-        dropResult();
-        mode = wanted;
-        keepsGoal = recalculated = false;
-        if (mode == RouteWindow.Mode.IMPROVE && extendedLast) {
-            List<int[]> seams = seams();
-            if (!seams.isEmpty()) spanOver(seams, seams.size() - 1);
-        }
-        if (mode == RouteWindow.Mode.EXTEND || storedEnd() >= 0) return;
-        solverState.setRouteStartTick(0);
-        solverState.setRouteEndTick(inputData.size() - 1);
-        game.changed();
+    public String endHint() {
+        follow();
+        if (search.isRunning()) return begins() && search.foundTicks() == 0 ? GOAL_HINT : null;
+        if (range && !keepsGoal) return null;
+        return hasPendingGoal() ? GOAL_HINT : NO_GOAL_HINT;
     }
 
     @Override
@@ -136,7 +139,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     private boolean automatic() {
-        return mode == RouteWindow.Mode.EXTEND && !search.isRunning();
+        return !range && !search.isRunning();
     }
 
     private int lastRow() {
@@ -181,18 +184,18 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         int before = keepsGoal ? startBeforeKept : solverState.getRouteStartTick();
         choosesTicks();
         if (keeps) {
-            mode = RouteWindow.Mode.RECALCULATE;
             keepsGoal = true;
             solverState.setRouteEndTick(lastRow());
             startBeforeKept = before == row ? NEVER : before;
         }
+        startChosen = true;
         solverState.setRouteStartTick(row);
         if (storedEnd() < row) solverState.setRouteEndTick(Math.max(row, storedEnd() < 0 ? lastRow() : row));
         game.changed();
     }
 
     private boolean opensGoal() {
-        return (mode == RouteWindow.Mode.EXTEND || keepsGoal && storedEnd() == lastRow()) && hasPendingGoal();
+        return (!range || keepsGoal && storedEnd() == lastRow()) && hasPendingGoal();
     }
 
     @Override
@@ -218,12 +221,12 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         dropResult();
         leaveExtend();
         seam = NONE;
-        extendedLast = false;
     }
 
     private void leaveExtend() {
-        if (mode == RouteWindow.Mode.EXTEND || keepsGoal) mode = RouteWindow.Mode.IMPROVE;
-        keepsGoal = recalculated = false;
+        range = true;
+        arrived = undone = keepsGoal = loaded = startChosen = false;
+        rowsBeforeGoal = NEVER;
     }
 
     private void dropResult() {
@@ -247,6 +250,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         touches++;
         game.wakeHelper();
         int row = markedRow(start);
+        if ((start || row < 0) && (!range || keepsGoal) && isLanding(lastRow()) && !search.goal(lastRow()).isEmpty()) game.simulateTo(RouteGame.ALL_ROWS);
         if (row >= inputData.size() || row < 0 && !overSeam(start ? -1 : 1)) {
             game.say(null, "No tick selected", HudMessageStyle.COLOR_WARN);
             return;
@@ -256,11 +260,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
             game.settingsChanged();
         }
         if (row < 0) return;
-        if (start && (mode == RouteWindow.Mode.EXTEND || keepsGoal) && isLanding(lastRow()) && !search.goal(lastRow()).isEmpty()) game.simulateTo(RouteGame.ALL_ROWS);
         if (start) setStart(row);
         else setEnd(row);
         markedWith = new HashSet<Integer>(selection.getSelected());
-        String text = keepsGoal ? String.format(Locale.ROOT, "Route recalculate · T%d to the goal", start() + 1)
+        String text = keepsGoal ? "Route · " + toTheGoal()
                 : String.format(Locale.ROOT, "Route %s · %s", start ? "start" : "end", ticks());
         game.say(null, text, HudMessages.COLOR_DEFAULT);
     }
@@ -269,6 +272,10 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         if (selection.isEmpty()) return NONE;
         Set<Integer> rows = selection.getSelectedRows();
         return rows.isEmpty() ? 0 : start ? Collections.min(rows) : Collections.max(rows);
+    }
+
+    private String toTheGoal() {
+        return String.format(Locale.ROOT, "T%d to the goal", start() + 1);
     }
 
     private String ticks() {
@@ -284,17 +291,17 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         if (seams.isEmpty() && !hasRoute()) return false;
         follow();
         int wanted = seam == NONE ? seams.size() - 1 : by > 0 && seamGone ? seam : Math.min(seam, seams.size()) + by;
-        dropResult();
-        leaveExtend();
-        extendedLast = false;
         String at = "";
-        if (!seams.isEmpty()) {
+        if (seams.isEmpty()) {
+            dropResult();
+            leaveExtend();
+        } else {
             int to = Math.max(0, Math.min(wanted, seams.size() - 1));
-            spanOver(seams, to);
+            startAtSeam(seams, to);
             at = String.format(Locale.ROOT, " · seam %d of %d%s", to + 1, seams.size(),
                     wanted < to ? " · no earlier one" : wanted > to ? " · no later one" : "");
         }
-        game.say(SEAM_SLOT, "Route " + mode.name().toLowerCase(Locale.ROOT) + " · " + ticks() + at, HudMessages.COLOR_DEFAULT);
+        game.say(SEAM_SLOT, "Route · " + (keepsGoal ? toTheGoal() : ticks()) + at, HudMessages.COLOR_DEFAULT);
         return true;
     }
 
@@ -302,14 +309,12 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         return storedEnd() - solverState.getRouteStartTick() > 1 && solverState.getRouteStartTick() >= 0 && !hasPendingGoal();
     }
 
-    private void spanOver(List<int[]> seams, int index) {
+    private void startAtSeam(List<int[]> seams, int index) {
+        int start = RouteSeams.start(seams.get(index), lastRow(), this::simulatedOnGround);
+        if (storedEnd() <= start) solverState.setRouteEndTick(lastRow());
+        setStart(start);
         seam = index;
         seamGone = false;
-        extendedLast = false;
-        int[] span = RouteSeams.span(seams.get(index), hasPendingGoal() ? pendingStart() : lastRow(), this::simulatedOnGround);
-        solverState.setRouteStartTick(span[0]);
-        solverState.setRouteEndTick(span[1]);
-        game.changed();
     }
 
     private boolean simulatedOnGround(int row) {
@@ -320,19 +325,33 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     public void onUndo() {
         seam = NONE;
         seamGone = false;
-        extendedLast = false;
-        if (keepsGoal && !recalculated && solverState.getRouteStartTick() == startBeforeKept) backToExtend();
+        undone = arrived;
+        if (keepsGoal && inputData.size() == rowsBeforeGoal) staysRange();
+        else if (keepsGoal && solverState.getRouteStartTick() == startBeforeKept) backToExtend();
     }
 
     private void backToExtend() {
-        mode = RouteWindow.Mode.EXTEND;
-        keepsGoal = recalculated = false;
+        leaveExtend();
+        range = false;
+    }
+
+    private void staysRange() {
+        leaveExtend();
+        startChosen = true;
+    }
+
+    private void keepsGoalFrom(int start) {
+        leaveExtend();
+        keepsGoal = true;
+        startBeforeKept = NEVER;
+        solverState.setRouteStartTick(start);
+        solverState.setRouteEndTick(lastRow());
     }
 
     public void onTasReplaced() {
         onUndo();
-        if (keepsGoal) backToExtend();
-        recalculated = false;
+        backToExtend();
+        loaded = true;
         markedWith = null;
         searchedFrom = NONE;
     }
@@ -342,24 +361,40 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         if (!shown() || search.isRunning() || blocksMark(selectedRows)) return NONE;
         game.simulateTo(RouteGame.ALL_ROWS);
         follow();
-        if (plain && extendsNext()) {
-            backToExtend();
-        }
-        if (mode != RouteWindow.Mode.EXTEND) return end();
+        if (plain && keepsStart()) return goalFrom(solverState.getRouteStartTick());
+        if (plain && extendsNext()) backToExtend();
+        if (range) return end();
         search.forgetResult();
         if (!hasPendingGoal() && !(isLanding(lastRow()) && startsRightBefore(lastRow()))) return nextGoal();
         search.endsAt(lastRow());
         return lastRow();
     }
 
+    private boolean keepsStart() {
+        int start = solverState.getRouteStartTick();
+        return extendsNext() && startChosen && start >= 0 && start <= lastRow() && (storedEnd() == lastRow() || storedEnd() <= start);
+    }
+
+    private int goalFrom(int start) {
+        search.forgetResult();
+        int rows = inputData.size();
+        boolean waits = hasPendingGoal() || start < lastRow() - 1 && isLanding(lastRow()) && search.isEnd(lastRow()) && search.isIdle(lastRow() - 1);
+        if (waits) search.endsAt(lastRow());
+        else if (nextGoal() < 0) return NONE;
+        keepsGoalFrom(start);
+        rowsBeforeGoal = waits ? NEVER : rows;
+        stoodOnGoal = false;
+        return lastRow();
+    }
+
     private boolean extendsNext() {
-        return mode == RouteWindow.Mode.IMPROVE || mode == RouteWindow.Mode.RECALCULATE && recalculated;
+        return range && !keepsGoal;
     }
 
     @Override
     public boolean marksBlocks(boolean plain) {
         follow();
-        return shown() && (mode == RouteWindow.Mode.EXTEND || plain && extendsNext());
+        return shown() && (!range || plain);
     }
 
     @Override
@@ -376,7 +411,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         touches++;
         if (!shown()) return;
         game.say(null, !goal ? "Constraint · T" + (row + 1)
-                : mode == RouteWindow.Mode.EXTEND ? "Route goal · next" : "Route goal · " + ticks(), HudMessages.COLOR_DEFAULT);
+                : !range ? "Route goal · next" : keepsGoal ? "Route goal · " + toTheGoal() : "Route goal · " + ticks(), HudMessages.COLOR_DEFAULT);
     }
 
     @Override
@@ -386,7 +421,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
 
     private boolean blocksMark(Set<Integer> selectedRows) {
         if (selectedRows.isEmpty()) return false;
-        return mode != RouteWindow.Mode.EXTEND || selectedRows.size() > 1 || !selectedRows.contains(lastRow())
+        return range || selectedRows.size() > 1 || !selectedRows.contains(lastRow())
                 || !isLanding(lastRow()) || search.goal(lastRow()).isEmpty();
     }
 
@@ -414,22 +449,47 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     void follow() {
-        if (searchedFrom == NONE && keepsGoal && !recalculated && !search.isRunning() && !opensGoal()) backToExtend();
+        if (searchedFrom == NONE && !search.isRunning()) {
+            if (keepsGoal && !opensGoal()) losesGoal();
+            else if (undone && hasPendingGoal()) backToGoal();
+            if (loaded && game.stateAt(lastRow()) != null) showsLastRange();
+        }
         if (searchedFrom == NONE) return;
         RouteSearchController.Phase now = search.phase();
         if (now == RouteSearchController.Phase.RUNNING || now == RouteSearchController.Phase.FOUND) solverState.setRouteStartTick(searchedFrom);
         stage = Math.max(stage, reached());
         if (search.isRunning()) return;
         searchedFrom = NONE;
-        boolean routed = search.foundTicks() > 0 && !search.wasEdited();
-        extendedLast = routed && change == RouteSeams.Change.BEGUN;
-        recalculated = routed || searchEnd() == End.UNCHANGED;
+        if (search.foundTicks() == 0 || search.wasEdited() || !begins()) return;
+        range = arrived = true;
+        keepsGoal = undone = false;
+        solverState.setRouteEndTick(first + search.foundTicks());
+    }
+
+    private void losesGoal() {
+        if (storedEnd() == lastRow() && new ConstraintGoal(search.goal(lastRow())).hasPlace()) staysRange();
+        else backToExtend();
+    }
+
+    private void backToGoal() {
+        int start = solverState.getRouteStartTick();
+        if (start >= 0 && start < pendingStart() && storedEnd() == lastRow()) keepsGoalFrom(start);
+        else backToExtend();
+    }
+
+    private void showsLastRange() {
+        loaded = false;
+        int start = solverState.getRouteStartTick();
+        if (range || start < 0 || storedEnd() <= start || hasPendingGoal()) return;
+        range = arrived = true;
     }
 
     private int reached() {
+        if (run == Run.SMOOTH) return SMOOTH;
         boolean remembered = search.isRemembered() && !search.isRunning();
-        if (search.foundTicks() == 0) return searched == RouteWindow.Mode.IMPROVE ? SHORTEN : SEARCH;
-        return (search.isSearched() || remembered) && search.shown().clicks.length == 0 ? SMOOTH : SHORTEN;
+        if (search.foundTicks() == 0) return improves() ? SHORTEN : SEARCH;
+        boolean smooths = !improves() || search.isHurried();
+        return smooths && (search.isSearched() || remembered) && search.shown().clicks.length == 0 ? SMOOTH : SHORTEN;
     }
 
     int stage() {
@@ -454,11 +514,19 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
     }
 
     boolean improves() {
-        return searched == RouteWindow.Mode.IMPROVE;
+        return run == Run.IMPROVE;
     }
 
-    boolean extended() {
-        return searched == RouteWindow.Mode.EXTEND;
+    boolean smooths() {
+        return run == Run.SMOOTH;
+    }
+
+    public Run running() {
+        return run;
+    }
+
+    public Run primary() {
+        return range && refusal(Run.IMPROVE) == null ? Run.IMPROVE : Run.SEARCH;
     }
 
     public boolean hasGoal() {
@@ -498,32 +566,51 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         game.settingsChanged();
     }
 
-    String refusal() {
-        if (mode == RouteWindow.Mode.EXTEND) return hasPendingGoal() ? null : "Mark a goal first";
+    public int budgetMs() {
+        return settings.routeBudgetMs;
+    }
+
+    public void setBudgetMs(int ms) {
+        int kept = Math.max(LEAST_BUDGET_MS, ms);
+        if (search.isRunning() || settings.routeBudgetMs == kept) return;
+        settings.routeBudgetMs = kept;
+        game.settingsChanged();
+    }
+
+    String refusal(Run wanted) {
+        follow();
+        if (!range) return wanted == Run.SEARCH && hasPendingGoal() ? null : "Mark a goal first";
         int ticks = end() - start();
-        if (mode == RouteWindow.Mode.IMPROVE) return ticks < 2 ? "Improve needs at least two ticks from Start to End" : null;
-        if (new ConstraintGoal(search.goal(end())).hasPlace()) return null;
+        boolean marked = new ConstraintGoal(search.goal(end())).hasPlace();
+        TickState at = game.stateAt(end());
+        if (wanted != Run.SEARCH) {
+            if (ticks < 2) return "Start and End have to be at least two ticks apart";
+            if (at == null) return null;
+            if (marked && !(at.onGround && holds(search.goal(end()), at))) return "Your rows do not reach the goal at End. Search can find a way there";
+            return marked || at.onGround ? null : IN_AIR;
+        }
+        if (marked) return null;
         if (ticks < 1) return "End has to be a tick after Start, or needs X or Z constraints";
-        return grounded(end()) ? null : "Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it";
+        return at != null && at.onGround ? null : IN_AIR;
     }
 
-    public boolean canSearch() {
-        return !search.isRunning() && refusal() == null;
+    public boolean can(Run wanted) {
+        return !search.isRunning() && refusal(wanted) == null;
     }
 
-    public void search() {
-        if (!canSearch()) return;
+    void begin(Run wanted) {
+        if (!can(wanted)) return;
         int from = start();
         int end = end();
-        searched = mode;
-        change = mode == RouteWindow.Mode.IMPROVE ? RouteSeams.Change.SHORTENED
+        run = wanted;
+        change = wanted != Run.SEARCH ? RouteSeams.Change.SHORTENED
                 : end == lastRow() && hasPendingGoal() ? RouteSeams.Change.BEGUN : RouteSeams.Change.REPLACED;
         first = from;
         before = begins() ? 0 : end - from;
         written = end - from;
         seamsWere = seams();
+        startChosen = false;
         stage = SEARCH;
-        recalculated = extendedLast = false;
         after = After.NONE;
         checkedFor = NONE;
         if (begins()) seam = NONE;
@@ -532,8 +619,9 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         solverState.setRouteStartTick(from);
         solverState.setRouteEndTick(end);
         searchedFrom = from;
-        if (mode == RouteWindow.Mode.IMPROVE && settings.routeButtons && search.pressesIn(from, end - 1)) search.improvePress(from, end - 1);
-        else if (mode == RouteWindow.Mode.IMPROVE) search.shortenSpan(from, end - 1);
+        if (wanted == Run.SMOOTH) search.smoothSpan(from, end - 1);
+        else if (wanted == Run.IMPROVE && settings.routeButtons && search.pressesIn(from, end - 1)) search.improvePress(from, end - 1);
+        else if (wanted == Run.IMPROVE) search.shortenSpan(from, end - 1);
         else search.searchSpan(from, end - 1);
         if (!search.isRunning()) return;
         if (selection.getSelected().equals(markedWith)) selection.clear();
@@ -581,7 +669,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         if (search.wasEdited()) return End.EDITED;
         if (failure.startsWith("Stopped")) return End.STOPPED;
         if (failure.contains("failed: ")) return End.BROKEN;
-        return before > 0 && (improves() || search.ask().most < RouteAsk.MOST_TICKS) ? End.UNCHANGED : End.NO_ROUTE;
+        return before > 0 && (run != Run.SEARCH || search.ask().most < RouteAsk.MOST_TICKS) ? End.UNCHANGED : End.NO_ROUTE;
     }
 
     After afterEnd() {

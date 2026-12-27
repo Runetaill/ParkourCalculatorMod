@@ -53,22 +53,11 @@ final class RouteSeams {
         return out;
     }
 
-    static int[] span(int[] seam, int last, IntPredicate grounded) {
-        int start = Math.max(0, seam[0] - seam[1] / 2);
-        int end = Math.min(last, seam[0] - seam[1] / 2 + seam[1]);
+    static int start(int[] seam, int last, IntPredicate grounded) {
+        int start = Math.max(0, Math.min(last - 1, seam[0] - seam[1] / 2));
         for (int i = start; i >= Math.max(0, start - NEAR); i--) {
-            if (grounded.test(i)) {
-                start = i;
-                break;
-            }
+            if (grounded.test(i)) return i;
         }
-        int on = end;
-        while (on <= last && !grounded.test(on)) on++;
-        if (on > last) {
-            on = end;
-            while (on > start && !grounded.test(on)) on--;
-        }
-        if (last - on <= NEAR && grounded.test(last)) on = last;
-        return new int[]{start, on > start ? on : end};
+        return start;
     }
 }
