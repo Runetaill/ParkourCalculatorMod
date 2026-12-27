@@ -97,7 +97,7 @@ public class RouteHops implements RouteEngine {
         return hops;
     }
 
-    static HopGoal goal(RouteGoal goal, FastPlayer origin) {
+    private static HopGoal goal(RouteGoal goal, FastPlayer origin) {
         if (goal instanceof RungGoal) {
             RungGoal rung = (RungGoal) goal;
             return HopGoal.ladder(rung.x, rung.y, rung.z);
