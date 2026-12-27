@@ -91,10 +91,18 @@ public class RouteHops implements RouteEngine {
         FastPlayer origin = task.origin();
         HopGoal goal = goal(task.goal, origin);
         if (goal == null) return null;
-        HopSearch hops = new HopSearch(scenes, true, task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin, goal, task.bestTicks(), () -> false, null);
+        HopSearch hops = new HopSearch(scenes, true, task.worlds == null ? new FastWorld[]{task.world} : task.worlds, origin, goal, task.bestTicks(), reach(way), () -> false, null);
         hops.takesTies(ties);
         hops.knows(way);
         return hops;
+    }
+
+    private static double[] reach(FastPlayer[] way) {
+        double[] out = null;
+        for (int i = 0; way != null && i < way.length; i++) {
+            out = HopRects.reach(out, way[i].posX, way[i].posY, way[i].posZ);
+        }
+        return out;
     }
 
     private static HopGoal goal(RouteGoal goal, FastPlayer origin) {

@@ -18,6 +18,7 @@ public final class HopScenes {
     private static final double WIDE = 6.0;
     private static final double DEEP = 3.0;
     private static final int GRID = 2;
+    private static final double BESIDE = 2.0;
     private static final int MOST = 400;
     private static final int MOST_LEAPS = 2000;
     private static final double NOWHERE = -1000.0;
@@ -84,14 +85,18 @@ public final class HopScenes {
     }
 
     HopGuide guide(FastWorld[] worlds, FastPlayer start, HopGoal goal, Map<FastWorld, HopScene> used, int times, double past) {
-        return guide(worlds, start, goal, used, times, past, HopSearch.MOST);
+        return guide(worlds, start, goal, used, times, past, HopSearch.MOST, null);
     }
 
-    HopGuide guide(FastWorld[] worlds, FastPlayer start, HopGoal goal, Map<FastWorld, HopScene> used, int times, double past, int within) {
+    HopGuide guide(FastWorld[] worlds, FastPlayer start, HopGoal goal, Map<FastWorld, HopScene> used, int times, double past, int within, double[] reach) {
         double wide = times * WIDE;
         double deep = times * DEEP;
         int[] low = {even(Math.min(start.posX, goal.box[0]) - wide), (int) Math.floor(Math.min(start.posY, goal.height) - times * deep), even(Math.min(start.posZ, goal.box[2]) - wide)};
         int[] high = {even(Math.max(start.posX, goal.box[1]) + wide) + GRID, (int) Math.floor(Math.max(start.posY, goal.height) + deep), even(Math.max(start.posZ, goal.box[3]) + wide) + GRID};
+        for (int axis = 0; axis < 3 && reach != null; axis++) {
+            low[axis] = Math.min(low[axis], even(reach[2 * axis] - BESIDE));
+            high[axis] = Math.max(high[axis], even(reach[2 * axis + 1] + BESIDE) + GRID);
+        }
         List<Integer> place = Arrays.asList(low[0], low[1], low[2], high[0], high[1], high[2]);
         List<HopScene> all = new ArrayList<HopScene>();
         for (FastWorld world : worlds) {

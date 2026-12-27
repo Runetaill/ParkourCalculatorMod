@@ -405,7 +405,11 @@ public final class HopNear {
         double z = way.spots[0][1][window.to];
         HopGoal goal = window.to == way.line.length - 1 ? way.tail.goal : HopGoal.stand(x - AROUND, x + AROUND, z - AROUND, z + AROUND, end.y);
         long until = System.nanoTime() + (long) window.nanos;
-        HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, player(way, window.from), goal, null, null);
+        double[] reach = null;
+        for (int i = window.from; i <= window.to; i++) {
+            reach = HopRects.reach(reach, way.spots[0][0][i], way.line[i].y, way.spots[0][1][i]);
+        }
+        HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, player(way, window.from), goal, HopSearch.MOST, reach, null, null);
         Way[] out = {null};
         search.before(tail, window.from, window.to, window.same, sooner, window.slack, (full, miss, spots, weight) -> {
             out[0] = new Way(way.tail.like(full), miss, spots, weight);
