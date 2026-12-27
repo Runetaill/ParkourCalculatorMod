@@ -11,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 public class RouteStyleTest {
 
     private static double style(double lead, double[] yaws, double[][] place) {
-        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null);
+        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null, null);
     }
 
     private static double style(double lead, double... yaws) {
@@ -20,6 +20,18 @@ public class RouteStyleTest {
 
     private static double turns(double... turns) {
         return RouteWobble.price(turns);
+    }
+
+    @Test
+    public void degreesFollowTheArcTangent() {
+        for (int i = 0; i < 100_000; i++) {
+            double way = i * 0.00006283 - Math.PI;
+            double far = 1.0e-3 + i * 1.0e-4;
+            double y = far * Math.sin(way);
+            double x = far * Math.cos(way);
+            assertEquals(Math.toDegrees(Math.atan2(y, x)), RouteStyle.degrees(y, x), 1.0e-9);
+        }
+        assertEquals(0.0, RouteStyle.degrees(0.0, 0.0), 0.0);
     }
 
     @Test
@@ -106,7 +118,7 @@ public class RouteStyleTest {
             place[1][t] = place[1][t - 1] + 0.2 * Math.cos(way);
         }
         double[] bent = new double[1];
-        assertTrue(RouteStyle.near(0.0, 0.0, yaws, keys, place, bent) < RouteStyle.near(0.0, 0.0, yaws, keys, place, null));
+        assertTrue(RouteStyle.near(0.0, 0.0, yaws, keys, place, bent, null) < RouteStyle.near(0.0, 0.0, yaws, keys, place, null, null));
         assertTrue(bent[0] > 0.0);
     }
 }

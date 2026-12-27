@@ -17,6 +17,7 @@ public final class RowsReturn {
     private static final int ENDS = 4;
     private static final int ROWS = 20;
     private static final int TRIES = 30;
+    private static final int[] NUDGES = {0, 2, 5, 9, 14, 20, 30};
     private static final int OUTER = 7;
     private static final int BREAKS = 14;
     private static final double MARGIN = 2.0e-5;
@@ -45,6 +46,7 @@ public final class RowsReturn {
     private final FastPlayer ahead = new FastPlayer();
     private final FastPlayer[] sim;
     private int broken;
+    private boolean nudges;
 
     private final double[] side;
     private final double[] front;
@@ -130,6 +132,31 @@ public final class RowsReturn {
         return new RowsReturn(timeline, from, oldKeys, oldYaws, oldStates, joint, came, end, same, stopped).run(Math.max(1, least));
     }
 
+    public static Result nudged(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
+                                int most, double same, BooleanSupplier stopped) {
+        int end = Math.min(Math.min(most, oldKeys.length), Math.min(timeline.length, oldStates.length - 1));
+        Result out = new Result();
+        for (int more : NUDGES) {
+            int m = Math.max(1, joint + more);
+            if (m > end || stopped.getAsBoolean()) break;
+            RowsReturn way = new RowsReturn(timeline, from, oldKeys, oldYaws, oldStates, joint, came, end, same, stopped);
+            way.nudges = true;
+            way.pushes();
+            way.sim[0].copyFrom(from);
+            if (!way.linear(m, 0)) continue;
+            if (way.attempt(m)) return way.result(m);
+        }
+        return out;
+    }
+
+    private Result result(int m) {
+        Result out = new Result();
+        out.keys = Arrays.copyOf(keys, m);
+        out.yaws = Arrays.copyOf(yaws, m);
+        out.ticks = m;
+        return out;
+    }
+
     private Result run(int least) {
         Result out = new Result();
         pushes();
@@ -138,12 +165,7 @@ public final class RowsReturn {
         for (int k = 0; k < TRIES && low <= end && !stopped.getAsBoolean(); k++) {
             int m = first(low);
             if (m < 0) return out;
-            if (attempt(m)) {
-                out.keys = Arrays.copyOf(keys, m);
-                out.yaws = Arrays.copyOf(yaws, m);
-                out.ticks = m;
-                return out;
-            }
+            if (attempt(m)) return result(m);
             low = m + skip;
             if (skip > 1 || k > 2) skip++;
         }
@@ -186,7 +208,7 @@ public final class RowsReturn {
         gates(sim, 0, since);
         coefficients(m, since);
         wanted(since);
-        return project(m);
+        return nudges || project(m);
     }
 
     private void pushes() {
@@ -421,8 +443,10 @@ public final class RowsReturn {
         int breaks = 0;
         aim(m);
         for (int it = 0; it < OUTER && !stopped.getAsBoolean(); it++) {
-            if (!bend(m)) return false;
-            settle(m, it > 0);
+            if (!nudges || it > 0 || breaks > 0) {
+                if (!bend(m)) return false;
+                settle(m, it > 0);
+            }
             if (!replay(m)) {
                 if (!contact() || breaks++ == BREAKS || !linear(m, broken - 1)) return false;
                 aim(m);
@@ -468,7 +492,8 @@ public final class RowsReturn {
             double near = Math.toRadians(oldYaws[t]);
             turn[t] = near;
             yaws[t] = oldYaws[t];
-            if (reach[t] < 1.0e-9) continue;
+            if (nudges) turned(t);
+            if (nudges || reach[t] < 1.0e-9) continue;
             double n = Far.of(push[0][t], push[1][t]);
             double wide = n >= reach[t] ? 0.0 : Math.acos(n / reach[t]);
             if (wide < 1.0e-3) wide = 0.0;

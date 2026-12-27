@@ -35,12 +35,16 @@ final class ThrustFlow {
     }
 
     void lean(PlanCalmModel model, PlanCalmModel.Path path) {
+        lean(model, path, null);
+    }
+
+    void lean(PlanCalmModel model, PlanCalmModel.Path path, boolean[] wants) {
         for (int i = 0; i < 2; i++) {
             System.arraycopy(path.keeps[i], 0, keeps[i], 0, n);
             System.arraycopy(path.clamped[i], 0, clamped[i], 0, n);
             rows[i] = 0;
             weights(model, path, i);
-            gather(model, path, i);
+            gather(model, path, i, wants);
         }
     }
 
@@ -61,10 +65,10 @@ final class ThrustFlow {
         }
     }
 
-    private void gather(PlanCalmModel model, PlanCalmModel.Path path, int i) {
+    private void gather(PlanCalmModel model, PlanCalmModel.Path path, int i, boolean[] wants) {
         int most = 0;
         for (int k = 0; k < model.count; k++) {
-            most += model.axis[k] == i ? 1 : 0;
+            most += model.axis[k] == i && (wants == null || wants[k]) ? 1 : 0;
         }
         from[i] = new int[most];
         end[i] = new int[most];
@@ -75,7 +79,7 @@ final class ThrustFlow {
         this.model[i] = new int[most];
         double[] gain = new double[n];
         for (int k = 0; k < model.count; k++) {
-            if (model.axis[k] != i) {
+            if (model.axis[k] != i || wants != null && !wants[k]) {
                 continue;
             }
             Arrays.fill(gain, 0.0);

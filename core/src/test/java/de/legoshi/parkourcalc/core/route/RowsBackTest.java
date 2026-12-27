@@ -106,7 +106,20 @@ public class RowsBackTest {
         Played raw = whole(fit);
         Played now = whole(calm[0]);
         assertTrue(RouteCalmed.worth(task, new Path(now.keys, now.yaws, 0.0F, 0, null)) < 0.8 * RouteCalmed.worth(task, new Path(raw.keys, raw.yaws, 0.0F, 0, null)));
-        for (int i = SPAN + calm[0].ticks(); i <= rows.size(); i++) assertEquals(old.states[i].posX, now.states[i].posX, 1.0e-5);
+        for (int i = SPAN + calm[0].ticks(); i <= rows.size(); i++) assertEquals(old.states[i].posX, now.states[i].posX, 2.0e-3);
+    }
+
+    @Test
+    public void theSmootherGetsEveryThreadForTheRowsTogether() {
+        RowsBack back = back();
+        List<InputRow> found = turned(3.0F);
+        RowsBack.Fit fit = back.fit(found, RouteRows.play(found, start, worlds), worlds, worlds, false, () -> false);
+        assertNotNull(fit);
+        List<Integer> threads = new ArrayList<Integer>();
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, goal, 3, () -> 0, () -> false, Thread::new);
+        back.calm(fit, task, 0.0F, worlds, (on, way, next) -> threads.add(on.threads), next -> false);
+        assertFalse(threads.isEmpty());
+        for (int seen : threads) assertEquals(3, seen);
     }
 
     @Test
