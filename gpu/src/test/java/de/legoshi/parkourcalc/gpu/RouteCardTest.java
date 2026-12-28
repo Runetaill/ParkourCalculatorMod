@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.gpu;
 
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.jocl.CL;
 import org.jocl.CLException;
@@ -7,12 +9,14 @@ import org.jocl.cl_mem;
 import org.junit.Assume;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -97,6 +101,21 @@ public class RouteCardTest {
         assertTrue(card.status(), card.status().contains("does not build"));
     }
 
+    @Test
+    public void theWorldIsCutToTheBlocksAroundTheWay() {
+        FastWorld w = new FastWorld(-100, 0, -100, 100, 80, 100);
+        FastPlayer a = new FastPlayer(), b = new FastPlayer();
+        a.posX = -0.5;
+        a.minY = 70.0;
+        a.posZ = 95.5;
+        b.posX = 12.25;
+        b.minY = 5.5;
+        b.posZ = 90.0;
+        CardWorld.Box box = CardWorld.Box.around(w, Arrays.asList(a, b));
+        assertArrayEquals(new int[]{-10, 0, 81, 21, 80, 100}, new int[]{box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ});
+        assertEquals(32L * 81L * 20L, box.cells());
+    }
+
     private static class Rounds implements RouteCard.Work {
         final List<Double> shares = new CopyOnWriteArrayList<>();
         final CountDownLatch done = new CountDownLatch(1);
@@ -134,7 +153,7 @@ public class RouteCardTest {
         };
         assertTrue(card.offer(work));
         assertTrue(work.done.await(20, TimeUnit.SECONDS));
-        assertEquals(java.util.Arrays.asList(1.0, 0.5, 0.25), work.shares);
+        assertEquals(Arrays.asList(1.0, 0.5, 0.25), work.shares);
         assertTrue(card.isReady());
         card.close();
     }

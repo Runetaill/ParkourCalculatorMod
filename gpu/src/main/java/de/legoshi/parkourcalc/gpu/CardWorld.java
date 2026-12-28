@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.gpu;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
@@ -21,12 +22,54 @@ final class CardWorld {
     private static final int TALL = 1 << 12;
     private static final int RUNGS = 1 << 25;
     private static final int MOST_KINDS = 1 << 16;
+    private static final long MOST_CELLS = 1L << 25;
     private static final int SPEEDS = 516;
+
+    static final class Box {
+        private static final int SIDE = 9;
+        private static final int BELOW = 16;
+        private static final int ABOVE = 12;
+
+        final int minX, minY, minZ, maxX, maxY, maxZ;
+
+        Box(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+            this.minX = minX;
+            this.minY = minY;
+            this.minZ = minZ;
+            this.maxX = maxX;
+            this.maxY = maxY;
+            this.maxZ = maxZ;
+        }
+
+        static Box around(FastWorld w, Iterable<FastPlayer> way) {
+            double minX = Double.MAX_VALUE, minY = minX, minZ = minX, maxX = -minX, maxY = maxX, maxZ = maxX;
+            for (FastPlayer p : way) {
+                minX = Math.min(minX, p.posX);
+                minY = Math.min(minY, p.minY);
+                minZ = Math.min(minZ, p.posZ);
+                maxX = Math.max(maxX, p.posX);
+                maxY = Math.max(maxY, p.minY);
+                maxZ = Math.max(maxZ, p.posZ);
+            }
+            if (minX > maxX) throw new IllegalArgumentException("no way to cut the world around");
+            return new Box(Math.max(w.minX(), low(minX) - SIDE), Math.max(w.minY(), low(minY) - BELOW), Math.max(w.minZ(), low(minZ) - SIDE),
+                    Math.min(w.maxX(), low(maxX) + SIDE), Math.min(w.maxY(), low(maxY) + ABOVE), Math.min(w.maxZ(), low(maxZ) + SIDE));
+        }
+
+        private static int low(double v) {
+            return (int) Math.floor(v);
+        }
+
+        long cells() {
+            return maxX < minX || maxY < minY || maxZ < minZ ? 0L : (maxX - minX + 1L) * (maxY - minY + 1L) * (maxZ - minZ + 1L);
+        }
+    }
 
     final cl_mem[] parts;
 
-    CardWorld(RouteCard card, FastWorld w) {
-        int sx = w.maxX() - w.minX() + 1, sy = w.maxY() - w.minY() + 1, sz = w.maxZ() - w.minZ() + 1;
+    CardWorld(RouteCard card, FastWorld w, Box part) {
+        if (part.cells() == 0L || part.cells() > MOST_CELLS) throw new IllegalArgumentException(part.cells() + " blocks for the card");
+        int sx = part.maxX - part.minX + 1, sy = part.maxY - part.minY + 1, sz = part.maxZ - part.minZ + 1;
         int cells = sx * sy * sz;
         List<BlockKind> kinds = new ArrayList<>();
         Map<BlockKind, Integer> ids = new IdentityHashMap<>();
@@ -37,7 +80,7 @@ final class CardWorld {
         for (int y = 0, c = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
                 for (int x = 0; x < sx; x++, c++) {
-                    BlockKind k = w.at(w.minX() + x, w.minY() + y, w.minZ() + z);
+                    BlockKind k = w.at(part.minX + x, part.minY + y, part.minZ + z);
                     Integer id = ids.get(k);
                     if (id == null) {
                         id = kinds.size();
@@ -67,7 +110,7 @@ final class CardWorld {
             System.arraycopy(k.boxes, 0, boxes, at * 6, k.boxCount * 6);
             at += k.boxCount;
         }
-        int[] dims = {w.minX(), w.minY(), w.minZ(), sx, sy, sz, w.overhanging() ? 1 : 0};
+        int[] dims = {part.minX, part.minY, part.minZ, sx, sy, sz, w.overhanging() ? 1 : 0};
         parts = new cl_mem[]{
                 card.buffer(4L * dims.length, Pointer.to(dims)),
                 card.buffer(2L * cells, Pointer.to(cell)),

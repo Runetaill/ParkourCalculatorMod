@@ -16,6 +16,7 @@ final class CardCheck {
     private static final int WORLDS = 4;
     private static final int EACH = TICKS / WORLDS;
     private static final int WALK = 32;
+    private static final int MARGIN = 2;
     private static final int FIELDS = 11;
     private static final int LOCAL = 64;
     private static final int OVER = 1 << 28;
@@ -52,7 +53,7 @@ final class CardCheck {
     private static FastWorld world(Random r) {
         BlockKind[] kinds = kinds();
         int ox = r.nextInt(8001) - 4000, oz = r.nextInt(8001) - 4000;
-        FastWorld w = new FastWorld(ox, 60, oz, ox + 15, 71, oz + 15);
+        FastWorld w = new FastWorld(ox - MARGIN, 60 - MARGIN, oz - MARGIN, ox + 15 + MARGIN, 71 + MARGIN, oz + 15 + MARGIN);
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 for (int y = 0; y < 12; y++) {
@@ -67,7 +68,7 @@ final class CardCheck {
 
     private static FastPlayer start(FastWorld w, Movement189 m, Random r) {
         FastPlayer p = new FastPlayer();
-        m.reset(p, w.minX() + 1 + r.nextDouble() * 14, w.minY() + 2 + r.nextInt(12) * 0.5, w.minZ() + 1 + r.nextDouble() * 14,
+        m.reset(p, w.minX() + 1 + MARGIN + r.nextDouble() * 14, w.minY() + 2 + MARGIN + r.nextInt(12) * 0.5, w.minZ() + 1 + MARGIN + r.nextDouble() * 14,
                 (r.nextDouble() - 0.5) * 0.6, r.nextDouble() - 0.6, (r.nextDouble() - 0.5) * 0.6, (r.nextFloat() - 0.5F) * 720F);
         p.speed = r.nextInt(3);
         p.jumpBoost = r.nextInt(3);
@@ -94,7 +95,8 @@ final class CardCheck {
             wantBits[i] = bits(p);
             wantMedium[i] = p.medium;
         }
-        CardWorld world = new CardWorld(card, w);
+        CardWorld world = new CardWorld(card, w, new CardWorld.Box(w.minX() + MARGIN, w.minY() + MARGIN, w.minZ() + MARGIN,
+                w.maxX() - MARGIN, w.maxY() - MARGIN, w.maxZ() - MARGIN));
         cl_mem out = card.buffer(8L * FIELDS * EACH, null), outBits = card.buffer(4L * EACH, null), outMedium = card.buffer(4L * EACH, null);
         RouteCard.Kernel k = card.kernel("", "tick_one");
         card.arg(k, world.parts);
