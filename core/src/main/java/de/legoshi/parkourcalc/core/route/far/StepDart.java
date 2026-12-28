@@ -302,7 +302,7 @@ final class StepDart {
                 return darts.lands(from, aim, this, p, t + 1) == aim.to;
             }
             boolean later = t > one.run + 1;
-            if (leaves && (p.onGround ? aloft || later : p.medium != 0 && later && (dry || !hangs))) {
+            if (leaves && (p.onGround ? aloft || later : p.medium != 0 && later && (dry || !hangs) && holds(from.world(darts, t + 1)))) {
                 return darts.lands(from, aim, this, p, t + 1) == aim.to;
             }
         }
@@ -329,6 +329,10 @@ final class StepDart {
 
     private boolean hangs(StepDarts.Held from) {
         return !p.onGround && (p.medium != 0 || from.at.node.hangs());
+    }
+
+    private boolean holds(FastWorld world) {
+        return (p.medium & SOAKED) != 0 || darts.isPlace(p, world);
     }
 
     private void aims(Throw out, StepLand.Node to) {
