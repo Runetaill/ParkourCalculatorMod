@@ -242,7 +242,7 @@ public final class RouteCalm implements RouteSmoother {
             for (int t = 0; t < first; t++) {
                 fast = model.sprintsAfter(t, way.set[t], fast);
             }
-            camera.window(first, last, before(way, first), fast, last == n ? Double.NaN : way.yaw[last]);
+            camera.window(first, last, before(way, first), fast, last == n ? Double.NaN : way.yaw[last], way.missed > CLOSE);
         }
 
         private Way push(Way from, int first, int last) {

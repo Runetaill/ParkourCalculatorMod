@@ -17,12 +17,14 @@ final class ThrustCamera {
     private static final double BACK_FULL = 14.0;
     private static final double FAR = 1.0e9;
     private static final double ALIVE = 4.0;
+    private static final double ALIVE_ROUGH = 9.0;
     private static final int SPOTS = 16;
     private static final long SPOT = (1L << SPOTS) - 1L;
     private static final double UNIT = 1 << 28;
     private static final long NEVER = 1L << 62;
     private static final double OPEN = 9.0;
-    private static final int MOST_ROWS = 100;
+    private static final int MOST_ROWS = 60;
+    private static final int ROUGH_ROWS = 22;
     private static final int ALL_ROWS = 1200;
     private static final int BINS = 256;
     private static final int WIDEST = 64;
@@ -202,6 +204,7 @@ final class ThrustCamera {
     double after = Double.NaN;
     private final int[] wide;
     private int done;
+    private boolean rough;
 
     ThrustCamera(PlanCalmModel model, double start, double[][] place, Desk desk) {
         this.desk = desk;
@@ -263,14 +266,15 @@ final class ThrustCamera {
                 swaps[a][b] = units(a == b ? 0.0 : RouteStyle.switches(PlanCalmModel.SETS[a], PlanCalmModel.SETS[b]));
             }
         }
-        window(0, n, start, model.sprintsAtStart, Double.NaN);
+        window(0, n, start, model.sprintsAtStart, Double.NaN, false);
     }
 
     private static long units(double worth) {
         return (long) (worth * UNIT + 0.5) << SPOTS;
     }
 
-    void window(int from, int to, double start, boolean sprints, double after) {
+    void window(int from, int to, double start, boolean sprints, double after, boolean rough) {
+        this.rough = rough;
         this.from = from;
         this.to = to;
         this.start = start;
@@ -347,7 +351,7 @@ final class ThrustCamera {
         }
         int kept = bins[0];
         int bin = 1;
-        while (bin < BINS && kept + bins[bin] <= Math.min(ALL_ROWS, MOST_ROWS * wide[t])) {
+        while (bin < BINS && kept + bins[bin] <= Math.min(ALL_ROWS, (rough ? ROUGH_ROWS : MOST_ROWS) * wide[t])) {
             kept += bins[bin++];
         }
         near = near(least + open * bin * bin / (BINS * BINS));
@@ -596,7 +600,7 @@ final class ThrustCamera {
         if (begins[t] == null || begins[t].length <= count[t]) {
             begins[t] = new int[count[t] + 33];
         }
-        long bar = (least | SPOT) + units(ALIVE * wide[t]);
+        long bar = (least | SPOT) + units((rough ? ALIVE_ROUGH : ALIVE) * wide[t]);
         int kept = 0;
         for (int r = 0, at = 0; r < count[t]; r++) {
             begins[t][r] = kept;
