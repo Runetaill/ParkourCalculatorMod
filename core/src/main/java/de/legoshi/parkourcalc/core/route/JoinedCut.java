@@ -65,6 +65,7 @@ final class JoinedCut {
     private static final class Part {
         private volatile Place place;
         private volatile HopNear near;
+        private volatile FastWorld world;
         private int step = EVERY;
         private boolean claimed;
         private boolean bare;
@@ -85,7 +86,7 @@ final class JoinedCut {
     }
 
     private final HopScenes scenes;
-    private final FastWorld world;
+    private final FastWorld[] worlds;
     private final RouteGoal goal;
     private final boolean keepsEnd;
     private Played seen;
@@ -93,16 +94,16 @@ final class JoinedCut {
     private int turn;
     private volatile long looked;
 
-    JoinedCut(HopScenes scenes, FastWorld world, RouteGoal goal, boolean keepsEnd) {
+    JoinedCut(HopScenes scenes, FastWorld[] worlds, RouteGoal goal, boolean keepsEnd) {
         this.scenes = scenes;
-        this.world = world;
+        this.worlds = worlds;
         this.goal = goal;
         this.keepsEnd = keepsEnd;
     }
 
-    static boolean fits(RouteGoal goal, FastWorld[] worlds) {
+    static boolean fits(RouteGoal goal) {
         AABB pad = goal.region();
-        return Arrays.stream(worlds).allMatch(world -> world == worlds[0]) && pad.max.y - pad.min.y < LEVEL && goal.needsGround();
+        return pad.max.y - pad.min.y < LEVEL && goal.needsGround();
     }
 
     boolean next(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -156,7 +157,7 @@ final class JoinedCut {
         List<Integer> joints = ModelReplay.landings(way.states);
         Map<Integer, Part> kept = new TreeMap<Integer, Part>();
         for (Part part : old) {
-            joints.stream().filter(at -> part.isOpen() && part.place.isAt(way, at)).findFirst().ifPresent(at -> kept.put(at, part));
+            joints.stream().filter(at -> part.isOpen() && part.place.isAt(way, at) && (part.near == null || part.world == world(at, at + part.place.to - part.place.from))).findFirst().ifPresent(at -> kept.put(at, part));
         }
         int due = 0;
         int last = 0;
@@ -191,18 +192,19 @@ final class JoinedCut {
             return false;
         }
         int n = place.way.keys.length;
+        FastWorld world = world(place.from, place.to);
         FastPlayer[] states = ModelReplay.still(Arrays.copyOfRange(place.way.states, place.from, place.to + 1));
         int size = place.to - place.from;
-        HopTail line = line(states, size, place.isLast(), over);
-        int stuck = line.works() ? 0 : line.stuck();
+        HopTail line = world == null ? null : line(world, states, size, place.isLast(), over);
+        int stuck = line == null || line.works() ? 0 : line.stuck();
         if (stuck > 0) {
             for (int at : ModelReplay.landings(states)) {
                 size = at < stuck ? at : size;
             }
-            line = size >= EVERY ? line(states, size, false, over) : line;
+            line = size >= EVERY ? line(world, states, size, false, over) : line;
         }
         FastPlayer[] own = Arrays.copyOf(states, size + 1);
-        HopTail tail = !line.works() ? null : place.from + size < n ? line.pinned(own) : line;
+        HopTail tail = line == null || !line.works() ? null : place.from + size < n ? line.pinned(own) : line;
         HopNear near = tail == null || over.getAsBoolean() ? null : new HopNear(scenes, world, tail, own);
         synchronized (this) {
             Place at = part.place;
@@ -213,6 +215,7 @@ final class JoinedCut {
             part.step = stuck > 0 ? Math.max(1, stuck) : EVERY;
             part.place = near == null ? at : new Place(at.way, at.from, at.from + size);
             part.near = near;
+            part.world = world;
             if (stuck > 0) {
                 lays(at.way);
             } else {
@@ -222,15 +225,23 @@ final class JoinedCut {
         return near != null;
     }
 
+    private FastWorld world(int from, int to) {
+        return ModelReplay.steady(worlds, from, to);
+    }
+
     private int end(List<Integer> joints, int from, int n) {
-        int out = keepsEnd || n - from > WHOLE ? from : n;
+        int until = from;
+        while (until < n && ModelReplay.at(worlds, until + 1) == ModelReplay.at(worlds, from)) {
+            until++;
+        }
+        int out = keepsEnd || n - from > WHOLE || until < n ? from : n;
         for (int i = 0; i < joints.size() && out < Math.min(keepsEnd ? n - REST : n, from + PART); i++) {
-            out = joints.get(i) > out && joints.get(i) <= Math.min(from + WHOLE, n - REST) ? joints.get(i) : out;
+            out = joints.get(i) > out && joints.get(i) <= Math.min(from + WHOLE, Math.min(until - 1, n - REST)) ? joints.get(i) : out;
         }
         return out;
     }
 
-    private HopTail line(FastPlayer[] states, int to, boolean last, BooleanSupplier over) {
+    private HopTail line(FastWorld world, FastPlayer[] states, int to, boolean last, BooleanSupplier over) {
         FastPlayer end = states[to];
         return HopTail.of(scenes, world, Arrays.copyOf(states, to + 1), last ? stand() : HopGoal.stand(end.posX - NEAR, end.posX + NEAR, end.posZ - NEAR, end.posZ + NEAR, end.posY), over);
     }
@@ -252,10 +263,8 @@ final class JoinedCut {
     }
 
     private RowsReturn.Result returns(Played way, Place place, int at, int[] keys, float[] yaws) {
-        FastWorld[] worlds = new FastWorld[way.keys.length + 1];
-        Arrays.fill(worlds, world);
-        FastPlayer p = ModelReplay.states(worlds, 0, way.states[place.from], keys, yaws)[keys.length];
-        return RowsReturn.after(worlds, p, way.keys, way.yaws, way.states, place.to, () -> false);
+        FastPlayer p = ModelReplay.states(worlds, place.from, way.states[place.from], keys, yaws)[keys.length];
+        return RowsReturn.after(Arrays.copyOfRange(worlds, Math.min(at, worlds.length - 1), worlds.length), p, way.keys, way.yaws, way.states, place.to, () -> false);
     }
 
     private HopGoal stand() {

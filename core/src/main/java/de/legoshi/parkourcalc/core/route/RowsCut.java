@@ -101,14 +101,14 @@ final class RowsCut {
     RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes, Supplier<RouteHops> engines) {
         this.scenes = scenes;
         this.engines = engines;
-        this.before = before;
         this.later = later;
         size = route.size();
-        still = Arrays.stream(before).allMatch(world -> world == before[0]);
+        this.before = ModelReplay.until(before, size);
+        still = this.before.length == 1;
         List<InputRow> all = new ArrayList<InputRow>(route);
         all.addAll(behind);
         old = RouteRows.play(all, from, worlds(0, size, all.size()));
-        spans = new RowsSpans(before);
+        spans = new RowsSpans(this.before);
     }
 
     boolean cut(Played way, int below, BooleanSupplier over, RouteEngine.Found found) {
@@ -184,7 +184,7 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         goal = task.goal;
-        joined = spans.keepsEnd || JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal, spans.keepsEnd) : null;
+        joined = spans.keepsEnd || JoinedCut.fits(task.goal) ? new JoinedCut(scenes, before, task.goal, spans.keepsEnd) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
@@ -308,8 +308,8 @@ final class RowsCut {
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;
-        if (still && to < way.keys.length && piece.last.onGround) {
-            known.search.follows(rest(way, to), (keys, yaws, rejoined) -> {
+        if (to < way.keys.length && piece.last.onGround && steady(piece) != null) {
+            known.search.follows(rest(piece), (keys, yaws, rejoined) -> {
                 Piece longer = new Piece(way, from, to + rejoined, piece.lead);
                 RowsJoined all = RowsJoined.after(piece.lead.keys, piece.lead.yaws, keys, yaws);
                 piece.taken |= takes(longer, all.keys, all.yaws, now, found);
@@ -321,12 +321,17 @@ final class RowsCut {
         return known.search.isSpent();
     }
 
-    private synchronized HopRest rest(Played way, int to) {
+    private FastWorld steady(Piece piece) {
+        return ModelReplay.steady(before, piece.from, Math.min(piece.way.keys.length, piece.to + HopRest.LONGEST + 1));
+    }
+
+    private synchronized HopRest rest(Piece piece) {
+        Played way = piece.way;
         if (way != restsOf) {
             restsOf = way;
             rests.clear();
         }
-        return rests.computeIfAbsent(to, from -> new HopRest(scenes, before[0], way.states, from, spans.keepsEnd ? null : goal));
+        return rests.computeIfAbsent(piece.to, from -> new HopRest(scenes, ModelReplay.at(before, piece.to), way.states, from, spans.keepsEnd ? null : goal));
     }
 
     private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -506,7 +511,7 @@ final class RowsCut {
                 back = q.isLevelWith(way.states[piece.to]) && !q.sprinting ? returns(way, at, q, piece.to) : back;
             }
             if (back.keys == null) {
-                return new Arrival(keys, yaws, p).joins(piece.arrivals) && !piece.lets && still && rejoins(piece, keys, yaws, found);
+                return new Arrival(keys, yaws, p).joins(piece.arrivals) && !piece.lets && steady(piece) != null && rejoins(piece, keys, yaws, found);
             }
         }
         RowsJoined all = RowsJoined.within(way.keys, way.yaws, piece.from, piece.to, some, yaws, back);
@@ -517,7 +522,7 @@ final class RowsCut {
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;
-        return rest(way, to).joins(ModelReplay.states(before, from, way.states[from], keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
+        return rest(piece).joins(ModelReplay.states(before, from, way.states[from], keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
     }
 
     private FastPlayer played(Piece piece, int[] keys, float[] yaws) {
