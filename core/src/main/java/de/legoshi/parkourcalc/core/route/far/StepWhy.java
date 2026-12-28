@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,6 +26,7 @@ final class StepWhy {
     private static final long EVERY_NANOS = 5_000_000_000L;
     private static final int TIMED = 6;
     private static final int NEXT = 4;
+    private static final int ARRIVALS = 12;
     private static final int MOST_GAPS = 12;
     private static final int MOST_COSTS = 8;
     private static final double BOUNCED = 0.35;
@@ -224,6 +226,8 @@ final class StepWhy {
             RouteWhy.says("  PLAN %d steps, %d never landed", plan.size(), plan.stream().filter(step -> !step.landed()).count());
             for (StepMap.Step step : open) {
                 RouteWhy.says("  WAITS FOR step %d of the plan %s", plan.indexOf(step) + 1, name(step));
+                List<StepArrival> arrived = board.there(step.from);
+                RouteWhy.says("  ARRIVALS %d there: %s", arrived.size(), arrived.stream().limit(ARRIVALS).map(StepWhy::name).collect(Collectors.joining(" | ")));
             }
         }
     }
@@ -239,10 +243,24 @@ final class StepWhy {
                 if (next != null) {
                     List<StepMap.Step> steps = board.steps.known(at.node).stream().filter(step -> step.to == next.node).collect(Collectors.toList());
                     RouteWhy.says("  KNOWN JUMP %s", steps.isEmpty() ? "is no step of the map" : steps.stream().map(this::name).collect(Collectors.joining(" | ")));
+                    if (board.scout != null && board.scout.leads()) {
+                        ways(at.node, steps);
+                        StepLand.Node after = i + 2 < known.size() ? known.get(i + 2).node : null;
+                        ways(next.node, board.steps.known(next.node).stream().filter(step -> step.to == after).collect(Collectors.toList()));
+                    }
                 }
                 return;
             }
         }
+    }
+
+    private void ways(StepLand.Node node, List<StepMap.Step> wanted) {
+        List<StepMap.Step> all = new ArrayList<StepMap.Step>(board.steps.from(node));
+        all.removeIf(step -> step.beside);
+        all.sort(Comparator.comparingDouble(step -> board.scout.ends(step, StepLand.JUMP)));
+        Set<StepMap.Step> shown = new LinkedHashSet<StepMap.Step>(all.subList(0, Math.min(NEXT, all.size())));
+        shown.addAll(wanted);
+        RouteWhy.says("  WAYS from %s: %s", name(node), shown.stream().map(step -> String.format(Locale.ROOT, "%s%s %.0f to the goal, costs %.0f, after it %.0f", wanted.contains(step) ? "KNOWN " : "", name(step.to), board.scout.ends(step, StepLand.JUMP), step.cost(), board.scout.nears(step))).collect(Collectors.joining(" | ")));
     }
 
     private StepArrival front() {
@@ -251,6 +269,10 @@ final class StepWhy {
 
     private double left(StepArrival at) {
         return board.scout != null && board.scout.leads() ? board.scout.left(at.node, at.player.motionY) : board.steps.left(at.node);
+    }
+
+    private static String name(StepArrival at) {
+        return String.format(Locale.ROOT, "%.3f %.3f moving %.3f %.3f tick %d%s", at.player.posX, at.player.posZ, at.player.motionX, at.player.motionZ, at.tick, at.guessed ? " guessed" : "");
     }
 
     private String name(StepMap.Step step) {
@@ -264,7 +286,7 @@ final class StepWhy {
         String speeds = !StepBounces.springs(step.from) ? "" : board.there(step.from).stream().map(landing -> String.format(Locale.ROOT, "%.2f up %.2f along", landing.player.motionY, Math.hypot(landing.player.motionX, landing.player.motionZ))).distinct().sorted(Comparator.reverseOrder()).limit(NEXT)
                 .collect(Collectors.joining(", ", " bounces with ", ""));
         String closest = at.closest == Double.MAX_VALUE ? "" : String.format(Locale.ROOT, " closest %.3f b", at.closest);
-        return String.format(Locale.ROOT, "%s to %s %d ticks%s costs %.0f: %d tries %d landed %.1f s%s%s%s", name(step.from), name(step.to), step.ticks, step.legs.isEmpty() ? doors : doors + step.legs.stream().map(leg -> name(leg.to)).collect(Collectors.joining(", ", " over ", "")), step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, speeds, reasons.isEmpty() ? "" : " " + reasons);
+        return String.format(Locale.ROOT, "%s to %s %d ticks%s%s costs %.0f: %d tries %d landed %.1f s%s%s%s", name(step.from), name(step.to), step.ticks, step.rushed ? " rushed" : "", step.legs.isEmpty() ? doors : doors + step.legs.stream().map(leg -> name(leg.to)).collect(Collectors.joining(", ", " over ", "")), step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, speeds, reasons.isEmpty() ? "" : " " + reasons);
     }
 
     private String name(StepLand.Node node) {
