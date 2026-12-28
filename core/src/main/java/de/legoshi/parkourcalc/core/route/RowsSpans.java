@@ -32,6 +32,8 @@ final class RowsSpans {
     private static final double ROOM = 5.0;
     private static final double LEAST_ROOM = 0.5;
     private static final int WILD_ROUNDS = 2;
+    private static final int WILD_LANDINGS = 2;
+    private static final double FIRST_EASE = 0.1;
     private static final double WILD_EASE = 0.25;
     private static final double REFUSED = 1.0;
     private static final double MOST_NANOS = 1.0e10;
@@ -64,12 +66,18 @@ final class RowsSpans {
     }
 
     static final class Asked {
+        private final int begins;
         private int level;
         private boolean done;
         private long used;
 
         private Asked(int level) {
+            begins = level;
             this.level = level;
+        }
+
+        private boolean isNew(int level) {
+            return level == begins;
         }
 
         private double nanos(double whole, int level) {
@@ -112,7 +120,7 @@ final class RowsSpans {
             double rest = nanos - asked.used;
             if (isWild()) return rest * ease * WILD_EASE * Math.pow(2.0, level);
             double room = known.proven > 0 ? ticks - known.proven : ROOM;
-            return rest * ease * (1.0 + REFUSED * known.arrivals.size()) * ROOM / Math.max(LEAST_ROOM, room);
+            return rest * ease * (asked.isNew(level) ? FIRST_EASE : 1.0) * (1.0 + REFUSED * known.arrivals.size()) * ROOM / Math.max(LEAST_ROOM, room);
         }
     }
 
@@ -272,7 +280,7 @@ final class RowsSpans {
                 if (to - from < LEAST || !ends(way, to, worlds) || keepsEnd && to == way.keys.length) continue;
                 Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
                 double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS)) * (lands ? 1.0 : RUNG_EASE);
-                out.add(new Pair(known, from, b, lands && landings <= EASY_LANDINGS, ease));
+                out.add(new Pair(known, from, b, lands && landings <= WILD_LANDINGS, ease));
             }
         }
         return out;

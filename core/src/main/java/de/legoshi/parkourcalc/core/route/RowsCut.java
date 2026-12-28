@@ -40,7 +40,8 @@ final class RowsCut {
     private static final double OTHERS_NANOS = 1.0e7;
     private static final double NEAR = 0.1;
     private static final double JOINED_NANOS = 2.0e8;
-    private static final double JOINED_SHARE = 5.6;
+    private static final double JOINED_SHARE = 16.0;
+    private static final double JOINED_THROUGH_NANOS = 1.8e10;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
     private static final int MANY = 5;
@@ -162,7 +163,7 @@ final class RowsCut {
             single = new Through(way, System.nanoTime());
             asked = single;
         }
-        boolean ends = single != null && single.way == way && (joinedRank(way) > THROUGH_NANOS || System.nanoTime() - single.at > way.keys.length * ROW_NANOS);
+        boolean ends = single != null && single.way == way && (joinedRank(way) > JOINED_THROUGH_NANOS || System.nanoTime() - single.at > way.keys.length * ROW_NANOS);
         through = ends ? new Through(way, System.nanoTime()) : null;
     }
 
