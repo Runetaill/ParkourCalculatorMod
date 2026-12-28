@@ -120,7 +120,7 @@ final class StepSearch {
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
         if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
-            List<StepArrival> quick = board.leaps.lands(via, step, StepBounces.springs(step.to) ? StepScout.STRONG * step.bounce : Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS);
+            List<StepArrival> quick = board.leaps.solves(via, step, StepBounces.springs(step.to) ? StepScout.STRONG * step.bounce : Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS);
             if (!quick.isEmpty()) {
                 told(via, step, quick.get(0).keys.length, 0, level);
                 takes(via, step, quick.get(0));
