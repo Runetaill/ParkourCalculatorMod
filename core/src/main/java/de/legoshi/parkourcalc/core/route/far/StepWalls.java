@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class StepWalls {
 
@@ -43,6 +44,7 @@ final class StepWalls {
         private final StepPatch.Grid grid;
         private final int deep;
         private final Box[][] boxes;
+        private final long[][] outside;
 
         Index(StepPatch.Grid grid, List<Box> all) {
             this.grid = grid;
@@ -63,14 +65,30 @@ final class StepWalls {
                     }
                 }
             }
+            this.outside = new long[grid.words * deep][];
+            for (int i = 0; i < outside.length; i++) {
+                outside[i] = outside(i / deep, i % deep * TILE);
+            }
             this.boxes = parts.stream().map(part -> part == null ? null : part.toArray(new Box[0])).toArray(Box[][]::new);
+        }
+
+        private long[] outside(int word, int first) {
+            long[] out = new long[TILE];
+            long all = 0L;
+            long inside = word * 64 + 63 < grid.rim || word * 64 >= grid.columns - grid.rim ? 0L : StepPatch.mask(word, grid.rim, grid.columns - grid.rim - 1);
+            for (int row = 0; row < TILE; row++) {
+                boolean within = first + row >= grid.rim && first + row < grid.rows - grid.rim;
+                out[row] = within ? ~inside : -1L;
+                all |= out[row];
+            }
+            return all == 0L ? EMPTY : out;
         }
     }
 
     private final Index index;
     private final double from;
     private final double to;
-    private final long[][] tiles;
+    private final AtomicReferenceArray<long[]> tiles;
     private final int door;
 
     StepWalls(Index index, double from, double to, int door) {
@@ -78,22 +96,23 @@ final class StepWalls {
         this.index = index;
         this.from = from;
         this.to = to;
-        this.tiles = new long[index.boxes.length][];
+        this.tiles = new AtomicReferenceArray<long[]>(index.boxes.length);
     }
 
     long[] tile(int word, int row) {
         int at = word * index.deep + row / TILE;
-        long[] out = tiles[at];
+        long[] out = tiles.get(at);
         if (out == null) {
             out = made(at, word, row / TILE * TILE);
-            tiles[at] = out;
+            tiles.lazySet(at, out);
         }
         return out;
     }
 
     private long[] made(int at, int word, int first) {
         Box[] all = index.boxes[at];
-        long[] out = EMPTY;
+        long[] out = index.outside[at];
+        boolean own = false;
         if (all != null) {
             int low = 0;
             int high = all.length;
@@ -108,7 +127,8 @@ final class StepWalls {
             for (int i = low; i < all.length && all[i].low < to; i++) {
                 Box box = all[i];
                 if (box.high > from && (box.door == StepDoors.NONE || door == StepDoors.ALL || box.door == door)) {
-                    out = out == EMPTY ? new long[TILE] : out;
+                    out = own ? out : out == EMPTY ? new long[TILE] : out.clone();
+                    own = true;
                     long mask = StepPatch.mask(word, box.west, box.east);
                     for (int row = Math.max(0, box.north - first); row <= Math.min(TILE - 1, box.south - first); row++) {
                         out[row] |= mask;
