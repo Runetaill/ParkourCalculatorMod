@@ -205,6 +205,7 @@ final class StepBoard {
     private long webbed;
     private int soaking;
     private final List<FastPlayer> drifted = new ArrayList<FastPlayer>();
+    private StepWebs.Search halfway;
     private int wading;
     private int turns;
     private boolean mended;
@@ -547,6 +548,9 @@ final class StepBoard {
     }
 
     private Job webs() {
+        if (halfway != null && !halfway.from.drifting) {
+            return new Job(halfway.from, null, 0, 0.0);
+        }
         Job out = null;
         for (StepArrival from : arrivals) {
             if (from.drifting || from.drifts >= DRIFTS + renewed || !StepWebs.near(from, worlds(from))) {
@@ -1072,8 +1076,21 @@ final class StepBoard {
         notifyAll();
     }
 
+    synchronized StepWebs.Search halfway(StepArrival from) {
+        StepWebs.Search out = halfway != null && halfway.from == from ? halfway : null;
+        halfway = out == null ? halfway : null;
+        return out;
+    }
+
+    synchronized void halfway(StepWebs.Search search) {
+        if (halfway != null) {
+            halfway.from.drifts++;
+        }
+        halfway = search;
+    }
+
     synchronized void drifted(StepArrival from) {
-        from.drifts++;
+        from.drifts += halfway != null && halfway.from == from ? 0 : 1;
         from.drifting = false;
         notifyAll();
     }

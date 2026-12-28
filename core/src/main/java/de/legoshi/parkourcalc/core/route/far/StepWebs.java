@@ -30,7 +30,6 @@ final class StepWebs {
     private static final int STUCK = 900;
     private static final int AIMED = 4;
     private static final int CAUGHT = 200;
-    private static final double ROOM = 40.0;
     private static final double CREEPS = 0.25 * MovementRules.SPRINT_AIR_PUSH;
     private static final double SINKS = MovementRules.GRAVITY * MovementRules.FALL_DRAG * 0.05;
     private static final double THIN = 0.02;
@@ -55,6 +54,7 @@ final class StepWebs {
     private static final int ABOVE = 2;
     private static final long SEARCH_NANOS = 5_000_000_000L;
     private static final int LONGER = 2;
+    private static final int TURNS = 4;
     private static final double SPOT = 0.05;
     private static final double LEVEL = 0.25;
     private static final double HIGHER = 0.01;
@@ -172,17 +172,22 @@ final class StepWebs {
     }
 
     void search(StepArrival from) {
-        new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts)).run();
+        Search known = board.halfway(from);
+        Search search = known == null ? new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts)) : known;
+        if (!search.runs()) {
+            board.halfway(search);
+        }
     }
 
-    private final class Search {
-        private final StepArrival from;
+    final class Search {
+        final StepArrival from;
         private final int width;
         private final int ways;
         private final double spot;
         private final List<double[]> marks = new ArrayList<double[]>();
         private final List<double[]> entries = new ArrayList<double[]>();
         private final Map<Long, double[]> nearest = new HashMap<Long, double[]>();
+        private final Map<Long, double[][]> aims = new HashMap<Long, double[][]>();
         private final List<Map<Long, Drift>> layers = new ArrayList<Map<Long, Drift>>();
         private final Map<Long, Double> highest = new HashMap<Long, Double>();
         private final Set<Long> flown = new HashSet<Long>();
@@ -190,10 +195,10 @@ final class StepWebs {
         private final Movement189 movement;
         private final FastPlayer p;
         private final StepLand.Node aim;
-        private final Set<StepLand.Node> reached;
-        private final StepClock clock;
+        private final Set<End> played = new HashSet<End>();
+        private int tick;
+        private int turns;
         private int aimed = Integer.MAX_VALUE;
-        private double least = StepMap.NEVER;
         private double floor;
 
         private Search(StepArrival from, int width) {
@@ -201,16 +206,32 @@ final class StepWebs {
             this.width = width;
             this.ways = from.drifts > 0 ? HEADINGS : HEADINGS / 2;
             this.spot = from.drifts > 0 ? SPOT : 2.0 * SPOT;
-            this.clock = StepClock.after(SEARCH_NANOS << Math.min(LONGER, from.drifts));
             this.movement = Movement189.on(board.worlds(from).at(from.tick));
             this.p = from.player.copy();
             synchronized (board) {
-                this.reached = board.map.nodes.stream().filter(node -> !board.there(node).isEmpty()).collect(Collectors.toSet());
                 this.aim = board.map.nodes.stream().filter(node -> node.aim).findFirst().orElse(null);
             }
         }
 
-        private void run() {
+        private boolean runs() {
+            StepClock clock = StepClock.after(SEARCH_NANOS << Math.min(LONGER, from.drifts));
+            if (turns++ == 0) {
+                starts();
+            }
+            for (; more() && !clock.over(); tick++) {
+                grows();
+            }
+            for (End[] some : ends.values()) {
+                Arrays.stream(some).filter(played::add).forEach(this::plays);
+            }
+            return !more() || turns >= TURNS;
+        }
+
+        private boolean more() {
+            return tick < LONGEST + STUCK && from.tick + tick < Math.min(aimed, board.best()) && !board.task.over();
+        }
+
+        private void starts() {
             mark();
             enters();
             floor = marks.stream().mapToDouble(mark -> mark[1]).min().orElse(from.player.posY - DEEPEST) - 1.0;
@@ -218,31 +239,25 @@ final class StepWebs {
                 layers.add(new HashMap<Long, Drift>());
             }
             layers.get(0).put(0L, new Drift(from.player.copy(), null, 0, 0.0F, 0, 0, from.player.onGround, false, 0.0, 0.0));
-            for (int tick = 0; tick < LONGEST + STUCK && from.tick + tick < Math.min(aimed, board.best()) && !over(); tick++) {
-                float turn = (float) (tick * GOLDEN % (360.0 / HEADINGS));
-                Map<Boolean, List<Drift>> layer = layers.set(tick, null).values().stream().collect(Collectors.partitioningBy(drift -> drift.player.inWeb));
-                Set<Drift> free = new LinkedHashSet<Drift>(best(layer.get(false)));
-                free.addAll(reaching(layer.get(false)));
-                for (Drift drift : free) {
-                    if (flown.add(flight(drift.player))) {
-                        grows(drift, turn);
-                    }
-                }
-                layer.get(true).sort(Comparator.comparingDouble((Drift drift) -> -drift.player.posY).thenComparingInt(drift -> drift.turns));
-                for (Drift drift : layer.get(true)) {
-                    if (higher(drift.player)) {
-                        highest.put(spot(drift.player), drift.player.posY);
-                        sinks(drift, turn);
-                    }
-                }
-            }
-            for (End[] some : ends.values()) {
-                Arrays.stream(some).distinct().forEach(this::plays);
-            }
         }
 
-        private boolean over() {
-            return clock.over() || board.task.over();
+        private void grows() {
+            float turn = (float) (tick * GOLDEN % (360.0 / HEADINGS));
+            Map<Boolean, List<Drift>> layer = layers.set(tick, null).values().stream().collect(Collectors.partitioningBy(drift -> drift.player.inWeb));
+            Set<Drift> free = new LinkedHashSet<Drift>(best(layer.get(false)));
+            free.addAll(reaching(layer.get(false)));
+            for (Drift drift : free) {
+                if (flown.add(flight(drift.player))) {
+                    grows(drift, turn);
+                }
+            }
+            layer.get(true).sort(Comparator.comparingDouble((Drift drift) -> -drift.player.posY).thenComparingInt(drift -> drift.turns));
+            for (Drift drift : layer.get(true)) {
+                if (higher(drift.player)) {
+                    highest.put(spot(drift.player), drift.player.posY);
+                    sinks(drift, turn);
+                }
+            }
         }
 
         private void mark() {
@@ -389,9 +404,6 @@ final class StepWebs {
         }
 
         private void sinks(Drift drift, float turn) {
-            if (drift.tick + drift.misses > least + ROOM || over()) {
-                return;
-            }
             sinks(drift, 0, drift.yaw);
             if (drift.keys != 0) {
                 sinks(drift, drift.keys, drift.yaw);
@@ -400,13 +412,13 @@ final class StepWebs {
                 sinks(drift, WALK, turn + i * 360.0F / ways - 180.0F);
             }
             FastPlayer at = drift.player;
-            marks.stream().sorted(Comparator.comparingDouble(mark -> misses(at, mark))).limit(AIMED).forEach(mark -> {
+            for (double[] mark : aims.computeIfAbsent(half(at), k -> aims(at))) {
                 double x = Math.max(mark[4] + THIN, Math.min(mark[5] - THIN, at.posX)) - at.posX;
                 double z = Math.max(mark[6] + THIN, Math.min(mark[7] - THIN, at.posZ)) - at.posZ;
                 if (x != 0.0 || z != 0.0) {
                     sinks(drift, WALK, (float) Math.toDegrees(Math.atan2(-x, z)));
                 }
-            });
+            }
         }
 
         private void sinks(Drift drift, int keys, float yaw) {
@@ -416,7 +428,7 @@ final class StepWebs {
             for (int tick = drift.tick; tick - drift.tick + drift.stuck < STUCK && from.tick + tick < board.best(); ) {
                 board.worlds(from).tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
                 tick++;
-                ends(drift, keys, yaw, tick, drift.stuck + tick - drift.tick);
+                ends(drift, keys, yaw, tick);
                 if (!p.inWeb || spot(p) != part || p.collidedHorizontally && !hit) {
                     keeps(drift, keys, yaw, tick, tick - drift.tick, p.onGround, true);
                     return;
@@ -443,7 +455,7 @@ final class StepWebs {
                 tick++;
                 soaked |= now;
                 if (soaked) {
-                    ends(drift, keys, yaw, tick, drift.stuck);
+                    ends(drift, keys, yaw, tick);
                 }
                 if (runs && p.onGround) {
                     if (tick < RUNS || soaked) {
@@ -468,7 +480,7 @@ final class StepWebs {
             }
         }
 
-        private void ends(Drift drift, int keys, float yaw, int ticks, int stuck) {
+        private void ends(Drift drift, int keys, float yaw, int ticks) {
             boolean there = aim != null && StepWorlds.on(p, board.task.goal);
             StepLand.Node node = there ? aim : board.ground.under(p, board.worlds(from).at(from.tick + ticks - 1));
             boolean own = !p.onGround && !from.player.onGround && (int) Math.floor(p.posX) == (int) Math.floor(from.player.posX)
@@ -486,7 +498,6 @@ final class StepWebs {
             if (end.speed > some[1].speed && ticks <= some[0].ticks + LATER) {
                 some[1] = end;
             }
-            least = stuck == 0 || reached.contains(node) ? least : Math.min(least, end.total);
             if (end.total < some[2].total) {
                 some[2] = end;
             }
@@ -506,8 +517,12 @@ final class StepWebs {
             if (known != null && known.turns <= drift.turned(keys, yaw) || marks.isEmpty()) {
                 return;
             }
+            double reach = p.inWeb ? 0.0 : reaches(runs);
+            if (!soaked && reach < -SHORT) {
+                return;
+            }
             double[] mark = nearest.computeIfAbsent(half(p), k -> nearest());
-            layers.get(tick).put(key, new Drift(p.copy(), drift, keys, yaw, tick, drift.stuck + stuck, runs, soaked, misses(p, mark), p.inWeb ? 0.0 : reaches(runs)));
+            layers.get(tick).put(key, new Drift(p.copy(), drift, keys, yaw, tick, drift.stuck + stuck, runs, soaked, misses(p, mark), reach));
         }
 
         private double[] nearest() {
@@ -518,9 +533,15 @@ final class StepWebs {
             return out;
         }
 
+        private double[][] aims(FastPlayer at) {
+            return marks.stream().sorted(Comparator.comparingDouble(mark -> misses(at, mark))).limit(AIMED).toArray(double[][]::new);
+        }
+
         private double misses(FastPlayer p, double[] mark) {
+            double x = mark[0] - p.posX - AHEAD * p.motionX;
+            double z = mark[2] - p.posZ - AHEAD * p.motionZ;
             double up = mark[1] - p.posY;
-            return mark[3] + Math.hypot(mark[0] - p.posX - AHEAD * p.motionX, mark[2] - p.posZ - AHEAD * p.motionZ) / SPEED + (up > 0.0 ? up / RISES : -up / FALLS);
+            return mark[3] + Math.sqrt(x * x + z * z) / SPEED + (up > 0.0 ? up / RISES : -up / FALLS);
         }
 
         private long half(FastPlayer player) {
@@ -546,7 +567,7 @@ final class StepWebs {
                 board.worlds(from).tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
             }
             StepLand.Node there = board.ground.under(p, board.worlds(from).at(from.tick + keys.length - 1));
-            for (int tick = 1; tick < keys.length && !over(); tick++) {
+            for (int tick = 1; tick < keys.length; tick++) {
                 if (!stuck[tick] || !stuck[tick - 1] || same(keys, yaws, tick)) {
                     continue;
                 }
