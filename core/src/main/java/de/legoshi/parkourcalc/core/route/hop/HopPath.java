@@ -109,7 +109,7 @@ final class HopPath {
         }
     }
 
-    private static final List<Hit> NO_HITS = Collections.emptyList();
+    private static final List<List<Hit>> NO_HITS = Collections.emptyList();
 
     interface Landed {
         void at(int[] keys, float[] yaws, FastPlayer end);
@@ -426,14 +426,15 @@ final class HopPath {
     }
 
     private boolean branched(Way way, PriorityQueue<Way> open) {
-        List<Hit> hits = hits();
+        List<List<Hit>> all = hits();
         int had = open.size();
         way.why = new HopProof(almost);
-        if (!hits.isEmpty()) {
-            split(way, hits, open);
+        if (!all.isEmpty()) {
+            List<Hit> hits = deepest(all);
+            split(way, forced(way, all, hits), hits, open);
             if (open.size() == had && hits.size() > 1) {
                 way.why = new HopProof(almost);
-                split(way, hits.subList(0, 1), open);
+                split(way, way.sides, hits.subList(0, 1), open);
             }
         } else if (!spread(way, open)) {
             return false;
@@ -955,8 +956,9 @@ final class HopPath {
         return true;
     }
 
-    private List<Hit> hits() {
-        List<Hit> out = NO_HITS;
+    private List<List<Hit>> hits() {
+        List<List<Hit>> all = NO_HITS;
+        List<Hit> last = null;
         for (int i = first; i < ticks; i++) {
             HopNode next = line[i + 1];
             HopWalls walls = next.walls;
@@ -965,14 +967,82 @@ final class HopPath {
                 next.walls = walls;
             }
             Hit hit = walls.rects.length == 0 ? null : hit(i, walls);
-            if (hit != null && (out.isEmpty() || Arrays.equals(hit.rect, out.get(0).rect))) {
-                out = out.isEmpty() ? new ArrayList<Hit>() : out;
-                out.add(hit);
-            } else if (!out.isEmpty()) {
-                break;
+            if (hit == null) {
+                last = null;
+                continue;
+            }
+            if (last == null || !Arrays.equals(hit.rect, last.get(0).rect)) {
+                last = new ArrayList<Hit>();
+                all = all.isEmpty() ? new ArrayList<List<Hit>>() : all;
+                all.add(last);
+            }
+            last.add(hit);
+        }
+        return all;
+    }
+
+    private List<Hit> deepest(List<List<Hit>> all) {
+        why = null;
+        List<Hit> out = all.get(0);
+        double most = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < all.size() && all.size() > 1; i++) {
+            double least = Double.POSITIVE_INFINITY;
+            for (int side = 0; side < 4; side++) {
+                double far = 0.0;
+                for (Hit hit : all.get(i)) {
+                    double off = deep(hit, side);
+                    far = far > off ? far : off;
+                }
+                least = far < least ? far : least;
+            }
+            if (least > most) {
+                most = least;
+                out = all.get(i);
             }
         }
         return out;
+    }
+
+    private HopSides forced(Way way, List<List<Hit>> all, List<Hit> but) {
+        HopSides out = way.sides;
+        for (List<Hit> hits : all) {
+            for (int k = 0; k < hits.size() && hits != but; k++) {
+                int only = only(hits.get(k));
+                if (only >= 0) {
+                    blames(way, hits.get(k));
+                    out = past(out, hits, k, k + 1, only);
+                }
+            }
+        }
+        return out;
+    }
+
+    private int only(Hit hit) {
+        why = null;
+        int only = -1;
+        for (int side = 0; side < 4; side++) {
+            if (deep(hit, side) < Double.POSITIVE_INFINITY) {
+                if (only >= 0) {
+                    return -1;
+                }
+                only = side;
+            }
+        }
+        return only;
+    }
+
+    private void blames(Way way, Hit hit) {
+        needs(way, hit);
+        for (int side = 0; side < 4; side++) {
+            deep(hit, side);
+        }
+    }
+
+    private void needs(Way way, Hit hit) {
+        HopNode past = hit.here ? null : line[hit.tick + 1];
+        way.why.needs(Math.min(ticks, hit.tick + 1), Double.POSITIVE_INFINITY);
+        way.why.open |= past != null && (past.side >= 0 || past.kind == HopNode.Kind.EDGE);
+        why = way.why;
     }
 
     private Hit hit(int i, HopWalls walls) {
@@ -1006,12 +1076,11 @@ final class HopPath {
         return desk.high[0][i] <= rect[0] + TINY || desk.low[0][i] >= rect[1] - TINY || desk.high[1][j] <= rect[2] + TINY || desk.low[1][j] >= rect[3] - TINY;
     }
 
-    private void split(Way way, List<Hit> hits, PriorityQueue<Way> open) {
+    private void split(Way way, HopSides sides, List<Hit> hits, PriorityQueue<Way> open) {
         int n = hits.size();
+        needs(way, hits.get(0));
         way.why.needs(Math.min(ticks, hits.get(n - 1).tick + 1), Double.POSITIVE_INFINITY);
-        why = way.why;
-        HopNode past = hits.get(0).here ? null : line[hits.get(0).tick + 1];
-        way.why.open = n > 1 || past != null && (past.side >= 0 || past.kind == HopNode.Kind.EDGE);
+        way.why.open |= n > 1;
         double[][] first = new double[4][n + 1];
         double[][] rest = new double[4][n + 1];
         for (int side = 0; side < 4; side++) {
@@ -1022,7 +1091,7 @@ final class HopPath {
                 rest[side][k] = rest[side][k + 1] + deep(hits.get(k), side);
             }
             if (rest[side][0] < Double.POSITIVE_INFINITY) {
-                offer(open, new Way(past(way.sides, hits, 0, n, side), way.hope + rest[side][0], way));
+                offer(open, new Way(past(sides, hits, 0, n, side), way.hope + rest[side][0], way));
             }
         }
         for (int a = 0; a < 4; a++) {
@@ -1030,7 +1099,7 @@ final class HopPath {
                 for (int k = 1; k < n && a / 2 != b / 2; k++) {
                     double sum = first[a][k] + rest[b][k];
                     if (sum < Double.POSITIVE_INFINITY) {
-                        offer(open, new Way(past(past(way.sides, hits, 0, k, a), hits, k, n, b), way.hope + sum, way));
+                        offer(open, new Way(past(past(sides, hits, 0, k, a), hits, k, n, b), way.hope + sum, way));
                     }
                 }
             }
@@ -1331,13 +1400,13 @@ final class HopPath {
             if (!solve()) {
                 return false;
             }
-            List<Hit> hits = hits();
+            List<List<Hit>> hits = hits();
             PriorityQueue<Way> parts = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
             if (hits.isEmpty() && !spread(new Way(sides, 0.0), parts)) {
                 settled = true;
                 break;
             }
-            sides = hits.isEmpty() ? parts.isEmpty() ? null : parts.poll().sides : cheapest(sides, hits);
+            sides = hits.isEmpty() ? parts.isEmpty() ? null : parts.poll().sides : cheapest(sides, hits.get(0));
             if (sides == null) {
                 return false;
             }
