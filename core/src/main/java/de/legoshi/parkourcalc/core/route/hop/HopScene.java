@@ -229,6 +229,15 @@ final class HopScene {
         return true;
     }
 
+    boolean shows(FastPlayer[] states, int wide) {
+        for (FastPlayer p : states) {
+            if (p.posX - wide < low[0] || p.posX + wide > high[0] || p.posY - wide < low[1] || p.posY + wide > high[1] || p.posZ - wide < low[2] || p.posZ + wide > high[2]) {
+                return false;
+            }
+        }
+        return !around(states[0]);
+    }
+
     boolean around(FastPlayer inside) {
         return boxes.stream().anyMatch(box -> box.around(inside));
     }

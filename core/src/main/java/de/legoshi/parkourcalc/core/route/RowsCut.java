@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
+import de.legoshi.parkourcalc.core.route.far.StepWays;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
@@ -35,6 +36,8 @@ import java.util.function.Supplier;
 
 final class RowsCut {
 
+    private static final int OTHERS = 8;
+    private static final double OTHERS_NANOS = 1.0e7;
     private static final double NEAR = 0.1;
     private static final double JOINED_NANOS = 2.0e8;
     private static final double JOINED_SHARE = 5.6;
@@ -59,6 +62,8 @@ final class RowsCut {
     private final RowsSpans spans;
     private final HopScenes scenes;
     private final Supplier<RouteHops> engines;
+    private final Object waysLock = new Object();
+    private StepWays ways;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile Through asked;
@@ -167,7 +172,14 @@ final class RowsCut {
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads >= MANY && i == 1;
-            crew.add(task.beside(() -> work(now, task, () -> false, joins, found)));
+            boolean others = still && i >= task.threads - Math.max(1, task.threads / OTHERS);
+            crew.add(task.beside(() -> {
+                if (others) {
+                    work(now, task, () -> spans.isThrough(now.get(), OTHERS_NANOS), joins, found);
+                    ways(now, task, found);
+                }
+                work(now, task, () -> false, joins, found);
+            }));
         }
         crew.add(task.beside(() -> {
             work(now, task, begins, false, found);
@@ -179,6 +191,24 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private void ways(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
+        while (now.get() == null) {
+            if (task.over()) {
+                return;
+            }
+            LockSupport.parkNanos(IDLE_NANOS);
+        }
+        StepWays all;
+        synchronized (waysLock) {
+            ways = ways != null ? ways : new StepWays(task, scenes, () -> {
+                Played way = now.get();
+                return new StepWays.Way(way.keys, way.yaws, way.states);
+            }, found);
+            all = ways;
+        }
+        all.work();
     }
 
     private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {

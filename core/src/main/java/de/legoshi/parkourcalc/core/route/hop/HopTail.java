@@ -19,6 +19,7 @@ public final class HopTail {
     private static final double SAME_Y = 1.0e-5;
     private static final double SAME_SPEED = 1.0e-3;
     private static final double BESIDE = 1.0e-3;
+    private static final double CATCH = 3.0e-3;
     private static final double NEAR = 0.02;
     private static final double WIDER = 0.02;
     private static final double WIDE = 1.0;
@@ -39,13 +40,7 @@ public final class HopTail {
         this.misses = misses;
     }
 
-    public static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
-        HopTail first = of(scenes, world, states, goal, over, 1);
-        return first.works() ? first : of(scenes, world, states, goal, over, MOST);
-    }
-
-    private static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over, int width) {
-        FastPlayer from = states[0];
+    static HopScene scene(HopScenes scenes, FastWorld world, FastPlayer[] states) {
         int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
         int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         for (FastPlayer p : states) {
@@ -55,7 +50,20 @@ public final class HopTail {
                 high[k] = Math.max(high[k], (int) Math.ceil(at[k]) + AROUND[k]);
             }
         }
-        HopScene scene = scenes.around(world, low, high, from);
+        return scenes.around(world, low, high, states[0]);
+    }
+
+    public static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
+        return of(scene(scenes, world, states), states, goal, over);
+    }
+
+    static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
+        HopTail first = of(scene, states, goal, over, 1);
+        return first.works() ? first : of(scene, states, goal, over, MOST);
+    }
+
+    private static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, BooleanSupplier over, int width) {
+        FastPlayer from = states[0];
         HopTree tree = new HopTree(goal, from);
         HopNode root = tree.root(scene);
         root.home = root.home();
@@ -70,6 +78,8 @@ public final class HopTail {
         for (int i = 0; i < n; i++) {
             FastPlayer to = states[i + 1];
             boolean last = i == n - 1;
+            double beside = last && goal.climbs ? CATCH : BESIDE;
+            boolean enters = goal.climbs && !goal.swims;
             double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
             double[] was = {states[i].posX, states[i].posX, states[i].posZ, states[i].posZ};
             Map<List<Object>, HopNode> next = new LinkedHashMap<List<Object>, HopNode>();
@@ -77,8 +87,8 @@ public final class HopTail {
                 HopNode node = now.get(pass % now.size());
                 tree.slips = pass >= now.size();
                 tree.grow(node, scene, child -> {
-                    if (child.ends != last || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
-                            || child.hits != to.collidedHorizontally || HopRects.gap(child.shade.box(), spot) > BESIDE || isOff(child.over, was) || isOff(child.into, spot)) {
+                    if (child.ends != last && !(last && enters) || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
+                            || child.hits != to.collidedHorizontally || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, BESIDE) || isOff(child.into, spot, beside)) {
                         return;
                     }
                     child.bumps = 0;
@@ -93,7 +103,7 @@ public final class HopTail {
             List<HopNode> close = new ArrayList<HopNode>(next.values());
             for (HopNode node : close.isEmpty() ? now : Collections.<HopNode>emptyList()) {
                 tree.grow(node, scene, child -> {
-                    if (close.isEmpty() && child.ends == last && Math.abs(child.y - to.posY) < SAME_Y && Math.abs(child.vy - to.motionY) < SAME_SPEED && child.ground == to.onGround && !isOff(child.over, was)) {
+                    if (close.isEmpty() && (child.ends == last || last && enters) && Math.abs(child.y - to.posY) < SAME_Y && Math.abs(child.vy - to.motionY) < SAME_SPEED && child.ground == to.onGround && !isOff(child.over, was, BESIDE)) {
                         HopNode held = held(child, states[node.tick], to);
                         if (held != null) {
                             held.bumps = 0;
@@ -104,6 +114,10 @@ public final class HopTail {
                 });
             }
             List<HopNode> open = close;
+            for (HopNode node : last ? open : Collections.<HopNode>emptyList()) {
+                node.into = node.ends ? node.into : HopRects.meet(node.into == null ? new double[][]{goal.box} : node.into, new double[]{goal.box[0] - CATCH, goal.box[1] + CATCH, goal.box[2] - CATCH, goal.box[3] + CATCH});
+                node.ends = true;
+            }
             if (open.isEmpty()) {
                 HopTail out = new HopTail(from, null, goal, null);
                 out.stuck = i + 1;
@@ -139,8 +153,8 @@ public final class HopTail {
         return new HopTail(from, now.get(0).line(), goal, new ConcurrentHashMap<Long, Double>());
     }
 
-    private static boolean isOff(double[][] rects, double[] spot) {
-        return rects != null && Arrays.stream(rects).noneMatch(rect -> HopRects.gap(rect, spot) <= BESIDE);
+    private static boolean isOff(double[][] rects, double[] spot, double beside) {
+        return rects != null && Arrays.stream(rects).noneMatch(rect -> HopRects.gap(rect, spot) <= beside);
     }
 
     private static HopNode held(HopNode like, FastPlayer was, FastPlayer to) {
@@ -278,6 +292,16 @@ public final class HopTail {
         return last == null ? null : like(last);
     }
 
+    HopTail then(HopTail next) {
+        HopNode old = end();
+        HopNode joint = old.copy(old.shade);
+        joint.ends = false;
+        joint.sides = old.sides;
+        joint.slow = joint.ground ? HopTree.isSlow(next.start) : joint.slow;
+        HopNode last = next.after(joint, 0);
+        return last == null ? null : new HopTail(start, last.line(), next.goal, new ConcurrentHashMap<Long, Double>());
+    }
+
     static long mark(HopNode end) {
         long out = 1L;
         for (HopNode node = end; node != null; node = node.before) {
@@ -353,44 +377,59 @@ public final class HopTail {
     }
 
     HopNode after(HopNode node, int from) {
-        HopNode old = line[from];
-        if (node.hits != old.hits || node.slow != old.slow || node.caught != old.caught || !isLevel(node, old) || node.ground && !isLike(node.pad, old.pad)) {
+        return after(node, from, line.length - 1);
+    }
+
+    HopNode after(HopNode node, int from, int to) {
+        HopNode at = follows(node, line[from]) ? node.copy(node.shade) : null;
+        if (at == null) {
             return null;
         }
-        HopNode at = node.copy(node.shade);
-        at.scene = old.scene;
+        at.scene = line[from].scene;
         at.into = node.into;
-        for (int i = from + 1; i < line.length; i++) {
-            HopNode next = line[i];
-            HopShade shade = next.over == null ? at.shade : at.shade.within(HopRects.hull(next.over));
-            shade = shade == null ? null : next.clamps ? shade.clamped(next.push, next.drag, MovementRules.LADDER_SPEED) : shade.moved(next.flow == null ? next.push : next.push + HopWater.FLOW, next.drag);
-            shade = shade == null || next.into == null ? shade : shade.within(HopRects.hull(next.into));
-            shade = shade == null || next.side < 0 ? shade : shade.pinned(next.side / 2, next.wall);
-            if (shade == null) {
-                return null;
-            }
-            HopNode made = new HopNode(at, next.kind, next.y, next.vy, next.ground, next.pad, next.rung, shade);
-            copy(next, made);
-            made.ends = next.ends;
-            made.home = at.home;
-            at = made;
+        for (int i = from + 1; at != null && i <= to; i++) {
+            at = then(at, line[i]);
         }
-        if (at.before != null && at.tick > node.tick + 1) {
-            at.before.sides = sides(node, from);
+        if (at != null && at.before != null && at.tick > node.tick + 1) {
+            at.before.sides = sides(node, from, to + 1);
         }
         return at;
+    }
+
+    HopNode next(HopNode node, int from) {
+        return follows(node, line[from]) ? then(node, line[from + 1]) : null;
+    }
+
+    private static boolean follows(HopNode node, HopNode old) {
+        return node.hits == old.hits && node.slow == old.slow && node.ground == old.ground && node.caught == old.caught
+                && Math.abs(node.y - old.y) <= SAME_Y && Math.abs(node.vy - old.vy) <= SAME_SPEED && (!node.ground || isLike(node.pad, old.pad));
+    }
+
+    private static HopNode then(HopNode at, HopNode next) {
+        HopShade shade = next.over == null ? at.shade : at.shade.within(HopRects.hull(next.over));
+        shade = shade == null ? null : next.clamps ? shade.clamped(next.push, next.drag, MovementRules.LADDER_SPEED) : shade.moved(next.flow == null ? next.push : next.push + HopWater.FLOW, next.drag);
+        shade = shade == null || next.into == null ? shade : shade.within(HopRects.hull(next.into));
+        shade = shade == null || next.side < 0 ? shade : shade.pinned(next.side / 2, next.wall);
+        if (shade == null) {
+            return null;
+        }
+        HopNode made = new HopNode(at, next.kind, next.y, next.vy, next.ground, next.pad, next.rung, shade);
+        copy(next, made);
+        made.ends = next.ends;
+        made.home = at.home;
+        return made;
     }
 
     HopSides around(int free, int joint, int at) {
         return sides(sides(null, 0, free + 1, 0), joint + 1, line.length, at - joint);
     }
 
-    private HopSides sides(HopNode node, int from) {
+    private HopSides sides(HopNode node, int from, int to) {
         HopSides out = null;
         for (HopNode at = node; at != null && out == null; at = at.before) {
             out = at.sides == null && at.tick < line.length && at == line[at.tick] ? sides(null, 0, at.tick + 1, 0) : at.sides;
         }
-        return sides(out, from + 1, line.length, node.tick - from);
+        return sides(out, from + 1, to, node.tick - from);
     }
 
     private HopSides sides(HopSides known, int from, int to, int later) {

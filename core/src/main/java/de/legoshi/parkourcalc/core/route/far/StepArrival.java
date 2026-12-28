@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.wild.WildArrival;
@@ -45,6 +46,7 @@ final class StepArrival {
     final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
     final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
+    final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
     double crowd;
     int tried;
     int drifts;
@@ -52,6 +54,7 @@ final class StepArrival {
     boolean drifting;
     boolean further;
     boolean runsUp;
+    volatile HopLine line;
     Boolean webs;
     Boolean wet;
     List<StepLand.Node> around;
