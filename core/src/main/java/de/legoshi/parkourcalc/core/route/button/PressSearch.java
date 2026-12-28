@@ -202,6 +202,7 @@ public final class PressSearch implements RoutePresser {
     private static final int DIVE_SHARE = 8;
     private static final int MOST_STEPS = 12;
     private static final int PLACES = 3;
+    private static final int MORE_LEFT = 3;
     private static final int MOST_ALIKE = 3;
     private static final long SMOOTH_NANOS = 1_000_000_000L;
     private static final long WATCH_MILLIS = 20L;
@@ -998,8 +999,16 @@ public final class PressSearch implements RoutePresser {
         return to != null && to.spot != null && reached.getOrDefault(to.spot, Collections.<PressWay>emptyList()).stream().filter(known -> known.keys.length <= ticks).count() >= PLACES;
     }
 
+    private synchronized boolean known(Target to, PressWay way) {
+        return to.spot != null && reached.getOrDefault(to.spot, Collections.<PressWay>emptyList()).stream().filter(known -> known.keys.length <= way.keys.length && lastsAs(known, way)).count() >= PLACES;
+    }
+
+    private static boolean lastsAs(PressWay known, PressWay way) {
+        return known.left() + MORE_LEFT > way.left();
+    }
+
     private boolean isAlike(Target to, PressWay way) {
-        return reached.getOrDefault(to.spot, Collections.<PressWay>emptyList()).stream().anyMatch(known -> known.keys.length <= way.keys.length && known.presses() == way.presses() && (to.spot instanceof List ? beside(known, way) : PressShorten.apart(known.player, way.player) < ALIKE));
+        return reached.getOrDefault(to.spot, Collections.<PressWay>emptyList()).stream().anyMatch(known -> known.keys.length <= way.keys.length && lastsAs(known, way) && known.presses() == way.presses() && (to.spot instanceof List ? beside(known, way) : PressShorten.apart(known.player, way.player) < ALIKE));
     }
 
     private void work() {
@@ -1171,6 +1180,9 @@ public final class PressSearch implements RoutePresser {
     private boolean along(Job job, FastWorld[] opened, int[] keys, float[] yaws) {
         PressWay at = job.at;
         List<PressLook.Start> starts = PressLook.along(at.worlds, opened, job.press, at.player, keys, yaws, 1, keys.length - 1);
+        if (job.to.spot != null && !job.press.stays()) {
+            starts.sort(Comparator.comparingDouble((PressLook.Start start) -> start.loss).thenComparingInt(start -> -start.click));
+        }
         for (PressLook.Start start : starts.subList(0, Math.min(AGAIN, starts.size()))) {
             PressWay next = at.press(job.press, start.click, start.keys, start.yaws);
             int from = start.click + 1;
@@ -1193,7 +1205,7 @@ public final class PressSearch implements RoutePresser {
         PressWay way = found.keys.length < bar() ? found.needed(start, one -> place.reached(one.player) && (to == end || one.settlesAs(found))) : found;
         int depth = to == end ? 0 : depth(to, way);
         synchronized (this) {
-            if (way.keys.length >= bar() || known(to, way.keys.length) || to != end && isAlike(to, way)) {
+            if (way.keys.length >= bar() || known(to, way) || to != end && isAlike(to, way)) {
                 return false;
             }
             if (to == end && way.keys.length == limit()) {
