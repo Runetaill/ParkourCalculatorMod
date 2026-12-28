@@ -176,7 +176,7 @@ public final class WildRuns {
             if (off < top.worst && !top.holds(p)) {
                 search.misses(top, from, next, i + 1, off);
             }
-            if (search.tops.lifts(top, y)) {
+            if (blips.mayLift(top, x, y, z)) {
                 blips(from, top, i);
             }
         }

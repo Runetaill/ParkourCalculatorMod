@@ -237,7 +237,9 @@ public final class WildSearch {
                     return;
                 }
                 puts(next, place);
-                if (p.onGround) {
+            }
+            if (p.onGround && tops.reaches(p)) {
+                synchronized (this) {
                     tops.reached(p);
                 }
             }
@@ -297,12 +299,24 @@ public final class WildSearch {
         misses(top, from, way, size, off, WildWay.LONGEST);
     }
 
-    private synchronized void misses(WildTops.Top top, WildArrival from, WildWay way, int size, double off, int most) {
-        tops.misses(top, first(from, most - Math.min(most, size)), off, () -> whole(from, way.keys, way.yaws, size, off, most));
+    private void misses(WildTops.Top top, WildArrival from, WildWay way, int size, double off, int most) {
+        WildArrival first = first(from, most - Math.min(most, size));
+        if (!tops.wants(top, first, off)) {
+            return;
+        }
+        WildTops.Miss next = whole(from, way.keys, way.yaws, size, off, most);
+        synchronized (this) {
+            if (tops.wants(top, first, off)) {
+                tops.misses(top, next);
+            }
+        }
     }
 
-    synchronized void misses(WildAim aim, WildArrival from, WildWay way, int size, double off, int most) {
-        WildAim known = tops.known(aim);
+    void misses(WildAim aim, WildArrival from, WildWay way, int size, double off, int most) {
+        WildAim known;
+        synchronized (this) {
+            known = tops.known(aim);
+        }
         if (known != null && !known.reached && off < known.worst) {
             misses((WildTops.Top) known, from, way, size, off, most);
         }
@@ -380,12 +394,12 @@ public final class WildSearch {
     synchronized Pick miss() {
         Pick out = null;
         double least = Double.POSITIVE_INFINITY;
-        for (WildTops.Top top : tops.open) {
-            double left = top.misses.isEmpty() ? 0.0 : left(top.rect[0], top.rect[1], top.rect[2], top.rect[3]);
+        for (WildTops.Top top : tops.near) {
+            double left = left(top.rect[0], top.rect[1], top.rect[2], top.rect[3]);
             for (WildTops.Miss miss : top.misses) {
                 double ends = miss.ends() + left;
                 double worth = ends + OFF * miss.off + miss.tries + VISITED * top.visits;
-                if (worth < least && ends < best.getAsInt()) {
+                if ((worth < least || worth == least && top.index < out.top.index) && ends < best.getAsInt()) {
                     least = worth;
                     out = new Pick(top, miss);
                 }
