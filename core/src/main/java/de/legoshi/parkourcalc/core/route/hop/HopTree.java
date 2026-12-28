@@ -391,7 +391,7 @@ final class HopTree {
                             } else {
                                 double[] beside = NO_WALL.clone();
                                 beside[side ^ 1] = rect[side];
-                                edge(from, pad, beside, rect, out);
+                                edge(from, pad, beside, rect, ODD, out);
                             }
                         }
                     }
@@ -406,7 +406,7 @@ final class HopTree {
                     for (int side = 0; side < 4 && HopRects.touch(rect, after.box()); side++) {
                         double[] beside = NO_WALL.clone();
                         beside[side ^ 1] = rect[side];
-                        edge(shade, null, beside, rect, out);
+                        edge(shade, null, beside, rect, ODD, out);
                     }
                 }
             }
@@ -450,10 +450,10 @@ final class HopTree {
             double z = rect[2 + south];
             double[] beside = {x - 1 + east, x + east, z - south, z + 1 - south};
             double[] past = {x - east, x + 1 - east, z - 1 + south, z + south};
-            edge(from, pad, beside, past, out);
+            edge(from, pad, beside, past, pad == null ? 2 * LATE : ODD, out);
         }
 
-        private void edge(HopShade from, HopPad pad, double[] beside, double[] past, HopBrood out) {
+        private void edge(HopShade from, HopPad pad, double[] beside, double[] past, int late, HopBrood out) {
             HopShade before = from.within(beside);
             HopShade there = before == null ? null : before.moved(push, drag).within(past);
             double[][] over = pad == null ? new double[][]{beside} : HopRects.meet(pad.tops, beside);
@@ -467,7 +467,7 @@ final class HopTree {
             }
             next.over = over;
             next.into = new double[][]{past};
-            next.late += pad == null ? 2 * LATE : ODD;
+            next.late += late;
             give(next, out);
         }
 

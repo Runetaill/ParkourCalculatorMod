@@ -26,6 +26,7 @@ public class HopAllowedTest {
     private static final BlockKind STAIR = BlockKind.of("minecraft:stone_stairs", 1, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1, 0, 0.5, 0, 0.6, 1, 1});
     private static final double NEAR = 0.05;
     private static final long MOST_NANOS = 3_000_000_000L;
+    private static final long MOST_GROWN = 1_000L;
     private static final int SPRINT = FastMovement.W | FastMovement.SPRINT;
     private static final int JUMP = SPRINT | FastMovement.JUMP;
     private static final float EAST = -90.0F;
@@ -104,6 +105,25 @@ public class HopAllowedTest {
         FastPlayer start = start(world, 0.95, 0.5);
         start.motionX = -0.4;
         finds(world, start, WEST, JUMP, SPRINT);
+    }
+
+    @Test
+    public void aRunUpUsesTheJumpInFrontOfALowerCeilingEarly() {
+        FastWorld world = world();
+        for (int x = -2; x <= 0; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(0, 3, 0, STONE);
+        world.set(5, 1, 0, STONE);
+        long[] found = {0L};
+        HopSearch[] search = {null};
+        search[0] = new HopSearch(new HopScenes(), true, new FastWorld[]{world}, start(world, -0.9, 0.5), HopGoal.stand(4.7, 6.3, -0.3, 1.3, 2.0), () -> false, (keys, yaws, end) -> {
+            found[0] = search[0].grown;
+            return true;
+        });
+        long until = System.nanoTime() + 4 * MOST_NANOS;
+        search[0].run(() -> found[0] > 0L || System.nanoTime() > until);
+        assertTrue("found after " + found[0], found[0] > 0L && found[0] < MOST_GROWN);
     }
 
     private static FastWorld world() {
