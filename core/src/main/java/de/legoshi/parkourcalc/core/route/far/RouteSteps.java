@@ -35,6 +35,13 @@ public final class RouteSteps implements RouteEngine {
         return search(task, wider, wider.next(null), task.tries.least() > 0.0, this::runs);
     }
 
+    public static void throwsAhead(Task task, Found found) {
+        StepBoard board = board(task, found);
+        if (board != null && board.throwsAhead && board.map.leads()) {
+            new StepAhead(board, task::over).starts(() -> true);
+        }
+    }
+
     private static boolean search(Task task, StepWider wider, StepBoard first, boolean shows, Predicate<StepBoard> runs) {
         try {
             for (StepBoard board = first; board != null; board = wider.next(board)) {
