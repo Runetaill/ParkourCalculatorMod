@@ -13,9 +13,10 @@ import java.util.List;
 
 final class CardSearch {
 
-    static final String TEXT = CardFinds.TEXT + RouteCard.resource("route_change.cl") + RouteCard.resource("route_search.cl");
+    static final String TEXT = "#define EACH " + Integer.getInteger("pkc.route.cardSearchEach", 32) + "\n" + CardFinds.TEXT + RouteCard.resource("route_change.cl") + RouteCard.resource("route_search.cl");
     private static final int LOCAL = 32;
     private static final int ITEMS = Integer.getInteger("pkc.route.cardSearchItems", 16384);
+    private static final int EACH = Integer.getInteger("pkc.route.cardSearchEach", 32);
     private static final int LEAST_TURNS = Integer.getInteger("pkc.route.cardSearchTurns", 150);
     private static final int MOST_TURNS = Integer.getInteger("pkc.route.cardSearchMostTurns", 1200);
     private static final int MOST_FINDS = 8192;
@@ -66,7 +67,7 @@ final class CardSearch {
     }
 
     int jobs() {
-        return items / LOCAL;
+        return items / EACH;
     }
 
     long ticks() {

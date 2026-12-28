@@ -12,7 +12,20 @@
 #define LATER_TICKS 3
 #define MOST_BASE 64
 #ifndef ONWARD
-#define ONWARD 0
+#define ONWARD 1
+#endif
+#ifndef GAIN
+#define GAIN 1
+#endif
+#ifndef CLOSER
+#define CLOSER 1.0f
+#endif
+#ifndef EACH
+#define EACH 32
+#endif
+#ifndef SHORT_
+#define SHORT_ 10
+#define SPREAD_ 21
 #endif
 
 __constant float reachX[8] = {1.0f, 0.9238795f, 0.70710677f, 0.38268343f, 0.0f, -0.38268343f, -0.70710677f, -0.9238795f};
@@ -62,8 +75,8 @@ FN int isNews(const Ground* g, const World* w, const P* p, int tick, int kind) {
         float rx = x + 7.0f * (float) p->mx, rz = z + 7.0f * (float) p->mz;
         for (int q = 0; q < REACHES / 2; q++) {
             float far = rx * reachX[q] + rz * reachZ[q];
-            news |= raises(place + 1 + SOONEST + q, (int) ((4096.0f + far) * 256.0f), 1);
-            news |= raises(place + 1 + SOONEST + REACHES / 2 + q, (int) ((4096.0f - far) * 256.0f), 1);
+            news |= raises(place + 1 + SOONEST + q, (int) ((4096.0f + far) * 256.0f), GAIN);
+            news |= raises(place + 1 + SOONEST + REACHES / 2 + q, (int) ((4096.0f - far) * 256.0f), GAIN);
         }
     }
     return news;
@@ -94,7 +107,7 @@ FN int isNear(const Ground* g, const P* p, double x, double y, double z, int job
         if (known == 0) continue;
         float off = topOff(top, x, z) + (top[5] != 0.0 ? topOff(top, p->x, p->z) : 0.0f);
         int own = as_int(off);
-        if (own < known && !(p->ground && off == 0.0f) && atomic_min(mark, own) > own) near = 1;
+        if (off < as_float(known) * CLOSER && !(p->ground && off == 0.0f) && atomic_min(mark, own) > own) near = 1;
     }
     return near;
 }
@@ -109,7 +122,7 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
         __global const int* topAt, __global const int* topIn, __global volatile int* marks, __global volatile int* places, __global volatile int* soonest,
         __global volatile int* counts, ulong seed, int budget) {
     int item = (int) get_global_id(0);
-    int own = (item / 32) % jobs;
+    int own = (item / EACH) % jobs;
     ulong s = rndSeed((ulong) item, seed), team = rndSeed((ulong) (item / 32), seed + 77UL);
     WORLD_INIT
     Ground g;
@@ -135,10 +148,10 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
         int step = 1, i = 0, limit = base, idle = 0;
         float factor = 1.0f;
         if (mode == EXPLORES) {
-            if (!fresh || behind + 30 > WAY) { behind = 0; at = start; } else at = last;
+            if (!fresh || behind + SHORT_ + SPREAD_ > WAY) { behind = 0; at = start; } else at = last;
             fresh = 0;
             i = behind;
-            limit = behind + 10 + rndInt(&team, 21);
+            limit = behind + SHORT_ + rndInt(&team, SPREAD_);
         }
         else if (mode == EVOLVES) { step = turn == 0 ? 0 : 1; turn = turn == TRIES ? 0 : turn + 1; }
         else {
