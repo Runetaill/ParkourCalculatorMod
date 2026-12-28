@@ -97,10 +97,13 @@ public class Movement189 implements FastMovement {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);
             p.facing = p.yaw;
         }
-        FastWorld w = world;
-        if (glide.plays(p, keys, w)) {
-            return;
+        if (!glide.plays(p, keys, world)) {
+            walk(p, keys);
         }
+    }
+
+    final void walk(FastPlayer p, int keys) {
+        FastWorld w = world;
         int near;
         if (seenWorld == w && seenVersion == w.version() && p.minX == seenMinX && p.minY == seenMinY && p.minZ == seenMinZ
                 && p.maxX == seenMaxX && p.maxY == seenMaxY && p.maxZ == seenMaxZ) {

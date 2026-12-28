@@ -158,6 +158,7 @@ public final class FastWorld {
     public FastWorld play(MovementRules game) {
         rules = game;
         rooms = null;
+        roomsShared = false;
         return this;
     }
 
@@ -255,7 +256,6 @@ public final class FastWorld {
         if (all == null) {
             all = new Room[sy][];
             rooms = all;
-            roomsShared = false;
         }
         Room[] in = all[layer];
         if (in == null) {
@@ -269,9 +269,9 @@ public final class FastWorld {
 
     private void forgets(int dx, int dy, int dz) {
         Room[][] all = rooms;
-        if (all == null) return;
-        if (roomsShared) {
+        if (all == null || roomsShared) {
             rooms = null;
+            roomsShared = false;
             return;
         }
         for (int y = Math.max(0, dy - Room.ABOVE); y <= Math.min(sy - 1, dy + Room.BELOW + 1); y++) {
