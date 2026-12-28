@@ -127,7 +127,7 @@ final class StepLeaps {
         boolean[] over = {false};
         BooleanSupplier stop = () -> {
             if (looks[0]++ % LOOKS == 0L) {
-                over[0] = until.over() || board.task.over() || legs.length > 1 && !legs[0].to.boosts() && hopeless(leap.played - since, leap.closest);
+                over[0] = until.over() || board.task.over() || legs.length > 1 && !legs[0].to.boosts() && !last.to.boosts() && hopeless(leap.played - since, leap.closest);
             }
             return over[0];
         };
