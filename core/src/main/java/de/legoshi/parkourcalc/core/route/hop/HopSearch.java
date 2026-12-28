@@ -994,8 +994,9 @@ public final class HopSearch {
                 if (same && !tail.touches(to, free, joint)) {
                     return;
                 }
-                to.far = to.ends ? 0 : mine.left(to);
-                to.doubt = to.ends || orders == mine ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
+                int most = Math.max(0, bar() - to.tick);
+                to.far = to.ends ? 0 : mine.left(to, most);
+                to.doubt = to.ends || orders == mine || to.far >= most ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
                 next.add(to);
             });
         }

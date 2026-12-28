@@ -683,8 +683,8 @@ final class HopGuide {
         Arrays.fill(out[1], sure ? NEVER : 0);
         HopLeap.Hope hope = new HopLeap.Hope() {
             @Override
-            public int left(HopNode node) {
-                return sure ? HopGuide.this.left(node) : 0;
+            public int left(HopNode node, int most) {
+                return sure ? HopGuide.this.left(node, most) : 0;
             }
 
             @Override
@@ -1294,6 +1294,10 @@ final class HopGuide {
     }
 
     int left(HopNode node) {
+        return left(node, NEVER);
+    }
+
+    int left(HopNode node, int most) {
         double[] box = node.shade.box();
         if (goal.kicks() && !node.ground && node.y < goal.low()) {
             for (int id : pools()) {
@@ -1304,7 +1308,7 @@ final class HopGuide {
             }
         }
         if (goal.swims && !node.ground && goal.level(node.y)) {
-            return Math.max((int) (HopRects.gap(box, goal.box) / quick), goal.kicks() ? kicks(node, box) : node.rung == null ? flies(node) : 0);
+            return Math.max((int) (HopRects.gap(box, goal.box) / quick), goal.kicks() ? kicks(node, box) : node.rung == null ? flies(node, most) : 0);
         }
         if (goal.climbs ? !goal.swims && node.rung != null && goal.level(node.y) : node.ground && goal.level(node.y)) {
             double gap = HopRects.gap(box, goal.box);
@@ -1316,7 +1320,7 @@ final class HopGuide {
         if (node.caught || node.ground && node.pad.id == HopPad.NONE) {
             return drifts(node, box);
         }
-        return node.ground ? stands(node, box) : node.rung != null ? Math.min(hangs(node, box), leaving(node)) : flies(node);
+        return node.ground ? stands(node, box, most) : node.rung != null ? Math.min(hangs(node, box, most), leaving(node)) : flies(node, most);
     }
 
     private double walks(Spot at, double gap) {
@@ -1375,11 +1379,11 @@ final class HopGuide {
         return best;
     }
 
-    private int stands(HopNode node, double[] box) {
+    private int stands(HopNode node, double[] box, int most) {
         Spot at = spots.get(place(node.pad));
         boolean calm = isCalm(node);
         boolean over = Arrays.stream(at.rects).noneMatch(rect -> HopRects.inside(box, rect));
-        int best = NEVER;
+        int best = most;
         for (int id : at.next) {
             Spot b = spots.get(id);
             if (b.left >= best) {
@@ -1511,8 +1515,8 @@ final class HopGuide {
         return map == null ? places[rung.id] + part : locals[map.places[rung.id] + part];
     }
 
-    private int hangs(HopNode node, double[] box) {
-        int best = NEVER;
+    private int hangs(HopNode node, double[] box, int most) {
+        int best = most;
         Spot at = spots.get(cell(node));
         int flight = flight(node.y, node.vy, Double.POSITIVE_INFINITY);
         double top = node.y;
@@ -1622,7 +1626,7 @@ final class HopGuide {
         return out;
     }
 
-    private int flies(HopNode node) {
+    private int flies(HopNode node, int most) {
         double[] box = node.shade.box();
         int wet = NEVER;
         for (int id : pools()) {
@@ -1650,7 +1654,7 @@ final class HopGuide {
         }
         int off = pad == null || !pad.ground ? HopPad.NONE : place(pad.pad);
         boolean calm = off != HopPad.NONE && isCalm(pad);
-        int best = NEVER;
+        int best = most;
         for (int i = 0; i < order.length && least[i] < best; i++) {
             int id = order[i];
             if (isBeyond(node, id)) {

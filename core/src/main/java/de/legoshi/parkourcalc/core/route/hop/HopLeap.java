@@ -27,7 +27,7 @@ final class HopLeap {
     private static final double ANYWHERE = 50.0;
 
     interface Hope {
-        int left(HopNode node);
+        int left(HopNode node, int most);
 
         int left(HopNode node, double y, boolean grips);
 
@@ -193,7 +193,7 @@ final class HopLeap {
         }
         to.home = to;
         if (!to.ground && to.rung == null) {
-            int left = hope.left(to);
+            int left = hope.left(to, most - ticks + 1);
             to.score = to.tick + left;
             if (ticks + left > most) {
                 return false;
