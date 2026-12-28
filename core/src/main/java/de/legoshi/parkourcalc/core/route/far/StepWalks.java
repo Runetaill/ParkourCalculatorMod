@@ -67,9 +67,20 @@ final class StepWalks {
         List<StepMap.Step> steps = board.leading(from);
         steps = new ArrayList<StepMap.Step>(steps.subList(0, Math.min(MOST_STEPS, steps.size())));
         steps.removeIf(step -> away(step, p) < NEARER);
-        if (steps.isEmpty()) {
-            return;
+        if (!steps.isEmpty()) {
+            walks(from, steps);
         }
+    }
+
+    boolean walks(StepArrival from, StepMap.Step step) {
+        if (!from.node.stands() || !from.player.onGround || from.player.inWater || away(step, from.player) < NEARER || !known.add(from)) {
+            return false;
+        }
+        return walks(from, Collections.singletonList(step));
+    }
+
+    private boolean walks(StepArrival from, List<StepMap.Step> steps) {
+        FastPlayer p = from.player;
         List<Place> places = spread(from);
         Map<Place, Set<StepMap.Step>> toward = new LinkedHashMap<Place, Set<StepMap.Step>>();
         for (StepMap.Step step : steps) {
@@ -99,6 +110,7 @@ final class StepWalks {
             }
         }
         toward.forEach((place, onward) -> walks(from, place, onward));
+        return !toward.isEmpty();
     }
 
     private static boolean falls(StepArrival from, StepMap.Step step) {

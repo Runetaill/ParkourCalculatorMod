@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.ToDoubleFunction;
 
 final class StepMap {
 
@@ -68,6 +69,9 @@ final class StepMap {
         private int falseBounces;
         private boolean bounced;
         private double weak = -UNKNOWN;
+        private double doubts;
+        private double sprung;
+        private int id = -1;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
             this.beside = beside;
@@ -110,7 +114,7 @@ final class StepMap {
 
         private double price() {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
-            return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
+            return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.max(doubts, Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0)));
         }
 
         void bounces(boolean once) {
@@ -177,6 +181,24 @@ final class StepMap {
             return !alike.begun && !asked;
         }
 
+        double springs() {
+            return sprung > 0.0 ? sprung : bounce;
+        }
+
+        void springs(double most) {
+            sprung = most;
+        }
+
+        boolean landed() {
+            return asked && cost < NEVER;
+        }
+
+        void doubts(double ticks, double speed) {
+            doubts = Math.max(doubts, ticks);
+            weak = Math.max(weak, speed);
+            failures = Math.max(1, failures);
+        }
+
         void begins() {
             alike.begun = true;
             alike.busy++;
@@ -204,6 +226,8 @@ final class StepMap {
             starts = 0;
             least = 0;
             weak = -UNKNOWN;
+            doubts = 0.0;
+            sprung = 0.0;
             alike.forgets();
         }
 
@@ -317,6 +341,7 @@ final class StepMap {
     private volatile double[] late;
     private volatile float[][] guessed;
     private volatile float[][] able;
+    private int count;
     private boolean strolls;
     private Step[] lines;
     private int[] starts;
@@ -333,6 +358,7 @@ final class StepMap {
             steps.clear();
             alike.clear();
             back.clear();
+            count = 0;
             connects();
         }
         plain = left.clone();
@@ -353,7 +379,7 @@ final class StepMap {
         first.add(all.size());
         for (Step step : all) {
             if (step.doors.isEmpty()) {
-                back.get(step.to.id).add(step);
+                counts(step);
             }
         }
         for (Step step : all) {
@@ -366,6 +392,11 @@ final class StepMap {
             starts = first.stream().mapToInt(Integer::intValue).toArray();
         }
         spread();
+    }
+
+    private void counts(Step step) {
+        step.id = count++;
+        back.get(step.to.id).add(step);
     }
 
     private void presses(Step step) {
@@ -384,7 +415,7 @@ final class StepMap {
             if (step.doors.stream().allMatch(door -> map.doors.seen(way.at).get(door.id))) {
                 Step press = new Step(way.at, step.to, new Way(step.to, way.ticks + step.ticks, step.doors), new Alike(), step.beside);
                 steps.computeIfAbsent(way.at, k -> new ArrayList<Step>()).add(press);
-                back.get(step.to.id).add(press);
+                counts(press);
                 continue;
             }
             for (Step before : back.get(way.at.id)) {
@@ -588,42 +619,73 @@ final class StepMap {
         }
     }
 
+    static final class Reach {
+        private final double[] left;
+        private final double[] beyond;
+
+        private Reach(int nodes, int steps) {
+            left = new double[nodes];
+            beyond = new double[steps];
+            Arrays.fill(left, UNKNOWN);
+            Arrays.fill(beyond, UNKNOWN);
+        }
+
+        double left(StepLand.Node node) {
+            return left[node.id];
+        }
+    }
+
+    double ends(Step step, Reach reach) {
+        return !springs(step.to) ? reach.left[step.to.id] : step.id < 0 ? UNKNOWN : reach.beyond[step.id];
+    }
+
     private double[] spread(boolean[] still) {
-        double[] out = new double[map.nodes.size()];
-        Arrays.fill(out, UNKNOWN);
-        Map<Step, Double> after = new HashMap<Step, Double>();
+        Reach out = reach(still, step -> 0.0);
+        if (still == null) {
+            back.forEach(all -> all.forEach(step -> step.beyond = out.beyond[step.id]));
+        }
+        return out.left;
+    }
+
+    Reach reach(boolean[] still, ToDoubleFunction<Step> more) {
+        Reach out = new Reach(map.nodes.size(), count);
         PriorityQueue<Spread> open = new PriorityQueue<Spread>(Comparator.comparingDouble((Spread one) -> one.ticks));
         for (StepLand.Node aim : map.aims) {
             if (still == null || still[aim.id]) {
-                nearer(out, open, aim, 0.0);
+                nearer(out.left, open, aim, 0.0);
             }
         }
         while (!open.isEmpty()) {
             Spread next = open.poll();
-            if (next.ticks > (next.step == null ? out[next.at.id] : after.get(next.step))) {
+            if (next.ticks > (next.step == null ? out.left[next.at.id] : out.beyond[next.step.id])) {
                 continue;
             }
-            List<Step> all = next.step != null ? Collections.singletonList(next.step) : springs(next.at) ? Collections.<Step>emptyList() : back.get(next.at.id);
-            for (Step step : all) {
-                if (still != null && !still[step.from.id]) {
-                    continue;
-                }
-                nearer(out, open, step.from, next.ticks + step.cost(step.from.bounce));
-                if (springs(step.from)) {
-                    for (Step into : back.get(step.from.id)) {
-                        double ticks = Math.max(next.ticks + step.cost(into.bounce), into.after);
-                        if (step.carried(into.bounce) && (still == null || still[into.from.id]) && ticks < after.getOrDefault(into, UNKNOWN)) {
-                            after.put(into, ticks);
-                            open.add(new Spread(ticks, null, into));
-                        }
-                    }
+            if (next.step != null) {
+                reaches(out, open, next.step, next.ticks, still, more);
+            } else if (!springs(next.at)) {
+                for (Step step : back.get(next.at.id)) {
+                    reaches(out, open, step, next.ticks, still, more);
                 }
             }
         }
-        if (still == null) {
-            back.forEach(all -> all.forEach(step -> step.beyond = after.getOrDefault(step, UNKNOWN)));
-        }
         return out;
+    }
+
+    private void reaches(Reach out, PriorityQueue<Spread> open, Step step, double after, boolean[] still, ToDoubleFunction<Step> more) {
+        if (still != null && !still[step.from.id]) {
+            return;
+        }
+        double ticks = after + more.applyAsDouble(step);
+        nearer(out.left, open, step.from, ticks + step.cost(step.from.bounce));
+        if (springs(step.from)) {
+            for (Step into : back.get(step.from.id)) {
+                double rest = Math.max(ticks + step.cost(into.springs()), into.after);
+                if (step.carried(into.springs()) && (still == null || still[into.from.id]) && rest < out.beyond[into.id]) {
+                    out.beyond[into.id] = rest;
+                    open.add(new Spread(rest, null, into));
+                }
+            }
+        }
     }
 
     private static final class Spread {

@@ -92,6 +92,10 @@ public final class StepDoors {
         return at >= Math.min(a, c) - SIDE && at <= Math.max(b, d) + SIDE;
     }
 
+    FastWorld opened(int door) {
+        return all.get(door).switches.get(0).opened(start);
+    }
+
     boolean isMoved(Door door, FastWorld world) {
         int[] at = door.at;
         return world.at(at[0], at[1], at[2]) != start.at(at[0], at[1], at[2]);

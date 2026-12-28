@@ -80,6 +80,19 @@ final class StepArrival {
         this.worlds = before == null ? null : before.worlds;
     }
 
+    private StepArrival(StepLand.Node node, FastPlayer player, int tick) {
+        this.before = null;
+        this.node = node;
+        this.player = player;
+        this.keys = new int[0];
+        this.yaws = new float[0];
+        this.tick = tick;
+    }
+
+    static StepArrival guess(StepLand.Node node, FastPlayer player, int tick) {
+        return new StepArrival(node, player, tick);
+    }
+
     void asks(StepArrival via, StepMap.Step step) {
         askedFrom = via;
         asked = step;
