@@ -22,6 +22,7 @@ final class StepFlight {
     private static final double SLIME = 0.8F * MovementRules.AIR_DRAG;
     private static final double SWIM = 0.02;
     private static final double SINKS = 0.12;
+    private static final double RISES = 0.35;
     private static final double SWUM = 0.2;
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
@@ -265,7 +266,11 @@ final class StepFlight {
         }
         leg.y = next;
         leg.clear = next;
-        leg.vy = leg.wet ? leg.vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(leg.vy);
+        leg.vy = slows(leg, leg.vy);
+    }
+
+    private static double slows(Leg leg, double vy) {
+        return leg.wet ? vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(vy);
     }
 
     private void lands(Leg leg, StepLand.Floor floor) {
@@ -280,7 +285,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    land.hop(from, to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0, carried);
+                    land.hop(from, to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) : 0.0, carried);
                 }
             }
             blips(leg, to);
@@ -357,7 +362,7 @@ final class StepFlight {
                 leg.cells.keep(water);
             }
             due.add(out);
-            if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS) {
+            if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS && leg.vy <= RISES) {
                 leg.tick = LONGEST + 1;
             }
         } else if (water != null && leg.cells.meets(water)) {
@@ -366,7 +371,7 @@ final class StepFlight {
             in.wet = true;
             in.swims = true;
             in.speed = Math.min(in.speed, SWUM);
-            if (bathes(leg, in.cells) && in.vy < -SINKS) {
+            if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && from.bounce > 0.0) {
                 due.add(in);
             }
         }
