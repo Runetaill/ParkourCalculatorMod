@@ -64,6 +64,7 @@ final class RouteStretches {
     private final int round;
     private final int n;
     private final FastWorld[] worlds;
+    private final int[] spins;
     private volatile Way now;
 
     RouteStretches(RouteEngine.Task task, Path path, RouteEngine.Found calmer, int round) {
@@ -73,7 +74,8 @@ final class RouteStretches {
         this.round = round;
         n = path.keys.length;
         worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
-        now = played(path.keys, path.yaws);
+        spins = task.origin().follows ? new int[0] : FacingTurn.spins(task.origin().yaw, path.yaws);
+        now = played(path.keys, path.yaws, true);
     }
 
     void calm() {
@@ -154,7 +156,7 @@ final class RouteStretches {
         System.arraycopy(part.yaws, 0, yaws, s.from, part.yaws.length);
         FastPlayer[] all = old.states.clone();
         System.arraycopy(ModelReplay.states(worlds, s.from, start, part.keys, part.yaws), 0, all, s.from, part.keys.length);
-        Way in = mended(new Way(keys, yaws, all), played(keys, yaws), s.from + 1, s.to);
+        Way in = mended(new Way(keys, yaws, all), played(keys, yaws, false), s.from + 1, s.to);
         if (in == null) return false;
         keys = in.keys;
         yaws = in.yaws;
@@ -183,7 +185,8 @@ final class RouteStretches {
     }
 
     private boolean takes(Way old, int from, int to, int[] keys, float[] yaws) {
-        Way next = mended(old, played(keys, yaws), to, n);
+        Way next = mended(old, played(keys, yaws, false), to, n);
+        if (next == null && spins.length > 0) next = mended(old, played(keys, yaws, true), to, n);
         if (next == null) return false;
         int seen = Math.min(n, to + SEEN_BEHIND);
         if (worth(next, from, seen) > worth(old, from, seen) - LEAST || path.views != null && !path.views.holds(next.keys, next.states, next.yaws)) return false;
@@ -223,7 +226,7 @@ final class RouteStretches {
             float[] yaws = next.yaws.clone();
             System.arraycopy(back.keys, 0, keys, since, back.ticks);
             System.arraycopy(back.yaws, 0, yaws, since, back.ticks);
-            Way tried = played(keys, yaws);
+            Way tried = played(keys, yaws, spins.length > 0);
             int then = apart(old, tried, from, to);
             if (then > far) {
                 far = then;
@@ -238,10 +241,10 @@ final class RouteStretches {
         return IntStream.range(from, to).mapToObj(t -> ModelReplay.at(worlds, t)).toArray(FastWorld[]::new);
     }
 
-    private Way played(int[] keys, float[] yaws) {
+    private Way played(int[] keys, float[] yaws, boolean spun) {
         FastPlayer origin = task.origin();
-        float[] unwound = FacingTurn.unwound(origin.yaw, yaws);
-        return new Way(keys, unwound, ModelReplay.states(worlds, 0, origin, keys, unwound));
+        float[] turned = spun && spins.length > 0 ? FacingTurn.followed(origin.yaw, yaws, spins, n) : FacingTurn.unwound(origin.yaw, yaws);
+        return new Way(keys, turned, ModelReplay.states(worlds, 0, origin, keys, turned));
     }
 
     private double worth(Way way, int from, int to) {

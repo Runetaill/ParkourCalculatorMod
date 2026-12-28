@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -22,7 +23,8 @@ public final class RouteCalmed implements RouteCalmer {
     private volatile int round;
 
     @Override
-    public void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer) {
+    public void calm(RouteEngine.Task asked, Path path, boolean quick, RouteEngine.Found calmer) {
+        RouteEngine.Task task = spinning(asked, path);
         if (path.keys.length > RouteStretches.LONG) {
             if (!quick) new RouteStretches(task, path, calmer, round).calm();
             return;
@@ -73,6 +75,14 @@ public final class RouteCalmed implements RouteCalmer {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private static RouteEngine.Task spinning(RouteEngine.Task task, Path path) {
+        FastPlayer origin = task.origin();
+        if (FacingTurn.spins(origin.yaw, path.yaws).length == 0 || on(task, path, 0L).lands(path.keys, path.yaws)) return task;
+        origin.follows = false;
+        FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
+        return task.to(task.goal, worlds, origin, () -> 0, () -> false).on(task.threads);
     }
 
     static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
