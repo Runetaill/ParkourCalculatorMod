@@ -58,13 +58,15 @@ public final class PressLeg implements StepPresser {
     private final class Work {
         private final HopGoal goal;
         private final BooleanSupplier stopped;
+        private final long patience;
         private int most;
         private StepClock until = StepClock.after(0L);
         private PressWay best;
 
-        private Work(HopGoal goal, int most, BooleanSupplier stopped) {
+        private Work(HopGoal goal, int most, long patience, BooleanSupplier stopped) {
             this.goal = goal;
             this.most = most;
+            this.patience = patience;
             this.stopped = stopped;
         }
 
@@ -93,7 +95,7 @@ public final class PressLeg implements StepPresser {
 
         private void solves(PressWay at, List<List<PressedBlocks>> doors, Guide known) {
             if (doors.isEmpty()) {
-                goes(at, last(at), GUIDE_NANOS);
+                goes(at, last(at), patience);
                 return;
             }
             FastWorld[] opened = PressLeg.opened(at, doors);
@@ -101,13 +103,20 @@ public final class PressLeg implements StepPresser {
             if (known != null) {
                 guides.add(at.walk(known.keys, known.yaws));
             }
-            HopSearch guide = new HopSearch(scenes, true, opened, at.player.copy(), goal, this::over, (keys, yaws, end) -> guides.add(at.walk(keys, yaws)) && guides.size() >= GUIDES);
+            HopSearch through = guide(at, opened, guides);
+            FastWorld[] gone = doors.size() == 1 && doors.get(0).get(0).byHand() ? now(doors.get(0).get(0), at).goneFrom(at.worlds) : null;
+            HopSearch around = gone == null ? null : guide(at, gone, guides);
             boolean over = false;
-            for (long spent = 0L; spent < GUIDE_NANOS && guides.isEmpty() && !over; spent += FIRST_NANOS) {
-                over = goes(at, guide, FIRST_NANOS);
+            boolean past = gone == null;
+            for (long spent = 0L; spent < patience && guides.isEmpty() && !(over && past); spent += FIRST_NANOS) {
+                over = over || goes(at, through, FIRST_NANOS);
+                if (guides.isEmpty() && !past) {
+                    past = goes(at, around, FIRST_NANOS);
+                    opened = guides.isEmpty() ? opened : gone;
+                }
             }
             if (guides.isEmpty()) {
-                RouteWhy.notes(over ? "no way through even with the door open" : "ran out of time before a way through the open door");
+                RouteWhy.notes(over && past ? "no way through even with the door open" : "ran out of time before a way through the open door");
             }
             if (guides.isEmpty() && doors.size() == 1 && !movesAround(at.player, doors.get(0))) {
                 return;
@@ -144,6 +153,10 @@ public final class PressLeg implements StepPresser {
                     }
                 }
             }
+        }
+
+        private HopSearch guide(PressWay at, FastWorld[] opened, List<PressWay> guides) {
+            return new HopSearch(scenes, true, opened, at.player.copy(), goal, this::over, (keys, yaws, end) -> guides.add(at.walk(keys, yaws)) && guides.size() >= GUIDES);
         }
 
         private void follows(Start start) {
@@ -248,8 +261,8 @@ public final class PressLeg implements StepPresser {
     }
 
     @Override
-    public Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, Guide guide, BooleanSupplier stopped) {
-        Work work = new Work(goal, most, stopped);
+    public Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, Guide guide, int patience, BooleanSupplier stopped) {
+        Work work = new Work(goal, most, patience * GUIDE_NANOS, stopped);
         work.solves(start(from, worlds, most), doors, guide);
         PressWay way = work.best;
         return way == null ? null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);

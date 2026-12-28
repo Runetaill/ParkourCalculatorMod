@@ -23,6 +23,7 @@ final class StepPresses {
     private static final long FIRST_NANOS = 1_000_000_000L;
     private static final long LONGER_NANOS = 3_000_000_000L;
     private static final int QUICK = 2;
+    private static final int PATIENT = 4;
     private static final int MOST_LONGER = 3;
 
     private final StepBoard board;
@@ -70,7 +71,7 @@ final class StepPresses {
         long until = StepClock.nanos() + Math.min(most, level < asks.size() ? FIRST_NANOS : LONGER_NANOS);
         StepPresser.Leg leg;
         try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
-            leg = presser.press(at.player, now.from(at.tick), doors, goal(step), MOST, guide, () -> board.task.over() || StepClock.nanos() > until);
+            leg = presser.press(at.player, now.from(at.tick), doors, goal(step), MOST, guide, level < asks.size() ? 1 : PATIENT, () -> board.task.over() || StepClock.nanos() > until);
         }
         if (leg == null) {
             return null;
