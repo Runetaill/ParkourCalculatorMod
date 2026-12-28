@@ -102,6 +102,7 @@ final class StepLeap {
     static final class Leg {
         final StepLand.Node to;
         double[][] pads;
+        double[][] presses;
         final double springs;
         double[] onward;
         double pace;
@@ -110,6 +111,7 @@ final class StepLeap {
         Leg(StepLand.Node to, double[][] pads, double springs) {
             this.to = to;
             this.pads = pads;
+            this.presses = pads;
             this.springs = springs;
         }
     }
@@ -305,10 +307,10 @@ final class StepLeap {
 
     private int reaches(Leg next, double x, double z, int ticks) {
         boolean bounces = next.to.slime;
-        if (next.to.boosts() ? !kicked(next.to) : next.to.hangs() ? !grips(next.to) : !p.onGround || p.posY != next.to.height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
+        if (next.to.boosts() ? !kicked(next.to) : next.to.dips() ? !dives(next.to) : next.to.hangs() ? !grips(next.to) : !p.onGround || p.posY != next.to.height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
             return MISSED;
         }
-        if (!next.to.hangs() && !next.to.boosts() && p.motionY < next.springs) {
+        if (!next.to.hangs() && !next.to.boosts() && !next.to.dips() && p.motionY < next.springs) {
             miss = Math.max(miss, WEAK);
             return MISSED;
         }
@@ -508,7 +510,8 @@ final class StepLeap {
         miss = Double.MAX_VALUE;
         Leg next = legs[leg];
         boolean kicks = next.to.boosts();
-        boolean wet = kicks || stand.boosts();
+        boolean dives = next.to.dips();
+        boolean wet = kicks || dives || stand.boosts() || stand.dips();
         double low = Math.min(p.posY, next.to.height) - 3.0;
         boolean waits = plan.edge;
         int wades = 0;
@@ -535,7 +538,7 @@ final class StepLeap {
             int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
             key |= wet && p.inWater ? FastMovement.JUMP : 0;
             if (plan.swims && p.inWater && soaks(next.to)) {
-                yaw = toward(p.posX, p.posZ, on(next.pads));
+                yaw = toward(p.posX, p.posZ, on(next.presses));
                 key = FORWARD | FastMovement.JUMP;
             }
             double x = p.posX;
@@ -556,12 +559,13 @@ final class StepLeap {
             double height = next.to.height;
             boolean hangs = next.to.hangs();
             boolean bounces = next.to.slime;
-            if (kicks ? p.posY > height - StepBlocks.SOAKED && p.posY < height + 1.0 - StepBlocks.WET : hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
+            if (kicks || dives ? p.posY > height - StepBlocks.SOAKED && p.posY < height + 1.0 - StepBlocks.WET : hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
                 for (double[] pad : next.pads) {
-                    misses(pad, bounces || kicks ? p.posX : x, bounces || kicks ? p.posZ : z, bounces || kicks ? n + 1 : n, hangs);
+                    boolean after = bounces || kicks || dives;
+                    misses(pad, after ? p.posX : x, after ? p.posZ : z, after ? n + 1 : n, hangs);
                 }
             }
-            if (p.onGround ? !waits && (!ground || n > left) : kicks ? kicked(next.to) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
+            if (p.onGround ? !waits && (!ground || n > left) : kicks ? kicked(next.to) : dives ? dives(next.to) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
                 if (leg < legs.length - 1) {
                     return reaches(next, x, z, walked + n + 1);
                 }
@@ -573,8 +577,11 @@ final class StepLeap {
                     miss = p.motionY < next.springs ? Math.max(miss, WEAK) : miss;
                     return MISSED;
                 }
+                if (dives) {
+                    return MISSED;
+                }
             }
-            if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - (kicks ? StepBlocks.SOAKED : STEPS) && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
+            if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - (kicks || dives ? StepBlocks.SOAKED : STEPS) && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
                 return MISSED;
             }
         }
@@ -648,6 +655,10 @@ final class StepLeap {
 
     private boolean kicked(StepLand.Node to) {
         return p.inWater && p.motionY >= KICK && soaks(to);
+    }
+
+    private boolean dives(StepLand.Node to) {
+        return p.inWater && soaks(to);
     }
 
     private boolean soaks(StepLand.Node to) {
