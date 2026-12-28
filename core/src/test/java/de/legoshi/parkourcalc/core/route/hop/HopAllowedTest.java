@@ -16,6 +16,7 @@ public class HopAllowedTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
     private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
+    private static final BlockKind STAIR = BlockKind.of("minecraft:stone_stairs", 1, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1, 0, 0.5, 0, 0.6, 1, 1});
     private static final double NEAR = 0.05;
     private static final long MOST_NANOS = 3_000_000_000L;
     private static final int SPRINT = FastMovement.W | FastMovement.SPRINT;
@@ -56,6 +57,20 @@ public class HopAllowedTest {
             world.set(x, 3, 0, STONE);
         }
         finds(world, start(world, 0.35, 0.5), WEST, JUMP, SPRINT, SPRINT, SPRINT);
+    }
+
+    @Test
+    public void aSprintJumpGoesUpTwoHalfStepsAtOnce() {
+        FastWorld world = world();
+        for (int x = -6; x <= 0; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int x = -6; x < 0; x++) {
+            world.set(x, 1, 0, STAIR);
+        }
+        FastPlayer start = start(world, 0.95, 0.5);
+        start.motionX = -0.4;
+        finds(world, start, WEST, JUMP, SPRINT);
     }
 
     private static FastWorld world() {

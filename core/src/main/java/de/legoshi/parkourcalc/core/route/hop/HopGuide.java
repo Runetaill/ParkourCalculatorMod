@@ -40,6 +40,7 @@ final class HopGuide {
     private static final double HOPPED = 1.5;
     private static final double WALK = 0.3;
     private static final double BURST = 0.26;
+    private static final double KEPT = 0.6 * MovementRules.AIR_DRAG;
     private static final double RISE = (MovementRules.LADDER_CLIMB - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     private static final double LOOSE = (RISE - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     static final double[] LEAD = new double[LONGEST];
@@ -1479,6 +1480,7 @@ final class HopGuide {
     private int stands(HopNode node, double[] box, int most) {
         Spot at = spots.get(place(node.pad));
         boolean calm = isCalm(node);
+        double speed = Math.hypot(node.shade.fastest(0), node.shade.fastest(1));
         boolean over = Arrays.stream(at.rects).noneMatch(rect -> HopRects.inside(box, rect));
         int best = most;
         for (int id : at.next) {
@@ -1493,7 +1495,15 @@ final class HopGuide {
             double rise = b.low - at.low;
             int ticks = Math.min(ticks(node.shade, 0, node.y, at, b, jump, best), rise <= 0.0 ? ticks(node.shade, 0, node.y, at, b, 0.0, over ? best + 1 : best) - (over ? 1 : 0) : NEVER);
             if (b.lands == 0.0 && rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT) {
-                ticks = Math.min(ticks, 1 + (int) (gap / (WALK * HopTree.scale(run))));
+                double walk = WALK * HopTree.scale(run);
+                boolean bows = rise > jump || rise > 0.0 && at.roofs.stream().anyMatch(roof -> roof.feet < at.low + jump && HopRects.gap(box, roof.rect) <= quick);
+                double pace = Math.max(walk, rise > 0.0 ? speed + run : 0.0) + (bows ? MovementRules.SPRINT_JUMP_PUSH : 0.0);
+                int steps = 1;
+                for (double left = gap - pace; left >= 0.0 && steps < ticks; left -= pace) {
+                    pace = Math.max(walk, pace * KEPT + run);
+                    steps++;
+                }
+                ticks = Math.min(ticks, steps);
             }
             ticks = Math.min(ticks, under(node.shade, 0, at, b, best));
             best = Math.min(best, after(place(node.pad), id, ticks, 0, calm));
