@@ -82,7 +82,9 @@ public final class RouteSteps implements RouteEngine {
     }
 
     static boolean run(StepBoard board) {
-        work(new Crew(board), board.workers);
+        Crew crew = new Crew(board);
+        crew.ahead = board.throwsAhead ? new StepAhead(board) : null;
+        work(crew, board.workers);
         return board.best() < Integer.MAX_VALUE;
     }
 
@@ -110,6 +112,7 @@ public final class RouteSteps implements RouteEngine {
         private final StepWalks walks;
         private final StepSwims swims;
         private final StepKicks kicks;
+        private StepAhead ahead;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -122,14 +125,24 @@ public final class RouteSteps implements RouteEngine {
         }
 
         private void work() {
-            for (StepBoard.Job job = board.next(); job != null; job = board.next()) {
+            for (StepBoard.Job job = next(); job != null; job = next()) {
                 try {
                     kicks.searchSoaked();
                     work(job);
                 } finally {
                     board.done(job);
+                    if (ahead != null) {
+                        ahead.searched(StepClock.nanos() - job.began);
+                    }
                 }
             }
+        }
+
+        private StepBoard.Job next() {
+            if (ahead != null) {
+                ahead.run();
+            }
+            return board.next();
         }
 
         private void work(StepBoard.Job job) {
