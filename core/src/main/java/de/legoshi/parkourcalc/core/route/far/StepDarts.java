@@ -292,7 +292,7 @@ final class StepDarts {
     private static final long MEND_NANOS = 100_000_000L;
     private static final double HURRIES = 0.5;
     private static final double TIRES = 200.0;
-    private static final double EVENLY = 0.1;
+    private static final double EVENLY = 1.0;
     private static final double AT_RANDOM = 0.3;
     private static final double LEAST_SHARE = 0.5;
     private static final double BOUNCES = 0.1;
