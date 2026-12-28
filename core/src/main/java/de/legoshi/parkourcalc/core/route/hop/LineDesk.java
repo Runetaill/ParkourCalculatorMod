@@ -30,6 +30,7 @@ final class LineDesk {
     private static final int MODES = 4 * (MOST + 1);
     private static final int CAPPED = 2;
     private static final double DIAGONAL = 1.4143;
+    private static final double HALF = 0.45;
     private static final double GUIDED = 2.0e-5;
     private static final double FELT = 0.02;
     private static final int FREED = 3;
@@ -1076,7 +1077,10 @@ final class LineDesk {
 
     private boolean fits(double[] rect, int i) {
         for (int axis = 0; axis < 2; axis++) {
-            if (!isPinned(axis, i) && Math.min(limit[4 * i + 2 * axis + 1], rect[2 * axis + 1]) - Math.max(limit[4 * i + 2 * axis], rect[2 * axis]) < 2.0 * LEAST) {
+            double low = limit[4 * i + 2 * axis];
+            double high = limit[4 * i + 2 * axis + 1];
+            double room = Math.min(2.0 * LEAST, HALF * Math.min(high - low, rect[2 * axis + 1] - rect[2 * axis]));
+            if (!isPinned(axis, i) && Math.min(high, rect[2 * axis + 1]) - Math.max(low, rect[2 * axis]) < room) {
                 return false;
             }
         }
