@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
@@ -18,6 +19,7 @@ public class StepMendTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+    private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:iron_trapdoor", 6, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1});
     private static final int RUNS = FastMovement.W | FastMovement.SPRINT;
     private static final int RUN_UP = 9;
     private static final float ASIDE = -65.0F;
@@ -70,5 +72,54 @@ public class StepMendTest {
         });
         assertTrue(lands);
         assertTrue(StepTrial.boost(pool).holds(last[0]));
+    }
+
+    @Test
+    public void aJumpFromWaterToWaterIsRepairedWhereItGoesUnderATrapdoor() {
+        assertTrue(crosses(1.316, 0.237, 0.0F));
+    }
+
+    @Test
+    public void aJumpThatLeavesTheEndOfAWallInItsFirstTickIsRepaired() {
+        assertTrue(crosses(1.2, 0.237, -60.0F));
+    }
+
+    private static boolean crosses(double z, double speed, float first) {
+        FastWorld world = new FastWorld(-20, -20, -20, 20, 20, 20);
+        world.set(0, 0, 0, WATER);
+        world.set(0, 0, 4, WATER);
+        world.set(0, 1, 4, TRAPDOOR);
+        for (int y = -2; y <= 2; y++) {
+            world.set(1, y, 0, STONE);
+            world.set(1, y, 4, STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        Movement189 movement = Movement189.on(world);
+        movement.setPosition(start, 1.0 - MovementRules.HALF_WIDTH, 0.167, z);
+        start.motionY = 0.3F;
+        start.motionZ = speed;
+        start.collidedHorizontally = true;
+        start.sprinting = true;
+        start.jumpMovementFactor = 0.026F;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(0.0, -9.0, 9.0), new Vec3dCore(1.0, -9.0, 10.0)), () -> false);
+        StepLand.Node pool = land.pool(new int[]{0, 0, 4});
+        int[] keys = new int[14];
+        float[] yaws = new float[14];
+        Arrays.fill(keys, RUNS);
+        yaws[0] = first;
+        FastPlayer[] last = new FastPlayer[1];
+        long until = System.nanoTime() + MOST_NANOS;
+        for (int ticks = 9; ticks <= keys.length && last[0] == null; ticks++) {
+            new StepMend(world).lands(start, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), new int[0], pool, StepTrial.boost(pool), () -> System.nanoTime() > until, (pressed, turned, cuts) -> {
+                FastPlayer p = start.copy();
+                for (int t = 0; t < pressed.length; t++) {
+                    p.yaw = turned[t];
+                    movement.tick(p, pressed[t]);
+                }
+                last[0] = p;
+                return true;
+            });
+        }
+        return last[0] != null && StepTrial.boost(pool).holds(last[0]);
     }
 }
