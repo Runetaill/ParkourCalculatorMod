@@ -417,7 +417,7 @@ final class StepScout {
         for (int i = 0; i < after.length; i++) {
             StepMap.Step step = all.get(i);
             if (step.ticks + after[i] < out && step.carried(speed)) {
-                out = Math.min(out, step.cost(speed) + after[i] + (StepBounces.springs(step.to) ? board.steps.ends(step, reach, speed) - board.steps.ends(step, reach) : 0.0));
+                out = Math.min(out, step.cost(speed) + after[i] + (StepBounces.springs(step.to) ? beyond(step, speed) - board.steps.ends(step, reach) : 0.0));
             }
         }
         return out < Double.POSITIVE_INFINITY ? out : StepMap.NEVER;
@@ -437,7 +437,22 @@ final class StepScout {
     }
 
     double ends(StepMap.Step step, double speed) {
-        return step.cost(speed) + risks(step) + board.steps.ends(step, reach, speed);
+        return step.cost(speed) + risks(step) + beyond(step, speed);
+    }
+
+    private double beyond(StepMap.Step step, double speed) {
+        double out = board.steps.ends(step, reach, speed);
+        if (!StepBounces.springs(step.from) || !StepBounces.springs(step.to)) {
+            return out;
+        }
+        double lands = bounces(step, speed);
+        double least = StepMap.NEVER;
+        for (StepMap.Step next : board.steps.from(step.to)) {
+            if (!next.beside && next.carried(lands)) {
+                least = Math.min(least, next.cost(lands) + risks(next) + board.steps.ends(next, reach, lands));
+            }
+        }
+        return Math.max(out, least);
     }
 
     private StepArrival from(StepMap.Step step, Look before, Look look, int tick) {
@@ -660,7 +675,7 @@ final class StepScout {
 
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
-        double springs = springs(step, ahead.look, ahead.level, ahead.more);
+        double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
         boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         double closest = 0.0;
         if (!hopeless && StepLeaps.asks(step)) {
