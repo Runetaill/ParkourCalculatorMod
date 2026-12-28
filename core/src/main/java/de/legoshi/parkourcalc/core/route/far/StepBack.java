@@ -298,7 +298,10 @@ final class StepBack {
             if (jump.flying == null) {
                 FastPlayer next;
                 synchronized (jump) {
-                    next = jump.shown.isEmpty() ? takeoff(via, to, jump.asked++) : jump.shown.remove(jump.shown.size() - 1);
+                    next = jump.shown.isEmpty() ? null : jump.shown.remove(jump.shown.size() - 1);
+                    while (next == null && jump.asked < TAKEOFFS) {
+                        next = takeoff(via, to, jump.asked++);
+                    }
                 }
                 if (next == null) {
                     return false;
@@ -353,6 +356,11 @@ final class StepBack {
     }
 
     private FastPlayer takeoff(StepArrival via, StepLand.Node to, int index) {
+        FastPlayer out = placed(via, to, index);
+        return out != null && Movement189.on(worlds.apply(via).at(via.tick)).free(out) ? out : null;
+    }
+
+    private FastPlayer placed(StepArrival via, StepLand.Node to, int index) {
         StepLand.Node from = via.node;
         double dx = to.x - from.x;
         double dz = to.z - from.z;
