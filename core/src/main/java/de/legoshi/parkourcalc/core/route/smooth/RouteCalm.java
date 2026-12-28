@@ -101,7 +101,6 @@ public final class RouteCalm implements RouteSmoother {
     private FastPlayer origin;
     private int n;
     private final int turn;
-    private final boolean bends;
     private final Random random;
     private final List<Way> landed = new ArrayList<Way>();
     private final List<Way> pool = new ArrayList<Way>();
@@ -117,12 +116,11 @@ public final class RouteCalm implements RouteSmoother {
     private boolean again;
 
     public RouteCalm() {
-        this(0, false);
+        this(0);
     }
 
-    RouteCalm(int turn, boolean bends) {
+    RouteCalm(int turn) {
         this.turn = turn;
-        this.bends = bends;
         random = new Random(5 + turn);
     }
 
@@ -525,7 +523,7 @@ public final class RouteCalm implements RouteSmoother {
                     continue;
                 }
             } else {
-                way.bent ^= bends && random.nextDouble() < BENT;
+                way.bent ^= random.nextDouble() < BENT;
                 change(way);
                 aim(way);
                 around(way, now);
@@ -698,7 +696,7 @@ public final class RouteCalm implements RouteSmoother {
     }
 
     private Way chain(Way start) {
-        Way way = bends && random.nextBoolean() ? bent(start) : start;
+        Way way = random.nextBoolean() ? bent(start) : start;
         for (int turn = 0; turn < SWEEPS && !over(); turn++) {
             way = sweep(way, HIGH - turn * LOWER);
             if (landed.isEmpty() && way.style < best) {
