@@ -59,7 +59,6 @@ final class StepScout {
 
     private final StepBoard board;
     private Map<StepMap.Step, Look> looks = new IdentityHashMap<StepMap.Step, Look>();
-    private Map<Integer, List<StepLand.Node>> parts = new HashMap<Integer, List<StepLand.Node>>();
     private List<StepMap.Step> plan = new ArrayList<StepMap.Step>();
     private StepMap.Reach reach;
     private StepArrival front;
@@ -85,7 +84,6 @@ final class StepScout {
         board.map.nodes.forEach(node -> places.put(place(node), node));
         Map<StepMap.Step, Look> known = old.looks;
         looks = new IdentityHashMap<StepMap.Step, Look>();
-        parts = new HashMap<Integer, List<StepLand.Node>>();
         for (Map.Entry<StepMap.Step, Look> one : known.entrySet()) {
             StepMap.Step was = one.getKey();
             Look look = one.getValue();
@@ -190,14 +188,9 @@ final class StepScout {
         if (!step.from.stands() || StepBounces.springs(step.from) || step.beside || !step.doors.isEmpty()) {
             return out;
         }
-        if (parts.isEmpty()) {
-            board.map.nodes.stream().filter(StepLand.Node::stands).forEach(node -> parts.computeIfAbsent(node.part, k -> new ArrayList<StepLand.Node>()).add(node));
-        }
-        for (StepLand.Node node : parts.get(step.from.part)) {
-            for (StepMap.Step other : board.steps.known(node)) {
-                if (other.to == step.to && !other.beside && other.doors.isEmpty() && other.ticks < out.ticks && other.ticks + WALKS < step.ticks) {
-                    out = other;
-                }
+        for (StepMap.Step other : board.steps.into(step.to)) {
+            if (other.from.part == step.from.part && other.from.stands() && !other.beside && other.doors.isEmpty() && other.ticks < out.ticks && other.ticks + WALKS < step.ticks) {
+                out = other;
             }
         }
         return out;

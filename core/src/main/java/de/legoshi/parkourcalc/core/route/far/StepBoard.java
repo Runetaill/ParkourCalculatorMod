@@ -238,7 +238,7 @@ final class StepBoard {
     }
 
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > STUCK_AFTER || scout != null && (map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > STUCK_AFTER || scout != null && (presses == null && map.scope.tight() || scout.lost()));
     }
 
     synchronized void takesOver(StepBoard old) {
