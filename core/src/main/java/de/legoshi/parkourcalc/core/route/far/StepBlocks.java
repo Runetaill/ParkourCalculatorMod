@@ -95,6 +95,7 @@ final class StepBlocks {
     private final TreeSet<Double> lows = new TreeSet<Double>();
     private final TreeSet<Double> highs = new TreeSet<Double>();
     private final Map<List<Double>, StepPatch> walls = new HashMap<List<Double>, StepPatch>();
+    private final Map<List<Double>, StepPatch> closed = new HashMap<List<Double>, StepPatch>();
     private final List<Box> shut = new ArrayList<Box>();
     private final StepDoors doors;
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
@@ -259,7 +260,7 @@ final class StepBlocks {
     }
 
     StepPatch walls(double from, double to) {
-        List<Double> key = Arrays.asList(highs.higher(from + EDGE), lows.lower(to - EDGE));
+        List<Double> key = span(from, to);
         StepPatch out = walls.get(key);
         if (out == null) {
             out = new StepPatch(grid);
@@ -276,13 +277,36 @@ final class StepBlocks {
     }
 
     StepPatch walls(double from, double to, int door) {
+        if (door == StepDoors.NONE) {
+            return walls(from, to);
+        }
+        return door == StepDoors.ALL ? closed.computeIfAbsent(span(from, to), k -> shut(from, to, door)) : shut(from, to, door);
+    }
+
+    private StepPatch shut(double from, double to, int door) {
         StepPatch out = walls(from, to);
-        for (Box box : door == StepDoors.NONE ? Collections.<Box>emptyList() : shut) {
+        boolean own = false;
+        for (Box box : shut) {
             if ((door == StepDoors.ALL || door == box.door) && box.high > from + EDGE && box.low < to - EDGE) {
-                out = out.copy().add(box.rect, true);
+                out = own ? out : out.copy();
+                own = true;
+                out.add(box.rect, true);
             }
         }
         return out;
+    }
+
+    boolean isShut(StepPatch cells, double from, double to) {
+        for (Box box : shut) {
+            if (box.high > from + EDGE && box.low < to - EDGE && cells.meets(box.rect)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Double> span(double from, double to) {
+        return Arrays.asList(highs.higher(from + EDGE), lows.lower(to - EDGE));
     }
 
     Iterable<Double> roofs(double from, double to) {

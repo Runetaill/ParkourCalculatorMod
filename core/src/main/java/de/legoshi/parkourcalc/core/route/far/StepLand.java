@@ -42,6 +42,7 @@ final class StepLand {
         StepPatch cells;
         BitSet when;
         int door = StepDoors.NONE;
+        boolean passes;
         boolean slime;
         int group;
         int part;
@@ -195,7 +196,7 @@ final class StepLand {
 
     private void marks(FastPlayer origin, BooleanSupplier stopped) {
         for (Node node : new ArrayList<Node>(nodes)) {
-            if (node.near && !stopped.getAsBoolean() && doors.near(node)) {
+            if (node.near && !stopped.getAsBoolean() && (node.passes || node == start || node.hangs() || node.stands() && node.hops.keySet().stream().anyMatch(to -> to.when != null))) {
                 Map<Node, Integer> closed = probed(node, origin, StepDoors.ALL);
                 Map<Integer, Map<Node, Integer>> alone = new HashMap<Integer, Map<Node, Integer>>();
                 for (Hop hop : node.hops.values()) {

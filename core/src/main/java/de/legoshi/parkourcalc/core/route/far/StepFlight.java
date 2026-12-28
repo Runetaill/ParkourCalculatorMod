@@ -219,9 +219,14 @@ final class StepFlight {
         }
     }
 
+    private void looks(Leg leg, double low, double high) {
+        from.passes |= !from.passes && shut == StepDoors.NONE && blocks.isShut(leg.cells, low, high);
+    }
+
     private void climbs(Leg leg) {
         leg.tick++;
         double next = leg.y + leg.vy;
+        looks(leg, leg.y, Math.max(leg.y, next) + StepBlocks.TALL);
         if (leg.vy > 0.0) {
             for (double roof : blocks.roofs(leg.y, next)) {
                 StepPatch hit = leg.cells.copy().keep(walls(leg.y, roof + 2 * EDGE));
@@ -242,6 +247,7 @@ final class StepFlight {
                 blips(leg, to);
             }
         }
+        looks(leg, Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL);
         leg.cells.drop(walls(Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL));
         leg.y = next;
         leg.vy = leg.wet ? leg.vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(leg.vy);
@@ -293,6 +299,7 @@ final class StepFlight {
         leg.share *= leg.wet ? MovementRules.WATER_DRAG : leg.drag;
         leg.speed = leg.wet ? leg.speed * MovementRules.WATER_DRAG + SWIM : leg.speed * leg.drag + MovementRules.SPRINT_AIR_PUSH;
         leg.drag = MovementRules.AIR_DRAG;
+        looks(leg, leg.y, leg.y + StepBlocks.TALL);
         StepPatch walls = walls(leg.y, leg.y + StepBlocks.TALL);
         leg.cells.drop(walls);
         for (int most = (int) Math.round(leg.far / StepPatch.SIZE); leg.steps < most; leg.steps++) {
