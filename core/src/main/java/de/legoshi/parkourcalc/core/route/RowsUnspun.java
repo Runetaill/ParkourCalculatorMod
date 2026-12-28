@@ -38,8 +38,9 @@ final class RowsUnspun {
     private final FastPlayer[] now;
     private final float[] out;
     private final double[][] aim;
+    private final int widest;
 
-    private RowsUnspun(FastPlayer origin, int[] keys, float[] yaws, FastPlayer[] old, FastWorld[] worlds) {
+    private RowsUnspun(FastPlayer origin, int[] keys, float[] yaws, FastPlayer[] old, FastWorld[] worlds, int widest) {
         this.origin = origin;
         this.old = old;
         this.keys = keys;
@@ -50,17 +51,21 @@ final class RowsUnspun {
         out = new float[yaws.length];
         aim = new double[2][old.length];
         now[0] = origin;
+        this.widest = widest;
     }
 
     static float[] laid(FastPlayer origin, int[] keys, float[] yaws, FastWorld[] worlds) {
         FastPlayer from = origin.copy();
         from.follows = false;
-        return beside(from, keys, yaws, ModelReplay.states(worlds, 0, from, keys, yaws), worlds);
+        return new RowsUnspun(from, keys, yaws, ModelReplay.states(worlds, 0, from, keys, yaws), worlds, NEAR).line();
     }
 
     static float[] beside(FastPlayer origin, int[] keys, float[] yaws, FastPlayer[] old, FastWorld[] worlds) {
-        RowsUnspun way = new RowsUnspun(origin, keys, yaws, old, worlds);
-        return way.lays() ? way.out : null;
+        return new RowsUnspun(origin, keys, yaws, old, worlds, CELLS.length).line();
+    }
+
+    private float[] line() {
+        return lays() ? out : null;
     }
 
     private boolean lays() {
@@ -210,7 +215,7 @@ final class RowsUnspun {
         movement.world(ModelReplay.at(worlds, i));
         float near = FacingTurn.follow(i == 0 ? origin.yaw : out[i - 1], yaws[i]);
         double least = Double.POSITIVE_INFINITY;
-        for (int k = 0; k < CELLS.length && (k < NEAR || least > NEAR_OFF); k++) {
+        for (int k = 0; k < widest && (k < NEAR || least > NEAR_OFF); k++) {
             int cell = CELLS[k];
             float yaw = cell == 0 ? near : (float) (near + cell * FacingTurn.CELL);
             FastPlayer next = now[i].copy();
