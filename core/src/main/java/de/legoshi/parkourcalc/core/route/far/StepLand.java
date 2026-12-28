@@ -133,7 +133,11 @@ final class StepLand {
         }
 
         void hop(Node to, int ticks, boolean swims, double bounce) {
-            seen.add(new Seen(to, ticks, swims, bounce));
+            hop(to, ticks, swims, bounce, Double.NEGATIVE_INFINITY);
+        }
+
+        void hop(Node to, int ticks, boolean swims, double bounce, double soaked) {
+            seen.add(new Seen(to, ticks, swims, bounce, soaked));
         }
     }
 
@@ -142,12 +146,14 @@ final class StepLand {
         private final int ticks;
         private final boolean swims;
         private final double bounce;
+        private final double soaked;
 
-        private Seen(Node to, int ticks, boolean swims, double bounce) {
+        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked) {
             this.to = to;
             this.ticks = ticks;
             this.swims = swims;
             this.bounce = bounce;
+            this.soaked = soaked;
         }
     }
 
@@ -158,6 +164,7 @@ final class StepLand {
         boolean swims;
         double bounce;
         final int needs;
+        double soaked = Double.POSITIVE_INFINITY;
         List<StepDoors.Door> doors = Collections.emptyList();
 
         private Hop(Node from, Node to, int needs) {
@@ -510,10 +517,14 @@ final class StepLand {
     }
 
     private void hop(Node from, Node to, int ticks, boolean swims, double bounce) {
+        hop(from, to, ticks, swims, bounce, Double.NEGATIVE_INFINITY);
+    }
+
+    private void hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked) {
         known(to);
         if (dives(from, to)) {
             known(to.dip);
-            hop(from, to.dip, ticks, swims, bounce);
+            hop(from, to.dip, ticks, swims, bounce, soaked);
             hop(to.dip, to, 1, true, 0.0);
             if ((from != start || ticks > 1) && !to.boosts()) {
                 return;
@@ -530,6 +541,7 @@ final class StepLand {
             hop.ticks = ticks;
             hop.swims = swims;
         }
+        hop.soaked = swims ? Math.min(hop.soaked, soaked) : hop.soaked;
         if (from.bounce > JUMP && !swims) {
             hop.ticks = Math.min(hop.ticks, soonest(hop));
         }
@@ -658,7 +670,7 @@ final class StepLand {
 
     private void takes(Launch launch) {
         for (Seen seen : launch.seen) {
-            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce);
+            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked);
         }
     }
 

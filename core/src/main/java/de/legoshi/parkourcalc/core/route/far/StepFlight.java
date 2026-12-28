@@ -52,6 +52,7 @@ final class StepFlight {
         private boolean runs;
         private boolean wet;
         private boolean swims;
+        private double soaked = Double.NEGATIVE_INFINITY;
         private double least = Double.NEGATIVE_INFINITY;
         private double stop = Double.NEGATIVE_INFINITY;
         private double clear = Double.NaN;
@@ -76,6 +77,7 @@ final class StepFlight {
             out.runs = runs;
             out.wet = wet;
             out.swims = swims;
+            out.soaked = soaked;
             out.least = least;
             out.clear = clear;
             out.walls = walls;
@@ -304,7 +306,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0);
+                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, leg.soaked);
                 }
             }
             blips(leg, to);
@@ -365,7 +367,7 @@ final class StepFlight {
             int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0);
+                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked);
                 }
                 if (from.bounce <= 0.0 || leg.vy <= 0.0) {
                     leg.cells.drop(rung.rects[0]);
@@ -388,6 +390,7 @@ final class StepFlight {
             Leg in = leg.with(leg.cells.copy().keep(water));
             leg.cells.drop(water);
             in.wet = true;
+            in.soaked = leg.swims ? leg.soaked : leg.y - StepBlocks.SOAKED - 1.0 + StepBlocks.WET;
             in.swims = true;
             in.speed = Math.min(in.speed, SWUM);
             if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && from.bounce > 0.0) {
@@ -404,7 +407,7 @@ final class StepFlight {
             if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
                 out |= bathed.put(pool, leg.tick + ticks) == null;
                 if (!from.swims() || Math.abs(from.height - pool.height) > 1.0 || !blocks.connected(new int[]{(int) Math.floor(from.x), (int) from.height, (int) Math.floor(from.z)}, at)) {
-                    launch.hop(pool, leg.tick + ticks, true, 0.0);
+                    launch.hop(pool, leg.tick + ticks, true, 0.0, leg.swims ? leg.soaked : pool.height - StepBlocks.SOAKED);
                 }
             }
         }

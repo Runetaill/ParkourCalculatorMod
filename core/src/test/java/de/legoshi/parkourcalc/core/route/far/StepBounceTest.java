@@ -125,6 +125,27 @@ public class StepBounceTest {
         assertSame(pool.region, StepTrial.pad(null, pool));
     }
 
+    @Test
+    public void aSlowBounceDoesNotReachWaterFarAbove() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 19, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(5, 8, 0, BlockKind.of("minecraft:water", 0, 0.6F, new double[0]));
+        world.set(5, 7, 0, STONE);
+        world.set(7, 8, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 20.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 9.0, -0.3), new Vec3dCore(8.3, 9.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepLand.Node slime = at(land, 1.0);
+        StepMap.Step into = map.from(slime).stream().filter(step -> step.to.swims() || step.to.dips()).findFirst().get();
+        assertFalse(into.carried(0.8));
+        assertTrue(into.carried(slime.bounce));
+        assertTrue(map.from(slime).stream().filter(step -> step.swims).noneMatch(step -> step.carried(0.8)));
+    }
+
     private static FastPlayer falls(double x, double speed) {
         FastPlayer out = new FastPlayer();
         out.posX = x;
