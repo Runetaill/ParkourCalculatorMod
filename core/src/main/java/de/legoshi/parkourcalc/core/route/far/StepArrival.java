@@ -37,6 +37,7 @@ final class StepArrival {
     final StepLand.Node node;
     final FastPlayer player;
     final int tick;
+    final boolean guessed;
     final int[] keys;
     final float[] yaws;
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
@@ -78,6 +79,7 @@ final class StepArrival {
         this.yaws = yaws;
         this.tick = before == null ? 0 : before.tick + keys.length;
         this.worlds = before == null ? null : before.worlds;
+        this.guessed = before != null && before.guessed;
     }
 
     private StepArrival(StepLand.Node node, FastPlayer player, int tick) {
@@ -87,6 +89,7 @@ final class StepArrival {
         this.keys = new int[0];
         this.yaws = new float[0];
         this.tick = tick;
+        this.guessed = true;
     }
 
     static StepArrival guess(StepLand.Node node, FastPlayer player, int tick) {

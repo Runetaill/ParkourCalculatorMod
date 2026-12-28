@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -24,6 +25,7 @@ final class StepWalks {
     private static final int STRIDE = 3;
     private static final int LONGEST_HOP = 14;
     private static final int LONGEST = 60;
+    private static final int ENOUGH = 12;
     private static final int MOST_PLACES = 1500;
     private static final double PER_TICK = 0.28;
     private static final double AHEAD = 4.0;
@@ -72,16 +74,27 @@ final class StepWalks {
         }
     }
 
-    boolean walks(StepArrival from, StepMap.Step step) {
-        if (!from.node.stands() || !from.player.onGround || from.player.inWater || away(step, from.player) < NEARER || !known.add(from)) {
+    boolean walks(StepArrival from, StepMap.Step step, StepLand.Node edge) {
+        StepMap.Step onward = board.step(edge, step.to);
+        if (onward == null || !from.node.stands() || !from.player.onGround || from.player.inWater || !known.add(from)) {
             return false;
         }
-        return walks(from, Collections.singletonList(step));
+        List<Place> places = spread(from, edge);
+        Place soonest = places.stream().filter(place -> place.node == edge).min(Comparator.comparingInt(place -> place.ticks)).orElse(null);
+        if (soonest == null) {
+            return false;
+        }
+        Place shortest = places.stream().filter(place -> place.node == edge).min(Comparator.comparingDouble(place -> place.ticks + LONGEST * away(step, place.player))).get();
+        walks(from, soonest, Collections.singleton(onward));
+        if (shortest != soonest) {
+            walks(from, shortest, Collections.singleton(onward));
+        }
+        return true;
     }
 
     private boolean walks(StepArrival from, List<StepMap.Step> steps) {
         FastPlayer p = from.player;
-        List<Place> places = spread(from);
+        List<Place> places = spread(from, null);
         Map<Place, Set<StepMap.Step>> toward = new LinkedHashMap<Place, Set<StepMap.Step>>();
         for (StepMap.Step step : steps) {
             double enough = away(step, p) - NEARER;
@@ -130,18 +143,20 @@ final class StepWalks {
         return out;
     }
 
-    private List<Place> spread(StepArrival from) {
+    private List<Place> spread(StepArrival from, StepLand.Node edge) {
         List<Place> out = new ArrayList<Place>();
         Map<Long, Integer> seen = new HashMap<Long, Integer>();
         PriorityQueue<Place> open = new PriorityQueue<Place>((a, b) -> Integer.compare(a.ticks, b.ticks));
         open.add(new Place(null, from.node, from.player, 0, 0, 0.0F));
         Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
-        while (!open.isEmpty() && out.size() < MOST_PLACES && !board.task.over()) {
+        int there = 0;
+        while (!open.isEmpty() && there < ENOUGH && out.size() < MOST_PLACES && !board.task.over()) {
             Place at = open.poll();
             if (at.before != null && seen.putIfAbsent(key(at.player), at.ticks) != null) {
                 continue;
             }
             out.add(at);
+            there += at.node == edge ? 1 : 0;
             for (int i = 0; i < StepRuns.HEADINGS; i++) {
                 for (int jumps = 0; jumps < 2; jumps++) {
                     Place next = moves(from, movement, at, StepRuns.heading(i), jumps == 1);
