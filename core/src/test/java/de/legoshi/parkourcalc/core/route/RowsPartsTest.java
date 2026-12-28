@@ -1,17 +1,27 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.button.PressSearch;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -22,6 +32,8 @@ public class RowsPartsTest {
     private static final int LEG = 39;
     private static final int CLICK = 2 * LEG;
     private static final double NEAR = 0.01;
+    private static final int IDLE = 20;
+    private static final int LONGEST = 200;
 
     private static FastPlayer standing(FastWorld world) {
         FastSimulator game = new FastSimulator(Movement189.on(world));
@@ -57,7 +69,7 @@ public class RowsPartsTest {
         int[][] now = {{rows.size(), CLICK}};
         long until = System.nanoTime() + 5_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 2, () -> now[0][0], () -> System.nanoTime() > until, Thread::new);
-        new RowsParts(new RowsParts.Whole(rows, start, new int[]{CLICK}, worlds), task.goal, (keys, yaws, clicks) -> {
+        new RowsParts(new RowsParts.Whole(rows, start, new int[]{CLICK}, worlds), task.goal, Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> {
             Played next = new Played(keys, yaws, start, worlds[0]);
             FastPlayer click = next.states[clicks[0]];
             assertTrue(keys.length < now[0][0]);
@@ -78,5 +90,90 @@ public class RowsPartsTest {
         }).shorten(task);
         assertTrue("click still at " + now[0][1], now[0][1] < CLICK);
         assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
+    }
+
+    private static BlockKind block(String id, int meta, double... box) {
+        return BlockKind.of(id, meta, 0.6F, box);
+    }
+
+    private static FastWorld hatch() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        ArrayWorldAccess.fill(world, -3, 0, -3, 5, 1, 6);
+        for (int x = 3; x <= 4; x++) {
+            for (int z = -1; z <= 1; z++) {
+                if (x != 4 || z != 0) world.set(x, 4, z, block("minecraft:stone_slab", 8, 0, 0.5, 0, 1, 1, 1));
+            }
+        }
+        world.set(3, 1, 0, block("minecraft:stone_slab", 0, 0, 0, 0, 1, 0.5, 1));
+        world.set(4, 2, 0, block("minecraft:stone_slab", 0, 0, 0, 0, 1, 0.5, 1));
+        world.set(4, 3, 0, block("minecraft:iron_trapdoor", 2, 0, 0, 0, 1, 0.1875, 1));
+        world.set(4, 3, 1, block("minecraft:wooden_button", 2));
+        ArrayWorldAccess.fill(world, 5, 3, 0, 6, 4, 2);
+        return world;
+    }
+
+    private static FastPlayer standing(FastWorld world, double y) {
+        FastPlayer p = new FastPlayer();
+        Movement189.on(world).setPosition(p, 0.5, y, 0.5);
+        p.motionY = Vec3dCore.GROUND_REST_VELOCITY.y;
+        p.onGround = true;
+        p.yaw = -90.0F;
+        return p;
+    }
+
+    private static RowsParts.Whole whole(RoutePresser.Pressed way, FastPlayer start, FastWorld[] plain) {
+        List<InputRow> out = new ArrayList<InputRow>();
+        for (int i = 0; i < way.keys.length; i++) {
+            InputRow one = new InputRow();
+            RouteRows.press(one, way.keys[i]);
+            one.setYaw(way.yaws[i] - (i == 0 ? start.yaw : way.yaws[i - 1]));
+            if (way.pitches[i] != null) {
+                one.setPitchLocked(true);
+                one.setPitch(way.pitches[i]);
+            }
+            out.add(one);
+        }
+        return new RowsParts.Whole(out, start, way.clicks, way.worlds.on(plain, 0));
+    }
+
+    private static int[] later(int[] keys, int by) {
+        int[] out = new int[keys.length + by];
+        System.arraycopy(keys, 0, out, by, keys.length);
+        return out;
+    }
+
+    @Test
+    public void aButtonIsPressedSoonerWhenThePlayerIdlesInFrontOfIt() {
+        FastWorld world = hatch();
+        FastWorld[] plain = new FastWorld[LONGEST + 1];
+        Arrays.fill(plain, world);
+        FastPlayer start = standing(world, 1.0);
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.71, 6.29, true, true), Constraint.range(Constraint.Field.Z, -0.29, 2.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 4.0)), 4.0);
+        long until = System.nanoTime() + 30_000_000_000L;
+        RoutePresser.Pressed[] now = {null};
+        RouteEngine.Task first = new RouteEngine.Task(world, plain, start, goal, 2, () -> 0, () -> now[0] != null || System.nanoTime() > until, Thread::new);
+        new PressSearch().search(first, 0.0F, false, null, found -> {
+            now[0] = found;
+            return true;
+        });
+        RoutePresser.Pressed quick = now[0];
+        float[] yaws = new float[quick.yaws.length + IDLE];
+        Arrays.fill(yaws, start.yaw);
+        System.arraycopy(quick.yaws, 0, yaws, IDLE, quick.yaws.length);
+        double[] pitches = new double[yaws.length];
+        for (int i = 0; i < quick.pitches.length; i++) pitches[i + IDLE] = quick.pitches[i] == null ? 0.0 : quick.pitches[i];
+        int[] clicks = Arrays.stream(quick.clicks).map(click -> click + IDLE).toArray();
+        RouteEngine.Task task = new RouteEngine.Task(world, plain, start, goal, 2, () -> now[0].keys.length, () -> now[0].keys.length <= quick.keys.length + 2 || System.nanoTime() > until, Thread::new);
+        now[0] = new PressSearch().pressed(task, 0.0F, false, new RoutePresser.Known(later(quick.keys, IDLE), yaws, pitches, clicks));
+        new RowsParts(whole(now[0], start, plain), goal, Collections.<ButtonHint>emptyList(), (keys, turns, pressed) -> {
+            RoutePresser.Pressed next = now[0].worlds.moved(start, plain, keys, turns, pressed);
+            if (next == null) return null;
+            now[0] = next;
+            return whole(next, start, plain);
+        }).shorten(task);
+        assertTrue(quick.keys.length + " with idle ticks still " + now[0].keys.length, now[0].keys.length <= quick.keys.length + 2);
+        assertTrue(now[0].clicks[0] < clicks[0]);
+        assertTrue(GoalReach.of(goal).reached(new Played(now[0].keys, now[0].yaws, start, now[0].worlds.on(plain, 0)).end()));
     }
 }

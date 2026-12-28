@@ -105,10 +105,10 @@ final class RouteRows {
             states[n] = sim.player().copy();
         }
 
-        Played(int[] keys, float[] yaws, FastPlayer from, FastWorld world) {
+        Played(int[] keys, float[] yaws, FastPlayer from, FastWorld... worlds) {
             this.keys = keys;
             this.yaws = yaws;
-            states = ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws);
+            states = ModelReplay.states(worlds, 0, from, keys, yaws);
             for (int i = 1; i < states.length; i++) states[i].yaw = yaws[i - 1];
         }
 

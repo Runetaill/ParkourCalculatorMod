@@ -464,7 +464,7 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = pressing(threads, plain, this::over);
         RoutePresser.Pressed[] now = {way};
-        new RowsParts(whole(way, plain), goal, (keys, yaws, clicks) -> {
+        new RowsParts(whole(way, plain), goal, ask.hints, (keys, yaws, clicks) -> {
             RoutePresser.Pressed next = now[0].worlds.moved(free(), plain, keys, spins.length == 0 ? yaws : FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()), clicks);
             if (next == null || !takes(next, plain)) return null;
             now[0] = next;
@@ -488,7 +488,7 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, way.keys.length + 1);
         RowsParts.Whole whole = whole(way, plain);
         if (whole == null) return;
-        new RowsParts(whole, goal, (keys, yaws, clicks) -> lands(keys, yaws) ? whole(laid(keys, yaws, null), plain) : null).shorten(task(ask.threads, over));
+        new RowsParts(whole, goal, ask.hints, (keys, yaws, clicks) -> lands(keys, yaws) ? whole(laid(keys, yaws, null), plain) : null).shorten(task(ask.threads, over));
     }
 
     private RowsParts.Whole whole(Path way, FastWorld[] plain) {
