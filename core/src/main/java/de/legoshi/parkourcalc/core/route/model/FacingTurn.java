@@ -114,7 +114,7 @@ public final class FacingTurn {
         return turn;
     }
 
-    private static boolean isSpin(float before, float yaw) {
+    public static boolean isSpin(float before, float yaw) {
         return Math.abs((double) yaw - before) > 180.0;
     }
 

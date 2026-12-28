@@ -291,6 +291,8 @@ final class RowsBack {
                 InputRow row = all.get(i);
                 if (i < ticks) RouteRows.press(row, newKeys[i]);
                 float want = i < ticks ? newYaws[i] : yaws[i];
+                boolean wasSpin = FacingTurn.isSpin(i == 0 ? start.yaw : yaws[i - 1], yaws[i]);
+                if (i < ticks && !wasSpin && FacingTurn.isSpin(facing, want)) want = FacingTurn.follow(facing, want);
                 float turn = FacingTurn.by(facing, want);
                 if (i > 0) largest = Math.max(largest, Math.abs(Math.IEEEremainder(turn, 360.0)));
                 row.setYaw(row.isYawLocked() ? Float.valueOf(want) : turn == 0.0F ? null : Float.valueOf(turn));
