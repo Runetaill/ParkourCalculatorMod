@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.route.wild.WildCourse;
 
 public final class RouteRuns implements WildCard {
 
-    private static final int REPAIRS = Integer.getInteger("pkc.route.cardRepairs", 4);
+    private static final int REPAIRS = Integer.getInteger("pkc.route.cardRepairs", 1);
     private static final boolean WAVES = !"false".equals(System.getProperty("pkc.route.cardWaves"));
 
     private final RouteCard card;

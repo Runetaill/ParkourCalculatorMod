@@ -9,7 +9,6 @@ import de.legoshi.parkourcalc.core.route.wild.WildCourse;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +22,9 @@ final class CardCut implements WildCard.Asks {
     private static final int MOST_LANDINGS = 3;
     private static final int LEAST_TICKS = 3;
     private static final int MOST_TICKS = 60;
-    private static final int EACH = 6;
+    private static final int EACH = 2;
+    private static final int MOST_REFUSED = 4;
+    private static final float NEARER = 0.7F;
     private static final int MOST_WAITING = 4000;
 
     static final class Found {
@@ -32,15 +33,30 @@ final class CardCut implements WildCard.Asks {
         final int to;
         final int[] keys;
         final float[] yaws;
-        private final double rank;
+        private final Asked asked;
+        private final float off;
 
-        private Found(Played way, WildCourse.Window window, WildCard.Find find) {
+        private Found(Played way, WildCourse.Window window, WildCard.Find find, Asked asked) {
             this.way = way;
             from = window.from;
             to = window.to;
             keys = find.keys;
             yaws = find.yaws;
-            rank = find.off - (to - from - keys.length);
+            off = find.off;
+            this.asked = asked;
+        }
+
+        private double rank() {
+            return asked.refused + off;
+        }
+    }
+
+    private static final class Asked {
+        private int refused;
+        private float least = Float.MAX_VALUE;
+
+        private boolean takes(float off) {
+            return refused < MOST_REFUSED || off < NEARER * least;
         }
     }
 
@@ -50,6 +66,7 @@ final class CardCut implements WildCard.Asks {
     private final Supplier<Played> now;
     private final BooleanSupplier over;
     private final Map<WildCourse, Played> ways = new HashMap<WildCourse, Played>();
+    private final Map<List<Object>, Asked> asked = new HashMap<List<Object>, Asked>();
     private List<Found> waiting = new ArrayList<Found>();
     private WildCourse course;
     private Played courseOf;
@@ -99,38 +116,60 @@ final class CardCut implements WildCard.Asks {
 
     @Override
     public void finds(WildCourse course, List<WildCard.Find> finds) {
-        Map<Integer, List<Found>> by = new HashMap<Integer, List<Found>>();
         Played way;
         synchronized (this) {
             way = ways.get(course);
+            played += finds.size();
         }
         if (way == null) return;
-        for (WildCard.Find find : finds) {
-            by.computeIfAbsent(find.window, key -> new ArrayList<Found>()).add(new Found(way, course.windows.get(find.window), find));
-        }
-        Collection<List<Found>> all = by.values();
-        for (List<Found> one : all) one.sort(Comparator.comparingDouble(found -> found.rank));
+        Map<List<Object>, List<WildCard.Find>> by = new HashMap<List<Object>, List<WildCard.Find>>();
+        for (WildCard.Find find : finds) by.computeIfAbsent(Arrays.<Object>asList(find.window, find.keys.length), key -> new ArrayList<WildCard.Find>()).add(find);
         synchronized (this) {
-            played += finds.size();
-            for (List<Found> one : all) waiting.addAll(one.subList(0, Math.min(EACH, one.size())));
-            waiting.sort(Comparator.comparingDouble(found -> -found.rank));
-            if (waiting.size() > MOST_WAITING) waiting = new ArrayList<Found>(waiting.subList(waiting.size() - MOST_WAITING, waiting.size()));
+            for (List<WildCard.Find> alike : by.values()) {
+                alike.sort(Comparator.comparingDouble(find -> find.off));
+                WildCourse.Window window = course.windows.get(alike.get(0).window);
+                Asked before = asked.computeIfAbsent(RowsSpans.name(way, window.from, window.to, alike.get(0).keys.length), key -> new Asked());
+                for (WildCard.Find find : alike.subList(0, Math.min(EACH, alike.size()))) {
+                    if (before.takes(find.off)) waiting.add(new Found(way, window, find, before));
+                }
+            }
+            if (waiting.size() > MOST_WAITING) {
+                waiting.sort(Comparator.comparingDouble(Found::rank));
+                waiting = new ArrayList<Found>(waiting.subList(0, MOST_WAITING / 2));
+            }
         }
     }
 
     synchronized Found next() {
-        if (waiting.isEmpty()) return null;
+        Found best = null;
+        for (int i = waiting.size() - 1; i >= 0; i--) {
+            Found one = waiting.get(i);
+            if (!one.asked.takes(one.off)) drops(i);
+            else if (best == null || one.rank() < best.rank()) best = one;
+        }
+        if (best == null) return null;
+        waiting.remove(best);
         checked++;
-        return waiting.remove(waiting.size() - 1);
+        return best;
+    }
+
+    private void drops(int i) {
+        Found last = waiting.remove(waiting.size() - 1);
+        if (i < waiting.size()) waiting.set(i, last);
     }
 
     synchronized String tells() {
         return played + " shorter stretches, " + checked + " checked, " + kept + " kept, " + waiting.size() + " left";
     }
 
-    synchronized void fits(Found found) {
-        kept++;
-        waiting.removeIf(other -> other.way == found.way && other.from == found.from && other.to == found.to && other.keys.length >= found.keys.length);
+    synchronized void ends(Found found, boolean fits) {
+        if (fits) {
+            kept++;
+            waiting.removeIf(other -> other.way == found.way && other.from == found.from && other.to == found.to && other.keys.length >= found.keys.length);
+        } else {
+            found.asked.refused++;
+            found.asked.least = Math.min(found.asked.least, found.off);
+        }
     }
 
     static boolean fits(FastWorld[] worlds) {

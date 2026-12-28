@@ -234,7 +234,7 @@ final class RowsCut {
         if (next == null) return false;
         Piece piece = new Piece(next.way, next.from, next.to);
         piece.quick = true;
-        if (takes(piece, next.keys, next.yaws, now, found)) from.fits(next);
+        from.ends(next, takes(piece, next.keys, next.yaws, now, found));
         return true;
     }
 

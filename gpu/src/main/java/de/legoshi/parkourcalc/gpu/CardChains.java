@@ -9,7 +9,9 @@ final class CardChains {
 
     private static final int ITEMS = Integer.getInteger("pkc.route.cardItems", 32768);
     private static final int LOCAL = Integer.getInteger("pkc.route.cardLocal", 32);
-    private static final int TURNS = Integer.getInteger("pkc.route.cardTurns", 500);
+    private static final int LEAST_TURNS = 64;
+    private static final int MOST_TURNS = 600;
+    private static final long NANOS = 1_000_000L * Integer.getInteger("pkc.route.cardChainMs", 60);
     private static final int REST_INTS = 8 + CardFinds.WAY + CardFinds.WAY / 4 + 1;
     private static final int MOST_FINDS = 8192;
     private static final int UNSEEN = 0x7f7fffff;
@@ -86,14 +88,18 @@ final class CardChains {
     }
 
     int[] plays() {
-        course.arg(card.again(plays));
-        finds.arg(plays);
-        card.arg(plays, who, best, seen, ends, rest);
-        card.arg(plays, items);
-        card.arg(plays, course.sizes.length);
-        card.arg(plays, ++seed);
-        card.arg(plays, TURNS);
-        card.launch(plays, items, LOCAL);
+        long until = System.nanoTime() + NANOS;
+        do {
+            int turns = card.turns(plays, LEAST_TURNS, MOST_TURNS);
+            course.arg(card.again(plays));
+            finds.arg(plays);
+            card.arg(plays, who, best, seen, ends, rest);
+            card.arg(plays, items);
+            card.arg(plays, course.sizes.length);
+            card.arg(plays, ++seed);
+            card.arg(plays, turns);
+            card.launch(plays, items, LOCAL, turns, LEAST_TURNS);
+        } while (System.nanoTime() < until && !card.isOver());
         return finds.takes();
     }
 }
