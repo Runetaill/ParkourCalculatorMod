@@ -9,7 +9,9 @@ import org.jocl.cl_mem;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class CardSearch {
 
@@ -26,6 +28,7 @@ final class CardSearch {
     private static final int BASE = 64;
     private static final int NEARS = 4;
     private static final double NEAR = 1.2D;
+    private static final int MOST_WORLDS = 16;
     private static final int EXPLORES = 0;
     private static final int EVOLVES = 1;
     private static final int REPAIRS = 2;
@@ -38,7 +41,7 @@ final class CardSearch {
     private final cl_mem counts;
     private final int items;
     private double[] rects;
-    private CardWorld world;
+    private final Map<FastWorld, CardWorld> worlds = new LinkedHashMap<FastWorld, CardWorld>();
     private int[] area;
     private cl_mem tops;
     private cl_mem topAt;
@@ -62,7 +65,7 @@ final class CardSearch {
 
     void ends() {
         for (cl_mem one : new cl_mem[]{places, soonest, counts, tops, topAt, topIn}) if (one != null) card.release(one);
-        if (world != null) world.release(card);
+        for (CardWorld one : worlds.values()) one.release(card);
         finds.ends();
     }
 
@@ -80,6 +83,7 @@ final class CardSearch {
         List<WildGround.Job> jobs = new ArrayList<WildGround.Job>(ground.jobs);
         jobs.sort((a, b) -> Integer.compare(mode(a), mode(b)));
         if (rects != ground.tops) begins(ground);
+        CardWorld world = world(ground);
         int n = jobs.size();
         int[] rows = new int[JOB * n];
         int[] keys = new int[BASE * n];
@@ -128,11 +132,22 @@ final class CardSearch {
         return job.top >= 0 ? REPAIRS : job.keys.length > 0 ? EVOLVES : EXPLORES;
     }
 
-    private void begins(WildGround ground) {
+    private CardWorld world(WildGround ground) {
+        CardWorld known = worlds.remove(ground.world);
+        if (known == null && worlds.size() == MOST_WORLDS) worlds.remove(worlds.keySet().iterator().next()).release(card);
+        if (known == null) known = packs(ground);
+        worlds.put(ground.world, known);
+        return known;
+    }
+
+    private CardWorld packs(WildGround ground) {
         FastWorld w = ground.world;
         CardWorld.Box box = new CardWorld.Box(Math.max(w.minX(), floor(ground.low[0]) - 3), Math.max(w.minY(), floor(ground.low[1]) - 5), Math.max(w.minZ(), floor(ground.low[2]) - 3),
                 Math.min(w.maxX(), floor(ground.high[0]) + 3), Math.min(w.maxY(), floor(ground.high[1]) + 5), Math.min(w.maxZ(), floor(ground.high[2]) + 3));
-        world = new CardWorld(card, w, box);
+        return new CardWorld(card, w, box);
+    }
+
+    private void begins(WildGround ground) {
         int lowX = floor(ground.low[0]);
         int lowZ = floor(ground.low[2]);
         int wide = floor(ground.high[0]) - lowX + 1;

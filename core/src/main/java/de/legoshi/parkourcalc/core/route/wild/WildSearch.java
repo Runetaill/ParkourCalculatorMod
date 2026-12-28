@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -55,6 +56,7 @@ public final class WildSearch implements WildCard.Grounds {
     private static final double CARD_EVOLVES = Double.parseDouble(System.getProperty("cardEvolves", "0.3"));
     private static final int CARD_LONGEST = 60;
     private static final int MOST_WAITING = 4096;
+    private static final int AHEAD = 10;
     private static final int SHORTEST = 15;
 
     static final class Offer {
@@ -115,6 +117,7 @@ public final class WildSearch implements WildCard.Grounds {
     private final AtomicInteger waiting = new AtomicInteger();
     private int picks;
     private final SplittableRandom jobs = new SplittableRandom(1L);
+    private final Map<FastWorld, List<WildGround.Job>> jobsIn = new IdentityHashMap<FastWorld, List<WildGround.Job>>();
     private double[] rects;
     private final List<WildArrival> chain = new ArrayList<WildArrival>();
 
@@ -308,22 +311,26 @@ public final class WildSearch implements WildCard.Grounds {
 
     @Override
     public WildGround ground(int most) {
-        if (over() || !still()) {
+        if (over()) {
             return null;
         }
-        List<WildGround.Job> jobs = new ArrayList<WildGround.Job>();
-        while (waiting.get() < MOST_WAITING && jobs.size() < most) {
+        for (int i = 0; waiting.get() < MOST_WAITING && i < most; i++) {
             WildGround.Job job = job();
             if (job == null) {
                 break;
             }
-            jobs.add(job);
+            jobsIn.computeIfAbsent(world(job.from.tick + job.keys.length / 2 + AHEAD), k -> new ArrayList<WildGround.Job>()).add(job);
         }
+        FastWorld world = world(0);
+        for (Map.Entry<FastWorld, List<WildGround.Job>> one : jobsIn.entrySet()) {
+            world = one.getValue().size() > jobsIn.getOrDefault(world, Collections.<WildGround.Job>emptyList()).size() ? one.getKey() : world;
+        }
+        List<WildGround.Job> jobs = jobsIn.remove(world);
         if (rects == null) {
             rects = tops.rects();
         }
         synchronized (this) {
-            return new WildGround(world(0), low, high, goal, most(), rects, tops.worst(), jobs);
+            return new WildGround(world, low, high, goal, most(), rects, tops.worst(), jobs == null ? Collections.<WildGround.Job>emptyList() : jobs);
         }
     }
 
