@@ -387,12 +387,6 @@ public final class PressSearch implements RoutePresser {
             for (int i = 0; i < Math.max(1, all / DIVE_SHARE); i++) {
                 crew.add(task.beside(this::dives));
             }
-            for (int i = 0; i < all / 2; i++) {
-                crew.add(task.beside(() -> {
-                    goesOn();
-                    shorter.work(false, this::over);
-                }));
-            }
             crew.add(task.beside(() -> {
                 times.run(this::over, () -> rests() ? 0 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
                 ends(timing);
@@ -400,6 +394,12 @@ public final class PressSearch implements RoutePresser {
         } else if (timed && !leads && task.threads > HANDS) {
             int hands = Math.max(1, beside - beside / 2);
             crew.add(task.beside(() -> times.run(this::over, () -> hands, hands, task::beside)));
+        }
+        for (int i = 0; i < (old == null ? all / 2 : 0); i++) {
+            crew.add(task.beside(() -> {
+                goesOn();
+                shorter.work(false, this::over);
+            }));
         }
         if (task.threads > 1) {
             crew.add(task.beside(this::smoothsBeside));

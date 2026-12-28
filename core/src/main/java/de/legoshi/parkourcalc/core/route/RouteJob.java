@@ -379,7 +379,7 @@ final class RouteJob {
                 shorten(known);
                 if (ticks > 0 || over()) return;
             } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
-        }
+        } else if (ask.presses && !ask.shortens) parts = task(1, this::over).beside(this::shortensPressed);
         int taken = parts == null ? 0 : partsThreads();
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         Thread maps = apart ? null : task(1, this::over).beside(() -> near.set(doors()));
@@ -489,6 +489,16 @@ final class RouteJob {
 
     private synchronized void walks(RoutePresser.Pressed found) {
         walked = walked == null || found.keys.length < walked.keys.length ? found : walked;
+    }
+
+    private void shortensPressed() {
+        try {
+            while (newest == null && !over()) Thread.sleep(LOOK_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        if (!over() && !roams) shorten(newest, partsThreads(), presser::hears);
     }
 
     private int partsThreads() {
