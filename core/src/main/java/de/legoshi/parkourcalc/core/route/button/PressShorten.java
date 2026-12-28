@@ -67,6 +67,7 @@ final class PressShorten {
     private final Supplier<PressWay> best;
     private final Predicate<PressWay> found;
     private final HopScenes scenes = new HopScenes();
+    private final PressSpots spots = new PressSpots();
     private final Map<List<Object>, Known> known = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new LinkedHashSet<Known>();
     private volatile long throughAt = Long.MAX_VALUE;
@@ -330,7 +331,7 @@ final class PressShorten {
                 stands.accept(way);
             }
             return joins;
-        }).on(scenes);
+        }).on(scenes).on(spots);
     }
 
     long throughAt() {
