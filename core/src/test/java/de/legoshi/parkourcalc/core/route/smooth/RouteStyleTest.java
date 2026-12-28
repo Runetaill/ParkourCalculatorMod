@@ -42,9 +42,12 @@ public class RouteStyleTest {
     }
 
     @Test
-    public void aCounterTurnNobodySeesCostsNothing() {
-        assertEquals(turns(4, 5, 9, 0, 0, 5), turns(4, 5, 9, -0.04, 0, 5), 1.0e-9);
-        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, 0, 0, 5));
+    public void turningBackByAHairCostsLessThanAWideTurnBackButNeverNothing() {
+        double none = turns(4, 5, 9, 0, 0, 5);
+        assertTrue(turns(4, 5, 9, -0.0005, 0, 5) > none);
+        assertTrue(turns(4, 5, 9, -0.04, 0, 5) > none);
+        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, -0.04, 0, 5));
+        assertTrue(turns(0, 0, 0.001, -0.0002, 0.001, 0) > turns(0, 0, 0, 0, 0, 0));
     }
 
     @Test
@@ -106,19 +109,28 @@ public class RouteStyleTest {
     }
 
     @Test
-    public void aFlickOnANearlyStraightCourseIsMissedByItsBend() {
+    public void aFlickCostsMoreTheMoreTheCourseBendsThere() {
+        double straight = flicked(0.0, null);
+        assertEquals(straight, flicked(12.0, null), 0.5);
+        assertTrue(flicked(18.0, null) > straight + 0.5);
+        assertTrue(flicked(21.0, null) > flicked(18.0, null) + 0.5);
+        assertTrue(flicked(24.0, null) > flicked(21.0, null) + 2.0);
+        double[] bent = new double[1];
+        flicked(18.0, bent);
+        assertTrue(bent[0] > 0.0);
+    }
+
+    private static double flicked(double bends, double[] bent) {
         double[] yaws = new double[30];
         int[] keys = new int[30];
         yaws[14] = 45.0;
         keys[14] = FastMovement.JUMP;
         double[][] place = new double[2][31];
         for (int t = 1; t <= 30; t++) {
-            double way = t <= 14 ? 0.0 : Math.toRadians(16.0);
+            double way = t <= 14 ? 0.0 : Math.toRadians(bends);
             place[0][t] = place[0][t - 1] - 0.2 * Math.sin(way);
             place[1][t] = place[1][t - 1] + 0.2 * Math.cos(way);
         }
-        double[] bent = new double[1];
-        assertTrue(RouteStyle.near(0.0, 0.0, yaws, keys, place, bent, null) < RouteStyle.near(0.0, 0.0, yaws, keys, place, null, null));
-        assertTrue(bent[0] > 0.0);
+        return RouteStyle.near(0.0, 0.0, yaws, keys, place, bent, null);
     }
 }
