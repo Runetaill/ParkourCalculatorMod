@@ -13,7 +13,7 @@ import java.util.function.BooleanSupplier;
 
 final class HopLeap {
 
-    static final double CALM = 0.16;
+    private static final double CALM = 0.16;
     private static final double LANDED = 0.34;
     private static final double RUNS = 0.257;
     private static final double SLIPS = 0.6 * MovementRules.AIR_DRAG;
@@ -84,12 +84,19 @@ final class HopLeap {
         this.tree = new HopTree(goal, start);
     }
 
-    int stand(boolean calm, double scale) {
-        if (effort != Effort.SURE) {
-            return stand(scale * (calm ? CALM : LANDED), slips && !calm ? MovementRules.AIR_DRAG : 1.0);
+    static double calm(double run) {
+        return CALM * run / HopTree.RUN_PUSH;
+    }
+
+    int stand(boolean calm, double run) {
+        double scale = HopTree.scale(run);
+        if (calm && pad.slip <= (float) HopTree.STILL) {
+            return stand(calm(run), effort == Effort.SURE ? SLIPS : 1.0);
         }
-        int ran = stand(scale * (calm ? CALM : RUNS), SLIPS);
-        return calm ? ran : Math.min(ran, stand(scale * LANDED, MovementRules.AIR_DRAG));
+        if (effort != Effort.SURE) {
+            return stand(scale * LANDED, slips ? MovementRules.AIR_DRAG : 1.0);
+        }
+        return Math.min(stand(scale * RUNS, SLIPS), stand(scale * LANDED, MovementRules.AIR_DRAG));
     }
 
     private int stand(double fastest, double keeps) {

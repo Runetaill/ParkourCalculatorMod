@@ -17,7 +17,7 @@ final class HopTree {
     static final double RUN_PUSH = 0.13;
     private static final double AIR = MovementRules.AIR_DRAG;
     static final double SCALE = MovementRules.INPUT_SCALE;
-    private static final double STILL = 0.6;
+    static final double STILL = 0.6;
     private static final double SNEAK = Math.sqrt(2.0) * MovementRules.SNEAK_SCALE * MovementRules.INPUT_SCALE;
     private static final double SOFT = 0.4;
     private static final double INSIDE = 0.3;

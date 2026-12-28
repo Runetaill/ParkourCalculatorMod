@@ -491,7 +491,7 @@ final class HopGuide {
         for (HopPad pad : scene.pads) {
             if (places[pad.id] == at) {
                 HopLeap leap = new HopLeap(scene, start, goal, pad, null, effort, most, past > 0.0, hope, stopped);
-                seen = Math.min(seen, leap.stand(calm, HopTree.scale(run)));
+                seen = Math.min(seen, leap.stand(calm, run));
                 work += leap.work;
             }
         }
@@ -799,7 +799,7 @@ final class HopGuide {
     }
 
     private boolean isCalm(HopNode node) {
-        double most = HopLeap.CALM * HopTree.scale(run);
+        double most = HopLeap.calm(run);
         for (int way = 0; way < HopShade.WAYS; way++) {
             if (node.shade.fastest(way) > most * (way < 2 ? 1.0 : Math.sqrt(2.0))) {
                 return false;
