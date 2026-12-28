@@ -309,7 +309,7 @@ final class RowsSpans {
             int to = joints.get(pair.b);
             out.add(new Span(known, known.hops, from, to, null, to - from, pair.ease));
             if (pair.wild) out.add(new Span(known, known.wild, from, to, null, to - from, pair.ease));
-            goesOn(out, way, known, from, pair.b, 1.0 / LEAD_EASE);
+            goesOn(out, way, known, from, pair.b, LEAD_EASE);
         }
         return out;
     }
@@ -324,8 +324,7 @@ final class RowsSpans {
         for (int i = 0; i < known.arrivals.size(); i++) {
             RowsCut.Arrival lead = known.arrivals.get(i);
             Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(Math.max(0, known.hops.level - 1)));
-            int ahead = to - from - lead.ticks();
-            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (ahead * ahead)));
+            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1)));
             goesOn(out, way, next, from, then, ease * (i + 1));
         }
     }
