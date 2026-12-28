@@ -202,23 +202,31 @@ final class StepSearch {
     }
 
     private boolean backs(StepArrival via, StepMap.Step step, int level) {
-        List<StepArrival> landings = new ArrayList<StepArrival>();
-        if (!backs(via, step, BACK_NANOS, landings)) {
+        StepBack.Answer got = answers(via, step, BACK_NANOS);
+        if (got == null) {
             return false;
         }
-        StepArrival landing = landings.get(0);
+        StepArrival landing = got.landings.get(got.landings.size() - 1);
         told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
-        between(via, landing);
+        got.landings.subList(0, got.landings.size() - 1).forEach(board::takes);
         return takes(landing.before, step, landing);
     }
 
     boolean backs(StepArrival via, StepMap.Step step, long nanos, List<StepArrival> landings) {
+        StepBack.Answer got = answers(via, step, nanos);
+        if (got != null) {
+            landings.add(got.landings.get(got.landings.size() - 1));
+        }
+        return got != null;
+    }
+
+    private StepBack.Answer answers(StepArrival via, StepMap.Step step, long nanos) {
         if (!StepBack.asks(via, step.to)) {
-            return false;
+            return null;
         }
         StepBack.Answer got = board.back.follows(board, via, step, nanos);
         if (!got.lands()) {
-            return false;
+            return null;
         }
         StepArrival landing = got.landings.get(got.landings.size() - 1);
         for (StepArrival leg : got.landings) {
@@ -226,8 +234,7 @@ final class StepSearch {
             leg.asks(leg.before, into == null ? step : into);
             leg.further = leg != landing;
         }
-        landings.add(landing);
-        return true;
+        return got;
     }
 
     private StepTrial bouncesOnce(StepArrival via, StepMap.Step step, int level) {

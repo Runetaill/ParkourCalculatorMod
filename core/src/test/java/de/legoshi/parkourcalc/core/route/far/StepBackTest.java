@@ -33,10 +33,18 @@ public class StepBackTest {
             world.set(x, 0, 0, STONE);
         }
         world.set(7, 0, 0, STONE);
-        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 6.7, 8.3, true, true),
+        return board(2.5, 7);
+    }
+
+    private StepBoard board(double start, int far) {
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, far - 0.3, far + 1.3, true, true),
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
-        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(2.5), goal, 1, () -> 0, () -> false, Thread::new);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(start), goal, 1, () -> 0, () -> false, Thread::new);
         return RouteSteps.board(task, (keys, yaws) -> true);
+    }
+
+    private StepLand.Node top(StepBoard board, int x) {
+        return board.map.nodes.stream().filter(node -> node.stands() && node.region[0] < x + 0.5 && node.region[1] > x + 0.5).findFirst().get();
     }
 
     private FastPlayer stands(double x) {
@@ -54,16 +62,7 @@ public class StepBackTest {
         return got;
     }
 
-    @Test(timeout = 60000)
-    public void aJumpOverFourBlocksLandsFromAStandstillAtTheEdge() {
-        StepBoard board = board();
-        StepLand.Node far = board.map.nodes.stream().filter(node -> node.stands() && node.x > 6.0).findFirst().get();
-        StepMap.Step step = board.step(board.start.node, far);
-        assertNotNull(step);
-        StepBack.Answer got = asked(board, step);
-        assertTrue(got.lands());
-        StepArrival last = got.landings.get(got.landings.size() - 1);
-        assertSame(far, last.node);
+    private void replays(StepBoard board, StepArrival last) {
         List<StepArrival> legs = new ArrayList<StepArrival>();
         for (StepArrival leg = last; leg != board.start; leg = leg.before) {
             assertNotNull(leg);
@@ -78,6 +77,48 @@ public class StepBackTest {
         }
         assertTrue(at.onGround);
         assertEquals(1.0, at.posY, 0.0);
-        assertTrue(at.posX + " " + at.posZ, at.posX >= 6.7 && at.posX <= 8.3 && at.posZ >= -0.3 && at.posZ <= 1.3);
+    }
+
+    @Test(timeout = 60000)
+    public void aJumpOverFourBlocksLandsFromAStandstillAtTheEdge() {
+        StepBoard board = board();
+        StepLand.Node far = board.map.nodes.stream().filter(node -> node.stands() && node.x > 6.0).findFirst().get();
+        StepMap.Step step = board.step(board.start.node, far);
+        assertNotNull(step);
+        StepBack.Answer got = asked(board, step);
+        assertTrue(got.lands());
+        StepArrival last = got.landings.get(got.landings.size() - 1);
+        assertSame(far, last.node);
+        replays(board, last);
+        assertTrue(last.player.posX + " " + last.player.posZ, last.player.posX >= 6.7 && last.player.posX <= 8.3 && last.player.posZ >= -0.3 && last.player.posZ <= 1.3);
+    }
+
+    @Test(timeout = 60000)
+    public void aJumpThatNeedsSpeedTakesItsRunUpFromTheBlocksBehind() {
+        for (int x = -8; x <= -2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(2, 0, 0, STONE);
+        world.set(6, 0, 0, STONE);
+        world.set(11, 0, 0, STONE);
+        StepBoard board = board(-5.5, 11);
+        StepLand.Node takeoff = top(board, 6);
+        StepLand.Node far = top(board, 11);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        List<StepBack.Way> ways = StepBack.ways(board, top(board, -6), takeoff, far);
+        StepBack.Way way = ways.stream().filter(one -> one.over.size() == 2).findFirst().get();
+        assertSame(board.start, way.from);
+        assertEquals(Arrays.asList(top(board, 2), takeoff), way.over);
+        StepBack.Answer got = board.back.along(board, way, step);
+        assertTrue(got.lands());
+        assertSame(board.start, got.from);
+        assertEquals(3, got.landings.size());
+        assertSame(top(board, 2), got.landings.get(0).node);
+        assertSame(takeoff, got.landings.get(1).node);
+        StepArrival last = got.landings.get(2);
+        assertSame(far, last.node);
+        replays(board, last);
+        assertTrue(last.player.posX + " " + last.player.posZ, last.player.posX >= 10.7 && last.player.posX <= 12.3 && last.player.posZ >= -0.3 && last.player.posZ <= 1.3);
     }
 }
