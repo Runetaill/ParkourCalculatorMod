@@ -179,14 +179,19 @@ final class HopLines {
         return exact(new Shifted(fit, shift), over);
     }
 
-    private Line exact(Shifted line, BooleanSupplier over) {
+    HopTail shifted(int[] shift) {
         HopTail tail = root;
         for (int at = landings.size() - 1; at >= 0 && tail != null; at--) {
-            for (int i = 0; i < Math.abs(line.shift[at]) && tail != null; i++) {
-                HopNode next = line.shift[at] < 0 ? less(tail, landings.get(at)) : HopNear.more(new HopTree(tail.goal, tail.start), tail, landings.get(at));
+            for (int i = 0; i < Math.abs(shift[at]) && tail != null; i++) {
+                HopNode next = shift[at] < 0 ? less(tail, landings.get(at)) : HopNear.more(new HopTree(tail.goal, tail.start), tail, landings.get(at));
                 tail = next == null ? null : tail.like(next);
             }
         }
+        return tail;
+    }
+
+    private Line exact(Shifted line, BooleanSupplier over) {
+        HopTail tail = shifted(line.shift);
         if (tail == null) {
             return null;
         }

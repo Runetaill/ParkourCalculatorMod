@@ -76,6 +76,33 @@ public class HopChainTest {
     }
 
     @Test
+    public void aLadderIsClimbedRungByRungOntoTheBlockAbove() {
+        for (int y = 0; y < 3; y++) {
+            block(3, y, 0, LADDER);
+            block(4, y, 0, STONE);
+        }
+        assertTrue(lands(hanging(3.4, 0.1), HopGoal.ladder(3, 0, 0), HopGoal.ladder(3, 1, 0), HopGoal.ladder(3, 2, 0), top(4, 2, 0)));
+        assertTrue("from the top rung", lands(hanging(3.4, 2.1), HopGoal.ladder(3, 2, 0), top(4, 2, 0)));
+    }
+
+    @Test
+    public void aLadderIsLeftForTheBlockBelow() {
+        block(0, 0, 0, STONE);
+        block(1, 2, 0, LADDER);
+        block(2, 2, 0, STONE);
+        assertTrue(lands(hanging(1.4, 2.1), HopGoal.ladder(1, 2, 0), top(0, 0, 0)));
+    }
+
+    @Test
+    public void theBlockBesideTheGoalDoesNotHideIt() {
+        block(0, 0, 0, STONE);
+        block(3, 1, 0, STONE);
+        block(3, 1, 1, STONE);
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(3, 1, 0)));
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(3, 1, 1)));
+    }
+
+    @Test
     public void aPlaceOutOfReachEndsTheSearch() {
         block(0, 0, 0, STONE);
         block(4, 6, 0, STONE);
@@ -91,6 +118,13 @@ public class HopChainTest {
         FastPlayer out = new FastPlayer();
         Movement189.on(world).setPosition(out, x + 0.5, y + 1.0, z + 0.5);
         out.onGround = true;
+        out.motionY = REST;
+        return out;
+    }
+
+    private FastPlayer hanging(double x, double y) {
+        FastPlayer out = new FastPlayer();
+        Movement189.on(world).setPosition(out, x, y, 0.5);
         out.motionY = REST;
         return out;
     }
