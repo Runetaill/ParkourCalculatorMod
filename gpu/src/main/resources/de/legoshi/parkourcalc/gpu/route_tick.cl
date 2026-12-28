@@ -168,6 +168,14 @@ FN double widen(float v) {
     return as_double(((b & 0x7fffffffu) == 0u ? 0UL : m + (896UL << 52)) | (ulong) (b & 0x80000000u) << 32);
 }
 
+#ifdef NATIVE_F32
+FN float fdivide(float a, float b) { return a / b; }
+FN float froot(float a) { return sqrt(a); }
+#else
+FN float fdivide(float a, float b) { return (float) ((double) a / (double) b); }
+FN float froot(float a) { return (float) sqrt((double) a); }
+#endif
+
 FN float overDiagonal(float a) {
     float q = a * 0.72153753F;
     return fma(fma(-q, 1.38592935F, a), 0.72153753F, q);
@@ -879,7 +887,7 @@ FN void tick(const World* w, P* p, int keys) {
                 f4 = w->kslip[cellAt(w, middle(p->lx, p->hx, p->x), (p->ly >> 6) - 1, middle(p->lz, p->hz, p->z))] * 0.91F;
                 float cube = f4 * f4;
                 cube = cube * f4;
-                grip = 0.16277136F / cube;
+                grip = fdivide(0.16277136F, cube);
             }
             int sp = min(p->amp & 255, 15), sl = min(p->amp >> 8 & 255, 15);
             push = w->speed[(sprinting * 16 + sp) * 16 + sl] * grip;
@@ -981,13 +989,6 @@ FN void storeState(const P* p, GLOBAL double* d, GLOBAL int* bits, long n, long 
 #define real double
 #define LE(a, b) (dkey(a) <= dkey(b))
 FN double dabs(double v) { return as_double(DBITS(v) & 0x7fffffffffffffffL); }
-#ifdef NATIVE_F32
-FN float fdivide(float a, float b) { return a / b; }
-FN float froot(float a) { return sqrt(a); }
-#else
-FN float fdivide(float a, float b) { return (float) ((double) a / (double) b); }
-FN float froot(float a) { return (float) sqrt((double) a); }
-#endif
 
 __kernel void tick_one(WORLD_ARGS, __global const double* in, __global const float* yaw, __global const int* bits, __global const int* amp,
         __global const int* keys, __global double* out, __global int* outBits, __global int* outMedium, int n) {
