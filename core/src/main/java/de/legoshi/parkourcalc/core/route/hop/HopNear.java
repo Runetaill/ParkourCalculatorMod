@@ -488,6 +488,7 @@ public final class HopNear {
     private Way search(Way way, Window window, int sooner, boolean[] spent, BooleanSupplier over) {
         HopTail tail = way.tail.eased(window.slack);
         if (tail == null) {
+            spent[0] = true;
             return null;
         }
         HopNode end = way.line[window.to];
