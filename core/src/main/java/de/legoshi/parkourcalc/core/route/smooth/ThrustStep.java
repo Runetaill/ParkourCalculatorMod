@@ -276,19 +276,31 @@ final class ThrustStep {
         Arrays.fill(out, from, begin, 0.0);
         double last = 0.0;
         double older = 0.0;
-        for (int t = begin; t < to; t++) {
-            double now = (t < stop ? of[t] : 0.0) - (t > from ? first[t] * last : 0.0) - (t > from + 1 ? second[t] * older : 0.0);
+        for (int t = begin; t < stop; t++) {
+            double now = of[t] - second[t] * older - first[t] * last;
+            out[t] = now;
+            older = last;
+            last = now;
+        }
+        for (int t = stop; t < to; t++) {
+            double now = -second[t] * older - first[t] * last;
             out[t] = now;
             older = last;
             last = now;
         }
         last = 0.0;
         older = 0.0;
+        double one = 0.0;
+        double two = 0.0;
+        double three = 0.0;
         for (int t = to - 1; t >= from; t--) {
-            double now = out[t] / diagonal[t] - (t + 1 < to ? first[t + 1] * last : 0.0) - (t + 2 < to ? second[t + 2] * older : 0.0);
+            double now = out[t] / diagonal[t] - two * older - one * last;
             out[t] = now;
             older = last;
             last = now;
+            two = three;
+            three = second[t];
+            one = first[t];
         }
     }
 
@@ -480,12 +492,25 @@ final class ThrustStep {
     }
 
     private double along(int j, double[] b) {
-        double[] a = line[j];
-        double sum = 0.0;
-        for (int t = begin[j]; t < stop[j]; t++) {
-            sum += a[t] * b[t];
+        return dot(line[j], b, begin[j], stop[j]);
+    }
+
+    static double dot(double[] a, double[] b, int from, int to) {
+        double one = 0.0;
+        double two = 0.0;
+        double three = 0.0;
+        double four = 0.0;
+        int t = from;
+        for (; t + 3 < to; t += 4) {
+            one += a[t] * b[t];
+            two += a[t + 1] * b[t + 1];
+            three += a[t + 2] * b[t + 2];
+            four += a[t + 3] * b[t + 3];
         }
-        return sum;
+        for (; t < to; t++) {
+            one += a[t] * b[t];
+        }
+        return one + two + (three + four);
     }
 
     private int choose(int j, int size, int count) {
@@ -570,27 +595,21 @@ final class ThrustStep {
         for (int a = ready; a < size; a++) {
             double[] c = cross[chosen[a]];
             for (int b = 0; b <= a; b++) {
-                double sum = c[chosen[b]] + (a == b ? give + 1.0e-9 * c[chosen[a]] : 0.0);
-                for (int k = 0; k < b; k++) {
-                    sum -= half[a][k] * half[b][k];
-                }
+                double sum = c[chosen[b]] + (a == b ? give + 1.0e-9 * c[chosen[a]] : 0.0) - dot(half[a], half[b], 0, b);
                 half[a][b] = a == b ? Math.sqrt(Math.max(1.0e-14, sum)) : sum / half[b][b];
             }
         }
         ready = size;
         for (int a = 0; a < size; a++) {
-            double sum = left[chosen[a]];
-            for (int k = 0; k < a; k++) {
-                sum -= half[a][k] * wanted[k];
-            }
-            wanted[a] = sum / half[a][a];
+            wanted[a] = (left[chosen[a]] - dot(half[a], wanted, 0, a)) / half[a][a];
         }
         for (int a = size - 1; a >= 0; a--) {
-            double sum = wanted[a];
-            for (int k = a + 1; k < size; k++) {
-                sum -= half[k][a] * wanted[k];
+            double[] own = half[a];
+            double now = wanted[a] / own[a];
+            wanted[a] = now;
+            for (int k = 0; k < a; k++) {
+                wanted[k] -= now * own[k];
             }
-            wanted[a] = sum / half[a][a];
         }
     }
 
