@@ -529,7 +529,9 @@ public final class RouteCalm implements RouteSmoother {
                 change(way);
                 aim(way);
                 around(way, now);
+                course.step.beats(bar, price);
                 course.refine(way, ROUGH);
+                course.step.beats(Double.MAX_VALUE, 0.0);
                 course.step.window(0, n);
             }
             if (way.worth(price) < bar) {

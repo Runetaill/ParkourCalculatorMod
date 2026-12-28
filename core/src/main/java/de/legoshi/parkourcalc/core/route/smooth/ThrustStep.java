@@ -20,6 +20,8 @@ final class ThrustStep {
     private static final double CLOSE = 0.03;
     private static final double STRAY = 5.0;
     private static final double SOFT = 0.3;
+    private static final double[] ROUGHER = {Double.MAX_VALUE, 20.0, 10.0, 5.0, 5.0};
+    private static final double[] SHORT = {Double.MAX_VALUE, 1.0, 0.1, 0.1, 0.03};
 
     private final PlanCalmModel model;
     private final int n;
@@ -59,6 +61,8 @@ final class ThrustStep {
     private final int[] stop;
     private final boolean[][] guard;
     double pin;
+    private double bar = Double.MAX_VALUE;
+    private double toll;
     boolean straight = true;
     private double give = GIVE;
     private int from;
@@ -115,6 +119,11 @@ final class ThrustStep {
         if (!follows) return;
         after = behind.yaws[0];
         turnAfter = RouteStyle.wrap(behind.yaws[1] - behind.yaws[0]);
+    }
+
+    void beats(double bar, double toll) {
+        this.bar = bar;
+        this.toll = toll;
     }
 
     void window(int from, int to) {
@@ -644,6 +653,11 @@ final class ThrustStep {
         give = GIVE;
     }
 
+    private boolean hopeless(int step, double style) {
+        int at = Math.min(step, ROUGHER.length - 1);
+        return bar < Double.MAX_VALUE && style + toll * Math.max(0.0, path.missed - SHORT[at]) > bar + ROUGHER[at];
+    }
+
     PlanCalmModel.Path refine(double[] yaw, int[] set, int steps) {
         Arrays.fill(guard[0], false);
         Arrays.fill(guard[1], false);
@@ -653,6 +667,9 @@ final class ThrustStep {
         double style = cost(yaw);
         double off = misses(path);
         for (int step = 0; step < steps; step++) {
+            if (hopeless(step, style)) {
+                break;
+            }
             turns(yaw);
             Arrays.fill(plain, 0.0);
             if (model.held != null) {
