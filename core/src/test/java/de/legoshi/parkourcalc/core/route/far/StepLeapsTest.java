@@ -74,6 +74,30 @@ public class StepLeapsTest {
     }
 
     @Test
+    public void aRunUpCarriesOverAKickIntoTheNextWater() {
+        for (int x = -4; x <= 0; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int x = 4; x <= 7; x += 3) {
+            for (int y = 0; y <= 5; y++) {
+                world.set(x, y, -1, STONE);
+            }
+            world.set(x, 1, 0, WATER);
+        }
+        world.set(9, 0, 0, STONE);
+        StepBoard board = board(-3.5, 9.0);
+        StepMap.Step into = step(board, board.start.node, 4.5, true);
+        StepMap.Step onward = board.steps.known(into.to).stream().filter(step -> step.to.dips() && Math.abs(step.to.x - 7.5) < 0.6).findFirst().get();
+        assertTrue(StepLeaps.asks(onward));
+        List<StepArrival> landings = board.leaps.together(board.start, new StepMap.Step[]{into, onward}, Double.NEGATIVE_INFINITY, NANOS);
+        assertFalse(landings.isEmpty());
+        assertSame(board.start, landings.get(0).before.before);
+        replays(board.start, landings.get(0).before);
+        replays(landings.get(0).before, landings.get(0));
+        assertTrue(landings.get(0).player.inWater);
+    }
+
+    @Test
     public void hopsOnTheOwnBlockAreOneJumpWithTheNext() {
         for (int x = -4; x <= 0; x++) {
             for (int z = -1; z <= 1; z++) {
