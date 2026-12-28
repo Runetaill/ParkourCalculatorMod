@@ -283,6 +283,7 @@ final class StepDarts {
     private static final double PER_TRY = 1.5;
     private static final double SPREADS = 4.0;
     private static final double MOST_MISS = 0.5;
+    private static final double HANG_MISS = 1.5;
     private static final int MENDS = 500;
     private static final int MENDS_LATER = 4;
     private static final int MENDED = 4;
@@ -420,7 +421,7 @@ final class StepDarts {
             }
             aim.mends *= MENDS_LATER;
             for (Near near : aim.nearest) {
-                if (near != null && near.miss < MOST_MISS && near.keys != null && near.keys.length > 0 && near.from.at.worlds == null) {
+                if (near != null && near.miss < (aim.to.hangs() ? HANG_MISS : MOST_MISS) && near.keys != null && near.keys.length > 0 && near.from.at.worlds == null) {
                     nears.add(near);
                 }
             }
