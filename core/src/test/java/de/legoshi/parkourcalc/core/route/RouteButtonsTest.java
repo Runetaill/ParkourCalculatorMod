@@ -213,6 +213,25 @@ public class RouteButtonsTest extends RouteBench {
     }
 
     @Test
+    public void pressingSmoothAgainAndAgainEndsWithNothingSmoother() {
+        wobble(40);
+        walk(60);
+        span.setSpan(2, 32);
+        span.setBudgetMs(10000);
+        click(Run.SMOOTH);
+        untilDone();
+        assertTrue(box(), box().startsWith("Smoothed · 30 ticks"));
+        List<InputRow> rows = null;
+        for (int press = 0; press < 5 && !box().startsWith("Nothing smoother found"); press++) {
+            rows = RouteRows.copies(inputs.getRows());
+            click(Run.SMOOTH);
+            untilDone();
+        }
+        assertTrue(box(), box().startsWith("Nothing smoother found\nYour 30 ticks are unchanged."));
+        for (int i = 0; i < rows.size(); i++) assertTrue("row " + i, RouteRows.same(rows.get(i), inputs.get(i)));
+    }
+
+    @Test
     public void aStoppedRouteIsSmoothedAfterwards() throws InterruptedException {
         mark(9.0);
         click(Run.SEARCH);
