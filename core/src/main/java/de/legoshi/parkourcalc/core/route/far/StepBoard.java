@@ -158,6 +158,7 @@ final class StepBoard {
     final HopScenes scenes = new HopScenes();
     final StepWindows windows;
     final StepWild wild;
+    final StepLeaps leaps = new StepLeaps(this);
     final StepScout scout;
     final StepArrival start;
     private final RouteEngine.Found found;

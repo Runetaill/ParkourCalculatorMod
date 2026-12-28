@@ -57,6 +57,7 @@ final class StepMap {
         final List<StepLand.Hop> springs;
         final Alike alike;
         final List<StepDoors.Door> doors;
+        final StepLand.Node edge;
         private double cost;
         private boolean asked;
         private final int[] missed = new int[StepSearch.MOST_LEVELS];
@@ -83,6 +84,7 @@ final class StepMap {
             this.springs = way.springs;
             this.alike = alike;
             this.doors = way.doors;
+            this.edge = way.edge == null ? from : way.edge;
             this.cost = this.ticks;
         }
 
@@ -289,6 +291,8 @@ final class StepMap {
         private final double speed;
         private final boolean over;
         private final List<StepDoors.Door> doors;
+        private final StepLand.Node edge;
+        private final boolean left;
 
         private Way(StepLand.Node at, double ticks) {
             this(at, ticks, Collections.<StepDoors.Door>emptyList());
@@ -302,6 +306,8 @@ final class StepMap {
             this.springs = Collections.emptyList();
             this.speed = 0.0;
             this.over = false;
+            this.edge = null;
+            this.left = false;
         }
 
         private Way(Way before, StepLand.Hop hop, boolean over) {
@@ -311,6 +317,8 @@ final class StepMap {
             this.speed = hop.bounce;
             this.over = over;
             this.doors = joined(before.doors, hop.doors);
+            this.edge = before.left ? before.edge : hop.from;
+            this.left = before.left || !alongside(hop.from, hop.to);
             if (before.at.bounce > 0.0 && !hop.swims && !over) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
