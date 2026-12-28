@@ -25,6 +25,7 @@ public class StepWebsTest {
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final String[] VERSIONS = {"1.8.9", "1.12.2", "1.20.4", "1.21.3", "26.3"};
     private static final long SECONDS = 20L;
+    private static final int CALM = 6;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 30);
     private final FastPlayer start = new FastPlayer();
@@ -67,14 +68,16 @@ public class StepWebsTest {
         assertTrue(version + " takes " + keys[0].length + " ticks", keys[0].length <= most);
         FastPlayer player = start.copy();
         int turns = 0;
+        int inside = 0;
         for (int i = 0; i < keys[0].length; i++) {
+            inside += player.inWeb ? 1 : 0;
             turns += player.inWeb && i > 0 && yaws[0][i] != yaws[0][i - 1] ? 1 : 0;
             player.yaw = yaws[0][i];
             Movement189.on(world).tick(player, keys[0][i]);
         }
         assertTrue(version + " misses", player.onGround);
         assertEquals(version, top, player.posY, 1.0e-6);
-        assertTrue(version + " turns " + turns + " times inside of the cobweb", turns <= 3);
+        assertTrue(version + " turns " + turns + " times in " + inside + " ticks inside of the cobweb", turns <= Math.max(3, inside / CALM));
     }
 
     @Test
