@@ -252,12 +252,14 @@ final class StepBoard {
                 continue;
             }
             StepArrival before = now.get(from.before);
-            StepLand.Node node = before == null ? null : ground.under(from.player, worlds.at(from.tick - 1));
+            StepLand.Node node = before == null ? null : ground.under(from.player, old.worlds(from).at(from.tick - 1));
             if (node != null && !node.aim && steps.left(node) >= StepMap.NEVER && old.quirks.containsKey(from.node)) {
                 quirks(before.node, node, from.keys.length);
             }
             if (node != null && !node.aim && leads(node, from.tick)) {
                 StepArrival next = new StepArrival(before, node, from.player, from.keys, from.yaws);
+                next.worlds = from.worlds;
+                next.clicks = from.clicks;
                 now.put(from, next);
                 put(next);
                 learns(next);
@@ -273,7 +275,7 @@ final class StepBoard {
         for (StepMap.Step was : old.steps.from(from.node)) {
             int slot = old.slot(was);
             int level = from.levels.getOrDefault(slot, 0);
-            StepMap.Step step = level == 0 || level >= FIRST_PART || was.beside ? null : steps.from(next.node).stream().filter(now -> !now.beside && now.to.same(was.to)).findFirst().orElse(null);
+            StepMap.Step step = level == 0 || level >= FIRST_PART || was.beside ? null : steps.from(next.node).stream().filter(now -> !now.beside && now.doors.equals(was.doors) && now.to.same(was.to)).findFirst().orElse(null);
             if (step == null) {
                 continue;
             }

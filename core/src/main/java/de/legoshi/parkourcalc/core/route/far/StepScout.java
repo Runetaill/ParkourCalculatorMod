@@ -91,7 +91,7 @@ final class StepScout {
             Look look = one.getValue();
             StepLand.Node from = places.get(place(was.from));
             StepLand.Node to = places.get(place(was.to));
-            StepMap.Step now = from == null || to == null || was.beside ? null : board.steps.known(from).stream().filter(step -> step.to == to && !step.beside).findFirst().orElse(null);
+            StepMap.Step now = from == null || to == null || was.beside ? null : board.steps.known(from).stream().filter(step -> step.to == to && !step.beside && step.doors.equals(was.doors)).findFirst().orElse(null);
             if (now == null) {
                 continue;
             }
