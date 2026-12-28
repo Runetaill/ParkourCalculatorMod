@@ -199,8 +199,8 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
     lowY -= 2.0;
     double toLow = 0.0, toHigh = 0.0, toEdge = 0.0;
     int toStage = -1;
-    uint spare[3];
-    spare[0] = 0; spare[1] = 0; spare[2] = 0;
+    uint spare[WAY / 32 + 2];
+    for (int q = 0; q < WAY / 32 + 2; q++) spare[q] = 0;
     for (int t = 0; t < n; t++) {
         long q = first + t + 1;
         int wet = stBits[q] & (F_WATER | F_WEB), up = flagsAt(&w, ifloor(st[q]), ifloor(st[3 * ns + q]), ifloor(st[ns + q])) & K_LADDER;
@@ -260,8 +260,8 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
                 }
             } else {
                 int left = n;
-                uint drops[3];
-                drops[0] = 0; drops[1] = 0; drops[2] = 0;
+                uint drops[WAY / 32 + 2];
+                for (int q = 0; q < WAY / 32 + 2; q++) drops[q] = 0;
                 while (left > size) {
                     int d = rndInt(&s, n);
                     for (int q = 0; q < 12 && ((drops[d >> 5] >> (d & 31) & 1u) || (q < 9 && !(spare[d >> 5] >> (d & 31) & 1u))); q++) d = rndInt(&s, n);

@@ -61,6 +61,7 @@ public final class RouteRuns implements WildCard {
                 return false;
             }
             if (next != course.of) {
+                if (course.of != null) chains.ends();
                 course.plays(next);
                 chains.begins();
             }
@@ -76,7 +77,7 @@ public final class RouteRuns implements WildCard {
             long since = System.nanoTime();
             try {
                 if (wave == null) wave = new CardWave(on, course, share);
-                wave.plays();
+                if (!wave.plays()) return false;
             } catch (RuntimeException e) {
                 if (RouteCard.isFull(e)) throw e;
                 return leavesOut(String.valueOf(e.getMessage()));

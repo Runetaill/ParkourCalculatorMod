@@ -3,11 +3,14 @@ package de.legoshi.parkourcalc.gpu;
 import org.jocl.Pointer;
 import org.jocl.cl_mem;
 
+import java.nio.LongBuffer;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 final class CardChains {
 
-    static final String TEXT = RouteCard.resource("route_way.cl") + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_runs.cl");
+    static final String TEXT = CardFinds.TEXT + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_runs.cl");
     private static final int ITEMS = Integer.getInteger("pkc.route.cardItems", 32768);
     private static final int LOCAL = Integer.getInteger("pkc.route.cardLocal", 32);
     private static final int LEAST_TURNS = 64;
@@ -15,8 +18,9 @@ final class CardChains {
     private static final long NANOS = 1_000_000L * Integer.getInteger("pkc.route.cardChainMs", 60);
     private static final int REST_INTS = 8 + CardFinds.WAY + CardFinds.WAY / 4 + 1;
     private static final int MOST_FINDS = 8192;
-    private static final int UNSEEN = 0x7f7fffff;
+    private static final int[] NONE = {0x7f7fffff, 0};
 
+    private final Map<LongBuffer, int[]> marksOf = new HashMap<LongBuffer, int[]>();
     private final RouteCard card;
     private final CardCourse course;
     private final CardTeams teams;
@@ -48,12 +52,28 @@ final class CardChains {
         starts = card.kernel(TEXT, "starts_from");
     }
 
+    void ends() {
+        if (seen == null) return;
+        int[] marks = new int[2 * course.sizes.length];
+        card.read(seen, 4L * marks.length, Pointer.to(marks));
+        marksOf.clear();
+        for (int i = 0; i < course.sizes.length; i++) marksOf.put(course.windows.get(i), new int[]{marks[2 * i], marks[2 * i + 1]});
+    }
+
+    private int[] kept(int count) {
+        int[] out = new int[2 * count];
+        for (int i = 0; i < count; i++) {
+            int[] marks = marksOf.getOrDefault(course.windows.get(i), NONE);
+            out[2 * i] = marks[0];
+            out[2 * i + 1] = marks[1];
+        }
+        return out;
+    }
+
     void begins() {
         int count = course.sizes.length;
-        int[] unseen = new int[2 * count];
-        for (int i = 0; i < count; i++) unseen[2 * i] = UNSEEN;
         best = course.holds(4L * count, Pointer.to(course.sizes));
-        seen = course.holds(8L * count, Pointer.to(unseen));
+        seen = course.holds(8L * count, Pointer.to(kept(count)));
         int[] window = teams.shares(course.windows, course.sizes);
         who = course.holds(4L * items, Pointer.to(window));
         int[] ticks = new int[items];
@@ -90,9 +110,10 @@ final class CardChains {
     }
 
     int[] plays() {
+        int least = Math.max(LEAST_TURNS, Arrays.stream(course.sizes).max().orElse(0));
         long until = System.nanoTime() + NANOS;
         do {
-            int turns = card.turns(plays, LEAST_TURNS, MOST_TURNS);
+            int turns = card.turns(plays, least, MOST_TURNS);
             course.arg(card.again(plays));
             finds.arg(plays);
             card.arg(plays, who, best, seen, ends, rest, next);
@@ -100,7 +121,7 @@ final class CardChains {
             card.arg(plays, course.sizes.length);
             card.arg(plays, ++seed);
             card.arg(plays, turns);
-            card.launch(plays, items, LOCAL, turns, LEAST_TURNS);
+            card.launch(plays, items, LOCAL, turns, least);
             cl_mem before = rest;
             rest = next;
             next = before;

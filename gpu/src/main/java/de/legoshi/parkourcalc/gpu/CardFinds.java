@@ -10,7 +10,8 @@ import java.util.List;
 
 final class CardFinds {
 
-    static final int WAY = 60;
+    static final int WAY = 120;
+    static final String TEXT = "#define WAY " + WAY + "\n" + RouteCard.resource("route_way.cl");
     static final int INTS = 4 + 2 * WAY;
 
     private final RouteCard card;
