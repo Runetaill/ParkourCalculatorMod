@@ -5,10 +5,12 @@ import java.util.SplittableRandom;
 final class WildClimb {
 
     private static final int LONGER = 6;
-    private static final double WORSE = 0.25;
+    private static final double WORSE = 0.5;
     private static final double WEB_WORSE = 0.5;
     private static final double WEB_NEARLY_WORSE = 0.1;
     private static final double WEB_COOLS = 0.5;
+    private static final double LOST = 0.4;
+    private static final double SOON = 0.05;
     private static final double NEARS = 0.05;
     private static final double GAINS = 0.002;
 
@@ -54,11 +56,15 @@ final class WildClimb {
     }
 
     double spent() {
-        return runs / (double) aim.tries;
+        return isLost() ? 1.0 : runs / (double) aim.tries;
     }
 
     boolean ends() {
-        return runs >= aim.tries;
+        return runs >= aim.tries || isLost();
+    }
+
+    private boolean isLost() {
+        return aim instanceof WildBlip && least > LOST && runs >= SOON * aim.tries;
     }
 
     boolean takes(double off, SplittableRandom random) {

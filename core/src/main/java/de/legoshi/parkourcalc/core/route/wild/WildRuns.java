@@ -32,8 +32,12 @@ public final class WildRuns {
     private static final double LOST_BLIPS = 0.7;
     private static final int CLIMBS = 400;
     private static final int SPEEDS = 4000;
+    private static final int BLIP_SPEEDS = 400;
+    private static final int LEAPS = 250;
+    private static final int LEAP = 14;
     private static final double COASTS = 7.0;
     private static final double WAITS = 0.05;
+    private static final double TURNS = 0.12;
     private static final int AIMS = 5;
     private static final int CREEP = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     private static final float ASIDE = 45.0F;
@@ -54,6 +58,7 @@ public final class WildRuns {
     private final WildBlips blips;
     private final FastPlayer before = new FastPlayer();
     private final WildBend bend;
+    private final WildTurns turns;
     private WildPlace place;
     private long placed;
 
@@ -63,6 +68,7 @@ public final class WildRuns {
         this.movement = Movement189.on(search.world(0));
         this.blips = new WildBlips(search.tops, movement);
         this.bend = new WildBend(WildWay.MOST, movement);
+        this.turns = new WildTurns(blips, bend);
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
             tried[i] = new FastPlayer();
@@ -82,7 +88,7 @@ public final class WildRuns {
                 evolves(passed);
                 continue;
             }
-            WildClimb climb = !search.knows && random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb() : null;
+            WildClimb climb = !search.knows && random.nextDouble() < (search.most() == Integer.MAX_VALUE ? LOST_BLIPS : BLIPS) ? search.climb(random) : null;
             if (climb != null) {
                 climbs(climb);
                 continue;
@@ -330,10 +336,14 @@ public final class WildRuns {
         WildAim aim = climb.aim;
         way.takes(climb.way);
         states(climb.from, 0);
+        turns.forgets();
         for (int run = 0; run < CLIMBS; run++) {
             next.takes(way);
-            int since = aim instanceof WildWeb && random.nextDouble() < WAITS ? next.waits(random) : next.bends(random);
-            since = random.nextInt(2) == 0 ? since : Math.min(since, next.bends(random));
+            int since = aim instanceof WildBlip && random.nextDouble() < TURNS ? turns.turns((WildBlip) aim, at, way, next, random) : -1;
+            if (since < 0) {
+                since = aim instanceof WildWeb && random.nextDouble() < WAITS ? next.waits(random) : next.bends(random);
+                since = random.nextInt(2) == 0 ? since : Math.min(since, next.bends(random));
+            }
             next.ends(Math.min(climb.most, way.size + LATER));
             double off = crosses(climb.from, aim, since);
             if (aim.holds(p)) {
@@ -346,6 +356,7 @@ public final class WildRuns {
             if (climb.takes(off, random)) {
                 way.takes(next);
                 keeps(since);
+                turns.forgets();
             }
         }
         if (climb.nears()) {
@@ -385,16 +396,36 @@ public final class WildRuns {
         }
         WildTops.Top onto = climb.aim.onto(search.tops);
         double least = Double.POSITIVE_INFINITY;
-        for (int run = 0; run < SPEEDS && onto != null && least > 0.0; run++) {
+        WildArrival landed = null;
+        for (int run = 0; run < BLIP_SPEEDS && onto != null && least > 0.0; run++) {
             double left = climb.aim.holds(p) ? onto.off(p.posX + COASTS * p.motionX, p.posZ + COASTS * p.motionZ) : FAR;
             if (left < least) {
                 least = left;
                 way.takes(next);
                 states(climb.from, 0);
-                search.lands(climb.from, p, climb.from.tick + way.size, way, way.size);
+                landed = search.lands(climb.from, p, climb.from.tick + way.size, way, way.size);
             }
             next.takes(way);
             crosses(climb.from, climb.aim, next.bends(random));
+        }
+        for (int run = 0; run < LEAPS && landed != null; run++) {
+            leaps(landed, onto);
+        }
+    }
+
+    private void leaps(WildArrival from, WildTops.Top onto) {
+        p.copyFrom(from.player);
+        next.size = 0;
+        float yaw = WildWay.toward(p, between(onto.rect[0], onto.rect[1]), between(onto.rect[2], onto.rect[3]));
+        int keys = FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP;
+        for (int i = 0; i < LEAP; i++) {
+            next.put(i, keys, yaw);
+            next.size = i + 1;
+            if (!plays(from, i)) {
+                return;
+            }
+            yaw += (float) (random.nextDouble() * 20.0 - 10.0);
+            keys = FastMovement.W | FastMovement.SPRINT;
         }
     }
 

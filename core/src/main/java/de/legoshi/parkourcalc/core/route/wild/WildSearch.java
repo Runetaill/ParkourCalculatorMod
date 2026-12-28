@@ -48,6 +48,7 @@ public final class WildSearch {
     private static final int GIVES_UP = 4;
     private static final double NEARLY = 0.1;
     private static final double VISITS = 3.0;
+    private static final double PATIENCE = 4.0;
     private static final int LANES = 2;
     private static final int MOST_OPEN = 60000;
 
@@ -234,19 +235,19 @@ public final class WildSearch {
         return places.get(id);
     }
 
-    void lands(WildArrival from, FastPlayer p, int tick, WildWay way, int size) {
+    WildArrival lands(WildArrival from, FastPlayer p, int tick, WildWay way, int size) {
         boolean ending = ends(p);
         long id = WildPlace.of(p);
         WildPlace place = places.get(id);
         if (tick >= best.getAsInt() || !ending && place != null && !place.wants(p, tick)) {
-            return;
+            return null;
         }
         WildArrival next = new WildArrival(from, p.copy(), tick, way.keys(size), way.yaws(size), null, route.left(p));
         if (!ending) {
             synchronized (this) {
                 place = places.computeIfAbsent(id, k -> new WildPlace());
                 if (!place.wants(p, tick)) {
-                    return;
+                    return null;
                 }
                 puts(next, place);
             }
@@ -259,6 +260,7 @@ public final class WildSearch {
             ends(next);
         }
         route.takes(next, ending);
+        return next;
     }
 
     private void puts(WildArrival next, WildPlace place) {
@@ -334,7 +336,7 @@ public final class WildSearch {
         }
     }
 
-    synchronized WildClimb climb() {
+    synchronized WildClimb climb(SplittableRandom random) {
         climbs.removeIf(WildClimb::ends);
         WildClimb out = null;
         double least = Double.POSITIVE_INFINITY;
@@ -356,6 +358,10 @@ public final class WildSearch {
                     from = miss;
                 }
             }
+        }
+        WildAim aim = fresh != null ? fresh : out != null ? out.aim : null;
+        if (aim == null || random.nextDouble() * (PATIENCE + aim.lost) > PATIENCE) {
+            return null;
         }
         if (fresh != null) {
             fresh.visits++;
@@ -400,6 +406,7 @@ public final class WildSearch {
 
     synchronized void rests(WildClimb climb, int runs) {
         climb.aim.spent += runs / (double) climb.aim.tries;
+        climb.aim.lost += climb.ends() ? 1 : 0;
         climbs.add(climb);
     }
 
