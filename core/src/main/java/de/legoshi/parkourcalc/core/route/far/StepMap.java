@@ -440,7 +440,7 @@ final class StepMap {
             if (way.ticks > known.get(way.at)) {
                 continue;
             }
-            if (step.doors.stream().allMatch(door -> map.doors.seen(way.at).get(door.id))) {
+            if (!springs(way.at) && step.doors.stream().allMatch(door -> map.doors.seen(way.at).get(door.id))) {
                 Step press = new Step(way.at, step.to, new Way(step.to, way.ticks + step.ticks, step.doors), new Alike(), step.beside);
                 steps.computeIfAbsent(way.at, k -> new ArrayList<Step>()).add(press);
                 counts(press);
