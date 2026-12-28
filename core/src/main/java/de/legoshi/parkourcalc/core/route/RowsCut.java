@@ -42,8 +42,8 @@ final class RowsCut {
     private static final double JOINED_SHARE = 5.6;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
-    private static final int WAVES = 4;
-    private static final double WAVES_SHARE = 0.15;
+    private static final long WAVES_NANOS = 400_000_000L;
+    private static final double WAVES_SHARE = 0.05;
     private static final int MANY = 5;
     private static final double SOON_NANOS = 4.0e8;
     private static final double THROUGH_NANOS = 6.4e9;
@@ -70,6 +70,8 @@ final class RowsCut {
     private volatile JoinedCut joined;
     private volatile CardCut card;
     private volatile WildWaves waves;
+    private volatile int running;
+    private volatile SwapCut swaps;
     private final AtomicLong waved = new AtomicLong();
     private final AtomicLong worked = new AtomicLong();
     boolean usesCard = true;
@@ -130,6 +132,10 @@ final class RowsCut {
         return any;
     }
 
+    boolean swaps() {
+        return swaps != null;
+    }
+
     boolean settled() {
         return settled;
     }
@@ -173,7 +179,9 @@ final class RowsCut {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
+        running = task.threads;
         card = still ? new CardCut(before, task.goal, RowsCut::near, now, task::over) : null;
+        swaps = still ? new SwapCut(before, task.goal, task::over, card::fits) : null;
         waves = still ? new WildWaves(card, System.nanoTime()) : null;
         WildCard runs = still && usesCard ? WildCard.of(before[0].rules()) : null;
         if (runs != null) runs.plays(card);
@@ -192,7 +200,7 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        if (card != null) System.out.println("[PKC-ROUTE] shorter stretches: " + waved.get() / 1_000_000L + " of " + (waved.get() + worked.get()) / 1_000_000L + " thread ms, " + card.tells());
+        if (card != null) System.out.println("[PKC-ROUTE] graphics card and waves: " + waved.get() / 1_000_000L + " of " + (waved.get() + worked.get()) / 1_000_000L + " thread ms, " + card.tells());
     }
 
     private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {
@@ -212,7 +220,7 @@ final class RowsCut {
             if (way != null && card != null && card.checks(found)) {
                 continue;
             }
-            if (way != null && waves()) {
+            if (way != null && (swaps != null && swaps.next(way, worked.get()) || waves())) {
                 continue;
             }
             long began = System.nanoTime();
@@ -245,7 +253,7 @@ final class RowsCut {
     }
 
     private boolean waves() {
-        if (waves == null || waves.rounds() >= WAVES && waved.get() > WAVES_SHARE * worked.get()) return false;
+        if (waves == null || waved.get() > WAVES_NANOS * running + WAVES_SHARE * worked.get()) return false;
         long began = System.nanoTime();
         boolean any = waves.step();
         waved.addAndGet(System.nanoTime() - began);
