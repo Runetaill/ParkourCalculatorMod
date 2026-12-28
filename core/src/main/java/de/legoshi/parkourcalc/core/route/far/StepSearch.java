@@ -136,7 +136,7 @@ final class StepSearch {
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
             double closest = board.leaps.closest();
-            double chased = bouncesQuick(via, step, Double.NEGATIVE_INFINITY, StepScout.PAIR, StepScout.PAIR_NANOS, quick);
+            double chased = bouncesQuick(via, step, Double.NEGATIVE_INFINITY, StepScout.PAIR, StepScout.PAIR_NANOS << (StepBounces.springs(via.node) ? StepScout.LEAP_LEVELS : 0), quick);
             if (!quick.isEmpty()) {
                 StepArrival landing = quick.get(0);
                 told(via, step, landing.keys.length, 0, level);

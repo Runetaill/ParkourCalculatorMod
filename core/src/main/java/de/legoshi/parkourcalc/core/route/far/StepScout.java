@@ -51,7 +51,7 @@ final class StepScout {
     private static final double RUSHED = 100.0;
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
-    private static final int LEAP_LEVELS = 3;
+    static final int LEAP_LEVELS = 3;
     private static final int SPRUNG = 2;
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
@@ -673,13 +673,17 @@ final class StepScout {
         return StepBounces.springs(step.from) ? Math.min(step.bounce, StepBounces.strength(Math.max(vy, StepLand.JUMP), step.to.height - step.from.height)) : step.bounce;
     }
 
+    private static int level(Ahead ahead) {
+        return Math.min(LEAP_LEVELS, ahead.level) + (StepBounces.springs(ahead.step.from) ? SPRUNG : 0);
+    }
+
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
         boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         double closest = 0.0;
         if (!hopeless && StepLeaps.asks(step)) {
-            List<StepArrival> quick = board.leaps.solves(from, step, springs, LEAP_NANOS << Math.min(LEAP_LEVELS, ahead.level));
+            List<StepArrival> quick = board.leaps.solves(from, step, springs, (StepBounces.springs(step.from) ? PAIR_NANOS : LEAP_NANOS) << level(ahead));
             if (!quick.isEmpty()) {
                 quick.get(0).asks(from, step);
                 landings.add(quick.get(0));
@@ -691,7 +695,7 @@ final class StepScout {
             return;
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
-        double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level) + (StepBounces.springs(step.from) ? SPRUNG : 0), landings);
+        double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
         if (hopeless) {
             return;
         }
