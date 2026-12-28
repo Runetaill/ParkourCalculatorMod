@@ -64,13 +64,17 @@ public final class FacingTurn {
         float[] out = followed(facing, yaws, spins, size);
         for (int i = 0; i < out.length; i++) {
             float before = i == 0 ? facing : out[i - 1];
-            out[i] = before + by(before, isSpin(before, out[i]) ? out[i] : follow(before, out[i]));
+            out[i] = isSpin(before, out[i]) ? before + by(before, out[i]) : pushing(before, follow(before, out[i]), yaws[i]);
         }
         return out;
     }
 
     public static float turned(float facing, float yaw) {
-        return facing + by(facing, follow(facing, yaw));
+        return pushing(facing, follow(facing, yaw), yaw);
+    }
+
+    private static float pushing(float facing, float want, float yaw) {
+        return facing + (pushesAlike(want, yaw) ? by(facing, want) : to(facing, yaw));
     }
 
     public static float follow(float facing, float target) {

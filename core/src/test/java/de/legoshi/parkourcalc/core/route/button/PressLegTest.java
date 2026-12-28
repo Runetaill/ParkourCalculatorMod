@@ -117,6 +117,19 @@ public class PressLegTest {
     }
 
     @Test
+    public void theWayEndsWithItsFirstLandingOnAGoalThatAPistonMakes() {
+        halls(false);
+        for (int y = 2; y < 5; y++) {
+            world.set(END, y, 0, STONE);
+        }
+        world.set(END, 1, 0, BlockKind.of("minecraft:piston", 4, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(END, 1, 1, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        goal = goal(END - 1, 2.0);
+        FastPlayer[] played = landsWithOneClick();
+        assertFalse(GoalReach.of(goal).reached(played[played.length - 2]));
+    }
+
+    @Test
     public void anOpenHatchInTheWayIsClosedAroundThePlayerToGetThrough() {
         halls(false);
         for (int y = 1; y < 5; y++) {
@@ -135,7 +148,7 @@ public class PressLegTest {
         assertTrue(leg.player.posX > 5.7);
     }
 
-    private void landsWithOneClick() {
+    private FastPlayer[] landsWithOneClick() {
         List<RoutePresser.Pressed> seen = Collections.synchronizedList(new ArrayList<RoutePresser.Pressed>());
         assertTrue(searches(seen));
         assertFalse(seen.isEmpty());
@@ -147,6 +160,7 @@ public class PressLegTest {
         FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
         assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
         assertFalse(GoalReach.of(goal).reached(ModelReplay.states(plain, 0, from, route.keys, route.yaws)[route.keys.length]));
+        return played;
     }
 
     @Test
