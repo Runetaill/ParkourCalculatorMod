@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 final class LineDesk {
 
@@ -34,9 +36,9 @@ final class LineDesk {
     private static final double GUIDED = 2.0e-5;
     private static final double FELT = 0.02;
     private static final int FREED = 3;
+    private static final int MORE_FREED = 12;
     private static final int STEPS = 15;
-    private static final int CHOICES = 4;
-    private static final int DEEPEST = 40;
+    private static final int CHOICES = 256;
     private static final int LONGEST = 32;
     private static final int SLOTS = 6;
     private static final int GAINS = 10;
@@ -56,7 +58,6 @@ final class LineDesk {
     }
 
     private static final class Choice {
-        private int undo;
         private double[][] rects;
         private int from;
         private int count;
@@ -65,7 +66,6 @@ final class LineDesk {
         private final double[] cost = new double[CHOICES];
         private final int[] code = new int[CHOICES];
         private int open;
-        private int next;
 
         private void offers(double sum, int what) {
             if (sum >= FAR) {
@@ -95,6 +95,7 @@ final class LineDesk {
     private final double[] gain = new double[GAINS * MOST];
     private final double[] bestLimit = new double[4 * (MOST + 1)];
     private final double[] bestForce = new double[4 * (MOST + 1)];
+    private final double[] held = new double[4 * (MOST + 1)];
     private final double[] bestX = new double[MOST];
     private final double[] bestZ = new double[MOST];
     private final byte[] mode = new byte[2 * MOST];
@@ -109,10 +110,9 @@ final class LineDesk {
     private final double[] atX = new double[MOST + 1];
     private final double[] atZ = new double[MOST + 1];
     private final int[] hit = new int[MOST + 1];
-    private final Choice[] choices = new Choice[DEEPEST];
-    private int[] undoAt = new int[256];
-    private double[] undoBy = new double[256];
-    private int undos;
+    private final Choice choice = new Choice();
+    private final List<Branch> open = new ArrayList<Branch>();
+    private final List<Branch> spare = new ArrayList<Branch>();
     private LineShape shape;
     private double[][] guide;
     private int[] node;
@@ -126,11 +126,8 @@ final class LineDesk {
     private double longest;
     private double shrinks;
     private int taken;
+    private boolean refused;
     private long steps;
-
-    LineDesk() {
-        Arrays.setAll(choices, i -> new Choice());
-    }
 
     Fit fit(LineShape line, int[] shift, Fit from, double[][] spots, double slack, int most) {
         guide = spots;
@@ -147,8 +144,11 @@ final class LineDesk {
             begins(null);
             out = search(false, slack, until);
         }
-        for (int nth = 0; from != null && out != null && out.miss > 0.0 && nth < FREED && steps < until && frees(nth); nth++) {
+        for (int nth = 0; from != null && out != null && out.miss > 0.0 && nth < FREED && steps < until && frees(nth, true); nth++) {
             Fit other = search(true, closer(out), until);
+            for (int more = 0; other == null && refused && more < MORE_FREED && steps < until && frees(0, false); more++) {
+                other = search(true, closer(out), until);
+            }
             if (other != null) {
                 out = other;
                 nth = -1;
@@ -158,27 +158,30 @@ final class LineDesk {
     }
 
     private static double closer(Fit out) {
-        return out.miss - Math.max(CLOSER, START * out.miss);
+        return Math.max(START * out.miss, out.miss - Math.max(CLOSER, START * out.miss));
     }
 
     private Fit search(boolean warm, double slack, long until) {
         double cut = slack;
         Fit out = null;
-        int depth = 0;
         boolean hot = warm;
-        undos = 0;
+        double regret = 0.0;
+        boolean first = true;
+        spare.addAll(open);
+        open.clear();
         while (true) {
             boolean back = !solve(hot, cut, true);
+            refused = back && first && out == null;
+            first = false;
             hot = true;
             while (!back) {
                 if (climbs()) {
                     back = !solve(true, cut, true);
                     continue;
                 }
-                Choice choice = choices[Math.min(depth, DEEPEST - 1)];
                 int needs = hits(choice);
                 if (needs == 0) {
-                    if (out == null || -margin < out.miss) {
+                    if (-margin < (out == null ? cut : out.miss)) {
                         out = kept();
                     }
                     if (margin >= 0.0) {
@@ -189,33 +192,41 @@ final class LineDesk {
                         back = !goes(cut, false);
                         continue;
                     }
-                    cut = closer(out);
+                    cut = out == null ? cut : closer(out);
                     back = true;
-                } else if (needs < 0 || depth >= DEEPEST) {
+                } else if (needs < 0) {
                     back = true;
                 } else {
-                    choice.next = 1;
+                    Branch branch = spare.isEmpty() ? new Branch() : spare.remove(spare.size() - 1);
+                    branch.keeps(regret);
+                    if (branch.next < branch.codes.length) {
+                        open.add(branch);
+                    }
                     takes(choice, 0);
-                    depth++;
                 }
                 break;
             }
             if (back) {
-                int to = -1;
-                double least = NONE;
-                for (int i = depth - 1; i >= 0; i--) {
-                    Choice choice = choices[i];
-                    if (choice.next < choice.open && choice.cost[choice.next] - choice.cost[0] < least) {
-                        least = choice.cost[choice.next] - choice.cost[0];
-                        to = i;
+                Branch best = null;
+                for (int i = open.size() - 1; i >= 0; i--) {
+                    Branch one = open.get(i);
+                    if (one.bound < -cut) {
+                        spare.add(one);
+                        open.set(i, open.get(open.size() - 1));
+                        open.remove(open.size() - 1);
+                    } else if (best == null || one.key() < best.key()) {
+                        best = one;
                     }
                 }
-                if (to < 0) {
+                if (best == null) {
                     return out;
                 }
-                undoes(choices[to].undo);
-                takes(choices[to], choices[to].next++);
-                depth = to + 1;
+                regret = best.key();
+                best.goes();
+                if (best.next == best.codes.length) {
+                    open.remove(best);
+                    spare.add(best);
+                }
             }
             if (steps >= until) {
                 return out;
@@ -223,11 +234,69 @@ final class LineDesk {
         }
     }
 
-    private boolean frees(int nth) {
-        System.arraycopy(bestLimit, 0, limit, 0, 4 * ticks + 4);
-        System.arraycopy(bestMode, 0, mode, 0, 2 * ticks);
-        System.arraycopy(bestX, 0, ux, 0, ticks);
-        System.arraycopy(bestZ, 0, uz, 0, ticks);
+    private final class Branch {
+        private final double[] limits = new double[4 * (MOST + 1)];
+        private final byte[] modes = new byte[2 * MOST];
+        private final double[] x = new double[MOST];
+        private final double[] z = new double[MOST];
+        private double[] costs;
+        private int[] codes;
+        private int[] kinds;
+        private double[][] rects;
+        private int from;
+        private int count;
+        private boolean place;
+        private int next;
+        private double regret;
+        private double bound;
+
+        private void keeps(double before) {
+            System.arraycopy(limit, 0, limits, 0, 4 * ticks + 4);
+            System.arraycopy(mode, 0, modes, 0, 2 * ticks);
+            System.arraycopy(ux, 0, x, 0, ticks);
+            System.arraycopy(uz, 0, z, 0, ticks);
+            costs = Arrays.copyOf(choice.cost, choice.open);
+            codes = Arrays.copyOf(choice.code, choice.open);
+            kinds = Arrays.copyOf(choice.kinds, choice.count);
+            rects = choice.rects;
+            from = choice.from;
+            count = choice.count;
+            place = choice.place;
+            next = 1;
+            regret = before;
+            bound = LineDesk.this.bound;
+        }
+
+        private double key() {
+            return regret + costs[next] - costs[0];
+        }
+
+        private void goes() {
+            System.arraycopy(limits, 0, limit, 0, 4 * ticks + 4);
+            System.arraycopy(modes, 0, mode, 0, 2 * ticks);
+            System.arraycopy(x, 0, ux, 0, ticks);
+            System.arraycopy(z, 0, uz, 0, ticks);
+            choice.rects = rects;
+            choice.from = from;
+            choice.count = count;
+            choice.place = place;
+            System.arraycopy(kinds, 0, choice.kinds, 0, kinds.length);
+            choice.code[0] = codes[next++];
+            takes(choice, 0);
+        }
+    }
+
+    private boolean frees(int nth, boolean best) {
+        if (best) {
+            System.arraycopy(bestLimit, 0, limit, 0, 4 * ticks + 4);
+            System.arraycopy(bestForce, 0, held, 0, 4 * ticks + 4);
+            System.arraycopy(bestMode, 0, mode, 0, 2 * ticks);
+            System.arraycopy(bestX, 0, ux, 0, ticks);
+            System.arraycopy(bestZ, 0, uz, 0, ticks);
+        } else {
+            holds(held);
+        }
+        double all = Arrays.stream(held, 4, 4 * ticks + 4).sum();
         double below = NONE;
         for (int round = 0; round <= nth; round++) {
             double most = 0.0;
@@ -238,7 +307,7 @@ final class LineDesk {
                     double sum = 0.0;
                     int from = i;
                     while (i <= ticks && isWall(i, side) && limit[4 * i + side] == limit[4 * from + side]) {
-                        sum += bestForce[4 * i + side];
+                        sum += held[4 * i + side];
                         i++;
                     }
                     if (sum > most && sum < below) {
@@ -248,7 +317,7 @@ final class LineDesk {
                     }
                 }
             }
-            if (most < FELT * total()) {
+            if (first < 0 || most < FELT * all) {
                 return false;
             }
             below = most;
@@ -259,12 +328,12 @@ final class LineDesk {
         return true;
     }
 
-    private double total() {
-        double out = 0.0;
-        for (int i = 4; i < 4 * ticks + 4; i++) {
-            out += bestForce[i];
+    private void holds(double[] out) {
+        for (int i = 0; i <= ticks; i++) {
+            for (int side = 0; side < 4; side++) {
+                out[4 * i + side] = isSet(limit[4 * i + side]) ? force[SLOTS * i + side] : 0.0;
+            }
         }
-        return out;
     }
 
     private boolean isWall(int i, int side) {
@@ -336,11 +405,7 @@ final class LineDesk {
         System.arraycopy(mode, 0, bestMode, 0, 2 * ticks);
         System.arraycopy(ux, 0, bestX, 0, ticks);
         System.arraycopy(uz, 0, bestZ, 0, ticks);
-        for (int i = 0; i <= ticks; i++) {
-            for (int side = 0; side < 4; side++) {
-                bestForce[4 * i + side] = isSet(limit[4 * i + side]) ? force[SLOTS * i + side] : 0.0;
-            }
-        }
+        holds(bestForce);
         double[] limits = new double[4 * shape.size];
         double[] inputs = new double[2 * shape.size];
         byte[] modes = new byte[2 * shape.size];
@@ -523,7 +588,6 @@ final class LineDesk {
                 int how = mode[2 * i + axis];
                 if (shape.climbs[k] && Math.abs(how) != CAPPED && Math.abs(by) > LADDER + TINY) {
                     boolean capped = how != 0 || Math.abs(v) - shape.push[k] > LADDER;
-                    marks(MODES + 2 * i + axis, how);
                     mode[2 * i + axis] = (byte) (Math.signum(by) * (capped ? CAPPED : 1));
                     out = true;
                 }
@@ -542,20 +606,21 @@ final class LineDesk {
             int at = SLOTS * i;
             if (i < ticks) {
                 int k = node[i + 1];
+                double e = shape.drag[k];
                 double f = shape.drag[k];
                 double c = shape.push[k];
                 boolean px = isPinned(0, i + 1);
                 boolean pz = isPinned(1, i + 1);
-                double nxa = xx + f * xa;
+                double nxa = xx + e * xa;
                 double nzb = zz + f * zb;
-                aa = nxa + f * (xa + f * aa);
+                aa = nxa + e * (xa + e * aa);
                 bb = nzb + f * (zb + f * bb);
-                double nza = xz + f * za;
+                double nza = xz + e * za;
                 double nxb = xz + f * xb;
-                ab = nxb + f * (za + f * ab);
-                am = xm + f * am;
+                ab = nxb + e * (za + f * ab);
+                am = xm + e * am;
                 bm = zm + f * bm;
-                qa = qx + f * qa;
+                qa = qx + e * qa;
                 qb = qz + f * qb;
                 xa = nxa;
                 za = nza;
@@ -862,12 +927,11 @@ final class LineDesk {
             int at = SLOTS * i;
             if (i < ticks) {
                 int k = node[i + 1];
-                double f = shape.drag[k];
                 double c = shape.push[k];
                 double px = shape.pin[0][k];
                 double pz = shape.pin[1][k];
-                sx = ax + f * sx;
-                sz = az + f * sz;
+                sx = ax + shape.drag[k] * sx;
+                sz = az + shape.drag[k] * sz;
                 if (px == px) {
                     double by = force[at + 4] * shape.toward[0][k];
                     all += force[at + 4];
@@ -986,9 +1050,7 @@ final class LineDesk {
 
     private int hits(Choice out) {
         walks();
-        out.undo = undos;
         out.open = 0;
-        out.next = 0;
         double deepest = -1.0;
         double[] group = null;
         double[] most = new double[4];
@@ -1171,27 +1233,6 @@ final class LineDesk {
         if (i < 1 || isPinned(slot / 2, i) || (slot % 2 == 0 ? by <= limit[at] : by >= limit[at])) {
             return;
         }
-        marks(at, limit[at]);
         limit[at] = by;
-    }
-
-    private void marks(int at, double by) {
-        if (undos == undoAt.length) {
-            undoAt = Arrays.copyOf(undoAt, 2 * undos);
-            undoBy = Arrays.copyOf(undoBy, 2 * undos);
-        }
-        undoAt[undos] = at;
-        undoBy[undos++] = by;
-    }
-
-    private void undoes(int to) {
-        while (undos > to) {
-            undos--;
-            if (undoAt[undos] >= MODES) {
-                mode[undoAt[undos] - MODES] = (byte) undoBy[undos];
-            } else {
-                limit[undoAt[undos]] = undoBy[undos];
-            }
-        }
     }
 }
