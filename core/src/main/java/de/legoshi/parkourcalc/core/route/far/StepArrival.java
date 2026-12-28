@@ -47,7 +47,6 @@ final class StepArrival {
     final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
     final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
-    final Set<Integer> vain = ConcurrentHashMap.newKeySet();
     double crowd;
     int tried;
     int drifts;
@@ -55,6 +54,8 @@ final class StepArrival {
     boolean drifting;
     boolean further;
     boolean runsUp;
+    volatile boolean moved;
+    volatile boolean laid;
     volatile HopLine line;
     volatile StepDarts.Held held;
     Boolean webs;
@@ -133,6 +134,11 @@ final class StepArrival {
 
     boolean same(FastPlayer other) {
         return player.onGround == other.onGround && Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < SAME_PLACE && Math.abs(player.posY - other.posY) < SAME_HEIGHT;
+    }
+
+    boolean exact(FastPlayer other) {
+        return player.posX == other.posX && player.posY == other.posY && player.posZ == other.posZ
+                && player.motionX == other.motionX && player.motionY == other.motionY && player.motionZ == other.motionZ;
     }
 
     boolean near(FastPlayer other) {

@@ -119,12 +119,8 @@ final class StepKicks {
 
     void searchSoaked() {
         StepClock clock = StepClock.after(SEARCH_NANOS);
-        long began = StepClock.nanos();
         for (StepArrival from = board.soaked(); from != null; from = clock.over() ? null : board.soaked()) {
             search(from);
-            long now = StepClock.nanos();
-            board.swum(now - began);
-            began = now;
         }
     }
 
@@ -192,8 +188,8 @@ final class StepKicks {
         private void fans() {
             for (int first = 0; first < StepRuns.HEADINGS && !over(); first++) {
                 FastPlayer p = begin.copy();
-                for (int turn = 0; turn < LONGEST && (turn == 0 || p.inWater) && !over(); turn++) {
-                    for (int then = 0; turn % EVERY == 0 && then < StepRuns.HEADINGS && !over(); then++) {
+                for (int turn = 0; turn < LONGEST && (turn == 0 || p.inWater); turn++) {
+                    for (int then = 0; turn % EVERY == 0 && then < StepRuns.HEADINGS; then++) {
                         if (turn == 0 || then != first) {
                             swims(new Swim(0.0, new int[]{turn}, StepRuns.heading(first), StepRuns.heading(then)), p.copy(), turn, null);
                         }
@@ -214,7 +210,7 @@ final class StepKicks {
         }
 
         private void swims(Swim swim, FastPlayer p, int begin, StepLand.Node only) {
-            for (int tick = begin; tick < LONGEST && !over(); tick++) {
+            for (int tick = begin; tick < LONGEST; tick++) {
                 board.worlds(from).tick(movement, p, this.tick + tick, KEYS, swim.yaw(tick));
                 if (drifts && !p.onGround && !p.inWater) {
                     leaves(swim, p, tick + 1, only);

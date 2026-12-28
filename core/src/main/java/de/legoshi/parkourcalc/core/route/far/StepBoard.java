@@ -32,8 +32,6 @@ final class StepBoard {
     static final int DONE = 199;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
-    private static final long SWUM_FREE = 1_000_000_000L;
-    private static final double SWUM_SHARE = 0.05;
     private static final double GREED = 1.3;
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
@@ -221,9 +219,7 @@ final class StepBoard {
     private long looked;
     private StepBounces bounces;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
-    private final List<StepArrival> soaked = new ArrayList<StepArrival>();
-    private long swum;
-    private long searched;
+    private final Deque<StepArrival> soaked = new ArrayDeque<StepArrival>();
     final StepRoom room;
     volatile StepPresses presses;
     final StepWhy why;
@@ -325,6 +321,8 @@ final class StepBoard {
                 next = new StepArrival(before, node, at.player, at.keys, at.yaws);
                 next.worlds = at.worlds;
                 next.clicks = at.clicks;
+                next.moved = at.moved;
+                next.laid = at.laid;
             }
             now.put(at, next);
         }
@@ -351,16 +349,7 @@ final class StepBoard {
     }
 
     synchronized StepArrival soaked() {
-        if (soaked.isEmpty() || swum > SWUM_FREE + SWUM_SHARE * searched) {
-            return null;
-        }
-        StepArrival out = Collections.min(soaked, Comparator.comparingDouble(at -> steps.left(at.node)));
-        soaked.remove(out);
-        return out;
-    }
-
-    synchronized void swum(long nanos) {
-        swum += nanos;
+        return soaked.poll();
     }
 
     synchronized int renewed() {
@@ -427,7 +416,6 @@ final class StepBoard {
         active--;
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
-        searched += nanos;
         if (job.wild()) {
             straying--;
             strayed += nanos;
@@ -892,10 +880,6 @@ final class StepBoard {
         return scout.left(from.node, from.player.motionY);
     }
 
-    synchronized boolean lands(StepArrival from, StepMap.Step step) {
-        return there(step.to).stream().anyMatch(at -> at.before == from);
-    }
-
     List<StepArrival> there(StepLand.Node node) {
         return at.getOrDefault(node, Collections.<StepArrival>emptyList());
     }
@@ -1069,8 +1053,18 @@ final class StepBoard {
     }
 
     private boolean turns(StepArrival next) {
+        if (next.guessed || next.before == null || next.laid) {
+            return true;
+        }
+        synchronized (next) {
+            next.laid = next.laid || turns(next.before) && lays(next);
+            return next.laid;
+        }
+    }
+
+    private boolean lays(StepArrival next) {
         float[] turned = FacingTurn.turned(next.before.player.yaw, next.yaws);
-        if (next.guessed || Arrays.equals(turned, next.yaws)) {
+        if (!next.before.moved && Arrays.equals(turned, next.yaws)) {
             return true;
         }
         FastPlayer p = worlds(next).plays(next.before, next.keys, turned);
@@ -1078,6 +1072,7 @@ final class StepBoard {
             return false;
         }
         System.arraycopy(turned, 0, next.yaws, 0, turned.length);
+        next.moved = !next.exact(p);
         next.player.copyFrom(p);
         return true;
     }

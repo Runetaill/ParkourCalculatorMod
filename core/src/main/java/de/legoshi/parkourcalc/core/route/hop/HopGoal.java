@@ -16,7 +16,6 @@ public final class HopGoal {
     private static final double FASTEST = 0.3;
     private static final double RIM = 0.75;
     private static final int SINKING = 40;
-    private static final double DIVES = 0.6;
 
     final double[] box;
     final double height;
@@ -160,7 +159,7 @@ public final class HopGoal {
     }
 
     double low() {
-        return Math.max(least, height - deep - MovementRules.HEIGHT + HopWater.IN - (swims && rises > 0.0 ? DIVES : 0.0));
+        return Math.max(least, height - deep - MovementRules.HEIGHT + HopWater.IN);
     }
 
     double high() {

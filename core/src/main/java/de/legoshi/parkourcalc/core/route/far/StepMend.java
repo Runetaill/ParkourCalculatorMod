@@ -55,7 +55,7 @@ final class StepMend {
         for (int i = 0; line != null && i < LATER.length && !over.getAsBoolean(); i++) {
             int all = line.ticks() + LATER[i];
             Object[] won = {null, null};
-            int[] runs = all < line.least() ? null : line.lands(from.copy(), goal, all, 1 + TRIES * Math.max(0, line.parts() - 1), over, (pressed, turned, end) -> {
+            int[] runs = all < line.least() ? null : line.lands(from.copy(), goal, all, 1 + TRIES * (line.parts() - 1), over, (pressed, turned, end) -> {
                 won[0] = pressed;
                 won[1] = turned;
                 return true;
@@ -95,7 +95,7 @@ final class StepMend {
     private static void moves(Movement189 movement, FastPlayer p, StepLand.Node to) {
         double[] best = to.region;
         double least = Double.POSITIVE_INFINITY;
-        for (double[] rect : to.spots(p.posY)) {
+        for (double[] rect : to.rects) {
             double off = Math.hypot(within(p.posX, rect[0], rect[1]) - p.posX, within(p.posZ, rect[2], rect[3]) - p.posZ);
             if (off < least) {
                 least = off;

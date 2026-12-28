@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -15,8 +17,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -24,6 +28,8 @@ import static org.junit.Assert.assertTrue;
 public class StepTurnsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private static final float FAR = 3000.0F;
 
     private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
 
@@ -76,6 +82,40 @@ public class StepTurnsTest {
         Movement189.on(world).reset(out, x, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
         out.onGround = true;
         return out.following();
+    }
+
+    @Test
+    public void aLandingThatWasTurnedALittleTakesTheJumpsBehindItAlong() {
+        Random random = new Random(3L);
+        int turned = 0;
+        StepBoard board = board(1);
+        for (int i = 0; i < 3000; i++) {
+            StepArrival first = walks(board, board.start, random);
+            StepArrival second = walks(board, first, random);
+            double x = first.player.posX;
+            double z = first.player.posZ;
+            board.takes(first);
+            board.takes(second);
+            turned += first.player.posX != x || first.player.posZ != z ? 1 : 0;
+            FastPlayer played = board.worlds(second).plays(board.start, second.allKeys(), second.allYaws());
+            assertEquals(second.player.posX, played.posX, 0.0);
+            assertEquals(second.player.posZ, played.posZ, 0.0);
+            assertEquals(second.player.motionX, played.motionX, 0.0);
+            assertEquals(second.player.motionZ, played.motionZ, 0.0);
+        }
+        assertTrue("turned " + turned, turned > 0);
+    }
+
+    private StepArrival walks(StepBoard board, StepArrival from, Random random) {
+        int[] keys = new int[3];
+        float[] yaws = new float[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = FastMovement.W;
+            yaws[i] = FAR + random.nextFloat() * 360.0F;
+        }
+        float[] turned = FacingTurn.turned(from.player.yaw, yaws);
+        yaws = from == board.start ? new float[]{yaws[0], yaws[1], turned[2]} : turned;
+        return new StepArrival(from, board.start.node, board.worlds(from).plays(from, keys, yaws), keys, yaws);
     }
 
     @Test
