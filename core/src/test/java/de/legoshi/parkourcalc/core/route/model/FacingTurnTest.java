@@ -105,4 +105,15 @@ public class FacingTurnTest {
         }
         assertTrue(edges + " of 100000 miss the cell", edges < 500);
     }
+
+    @Test
+    public void rowsAWholeTurnFurtherStillPushTheSameWay() {
+        float[] rows = {-6570.0f, -6570.0f};
+        for (int turns = -20; turns <= 20; turns++) {
+            float before = -6500.0f + 360.0f * turns;
+            assertTrue("turns " + turns, FacingTurn.pushesAlike(FacingTurn.turned(before, rows[0]), rows[0]));
+            for (float yaw : FacingTurn.turned(before, rows)) assertTrue("turns " + turns, FacingTurn.pushesAlike(yaw, rows[0]));
+            for (float yaw : FacingTurn.turned(before, rows, new int[0], rows.length)) assertTrue("turns " + turns, FacingTurn.pushesAlike(yaw, rows[0]));
+        }
+    }
 }
