@@ -26,22 +26,30 @@ public class JoinedCutTest {
 
     @Test
     public void aLongRunBetweenTwoLandingsStillGetsShorter() {
-        getsShorter(180);
+        getsShorter(180, 0);
     }
 
     @Test
     public void aRunLongerThanTheSearchCanHoldStillGetsShorter() {
-        getsShorter(300);
+        getsShorter(300, 0);
     }
 
-    private static void getsShorter(int run) {
+    @Test
+    public void aBlockThatChangesOnTheWayDoesNotEndTheSearch() {
+        getsShorter(180, 50);
+    }
+
+    private static void getsShorter(int run, int change) {
         FastWorld world = new FastWorld(-5, -5, -5, 140, 10, 5);
         for (int x = -3; x <= 138; x++) {
             for (int z = -3; z <= 3; z++) {
                 world.set(x, -1, z, STONE);
             }
         }
-        FastWorld[] worlds = {world};
+        FastWorld[] worlds = new FastWorld[change + 1];
+        Arrays.fill(worlds, world);
+        worlds[change] = world.copy();
+        worlds[change].set(0, 5, 0, STONE);
         FastPlayer start = RouteAsk.State.stands(new Vec3dCore(0.5, 0.0, 0.5), -90.0F).player(world, new InputRow()).following();
         List<InputRow> rows = new ArrayList<InputRow>();
         for (int i = 0; i < 2 * HOPS + run; i++) {
@@ -61,8 +69,8 @@ public class JoinedCutTest {
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, end.posY)), end.posY);
         int[] best = {rows.size()};
         long until = System.nanoTime() + MOST_NANOS;
-        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 1, () -> best[0], () -> System.nanoTime() > until, Thread::new);
-        JoinedCut cut = new JoinedCut(new HopScenes(), world, goal, false);
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], worlds, start, goal, 1, () -> best[0], () -> System.nanoTime() > until, Thread::new);
+        JoinedCut cut = new JoinedCut(new HopScenes(), worlds, goal, false);
         for (int i = 0; i < TURNS && best[0] == rows.size(); i++) {
             cut.next(() -> old, task, (keys, yaws) -> {
                 best[0] = Math.min(best[0], keys.length);
