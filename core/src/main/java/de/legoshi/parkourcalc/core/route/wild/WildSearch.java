@@ -112,8 +112,7 @@ public final class WildSearch {
         double side = SIDE + room;
         this.low = new double[]{Math.min(origin.posX, this.goal.min.x) - side, Math.min(origin.posY, this.goal.min.y) - BELOW - room, Math.min(origin.posZ, this.goal.min.z) - side};
         this.high = new double[]{Math.max(origin.posX, this.goal.max.x) + side, Math.max(origin.posY, this.goal.max.y) + ABOVE + room, Math.max(origin.posZ, this.goal.max.z) + side};
-        FastWorld[] seen = worlds.length == 1 ? worlds : new FastWorld[]{worlds[0], worlds[worlds.length - 1]};
-        this.tops = new WildTops(seen, this.goal, floor(low), floor(high), springs(origin.jumpBoost), knows);
+        this.tops = new WildTops(worlds, this.goal, floor(low), floor(high), springs(origin.jumpBoost), knows);
         for (int i = 0; i < LANES; i++) {
             open.add(new PriorityQueue<Turn>(Comparator.comparingDouble((Turn turn) -> turn.worth)));
         }

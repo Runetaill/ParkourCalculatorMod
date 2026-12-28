@@ -152,8 +152,9 @@ final class WildTops {
     private volatile int reached;
     final List<Top> near = new ArrayList<Top>();
 
-    WildTops(FastWorld[] worlds, AABB goal, int[] low, int[] high, double springs, boolean knows) {
+    WildTops(FastWorld[] timed, AABB goal, int[] low, int[] high, double springs, boolean knows) {
         this.knows = knows;
+        FastWorld[] worlds = timed.length == 1 ? timed : new FastWorld[]{timed[0], timed[timed.length - 1]};
         this.springs = springs;
         this.low = low;
         this.wide = high[0] - low[0] + 1;
@@ -183,7 +184,8 @@ final class WildTops {
         }
         webs.forEach(web -> webs(worlds[0], web));
         if (!knows) {
-            all.forEach(top -> stands(worlds, top));
+            FastWorld[] different = Arrays.stream(timed).distinct().toArray(FastWorld[]::new);
+            all.forEach(top -> stands(different, top));
         }
     }
 
@@ -232,7 +234,10 @@ final class WildTops {
             for (int z = (int) Math.floor(top.rect[2] - wide); z <= Math.floor(top.rect[3] + wide); z++) {
                 for (int y = (int) Math.floor(top.height) - 1; y <= Math.floor(top.height + MovementRules.HEIGHT); y++) {
                     BlockKind kind = worlds[0].at(x, y, z);
-                    boolean stays = kind.equals(worlds[worlds.length - 1].at(x, y, z));
+                    boolean stays = true;
+                    for (int i = 1; stays && i < worlds.length; i++) {
+                        stays = kind.equals(worlds[i].at(x, y, z));
+                    }
                     for (int box = 0; stays && box < kind.boxCount; box++) {
                         if (y + kind.boxes[box * 6 + 4] > top.height + SAME && y + kind.boxes[box * 6 + 1] < top.height + MovementRules.HEIGHT - SAME && HopRects.touch(kind.grown(box, x, z), top.rect)) {
                             out = HopRects.without(out, kind.grown(box, x, z));
