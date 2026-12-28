@@ -44,6 +44,8 @@ public final class WildSearch {
     private static final double OFF = 20.0;
     private static final double TIRED = 8.0;
     private static final double VISITED = 0.3;
+    private static final double PATIENT = 5.0;
+    private static final int GIVES_UP = 4;
     private static final double NEARLY = 0.1;
     private static final double VISITS = 3.0;
     private static final int LANES = 2;
@@ -401,7 +403,7 @@ public final class WildSearch {
         climbs.add(climb);
     }
 
-    synchronized Pick miss() {
+    synchronized Pick miss(SplittableRandom random) {
         Pick out = null;
         double least = Double.POSITIVE_INFINITY;
         for (WildTops.Top top : tops.near) {
@@ -415,9 +417,13 @@ public final class WildSearch {
                 }
             }
         }
-        if (out != null) {
-            out.miss.tries++;
-            out.top.visits++;
+        if (out == null || random.nextDouble() * (PATIENT + out.top.visits) > PATIENT) {
+            return null;
+        }
+        out.miss.tries++;
+        out.top.visits++;
+        if (out.miss.tries > GIVES_UP) {
+            tops.drops(out.top, out.miss);
         }
         return out;
     }
