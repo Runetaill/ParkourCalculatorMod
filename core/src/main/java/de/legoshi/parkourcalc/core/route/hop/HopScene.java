@@ -69,6 +69,26 @@ final class HopScene {
         }
     }
 
+    private static final class Form {
+        private final Box box;
+        private final int hash;
+
+        private Form(Box box) {
+            this.box = box;
+            this.hash = 31 * (31 * Double.hashCode(box.low + 0.0) + Double.hashCode(box.high + 0.0)) + Arrays.hashCode(box.rect);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Form && box.same(((Form) other).box);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+    }
+
     private static final class Slab {
         private final double[][] boxes;
         private final double widest;
@@ -120,6 +140,7 @@ final class HopScene {
     private final Map<Long, Slab> layers = new ConcurrentHashMap<Long, Slab>();
     private final List<Box> boxes = new ArrayList<Box>();
     private Set<Box> gone = Collections.emptySet();
+    private volatile Set<Form> forms;
     private final Map<HopScene, List<Box>> added = new ConcurrentHashMap<HopScene, List<Box>>();
     private final Map<Set<Box>, HopScene> without = new ConcurrentHashMap<Set<Box>, HopScene>();
     private final List<int[]> webs = new ArrayList<int[]>();
@@ -198,9 +219,22 @@ final class HopScene {
         return Arrays.stream(pad.rects()).allMatch(top -> gone.stream().anyMatch(box -> box.high == pad.height && Arrays.equals(box.rect, top)));
     }
 
+    private Set<Form> forms() {
+        Set<Form> out = forms;
+        if (out == null) {
+            forms = out = boxes.stream().map(Form::new).collect(Collectors.toSet());
+        }
+        return out;
+    }
+
+    private List<Box> beyond(HopScene was) {
+        Set<Form> known = was.forms();
+        return boxes.stream().filter(box -> !known.contains(new Form(box))).collect(Collectors.toList());
+    }
+
     private Set<Box> fresh(HopScene was, double feet) {
         Set<Box> out = new HashSet<Box>();
-        for (Box box : added.computeIfAbsent(was, other -> boxes.stream().filter(box -> other.boxes.stream().noneMatch(box::same)).collect(Collectors.toList()))) {
+        for (Box box : added.computeIfAbsent(was, this::beyond)) {
             if (box.low < feet + TALL - EDGE && box.high > feet + EDGE) {
                 out.add(box);
             }

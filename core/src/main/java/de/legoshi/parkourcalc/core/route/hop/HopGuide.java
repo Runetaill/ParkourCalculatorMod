@@ -9,10 +9,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BooleanSupplier;
@@ -323,9 +326,10 @@ final class HopGuide {
         this.fastest = Math.abs(vy);
         Map<String, Spot> pools = new HashMap<String, Spot>();
         this.places = new int[ids];
+        Set<List<Object>> covers = new HashSet<List<Object>>();
         Arrays.fill(places, -1);
         for (HopScene scene : scenes) {
-            scene.roofs.forEach((level, rects) -> Arrays.stream(rects).forEach(rect -> roofs.add(new Roof(level - HopScene.TALL, rect))));
+            scene.roofs.forEach((level, rects) -> Arrays.stream(rects).filter(rect -> covers.add(Arrays.<Object>asList(level, rect[0], rect[1], rect[2], rect[3]))).forEach(rect -> roofs.add(new Roof(level - HopScene.TALL, rect))));
             for (HopPad pad : scene.pads) {
                 goesOn.run();
                 if (places[pad.id] < 0) {
@@ -363,6 +367,7 @@ final class HopGuide {
                 spot.shores = pool.shores(scene, spot.shores);
             }
         }
+        roofs.sort(Comparator.comparingDouble((Roof roof) -> roof.feet));
         if (goal != HopGoal.NOWHERE && !goal.climbs && (goal.rises > 0.0 || spots.stream().noneMatch(spot -> goal.level(spot.low)))) {
             Spot aim = new Spot(goal.height, goal.height, new double[][]{goal.box}, false, false);
             aim.lands = goal.rises > 0.0 ? goal.rises / MovementRules.FALL_DRAG + MovementRules.GRAVITY - LEVEL : 0.0;
@@ -1203,13 +1208,22 @@ final class HopGuide {
 
     private List<Roof> roofs(double y, double up) {
         double top = y + rises(up);
-        List<Roof> out = new ArrayList<Roof>();
-        for (Roof roof : roofs) {
-            if (roof.feet > y && roof.feet < top) {
-                out.add(roof);
+        int from = firstRoof(y, true);
+        return roofs.subList(from, Math.max(from, firstRoof(top, false)));
+    }
+
+    private int firstRoof(double feet, boolean above) {
+        int low = 0;
+        int high = roofs.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (above ? roofs.get(middle).feet > feet : roofs.get(middle).feet >= feet) {
+                high = middle;
+            } else {
+                low = middle + 1;
             }
         }
-        return out;
+        return low;
     }
 
     private int leaves(Spot a, double up, Spot b, double gap, double speed) {
