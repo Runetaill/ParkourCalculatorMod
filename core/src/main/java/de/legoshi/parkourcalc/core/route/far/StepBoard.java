@@ -187,7 +187,7 @@ final class StepBoard {
     private int straying;
     private long strayed;
     private long gained;
-    private int renewed;
+    private volatile int renewed;
     private int trying;
     private long triedNew;
     private long nothingNew;
@@ -739,10 +739,11 @@ final class StepBoard {
         return at.getOrDefault(node, Collections.<StepArrival>emptyList());
     }
 
-    synchronized StepLand.Node after(StepLand.Node node, int tick) {
+    StepLand.Node after(StepLand.Node node, int tick) {
+        StepMap steps = this.steps;
         StepLand.Node out = null;
         double least = StepMap.NEVER;
-        for (StepMap.Step step : (node.stands() || node.boosts() || node.dips()) && !node.aim ? steps.from(node) : Collections.<StepMap.Step>emptyList()) {
+        for (StepMap.Step step : (node.stands() || node.boosts() || node.dips()) && !node.aim ? from(steps, node) : Collections.<StepMap.Step>emptyList()) {
             double ends = steps.ends(step, tick + step.cost());
             if (ends < least) {
                 least = ends;
@@ -750,6 +751,15 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    private List<StepMap.Step> from(StepMap steps, StepLand.Node node) {
+        if (steps.knows(node)) {
+            return steps.known(node);
+        }
+        synchronized (this) {
+            return steps.from(node);
+        }
     }
 
     synchronized List<FastPlayer> landed(StepArrival via, StepMap.Step step) {
@@ -858,7 +868,7 @@ final class StepBoard {
         owed.add(new Owed(new Job(from, step)));
     }
 
-    synchronized int latest(StepLand.Node node) {
+    int latest(StepLand.Node node) {
         return steps.latest(node);
     }
 
@@ -880,12 +890,18 @@ final class StepBoard {
         return next != null && (node != from.node || node.stands() && (!from.near(p) || worlds(from).wet(from) && !worlds(next).wet(next))) && takes(next);
     }
 
-    synchronized boolean takes(StepArrival next) {
-        if (next.node.aim && worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null) {
-            return finishes(next);
-        }
-        if (!leads(next.node, next.tick) || next.tick + steps.sure(next.node) >= best) {
-            return false;
+    boolean takes(StepArrival next) {
+        boolean ends = next.node.aim && worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null;
+        return (ends || wants(next)) && takes(next, ends);
+    }
+
+    private boolean wants(StepArrival next) {
+        return leads(next.node, next.tick) && next.tick + steps.sure(next.node) < best;
+    }
+
+    private synchronized boolean takes(StepArrival next, boolean ends) {
+        if (ends || !wants(next)) {
+            return ends && finishes(next);
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
@@ -940,8 +956,12 @@ final class StepBoard {
         }
     }
 
-    synchronized boolean leadsOn(StepLand.Node node, double vy) {
-        return !StepBounces.springs(node) || steps.left(node) >= StepMap.NEVER || bounces.way(node, vy).next != null;
+    boolean leadsOn(StepLand.Node node, double vy) {
+        return !StepBounces.springs(node) || steps.left(node) >= StepMap.NEVER || bouncesOn(node, vy);
+    }
+
+    private synchronized boolean bouncesOn(StepLand.Node node, double vy) {
+        return bounces.way(node, vy).next != null;
     }
 
     private boolean bouncesAnew(List<StepArrival> there, StepArrival next) {

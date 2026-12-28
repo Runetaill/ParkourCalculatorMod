@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.ToDoubleFunction;
 
@@ -354,7 +355,7 @@ final class StepMap {
     }
 
     private final StepLand map;
-    private final Map<StepLand.Node, List<Step>> steps = new HashMap<StepLand.Node, List<Step>>();
+    private final Map<StepLand.Node, List<Step>> steps = new ConcurrentHashMap<StepLand.Node, List<Step>>();
     private final Map<StepLand.Node, List<Step>> untried = new HashMap<StepLand.Node, List<Step>>();
     private final Map<Long, Alike> alike = new HashMap<Long, Alike>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
@@ -538,6 +539,10 @@ final class StepMap {
             steps.put(node, known);
         }
         return known;
+    }
+
+    boolean knows(StepLand.Node node) {
+        return steps.containsKey(node);
     }
 
     List<Step> untried(StepLand.Node node) {
