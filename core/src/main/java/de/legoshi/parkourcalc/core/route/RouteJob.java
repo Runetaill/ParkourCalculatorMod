@@ -699,7 +699,11 @@ final class RouteJob {
 
     private Path laid(int[] keys, float[] yaws, HeldViews views) {
         Path way = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null, views, null);
-        return spins.length == 0 || played(way) != null ? way : way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
+        if (spins.length == 0 || played(way) != null) return way;
+        Path spun = way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
+        if (played(spun) == null) return spun;
+        float[] flat = RowsUnspun.laid(origin, keys, spun.yaws, worlds);
+        return flat == null || played(way.with(keys, flat)) == null ? spun : way.with(keys, flat);
     }
 
     private List<InputRow> rows(Path way, FastWorld[] seen, FastPlayer from) {
