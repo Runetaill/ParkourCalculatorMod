@@ -21,7 +21,7 @@ public final class WildRuns {
     private static final int SHORTEST = 10;
     private static final int SPREAD = 21;
     private static final int CHANGES = 64;
-    private static final int REPAIR_CHANGES = 150;
+    private static final int REPAIR_CHANGES = 80;
     private static final int LATER = 3;
     private static final int STEPS = 12;
     private static final float NUDGE = 0.4F;
@@ -57,7 +57,7 @@ public final class WildRuns {
         this.random = new SplittableRandom(seed);
         this.movement = Movement189.on(search.world(0));
         this.blips = new WildBlips(search.tops, movement);
-        this.bend = search.knows ? new WildBend(WildWay.MOST, movement) : null;
+        this.bend = new WildBend(WildWay.MOST, movement);
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
         }
@@ -88,7 +88,7 @@ public final class WildRuns {
             }
             double dice = random.nextDouble();
             double evolves = search.knows ? KNOWN_EVOLVES : EVOLVES;
-            WildSearch.Pick pick = dice < evolves || dice > evolves + (search.knows ? KNOWN_REPAIRS : REPAIRS) ? null : search.miss();
+            WildSearch.Pick pick = dice < evolves || dice > evolves + (search.knows ? KNOWN_REPAIRS : REPAIRS) ? null : search.miss(random);
             if (pick != null) {
                 repairs(pick);
                 continue;
@@ -441,6 +441,7 @@ public final class WildRuns {
 
     private double steps(WildArrival from, WildTops.Top top, double least) {
         double[][] by = new double[way.size][WildTops.AXES];
+        boolean bent = !(top instanceof WildAim);
         for (int step = 0; step < STEPS && misses(from, top, way, 0) < FAR && Arrays.stream(off).anyMatch(one -> one != 0.0); step++) {
             double[] was = ends.clone();
             double[] lacks = off.clone();
@@ -448,10 +449,10 @@ public final class WildRuns {
             for (int a = 0; a < WildTops.AXES; a++) {
                 sums[a][a] = STIFF;
             }
-            if (bend != null) {
+            if (bent) {
                 bends(top, by, sums, was);
             }
-            for (int i = bend == null ? 0 : way.size; i < way.size; i++) {
+            for (int i = bent ? way.size : 0; i < way.size; i++) {
                 next.takes(way);
                 next.yaws[i] += NUDGE;
                 boolean steady = way.keys[i] % FastMovement.JUMP != 0 && misses(from, top, next, i) < FAR;
