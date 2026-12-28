@@ -59,7 +59,7 @@ final class StepArrival {
     volatile boolean laid;
     volatile HopLine line;
     volatile StepDarts.Held held;
-    Boolean webs;
+    Double webs;
     Boolean wet;
     List<StepLand.Node> around;
     List<StepArrival> pieces;
