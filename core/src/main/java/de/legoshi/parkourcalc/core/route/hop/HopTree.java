@@ -502,8 +502,9 @@ final class HopTree {
             }
             if ((rung == null || !rung.spans(y)) && node.bumps < MOST_BUMPS) {
                 double[][] walls = scene.body(node.ground ? node.y + MovementRules.STEP_HEIGHT : ground ? y + MovementRules.STEP_HEIGHT : y);
+                double[] passed = HopRects.hull(new double[][]{from.box(), after.box()});
                 for (double[] rect : walls) {
-                    for (int side = 0; side < 4 && HopRects.touch(rect, after.box()); side++) {
+                    for (int side = 0; side < 4 && HopRects.touch(rect, passed); side++) {
                         bumps(next, from, after, room, rect, side, out);
                     }
                 }
