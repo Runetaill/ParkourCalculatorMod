@@ -41,7 +41,7 @@ public class StepReachTest {
 
     private List<StepReach.Path> lands(FastPlayer from, StepReach.Grid grid) {
         StepReach reach = new StepReach(new StepWorlds(world, null, 0), 0, 1.0, PAD);
-        return reach.lands(from, grid, MOST, () -> false, (p, ticks) -> p.posY == 1.0 && p.motionY > 0.5);
+        return reach.lands(from, grid, MOST, () -> false, (p, ticks) -> p.posY == 1.0 && p.motionY > 0.5 ? 0.0 : StepReach.REFUSED);
     }
 
     @Test
