@@ -48,6 +48,7 @@ final class StepBoard {
     private static final double ASIDE = 1000.0;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
+    private static final double SOAKS = 0.3;
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final double WAITS = 1000.0;
@@ -1098,12 +1099,12 @@ final class StepBoard {
         }
         fresh = there.isEmpty() ? worked : fresh;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
+        if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
+            soaked.add(next);
+        }
         there.add(next);
         arrivals.add(next);
         wild.starts(next);
-        if (next.node.dips()) {
-            soaked.add(next);
-        }
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
             Owed one = all.next();
             if (one.sooner(next)) {
