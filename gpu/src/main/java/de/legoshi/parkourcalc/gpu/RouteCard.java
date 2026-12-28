@@ -215,6 +215,9 @@ public final class RouteCard {
                     if (Thread.interrupted()) throw new InterruptedException();
                 }
                 return;
+            } catch (CardWorld.Unfit e) {
+                System.out.println("[PKC-ROUTE] graphics card: left out, " + e.getMessage());
+                return;
             } catch (RuntimeException e) {
                 if (!isFull(e) || i == TRIES) throw e;
                 share /= 2.0;

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.gpu;
 
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
@@ -154,6 +155,28 @@ public class RouteCardTest {
         assertTrue(card.offer(work));
         assertTrue(work.done.await(20, TimeUnit.SECONDS));
         assertEquals(Arrays.asList(1.0, 0.5, 0.25), work.shares);
+        assertTrue(card.isReady());
+        card.close();
+    }
+
+    @Test
+    public void aWorldTheTablesCannotHoldIsLeftOutAndTheCardGoesOn() throws Exception {
+        RouteCard card = ready();
+        FastWorld w = new FastWorld(0, 60, 0, 15, 71, 15);
+        w.set(4, 61, 4, BlockKind.of("stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.3, 1}));
+        Rounds first = new Rounds(1) {
+            @Override
+            public void open(RouteCard on, double share) {
+                super.open(on, share);
+                new CardWorld(on, w, new CardWorld.Box(0, 60, 0, 15, 71, 15));
+            }
+        };
+        Rounds second = new Rounds(1);
+        assertTrue(card.offer(first));
+        assertTrue(card.offer(second));
+        assertTrue(second.done.await(20, TimeUnit.SECONDS));
+        assertEquals(Arrays.asList(1.0), first.shares);
+        assertEquals(1L, first.done.getCount());
         assertTrue(card.isReady());
         card.close();
     }
