@@ -421,18 +421,14 @@ final class StepBoard {
             out.walks = scout.walks(out.step);
             return out;
         }
-        for (StepArrival from : arrivals) {
-            if (ahead(from) > least) {
+        for (List<StepArrival> there : at.values()) {
+            boolean springs = StepBounces.springs(there.get(0).node);
+            if (!springs && ahead(there.get(0)) > least) {
                 continue;
             }
-            for (StepMap.Step step : steps.from(from.node)) {
-                int level = from.levels.getOrDefault(slot(step), 0);
-                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? latest(step.to) <= from.tick + step.ticks && !scout.stuck(step.to) : scout.asks(step))) {
-                    continue;
-                }
-                double worth = scout.ends(step, from.player.motionY) + again(from, step, level) + CROWD * from.crowd;
-                if ((out == null || worth < out.worth) && opens(from, step) < StepMap.GONE) {
-                    out = new Job(from, step, level, worth);
+            for (StepArrival from : there) {
+                if (!springs || ahead(from) <= least) {
+                    out = soonest(out, from);
                 }
             }
         }
@@ -457,6 +453,21 @@ final class StepBoard {
         for (StepArrival from : arrivals) {
             from.levels.replaceAll((slot, level) -> level >= levels ? StepSearch.QUICK : level);
         }
+    }
+
+    private Job soonest(Job best, StepArrival from) {
+        Job out = best;
+        for (StepMap.Step step : steps.from(from.node)) {
+            int level = from.levels.getOrDefault(slot(step), 0);
+            if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? latest(step.to) <= from.tick + step.ticks && !scout.stuck(step.to) : scout.asks(step))) {
+                continue;
+            }
+            double worth = scout.ends(step, from.player.motionY) + again(from, step, level) + CROWD * from.crowd;
+            if ((out == null || worth < out.worth) && opens(from, step) < StepMap.GONE) {
+                out = new Job(from, step, level, worth);
+            }
+        }
+        return out;
     }
 
     private Job overdue(Predicate<Job> wanted) {
@@ -710,7 +721,19 @@ final class StepBoard {
     }
 
     StepArrival front() {
-        return Collections.min(arrivals, Comparator.comparingDouble(this::ahead));
+        StepArrival out = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (List<StepArrival> there : at.values()) {
+            int asked = StepBounces.springs(there.get(0).node) ? there.size() : 1;
+            for (StepArrival from : there.subList(0, asked)) {
+                double left = ahead(from);
+                if (out == null || left < least) {
+                    out = from;
+                    least = left;
+                }
+            }
+        }
+        return out;
     }
 
     private double ahead(StepArrival from) {

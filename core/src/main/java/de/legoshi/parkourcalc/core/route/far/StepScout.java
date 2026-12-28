@@ -33,7 +33,7 @@ final class StepScout {
     static final double STRONG = 0.85;
     private static final double TALL = 1.8F;
     private static final double RESTS = -0.0784000015258789;
-    private static final double SHARE = 0.1;
+    private static final double SHARE = 0.02;
     static final double OFF = 1.0;
     private static final double CLOSE = 0.4;
     private static final double CLOSER = 0.3;
