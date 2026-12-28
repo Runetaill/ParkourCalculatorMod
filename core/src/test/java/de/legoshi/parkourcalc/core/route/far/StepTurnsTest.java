@@ -85,25 +85,20 @@ public class StepTurnsTest {
     }
 
     @Test
-    public void aLandingThatWasTurnedALittleTakesTheJumpsBehindItAlong() {
+    public void aWayOfTwoLandingsPlaysExactlyAsItWasTaken() {
         Random random = new Random(3L);
-        int turned = 0;
         StepBoard board = board(1);
         for (int i = 0; i < 3000; i++) {
             StepArrival first = walks(board, board.start, random);
             StepArrival second = walks(board, first, random);
-            double x = first.player.posX;
-            double z = first.player.posZ;
             board.takes(first);
             board.takes(second);
-            turned += first.player.posX != x || first.player.posZ != z ? 1 : 0;
             FastPlayer played = board.worlds(second).plays(board.start, second.allKeys(), second.allYaws());
             assertEquals(second.player.posX, played.posX, 0.0);
             assertEquals(second.player.posZ, played.posZ, 0.0);
             assertEquals(second.player.motionX, played.motionX, 0.0);
             assertEquals(second.player.motionZ, played.motionZ, 0.0);
         }
-        assertTrue("turned " + turned, turned > 0);
     }
 
     private StepArrival walks(StepBoard board, StepArrival from, Random random) {
@@ -116,6 +111,38 @@ public class StepTurnsTest {
         float[] turned = FacingTurn.turned(from.player.yaw, yaws);
         yaws = from == board.start ? new float[]{yaws[0], yaws[1], turned[2]} : turned;
         return new StepArrival(from, board.start.node, board.worlds(from).plays(from, keys, yaws), keys, yaws);
+    }
+
+    @Test
+    public void aJumpThatOnlyJustLandsIsKeptAsItWasPlayed() {
+        Random random = new Random(5L);
+        StepBoard board = board(1);
+        int just = 0;
+        for (int i = 0; i < 400_000 && just < 5; i++) {
+            StepArrival next = leaps(board, random);
+            if (!next.player.onGround || next.player.posY != 1.0 || next.same(board.worlds(next).plays(board.start, next.keys, FacingTurn.turned(board.start.player.yaw, next.yaws)))) {
+                continue;
+            }
+            just++;
+            double x = next.player.posX;
+            double z = next.player.posZ;
+            board.takes(next);
+            assertTrue(next.laid);
+            assertEquals(x, next.player.posX, 1.0e-6);
+            assertEquals(z, next.player.posZ, 1.0e-6);
+            assertTrue(next.exact(board.worlds(next).plays(board.start, next.keys, next.yaws)));
+        }
+        assertEquals(5, just);
+    }
+
+    private StepArrival leaps(StepBoard board, Random random) {
+        int[] keys = new int[13];
+        float[] yaws = new float[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = FastMovement.W | FastMovement.SPRINT | (i == 0 ? FastMovement.JUMP : 0);
+            yaws[i] = FAR - 240.0F + random.nextFloat() * 60.0F;
+        }
+        return new StepArrival(board.start, board.start.node, board.worlds(board.start).plays(board.start, keys, yaws), keys, yaws);
     }
 
     @Test
