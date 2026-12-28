@@ -37,6 +37,7 @@ final class HopScene {
         private final boolean slime;
         private final float slip;
         private final boolean door;
+        private final long name;
 
         private Box(FastWorld world, int x, int z, double low, double high, double[] rect, BlockKind kind) {
             this.low = low;
@@ -46,6 +47,7 @@ final class HopScene {
             this.slime = world.at(x, (int) Math.floor(high - UNDER), z).has(BlockKind.SLIME);
             this.door = kind.id.contains("door");
             this.slip = world.at(x, (int) Math.floor(high) - 1, z).slipperiness;
+            this.name = HopJoins.name(rect);
         }
 
         private boolean slows() {
@@ -128,6 +130,7 @@ final class HopScene {
         }
     }
 
+    private final HopJoins joins;
     final FastWorld world;
     final int id;
     final boolean opened;
@@ -155,6 +158,7 @@ final class HopScene {
     private final TreeMap<Double, List<HopPad>> floors = new TreeMap<Double, List<HopPad>>();
 
     HopScene(HopScenes known, int id, FastWorld world, int[] low, int[] high, FastPlayer inside) {
+        this.joins = known.joins;
         this.world = world;
         this.low = low;
         this.high = high;
@@ -195,6 +199,7 @@ final class HopScene {
     }
 
     private HopScene(HopScene from, Set<Box> gone) {
+        joins = from.joins;
         world = from.world;
         id = from.id;
         opened = from.opened;
@@ -305,7 +310,7 @@ final class HopScene {
                     covers.add(box.rect);
                 }
             }
-            HopRects.Covers shut = new HopRects.Covers(covers);
+            HopRects.Covers shut = joins.covers(covers);
             List<Box> open = new ArrayList<Box>();
             for (Box box : level.getValue()) {
                 if (!shut.holds(box.rect)) {
@@ -323,7 +328,7 @@ final class HopScene {
                     }
                     rects.add(part.get(i).rect);
                 }
-                pads(height, part, HopRects.joined(rects));
+                pads(height, part, joins.joined(rects));
             }
         }
     }
@@ -375,7 +380,7 @@ final class HopScene {
             levels.computeIfAbsent(box.low, k -> new ArrayList<double[]>()).add(box.rect);
         }
         for (Map.Entry<Double, List<double[]>> level : levels.entrySet()) {
-            roofs.put(level.getKey(), HopRects.joined(level.getValue()));
+            roofs.put(level.getKey(), joins.joined(level.getValue()));
         }
     }
 
@@ -510,13 +515,13 @@ final class HopScene {
     }
 
     private double[][] cut(double low, double high) {
-        List<double[]> out = new ArrayList<double[]>();
+        HopJoins.Name name = new HopJoins.Name();
         for (Box box : boxes) {
             if (box.low < high - EDGE && box.high > low + EDGE) {
-                out.add(box.rect);
+                name.add(box.name);
             }
         }
-        return HopRects.joined(out);
+        return joins.joined(name, () -> boxes.stream().filter(box -> box.low < high - EDGE && box.high > low + EDGE).map(box -> box.rect).collect(Collectors.toList()));
     }
 
     Iterable<List<HopPad>> floors(double low, double high) {

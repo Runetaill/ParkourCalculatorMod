@@ -29,6 +29,7 @@ public final class HopScenes {
     private static final int MOST_LEAPS = 2000;
     private static final double NOWHERE = -1000.0;
 
+    final HopJoins joins = new HopJoins();
     private final AtomicInteger made = new AtomicInteger();
     private final Map<Object, Integer> ids = new ConcurrentHashMap<Object, Integer>();
     private final AtomicInteger next = new AtomicInteger();
