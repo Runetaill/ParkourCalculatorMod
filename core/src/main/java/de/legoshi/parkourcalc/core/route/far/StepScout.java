@@ -206,16 +206,26 @@ final class StepScout {
         if (real != null) {
             return real;
         }
+        for (int level = plan.stream().map(this::look).filter(look -> !look.busy).mapToInt(look -> look.level).min().orElse(LEVELS); level < LEVELS; level++) {
+            Ahead out = first(level);
+            if (out != null) {
+                return out;
+            }
+        }
+        return null;
+    }
+
+    private Ahead first(int level) {
         Look before = null;
         double tick = front.tick;
         for (StepMap.Step step : plan) {
             Look look = look(step);
-            if (opens(step, look)) {
+            if (look.level == level && opens(step, look)) {
                 StepArrival from = from(step, before, look, (int) tick);
                 if (from != null) {
                     look.busy = true;
                     look.tries++;
-                    return running(new Ahead(step, from, look, look.level, false), before);
+                    return running(new Ahead(step, from, look, level, false), before);
                 }
             }
             tick += step.cost() < DOUBTS[0] ? step.cost() : step.ticks;
