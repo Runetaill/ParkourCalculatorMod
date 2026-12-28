@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
@@ -22,6 +23,7 @@ public final class HopScenes {
     private static final double WIDE = 6.0;
     private static final double DEEP = 3.0;
     private static final int GRID = 2;
+    private static final int FALL = 12;
     private static final double BESIDE = 2.0;
     private static final int WIDEST = 4;
     private static final int LEAST_SHARE = 6;
@@ -37,6 +39,7 @@ public final class HopScenes {
     private volatile boolean shared;
     private final Map<Object, List<HopScene>> scenes = recent(MOST);
     private final Map<Object, HopGuide> guides = recent(MOST);
+    private final Map<Object, Integer> pits = recent(MOST);
     private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
 
     final int widest;
@@ -186,6 +189,7 @@ public final class HopScenes {
             low[axis] = Math.min(low[axis], even(reach[2 * axis] - BESIDE));
             high[axis] = Math.max(high[axis], even(reach[2 * axis + 1] + BESIDE) + GRID);
         }
+        low[1] = bounces(worlds, low, high);
         List<Integer> place = Arrays.asList(low[0], low[1], low[2], high[0], high[1], high[2]);
         List<HopScene> all = new ArrayList<HopScene>();
         Cover around = cover;
@@ -218,6 +222,21 @@ public final class HopScenes {
             }
         }
         return new HopGuide(out);
+    }
+
+    private int bounces(FastWorld[] worlds, int[] low, int[] high) {
+        return pits.computeIfAbsent(Arrays.<Object>asList(worlds[0], low[0], low[1], low[2], high[0], high[2]), key -> {
+            for (int y = low[1] - FALL; y < low[1]; y++) {
+                for (int x = low[0]; x <= high[0]; x++) {
+                    for (int z = low[2]; z <= high[2]; z++) {
+                        if (worlds[0].at(x, y, z).has(BlockKind.SLIME)) {
+                            return y - 1;
+                        }
+                    }
+                }
+            }
+            return low[1];
+        });
     }
 
     private static int even(double at) {
