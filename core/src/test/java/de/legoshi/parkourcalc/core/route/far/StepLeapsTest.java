@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -25,6 +26,7 @@ public class StepLeapsTest {
     private static final long NANOS = 3_000_000_000L;
     private static final long SHORT_NANOS = 30_000_000L;
     private static final int ROUNDS = 100;
+    private static final double GAP = 2.0;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 20, 20);
 
@@ -95,6 +97,35 @@ public class StepLeapsTest {
         replays(board.start, landings.get(0).before);
         replays(landings.get(0).before, landings.get(0));
         assertTrue(landings.get(0).player.inWater);
+    }
+
+    @Test
+    public void aKickAsksForTheSpeedThatReachesTheNextWaterBeforeSinkingThrough() {
+        for (int x = 0; x <= 4; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int y = 0; y <= 5; y++) {
+            world.set(7, y, -1, STONE);
+        }
+        world.set(7, 1, 0, WATER);
+        world.set(9, 0, 0, STONE);
+        StepLand.Node pool = board(0.5, 9.0).map.nodes.stream().filter(node -> node.x == 7.5 && node.boosts()).findFirst().get();
+        double pace = StepLeap.pace(GAP, pool, 1.2);
+        assertTrue(stays(pace + 0.03));
+        assertFalse(stays(pace - 0.02));
+    }
+
+    private boolean stays(double speed) {
+        FastPlayer player = new FastPlayer();
+        Movement189 movement = Movement189.on(world);
+        movement.setPosition(player, 6.7 - GAP, 1.2, 0.5);
+        player.motionX = speed;
+        player.motionY = 0.3;
+        player.yaw = -90.0F;
+        for (int i = 0; i < 25; i++) {
+            movement.tick(player, player.inWater ? FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT);
+        }
+        return player.inWater;
     }
 
     @Test
