@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,11 +71,27 @@ final class StepGround {
         if (!p.onGround) {
             return StepWorlds.climbs(p, world) ? rungs.get(cell(x, (int) Math.floor(p.posY), z)) : pool(p);
         }
-        double[] at = {p.posX, p.posX, p.posZ, p.posZ};
+        List<Top> near = tops.get(cell(x, 0, z));
+        if (near == null) {
+            return null;
+        }
+        double[] at = null;
         StepLand.Node out = null;
         double least = Double.MAX_VALUE;
-        for (Top top : tops.getOrDefault(cell(x, 0, z), Collections.<Top>emptyList())) {
-            double off = top.holds(p) && (p.motionY <= 0.0 || top.node.slime) ? gap(top.node.rects, at) : least;
+        for (int i = 0; i < near.size(); i++) {
+            Top top = near.get(i);
+            if (!top.holds(p) || p.motionY > 0.0 && !top.node.slime || top.node.rects.length == 0) {
+                continue;
+            }
+            if (out == null) {
+                out = top.node;
+                continue;
+            }
+            if (at == null) {
+                at = new double[]{p.posX, p.posX, p.posZ, p.posZ};
+                least = gap(out.rects, at);
+            }
+            double off = gap(top.node.rects, at);
             if (off < least) {
                 least = off;
                 out = top.node;
