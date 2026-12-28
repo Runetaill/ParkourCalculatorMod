@@ -27,6 +27,7 @@ final class StepLeaps {
     private static final double EDGE = 1.0e-9;
     private static final double LIFTED = 0.2;
     private static final double EASED = 0.9;
+    private static final double WADED = 0.7;
     private static final double CORNER = 0.3;
     static final double MOMENTUM = 1.0;
     private static final int HOPS = 2;
@@ -170,6 +171,10 @@ final class StepLeaps {
             }
         }
         StepLeap leap = leaps.get();
+        if (vain(from, legs)) {
+            leap.misses(Double.MAX_VALUE);
+            return out;
+        }
         StepClock until = StepClock.after(nanos);
         long since = leap.played;
         long[] looks = {0L};
@@ -235,6 +240,12 @@ final class StepLeaps {
         leaves(kick, x, z);
         kick.eased = EASED;
         kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() || next.dips() ? StepBlocks.WET : 0.0) - LIFTED);
+    }
+
+    private static boolean vain(StepArrival from, StepLeap.Leg[] legs) {
+        StepLeap.Leg first = legs[0];
+        boolean wades = from.node.dips() && first.to.boosts() && first.pace > StepLeap.SWIFT;
+        return wades && from.player.motionX * first.onward[0] + from.player.motionZ * first.onward[1] < WADED * first.pace || Arrays.stream(legs).anyMatch(leg -> leg.to.boosts() && leg.pace >= StepLeap.FASTEST);
     }
 
     private static boolean hopeless(long ticks, double closest) {

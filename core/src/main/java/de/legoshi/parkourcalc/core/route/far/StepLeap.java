@@ -48,11 +48,11 @@ final class StepLeap {
     private static final double WEAK = 0.5;
     private static final double KICK = 0.3F;
     private static final double LIFT = 0.04;
-    private static final double FASTEST = 0.28;
+    static final double FASTEST = 0.28;
     private static final double PACES = 0.01;
     private static final int WADES = 4;
     private static final int DIPS = 2;
-    private static final double SWIFT = 0.15;
+    static final double SWIFT = 0.15;
     private static final double STEPS = 0.6;
     private static final double NEAR = 1.0;
     private static final int STROLLS = 8;
@@ -197,14 +197,13 @@ final class StepLeap {
         this.landing = landing;
         this.longest = longest;
         long until = played + ticks;
-        closest = Double.MAX_VALUE;
-        nears.clear();
+        misses(Double.MAX_VALUE);
         double last = Double.MAX_VALUE;
         int corrects = 0;
         leg = 0;
         ends[0] = until;
         starts();
-        while (played < until && !stop.getAsBoolean()) {
+        while (played < until && longest > 0 && !stop.getAsBoolean()) {
             if (corrects == 0) {
                 last = Double.MAX_VALUE;
                 if (leg > 0 && played >= ends[leg]) {
@@ -250,6 +249,11 @@ final class StepLeap {
             misses();
         }
         return false;
+    }
+
+    void misses(double closest) {
+        this.closest = closest;
+        nears.clear();
     }
 
     private void misses() {
@@ -328,6 +332,9 @@ final class StepLeap {
             miss = OUTSIDE + slow;
             offX = 0.0;
             offZ = 0.0;
+            return MISSED;
+        }
+        if (ticks >= longest) {
             return MISSED;
         }
         bounced[leg] = p.copy();
