@@ -71,7 +71,7 @@ final class RowsCut {
     private StepWays ways;
     private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
-    private RowsStretches stretches;
+    private volatile RowsStretches stretches;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile long firstWay;
@@ -136,7 +136,12 @@ final class RowsCut {
     }
 
     boolean settled() {
-        return settled;
+        return settled && isStretched();
+    }
+
+    private boolean isStretched() {
+        RowsStretches all = stretches;
+        return all == null || all.isThrough();
     }
 
     boolean isThrough() {
@@ -145,7 +150,7 @@ final class RowsCut {
             looks(seen);
         }
         Through quiet = through;
-        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS;
+        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS && isStretched();
     }
 
     boolean isThrough(Played way, double nanos) {

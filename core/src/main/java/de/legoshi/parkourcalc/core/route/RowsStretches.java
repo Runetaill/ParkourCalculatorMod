@@ -9,14 +9,17 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 final class RowsStretches {
 
-    static final int LONG = 250;
+    static final int LONG = 350;
     private static final int SIZE = 160;
     private static final int EVERY = 80;
     private static final long TURN_NANOS = 200_000_000L;
+    private static final int MOST_OPEN = (int) Math.max(6L, Runtime.getRuntime().maxMemory() / 80_000_000L);
+    private static final long THROUGH_NANOS = 8_000_000_000L;
 
     interface Maker {
         StepWays ways(Stretch stretch, int sharers);
@@ -44,7 +47,7 @@ final class RowsStretches {
         final FastPlayer first;
         final FastPlayer last;
         private volatile Place place;
-        private StepWays ways;
+        private volatile StepWays ways;
         private long spent;
         private boolean busy;
 
@@ -74,7 +77,7 @@ final class RowsStretches {
     }
 
     private final Maker maker;
-    private List<Stretch> stretches = new ArrayList<Stretch>();
+    private volatile List<Stretch> stretches = new ArrayList<Stretch>();
     private Played seen;
 
     RowsStretches(Maker maker) {
@@ -89,6 +92,9 @@ final class RowsStretches {
         long began = System.nanoTime();
         boolean[] full = {false};
         try {
+            if (next.ways == null) {
+                next.ways = maker.ways(next, stretches.size());
+            }
             next.ways.work(() -> {
                 full[0] = System.nanoTime() - began > TURN_NANOS;
                 return full[0] || over.getAsBoolean();
@@ -101,12 +107,25 @@ final class RowsStretches {
 
     private synchronized Stretch next(Played way) {
         looks(way);
-        Stretch next = stretches.stream().filter(one -> !one.busy).min(Comparator.comparingLong(one -> one.spent)).orElse(null);
+        boolean full = stretches.stream().filter(one -> one.busy || one.ways != null).count() >= MOST_OPEN;
+        Stretch next = least(one -> one.ways != null || !full);
+        Stretch closed = full ? least(one -> one.ways == null) : null;
+        if (next != null && closed != null && next.spent >= closed.spent + THROUGH_NANOS) {
+            next.ways = null;
+            next = closed;
+        }
         if (next != null) {
             next.busy = true;
-            next.ways = next.ways == null ? maker.ways(next, stretches.size()) : next.ways;
         }
         return next;
+    }
+
+    private Stretch least(Predicate<Stretch> may) {
+        return stretches.stream().filter(one -> !one.busy && may.test(one)).min(Comparator.comparingLong(one -> one.spent)).orElse(null);
+    }
+
+    synchronized boolean isThrough() {
+        return stretches.stream().allMatch(one -> one.spent >= THROUGH_NANOS);
     }
 
     private synchronized void ends(Stretch stretch, long nanos) {
