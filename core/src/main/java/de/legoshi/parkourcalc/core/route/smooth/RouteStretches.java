@@ -139,7 +139,7 @@ final class RouteStretches {
             found.add(next);
             return true;
         };
-        new RouteCalm(seed, round % 2 == 1).smooth(calms, better);
+        new RouteCalm(seed).smooth(calms, better);
         if (!found.isEmpty()) RouteCalmed.shakes(on, found.get(found.size() - 1), seed, better);
         for (int i = found.size() - 1; i >= Math.max(0, found.size() - KEPT) && !joins(s, way.states[s.from], found.get(i)); i--) {
             if (task.over()) return;

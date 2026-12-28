@@ -20,6 +20,7 @@ final class ThrustStep {
     private static final double CLOSE = 0.03;
     private static final double STRAY = 5.0;
     private static final double SOFT = 0.3;
+    private static final double STANDS = 5000.0;
     private static final double[] ROUGHER = {Double.MAX_VALUE, 20.0, 10.0, 5.0, 5.0};
     private static final double[] SHORT = {Double.MAX_VALUE, 1.0, 0.1, 0.1, 0.03};
 
@@ -61,6 +62,7 @@ final class ThrustStep {
     private final int[] stop;
     private final boolean[][] guard;
     double pin;
+    boolean[] still;
     private double bar = Double.MAX_VALUE;
     private double toll;
     boolean straight = true;
@@ -141,7 +143,7 @@ final class ThrustStep {
             }
         }
         for (int t = 0; t < n; t++) {
-            keepWay[t] = flick[t] ? Math.signum(d[t]) : Math.abs(d[t]) < 0.1 ? 0.0 : Math.signum(d[t]);
+            keepWay[t] = flick[t] ? Math.signum(d[t]) : stands(t) || Math.abs(d[t]) < 0.1 ? 0.0 : Math.signum(d[t]);
         }
         known = new double[model.count + 3 * n];
     }
@@ -167,7 +169,7 @@ final class ThrustStep {
                 continue;
             }
             if (keepWay[t] == 0.0) {
-                out += pin * size * size;
+                out += pin(t) * size * size;
             }
             out += RouteStyle.SQUARE * size * size + bent(t) * (Math.sqrt(size * size + SOFT * SOFT) - SOFT) + RouteStyle.HEAVY_WORTH * Math.max(0.0, size - RouteStyle.HEAVY);
             if (keepWay[t] * d[t] < 0.0) {
@@ -196,6 +198,14 @@ final class ThrustStep {
         return v * v;
     }
 
+    private boolean stands(int t) {
+        return still != null && still[t];
+    }
+
+    private double pin(int t) {
+        return stands(t) ? STANDS : pin;
+    }
+
     private double bent(int t) {
         return keepWay[t] == 0.0 ? 0.03 : RouteStyle.TRAVEL;
     }
@@ -217,7 +227,7 @@ final class ThrustStep {
                 pull = weight * (d[t] - 45.0 * keepWay[t]);
             } else {
                 weight = 2.0 * RouteStyle.SQUARE + bent(t) / Math.sqrt(size * size + SOFT * SOFT) + (size > RouteStyle.HEAVY ? RouteStyle.HEAVY_WORTH / size : 0.0)
-                        + (keepWay[t] * d[t] < 0.0 ? 2.0 * SIGNED : 0.0) + (keepWay[t] == 0.0 ? 2.0 * pin : 0.0);
+                        + (keepWay[t] * d[t] < 0.0 ? 2.0 * SIGNED : 0.0) + (keepWay[t] == 0.0 ? 2.0 * pin(t) : 0.0);
                 pull = weight * d[t];
             }
             diagonal[t] += weight;

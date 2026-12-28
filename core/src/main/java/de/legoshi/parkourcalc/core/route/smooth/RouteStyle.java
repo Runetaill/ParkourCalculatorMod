@@ -32,7 +32,8 @@ public final class RouteStyle {
     private static final double FLICK_FULL = 43.0;
     private static final double STRAIGHT = 14.0;
     private static final int STRAIGHT_TICKS = 8;
-    private static final double BENT = 10.0;
+    private static final double BENT = 8.5;
+    private static final double SLANTED = 1.0;
     private static final double BENT_OFF = 0.1;
     private static final double BENT_SIZE = 0.02;
     static final int AHEAD = 9;
@@ -103,11 +104,11 @@ public final class RouteStyle {
         double out = drive(keys, n) + away(yaw, place);
         boolean[] flick = new boolean[n + 1];
         for (int t = 0; t + 1 < n; t++) {
-            if (flicks(lead, turn, keys, t) && bend(place, t) < STRAIGHT + (bent == null ? 0.0 : BENT)) {
+            if (flicks(lead, turn, keys, t) && bend(place, t) < STRAIGHT + BENT) {
                 flick[t] = true;
                 flick[t + 1] = true;
                 double weaker = Math.min(Math.abs(turn[t]), Math.abs(turn[t + 1]));
-                out += 0.4 + Math.max(0.0, FLICK_FULL - weaker) * 0.12 + Math.abs(turn[t] + turn[t + 1]) * 0.05;
+                out += 0.4 + Math.max(0.0, FLICK_FULL - weaker) * 0.12 + Math.abs(turn[t] + turn[t + 1]) * 0.05 + SLANTED * Math.max(0.0, bend(place, t) - STRAIGHT);
                 if (bent != null) {
                     bent[0] += Math.max(0.0, bent(place, t));
                 }
