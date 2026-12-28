@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
-import java.util.Random;
+import java.util.SplittableRandom;
 
 final class StepDart {
 
@@ -32,6 +32,12 @@ final class StepDart {
     private static final double CHANGE = 30.0;
     private static final double SLANTED = 45.0;
     private static final double HIGHER = 2.0;
+    private static final double BELL = 1.7320508;
+    private static final double ROUND = 14.02;
+    private static final double ROUNDER = 3.79;
+    private static final double ASIDE_1 = -12.153;
+    private static final double ASIDE_2 = 4.2549;
+    private static final double ASIDE_3 = -1.0731;
     private static final double EDGE = 1.0e-3;
     private static final double[] CARRY = new double[LONGEST_FALL + 1];
     private static final double[] PUSH = new double[LONGEST_FALL + 1];
@@ -44,7 +50,7 @@ final class StepDart {
     }
 
     private final StepDarts darts;
-    private final Random random;
+    private final SplittableRandom random;
     private final Movement189 movement;
     private final FastPlayer p = new FastPlayer();
     private final int[] keys = new int[LONGEST];
@@ -79,7 +85,7 @@ final class StepDart {
         }
     }
 
-    StepDart(StepDarts darts, Random random) {
+    StepDart(StepDarts darts, SplittableRandom random) {
         this.darts = darts;
         this.random = random;
         this.movement = Movement189.on(darts.world(0));
@@ -155,7 +161,7 @@ final class StepDart {
                     out.stops += out.stops < LONGEST ? by : 0;
                     break;
                 case 6:
-                    out.curve = Math.max(-MOST_CURVE, Math.min(MOST_CURVE, out.curve + 0.3 * random.nextGaussian()));
+                    out.curve = Math.max(-MOST_CURVE, Math.min(MOST_CURVE, out.curve + 0.3 * gauss()));
                     break;
                 case 7:
                     aims(out, to);
@@ -194,7 +200,7 @@ final class StepDart {
                         return false;
                     }
                     yaw = steers(crossing > air && fall > 0 ? Math.min(fall, crossing - air) : fall);
-                    if (one.rests && Double.isNaN(yaw)) {
+                    if (one.rests && yaw != yaw) {
                         k = 0;
                         yaw = p.yaw;
                     }
@@ -218,7 +224,7 @@ final class StepDart {
             boolean aloft = !p.onGround;
             double before = p.posY;
             keys[t] = k;
-            yaws[t] = (float) Math.IEEEremainder(yaw, 360.0);
+            yaws[t] = wrapped(yaw);
             p.yaw = yaws[t];
             movement.world(darts.world(start + t));
             movement.tick(p, k);
@@ -275,7 +281,7 @@ final class StepDart {
         if (one.rests && part < RESTS) {
             return Double.NaN;
         }
-        return heading(x, z) + (part < 1.0 && !one.rests ? one.curve * Math.toDegrees(Math.acos(part)) : 0.0);
+        return heading(x, z) + (part < 1.0 && !one.rests ? one.curve * aside(part) : 0.0);
     }
 
     private int strafe() {
@@ -283,11 +289,32 @@ final class StepDart {
     }
 
     private double off() {
-        return random.nextGaussian() * spread;
+        return gauss() * spread;
+    }
+
+    private double gauss() {
+        return BELL * (random.nextDouble() + random.nextDouble() + random.nextDouble() + random.nextDouble() - 2.0);
+    }
+
+    private static float wrapped(double yaw) {
+        double turns = yaw / 360.0;
+        return (float) (yaw - 360.0 * (int) (turns < 0.0 ? turns - 0.5 : turns + 0.5));
     }
 
     private static double heading(double x, double z) {
-        return Math.toDegrees(Math.atan2(-x, z));
+        double a = Math.abs(x);
+        double b = Math.abs(z);
+        double out = a + b == 0.0 ? 0.0 : a < b ? flat(a / b) : 90.0 - flat(b / a);
+        out = z < 0.0 ? 180.0 - out : out;
+        return x > 0.0 ? -out : out;
+    }
+
+    private static double flat(double slope) {
+        return slope * (45.0 + (1.0 - slope) * (ROUND + ROUNDER * slope));
+    }
+
+    private static double aside(double part) {
+        return Math.sqrt(1.0 - part) * (90.0 + part * (ASIDE_1 + part * (ASIDE_2 + part * ASIDE_3)));
     }
 
     private static int falls(double y, double speed, double to) {
