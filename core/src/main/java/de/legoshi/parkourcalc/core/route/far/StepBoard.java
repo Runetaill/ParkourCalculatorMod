@@ -14,6 +14,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -140,7 +141,7 @@ final class StepBoard {
     private final int levels;
     final int workers;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
-    private final Map<StepLand.Node, List<StepArrival>> at = new HashMap<StepLand.Node, List<StepArrival>>();
+    private final Map<StepLand.Node, List<StepArrival>> at = new LinkedHashMap<StepLand.Node, List<StepArrival>>();
     private final Map<StepLand.Node, StepLand.Node> quirks = new HashMap<StepLand.Node, StepLand.Node>();
     private final List<Owed> owed = new ArrayList<Owed>();
     private final Deque<Job> due = new ArrayDeque<Job>();
@@ -392,17 +393,12 @@ final class StepBoard {
             return null;
         }
         Job out = null;
-        for (StepArrival from : arrivals) {
-            if (!leads(from.node, from.tick) || from.node == map.start && from.player.inWeb) {
-                continue;
-            }
-            for (StepMap.Step step : steps.from(from.node)) {
-                if (!step.untried() || from.levels.containsKey(slot(step)) || !offered(from, step, 0)) {
-                    continue;
-                }
-                double worth = Math.max(step.cost(from.player.motionY) + steps.left(step.to), left(from, step)) + UNTRIED_TICKS * from.tick;
-                if ((out == null || worth < out.worth) && opens(from, step) < StepMap.GONE) {
-                    out = new Job(from, step, 0, worth);
+        for (Map.Entry<StepLand.Node, List<StepArrival>> place : at.entrySet()) {
+            StepLand.Node node = place.getKey();
+            for (StepMap.Step step : steps.untried(node)) {
+                double same = node.bounce > 0.0 || StepBounces.springs(node) ? Double.NEGATIVE_INFINITY : ahead(place.getValue().get(0), step);
+                if (out == null || same < out.worth) {
+                    out = untried(out, place.getValue(), step, same);
                 }
             }
         }
@@ -412,6 +408,22 @@ final class StepBoard {
             out.untried = true;
         }
         return out;
+    }
+
+    private Job untried(Job best, List<StepArrival> there, StepMap.Step step, double same) {
+        Job out = best;
+        for (StepArrival from : there) {
+            double worth = (same > Double.NEGATIVE_INFINITY ? same : ahead(from, step)) + UNTRIED_TICKS * from.tick;
+            if ((out == null || worth < out.worth) && leads(from.node, from.tick) && !(from.node == map.start && from.player.inWeb)
+                    && !from.levels.containsKey(slot(step)) && offered(from, step, 0) && opens(from, step) < StepMap.GONE) {
+                out = new Job(from, step, 0, worth);
+            }
+        }
+        return out;
+    }
+
+    private double ahead(StepArrival from, StepMap.Step step) {
+        return Math.max(step.cost(from.player.motionY) + steps.left(step.to), left(from, step));
     }
 
     private boolean offered(StepArrival from, StepMap.Step step, int level) {
