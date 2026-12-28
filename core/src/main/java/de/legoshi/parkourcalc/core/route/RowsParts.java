@@ -84,9 +84,23 @@ final class RowsParts {
             System.arraycopy(played.states, to, states, now, n - to + 1);
             int[] pressed = clicks(from, to, piece.clicks, size - n);
             float[] plain = yaws.clone();
-            follows(keys, plain, states, seen, from, false);
+            float[] behind = Arrays.copyOfRange(played.yaws, to, n);
+            System.arraycopy(FacingTurn.turned(part.end().yaw, behind, FacingTurn.spins(played.states[to].yaw, behind), n - to), 0, plain, now, n - to);
             Whole whole = taker.take(keys.clone(), plain, pressed);
-            return whole != null ? whole : follows(keys, yaws, states, seen, from, true) ? taker.take(keys, yaws, pressed) : null;
+            if (whole != null) return whole;
+            float[] beside = beside(part.end(), now, keys, plain, states, seen);
+            whole = beside == null ? null : taker.take(keys.clone(), beside, pressed);
+            return whole != null ? whole : follows(keys, yaws, states, seen, from) ? taker.take(keys, yaws, pressed) : null;
+        }
+
+        private static float[] beside(FastPlayer from, int at, int[] keys, float[] yaws, FastPlayer[] states, FastWorld[] seen) {
+            if (at == keys.length) return null;
+            FastPlayer start = from.copy();
+            start.follows = false;
+            float[] line = RowsUnspun.beside(start, Arrays.copyOfRange(keys, at, keys.length), Arrays.copyOfRange(yaws, at, keys.length), Arrays.copyOfRange(states, at, states.length), Arrays.copyOfRange(seen, at, seen.length));
+            if (line == null) return null;
+            System.arraycopy(line, 0, yaws, at, line.length);
+            return yaws;
         }
 
         private int[] clicks(int from, int to, int[] between, int by) {
@@ -95,13 +109,13 @@ final class RowsParts {
             return IntStream.concat(IntStream.concat(before, Arrays.stream(between).map(click -> click + from)), after).toArray();
         }
 
-        private boolean follows(int[] keys, float[] yaws, FastPlayer[] states, FastWorld[] seen, int from, boolean steers) {
+        private boolean follows(int[] keys, float[] yaws, FastPlayer[] states, FastWorld[] seen, int from) {
             FastPlayer p = played.states[from].copy();
             Movement189 movement = Movement189.on(seen[0]);
             int next = from;
             int lost = 0;
             for (int i = from; i < keys.length; i++) {
-                if (steers && i >= next && !Part.isBeside(p, states[i], ON)) {
+                if (i >= next && !Part.isBeside(p, states[i], ON)) {
                     int end = Math.min(keys.length, i + STEERS);
                     long until = System.nanoTime() + STEER_NANOS;
                     RowsReturn.Result back = RowsReturn.after(Arrays.copyOfRange(seen, i, end + 1), p.copy(), Arrays.copyOf(keys, end), Arrays.copyOf(yaws, end), Arrays.copyOf(states, end + 1), i, () -> System.nanoTime() > until);
