@@ -213,6 +213,14 @@ public class RouteButtonsTest extends RouteBench {
     }
 
     @Test
+    public void theFirstGainOfAPressHasToBeOneYouCanSee() {
+        assertFalse(RouteJob.isCalmer(74.70, 74.75, true));
+        assertTrue(RouteJob.isCalmer(74.70, 74.75, false));
+        assertFalse(RouteJob.isCalmer(74.75, 74.75, false));
+        assertTrue(RouteJob.isCalmer(64.9, 74.75, true));
+    }
+
+    @Test
     public void aStoppedRouteIsSmoothedAfterwards() throws InterruptedException {
         mark(9.0);
         click(Run.SEARCH);

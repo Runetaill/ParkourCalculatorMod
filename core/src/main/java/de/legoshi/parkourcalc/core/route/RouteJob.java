@@ -75,6 +75,7 @@ final class RouteJob {
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH_ROUTE = 1.0;
     private static final double CALM_ROUTE = 0.05;
+    static final double NOTICED = 0.99;
     private static final int IDLE_ROUNDS = 2;
 
     interface Told {
@@ -737,9 +738,13 @@ final class RouteJob {
         }
     }
 
+    static boolean isCalmer(double worth, double before, boolean first) {
+        return worth < (first ? NOTICED : 1.0) * before;
+    }
+
     private boolean calms(int size, Path calm) {
         synchronized (calming) {
-            boolean worse = ask.smooths && RouteCalmed.worth(task(best()), calm) >= RouteCalmed.worth(task(best()), best());
+            boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), calmings == 0);
             if (ticks != size || pressed || worse) return false;
             Offer offer = offer(calm);
             if (offer == null) return false;
