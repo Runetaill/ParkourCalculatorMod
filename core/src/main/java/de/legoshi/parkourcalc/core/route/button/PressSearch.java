@@ -333,7 +333,7 @@ public final class PressSearch implements RoutePresser {
         FastWorld[] plain = begins(task, pitch, goesOn, known);
         scenes.until(this::over);
         sight.begins(start);
-        expand(start);
+        expand(start, null);
         if (open.isEmpty()) {
             return false;
         }
@@ -599,7 +599,7 @@ public final class PressSearch implements RoutePresser {
         return best != null && best.presses() > 0 && best.keys.length == most ? most + 1 : most;
     }
 
-    private void expand(PressWay at) {
+    private void expand(PressWay at, Object spot) {
         List<PressedBlocks> presses = buttons(at.worlds[0], at.player);
         List<Job> more = new ArrayList<Job>();
         for (PressedBlocks press : presses.subList(0, Math.min(MOST_EACH, presses.size()))) {
@@ -609,6 +609,9 @@ public final class PressSearch implements RoutePresser {
             double from = at.keys.length + press.after + PER_PRESS * at.presses() + (press.byHand() ? LATER : 0.0);
             List<Target> all = targets(at, press, press.opened(at.worlds[0]), presses);
             tries(at, press, all, from, presses, more);
+            if (spot instanceof List && ButtonRay.near(at.player, press.button, 1.0)) {
+                sharesTime(more, press, end, (List<?>) spot);
+            }
             for (Target place : press.byHand() ? around(at.worlds[0], press.button) : Collections.<Target>emptyList()) {
                 AABB r = place.goal.region();
                 double rank = from + over(at.player, (r.min.x + r.max.x) / 2.0, r.min.y, (r.min.z + r.max.z) / 2.0, end);
@@ -636,7 +639,7 @@ public final class PressSearch implements RoutePresser {
 
     private Job lift(PressWay at, PressedBlocks press, Target to, double from) {
         Job job = new Job(at, press, null, to, from + PER_PRESS + ahead(to), 0);
-        job.onward = to.spot;
+        job.onward = nearer(at, to.spot);
         return job;
     }
 
@@ -699,11 +702,12 @@ public final class PressSearch implements RoutePresser {
         List<PressedBlocks> near = buttons(world, at.player);
         List<Job> more = new ArrayList<Job>();
         FastPlayer[] states = states(at);
+        double most = Math.max(ahead(at.player), ahead(start.player));
         for (Target top : tops(new PressTimes(at, task.goal, near, this::limit, false, way -> false).shut(), world, near, at.player)) {
-            if (!stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
+            if (ahead(top) <= most && !stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
                 Job job = new Job(at, null, null, top, at.keys.length + PER_PRESS * at.presses() + ahead(at.player) - HOPS * LATER, 0);
                 job.hops = true;
-                job.onward = spot;
+                job.onward = nearer(at, spot);
                 more.add(job);
             }
         }
@@ -914,6 +918,16 @@ public final class PressSearch implements RoutePresser {
         FastPlayer at = job.at.player;
         double ahead = ahead(at);
         return (int) reached.entrySet().stream().filter(one -> name(one.getKey()).equals(name(job.onward))).flatMap(one -> one.getValue().stream()).filter(way -> way.player.posY == at.posY && ahead(way.player) < ahead).count();
+    }
+
+    private Object nearer(PressWay at, Object spot) {
+        return ahead(at.player) > ahead(start.player) ? null : spot;
+    }
+
+    private static void sharesTime(List<Job> more, PressedBlocks press, Target end, List<?> spot) {
+        List<Object> own = new ArrayList<Object>(spot);
+        own.add(Arrays.asList(press.button[0], press.button[1], press.button[2]));
+        more.stream().filter(job -> job.press == press && job.then == null && job.to == end).forEach(job -> job.onward = own);
     }
 
     private double ahead(FastPlayer p) {
@@ -1232,15 +1246,16 @@ public final class PressSearch implements RoutePresser {
         if (again != null && way.presses() > 0) {
             again.adds(way);
         }
+        Object onward = way.presses() > 0 ? nearer(way, to.spot) : null;
         if (!GoalReach.of(end.goal).reached(way.player) || !landed(end, way)) {
             Job job = new Job(way, null, null, end, way.keys.length + PER_PRESS * way.presses() + ahead(way.player), 0);
-            job.onward = way.presses() > 0 ? to.spot : null;
+            job.onward = onward;
             add(Collections.singletonList(job));
             if (job.onward != null && dives != null && gainedAt == 0L) {
                 dives.adds(way);
             }
         }
-        expand(way);
+        expand(way, onward);
         if (timed && way.presses() > 0) {
             hops(way, to.spot);
         }
