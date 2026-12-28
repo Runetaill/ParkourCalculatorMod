@@ -372,21 +372,27 @@ final class StepLeap {
             }
             double height = next.to.height;
             boolean hangs = next.to.hangs();
+            boolean bounces = next.to.slime;
+            if (bounces) {
+                slopes(knot, share, key, x, z, vx, vz);
+            }
             if (hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
                 for (double[] pad : next.pads) {
-                    misses(pad, x, z);
+                    misses(pad, bounces ? p.posX : x, bounces ? p.posZ : z);
                 }
             }
             if (p.onGround ? !waits && (!ground || n > left) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
                 if (leg < legs.length - 1) {
-                    if (!p.onGround || p.posY != height || !inside(next.to, x, z)) {
+                    if (!p.onGround || p.posY != height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
                         return false;
                     }
                     if (p.motionY < next.springs) {
                         miss = Math.max(miss, WEAK);
                         return false;
                     }
-                    slopes(knot, share, key, x, z, vx, vz);
+                    if (!bounces) {
+                        slopes(knot, share, key, x, z, vx, vz);
+                    }
                     bounced[leg] = p.copy();
                     landed[leg] = walked + n + 1;
                     leg++;
@@ -404,7 +410,9 @@ final class StepLeap {
                     return false;
                 }
             }
-            slopes(knot, share, key, x, z, vx, vz);
+            if (!bounces) {
+                slopes(knot, share, key, x, z, vx, vz);
+            }
         }
         return false;
     }

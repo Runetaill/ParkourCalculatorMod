@@ -31,6 +31,22 @@ final class StepLeaps {
         return leaps.get().closest;
     }
 
+    private static double lifts(double rise) {
+        double vy = LEAST_BOUNCE;
+        while (top(vy) < rise) {
+            vy += LEAST_BOUNCE / 10.0;
+        }
+        return vy;
+    }
+
+    private static double top(double vy) {
+        double y = 0.0;
+        for (double speed = vy; speed > 0.0; speed = StepFlight.falling(speed)) {
+            y += speed;
+        }
+        return y;
+    }
+
     static double[][] pads(StepLand.Node node) {
         return node.slime ? new double[][]{node.region} : node.rects;
     }
@@ -50,7 +66,7 @@ final class StepLeaps {
         StepLeap.Leg[] legs = new StepLeap.Leg[steps.length];
         for (int i = 0; i < legs.length; i++) {
             StepLand.Node to = steps[i].to;
-            legs[i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), LEAST_BOUNCE);
+            legs[i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), lifts(steps[i + 1].to.height - to.height));
         }
         StepWorlds worlds = board.worlds(from);
         StepLeap leap = leaps.get();
