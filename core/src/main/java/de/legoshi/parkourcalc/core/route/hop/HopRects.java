@@ -214,28 +214,40 @@ public final class HopRects {
     }
 
     static double[][] joined(List<double[]> rects) {
-        List<double[]> all = new ArrayList<double[]>(rects);
-        boolean again = true;
+        double[][] all = rects.toArray(new double[0][]);
+        int count = all.length;
+        long[] changed = new long[count];
+        long[] checked = new long[count];
+        long now = 1L;
+        boolean again = count > 1;
         while (again) {
             again = false;
-            for (int i = 0; i < all.size(); i++) {
-                for (int j = all.size() - 1; j > i; j--) {
-                    double[] one = one(all.get(i), all.get(j));
-                    if (one != null) {
-                        all.set(i, one);
-                        all.remove(j);
-                        again = true;
+            for (int i = 0; i < count; i++) {
+                long since = checked[i];
+                checked[i] = now;
+                double[] a = all[i];
+                for (int j = count - 1; j > i; j--) {
+                    double[] b = all[j];
+                    if (a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3] && (changed[i] >= since || changed[j] >= since)) {
+                        double[] one = one(a, b);
+                        if (one != null) {
+                            all[i] = a = one;
+                            changed[i] = ++now;
+                            count--;
+                            System.arraycopy(all, j + 1, all, j, count - j);
+                            System.arraycopy(changed, j + 1, changed, j, count - j);
+                            System.arraycopy(checked, j + 1, checked, j, count - j);
+                            again = true;
+                        }
                     }
                 }
+                now++;
             }
         }
-        return all.toArray(new double[0][]);
+        return count == all.length ? all : Arrays.copyOf(all, count);
     }
 
     private static double[] one(double[] a, double[] b) {
-        if (!touch(a, b)) {
-            return null;
-        }
         boolean x = same(a[0], b[0]) && same(a[1], b[1]);
         boolean z = same(a[2], b[2]) && same(a[3], b[3]);
         if (x || z) {
