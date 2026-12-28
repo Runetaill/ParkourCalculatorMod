@@ -121,6 +121,8 @@ final class StepBack {
         final Map<StepArrival, Round> rounds = new WeakHashMap<StepArrival, Round>();
         int asked;
         int landed;
+        StepArrival kept;
+        boolean busy;
     }
 
     private static final class Round {
@@ -129,6 +131,7 @@ final class StepBack {
         int first;
         int used;
         int cut = -1;
+        boolean spent;
         double miss = Double.POSITIVE_INFINITY;
         final Aims runs = new Aims();
         final Aims jumps = new Aims();
@@ -247,7 +250,31 @@ final class StepBack {
             }
         }
         synchronized (jump) {
+            round.spent |= !ends.getAsBoolean();
             return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
+        }
+    }
+
+    Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
+        Jump jump = jump(via, step.to);
+        StepArrival kept;
+        synchronized (jump) {
+            if (jump.busy) {
+                return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
+            }
+            Round round = jump.kept == null ? null : jump.rounds.get(jump.kept);
+            if (jump.kept == null || round != null && round.spent || jump.kept.before == null && via.before != null) {
+                jump.kept = via;
+            }
+            kept = jump.kept;
+            jump.busy = true;
+        }
+        try {
+            return lands(board, kept, step, nanos);
+        } finally {
+            synchronized (jump) {
+                jump.busy = false;
+            }
         }
     }
 

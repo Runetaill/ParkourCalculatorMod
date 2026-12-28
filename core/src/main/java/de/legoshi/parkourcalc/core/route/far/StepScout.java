@@ -681,7 +681,7 @@ final class StepScout {
         if (hopeless) {
             return;
         }
-        if (landings.isEmpty() && ahead.level >= STANDING && steps.backs(from, step, BACK_NANOS, landings)) {
+        if (landings.isEmpty() && ahead.level >= STANDING && steps.backs(from.before == null ? running : from, step, BACK_NANOS, landings)) {
             return;
         }
         if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {
