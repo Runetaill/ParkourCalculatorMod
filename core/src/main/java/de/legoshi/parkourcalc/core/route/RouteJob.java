@@ -47,8 +47,7 @@ final class RouteJob {
     private static final int WHOLE_TICKS = 60;
     private static final double LONG_TICKS = 250.0;
     private static final double APART = 48.0;
-    private static final long LATE_NANOS = 15_000_000_000L;
-    private static final long LATEST_NANOS = 45_000_000_000L;
+    private static final long LATE_NANOS = 10_000_000_000L;
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
@@ -344,7 +343,8 @@ final class RouteJob {
     }
 
     private void search() throws InterruptedException {
-        RouteSteps.Doors doors = isApart() ? doors() : null;
+        boolean apart = isApart();
+        RouteSteps.Doors doors = apart ? doors() : null;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -365,6 +365,8 @@ final class RouteJob {
             } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
         }
         int taken = parts == null ? 0 : partsThreads();
+        RouteSteps.Doors[] near = new RouteSteps.Doors[1];
+        Thread maps = apart ? null : task(1, this::over).beside(() -> near[0] = doors());
         Thread press = ask.presses ? task(1, this::over).beside(() -> press(taken)) : null;
         if (ask.known != null) {
             Played known = RouteRows.play(ask.known, origin, worlds);
@@ -380,13 +382,16 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(() -> steps(ends, ask.presses ? late : ends, ask.presses ? () -> true : alone)) : null;
-        while (alone.getAsBoolean()) first.join(LOOK_MILLIS);
+        if (maps != null) {
+            maps.join();
+            doors = near[0];
+        }
+        while (doors == null && alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
         if (steps != null && !ask.presses) steps.join();
         if (given != null) given.join();
-        doors = gone ? null : doors == null && ticks == 0 && !over() ? doors() : doors;
         roams = doors != null && doors.left >= LONG_TICKS;
-        roamsAfter = doors == null ? Long.MAX_VALUE : doors.left >= FAR_TICKS ? LATE_NANOS : LATEST_NANOS;
+        roamsAfter = doors == null ? Long.MAX_VALUE : LATE_NANOS;
         if (ticks == 0 && doors != null && !over()) {
             doors.run();
             doors = null;
