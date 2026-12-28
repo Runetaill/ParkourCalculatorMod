@@ -4,10 +4,12 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.route.button.PressLeg;
 import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -113,6 +115,7 @@ final class RouteJob {
     private volatile RowsBack.Fit fit;
     private volatile boolean pressed;
     private volatile boolean pressEnds;
+    private volatile boolean roams;
     private volatile int stops;
     private volatile boolean hurries;
     private volatile Played current;
@@ -337,7 +340,7 @@ final class RouteJob {
         while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
         hands = 1;
         if (given != null) given.join();
-        if (ticks == 0 && !far && !over() && !isKnownWithClicks()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        if (ticks == 0 && !far && !over() && !isKnownWithClicks() && !doors(ends)) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
@@ -350,6 +353,13 @@ final class RouteJob {
         }
         first.join();
         if (press != null) press.join();
+    }
+
+    private boolean doors(BooleanSupplier ends) {
+        if (!ask.presses || ask.shortens) return false;
+        FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
+        RouteEngine.Task task = task(ask.threads, ends).with(() -> roams ? ask.threads : hands()).until(() -> ticks > 0);
+        return RouteSteps.pressed(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, () -> roams = true, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
     }
 
     private int hands() {
@@ -402,11 +412,11 @@ final class RouteJob {
 
     private void press() {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = pressing(plain, () -> over() || !pressed && settled());
+        RouteEngine.Task task = pressing(plain, () -> over() || roams || !pressed && settled());
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         long found = System.nanoTime();
         presser.calm(pressing(plain, () -> stops > 0 || calmed(found, ticks, Math.max(LATE_CALM_NANOS, ticks * LATE_ROW_NANOS))));
-        pressEnds = pressed;
+        pressEnds = pressed && !roams;
     }
 
     private RouteEngine.Task pressing(FastWorld[] plain, BooleanSupplier over) {

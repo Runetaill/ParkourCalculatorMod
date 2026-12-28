@@ -1,0 +1,93 @@
+package de.legoshi.parkourcalc.core.route.button;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.far.RouteSteps;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class PressLegTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final int END = 36;
+    private static final int DEEP = -5;
+
+    private final FastWorld world = new FastWorld(-10, -12, -10, END + 10, 12, 10);
+
+    private void halls(boolean hatch) {
+        for (int x = -3; x <= END + 1; x++) {
+            for (int y = DEEP; y <= 5; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    if (x == -3 || x == END + 1 || Math.abs(z) == 2 || y == DEEP || y == 0 || y == 5) {
+                        world.set(x, y, z, STONE);
+                    }
+                }
+            }
+        }
+        if (hatch) {
+            world.set(END, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+            world.set(END, 1, 1, STONE);
+            world.set(END, 1, 0, BlockKind.of("minecraft:lever", 4, 0.6F, new double[0]));
+        }
+    }
+
+    private static ConstraintGoal goal() {
+        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 5.0, 6.0, true, true), Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, DEEP + 1.0)), DEEP + 1.0);
+    }
+
+    private boolean searches(List<RoutePresser.Pressed> seen) {
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal(), 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        return RouteSteps.pressed(task, new PressLeg(new HopScenes()), Collections.<ButtonHint>emptyList(), 0.0F, false, () -> { }, seen::add);
+    }
+
+    private FastPlayer start() {
+        FastPlayer p = new FastPlayer();
+        new Movement189(world).setPosition(p, 0.5, 1.0, 0.5);
+        p.motionY = -0.0784000015258789;
+        p.onGround = true;
+        p.yaw = -90.0F;
+        return p;
+    }
+
+    @Test
+    public void aLongWayGoesThroughAShutHatchWithItsClick() {
+        halls(true);
+        List<RoutePresser.Pressed> seen = Collections.synchronizedList(new ArrayList<RoutePresser.Pressed>());
+        assertTrue(searches(seen));
+        assertFalse(seen.isEmpty());
+        RoutePresser.Pressed route = seen.get(0);
+        assertEquals(1, route.clicks.length);
+        FastWorld[] plain = new FastWorld[route.keys.length];
+        Arrays.fill(plain, world);
+        FastPlayer from = start();
+        FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
+        assertTrue(GoalReach.of(goal()).reached(played[route.keys.length]));
+        assertFalse(GoalReach.of(goal()).reached(ModelReplay.states(plain, 0, from, route.keys, route.yaws)[route.keys.length]));
+    }
+
+    @Test
+    public void withoutAnyDoorThePlainSearchKeepsTheJob() {
+        halls(false);
+        assertFalse(searches(new ArrayList<RoutePresser.Pressed>()));
+    }
+}

@@ -526,6 +526,10 @@ final class StepMap {
         return back.get(to.id).isEmpty() ? null : back.get(to.id).get(0);
     }
 
+    List<Step> into(StepLand.Node node) {
+        return back.get(node.id);
+    }
+
     private List<Step> grow(StepLand.Node from) {
         List<Step> out = grow(from, false);
         if (map.doors.all.isEmpty()) {

@@ -94,6 +94,9 @@ public final class PressLeg implements StepPresser {
             List<PressWay> guides = new ArrayList<PressWay>();
             HopSearch guide = new HopSearch(scenes, true, opened, at.player.copy(), goal, this::over, (keys, yaws, end) -> guides.add(at.walk(keys, yaws)) && guides.size() >= GUIDES);
             goes(at, guide, GUIDE_NANOS);
+            if (guides.isEmpty() && doors.size() == 1) {
+                return;
+            }
             List<Start> starts = new ArrayList<Start>();
             for (int first = 0; first < doors.size(); first++) {
                 List<Start> now = new ArrayList<Start>();

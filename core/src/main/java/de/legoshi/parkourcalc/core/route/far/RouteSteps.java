@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
@@ -16,10 +17,13 @@ public final class RouteSteps implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
-        StepWider wider = new StepWider(task, found);
-        boolean shows = task.tries.least() > 0.0;
+        StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
+        return search(task, wider, wider.next(null), task.tries.least() > 0.0);
+    }
+
+    private static boolean search(Task task, StepWider wider, StepBoard first, boolean shows) {
         try {
-            for (StepBoard board = wider.next(null); board != null; board = wider.next(board)) {
+            for (StepBoard board = first; board != null; board = wider.next(board)) {
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
                 }
@@ -36,14 +40,34 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    public static boolean pressed(Task task, StepPresser presser, int[] low, int[] high, float pitch, boolean goesOn, RoutePresser.Found found) {
-        StepLand map = new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), StepScope.FIRST, StepDoors.in(task.world, low, high), task::over);
-        if (task.over()) {
+    public static boolean pressed(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, Runnable begins, RoutePresser.Found found) {
+        StepDoors doors = StepDoors.in(task.world, hints);
+        if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
             return false;
         }
-        StepBoard board = new StepBoard(task, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(task));
-        board.presses = new StepPresses(board, presser, pitch, goesOn, found);
-        return run(board);
+        StepWider wider = new StepWider(task, (now, scope, than) -> {
+            StepLand map = land(now, scope, doors);
+            for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
+                map = land(now, next, doors);
+            }
+            if (now.over() || than != null && !map.leadsFurtherThan(than)) {
+                return null;
+            }
+            StepBoard board = new StepBoard(now, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(now));
+            board.presses = new StepPresses(board, presser, pitch, goesOn, found);
+            return board;
+        });
+        StepBoard first = wider.next(null);
+        if (first == null || !StepScout.far(first.steps, first.map)) {
+            return false;
+        }
+        begins.run();
+        search(task, wider, first, true);
+        return true;
+    }
+
+    private static StepLand land(Task task, StepScope scope, StepDoors doors) {
+        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, task::over);
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {
