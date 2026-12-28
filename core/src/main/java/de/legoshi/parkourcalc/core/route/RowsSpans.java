@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.far.StepWorlds;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
@@ -36,6 +37,8 @@ final class RowsSpans {
     private static final double FIRST_EASE = 0.1;
     private static final double MOST_YIELD = 8.0;
     private static final double WILD_EASE = 0.25;
+    private static final double SPRINT_SPEED = 0.36;
+    private static final double CLIMB_SPEED = 0.118;
     private static final double REFUSED = 1.0;
     private static final double MOST_NANOS = 1.0e10;
     private static final long LATE_NANOS = 1_000_000_000L;
@@ -46,6 +49,7 @@ final class RowsSpans {
         private Asked running;
         private long until;
         private int proven;
+        private double guess;
         private double due;
         final Asked hops;
         final Asked wild = new Asked(0);
@@ -120,9 +124,14 @@ final class RowsSpans {
             if (asked.done || nanos >= MOST_NANOS || isWild() && level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
             double rest = nanos - asked.used;
             if (isWild()) return rest * ease * WILD_EASE * Math.pow(2.0, level);
-            double room = known.proven > 0 ? ticks - known.proven : ROOM;
-            return rest * ease * (asked.isNew(level) ? FIRST_EASE : 1.0) * (1.0 + REFUSED * known.arrivals.size()) * ROOM / Math.max(LEAST_ROOM, room);
+            double room = known.proven > 0 ? ticks - known.proven : Math.max(ROOM, ticks - known.guess);
+            double share = ROOM / Math.max(LEAST_ROOM, room);
+            return rest * ease * (asked.isNew(level) ? FIRST_EASE : 1.0) * (1.0 + REFUSED * known.arrivals.size()) * (share < 1.0 && ease <= 1.0 && known.guess < ticks ? share * share : share);
         }
+    }
+
+    private static double guess(FastPlayer from, FastPlayer to) {
+        return Math.max(Far.of(from.posX - to.posX, from.posZ - to.posZ) / SPRINT_SPEED, (to.posY - from.posY) / CLIMB_SPEED);
     }
 
     private static double whole(int ticks) {
@@ -284,6 +293,7 @@ final class RowsSpans {
                 landings += lands ? 1 : 0;
                 if (to - from < LEAST || !ends(way, to, worlds) || keepsEnd && to == way.keys.length) continue;
                 Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
+                known.guess = keepsEnd ? guess(way.states[from], way.states[to]) : to - from;
                 double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS)) * (lands ? 1.0 : RUNG_EASE);
                 out.add(new Pair(known, from, b, lands && landings <= WILD_LANDINGS, ease));
             }

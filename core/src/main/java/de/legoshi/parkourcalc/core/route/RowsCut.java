@@ -183,7 +183,7 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         goal = task.goal;
-        joined = !spans.keepsEnd && JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal) : null;
+        joined = spans.keepsEnd || JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal, spans.keepsEnd) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();

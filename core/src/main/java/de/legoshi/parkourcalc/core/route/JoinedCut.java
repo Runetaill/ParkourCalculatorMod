@@ -87,15 +87,17 @@ final class JoinedCut {
     private final HopScenes scenes;
     private final FastWorld world;
     private final RouteGoal goal;
+    private final boolean keepsEnd;
     private Played seen;
     private volatile List<Part> parts = new ArrayList<Part>();
     private int turn;
     private volatile long looked;
 
-    JoinedCut(HopScenes scenes, FastWorld world, RouteGoal goal) {
+    JoinedCut(HopScenes scenes, FastWorld world, RouteGoal goal, boolean keepsEnd) {
         this.scenes = scenes;
         this.world = world;
         this.goal = goal;
+        this.keepsEnd = keepsEnd;
     }
 
     static boolean fits(RouteGoal goal, FastWorld[] worlds) {
@@ -220,9 +222,9 @@ final class JoinedCut {
         return near != null;
     }
 
-    private static int end(List<Integer> joints, int from, int n) {
-        int out = n - from > WHOLE ? from : n;
-        for (int i = 0; i < joints.size() && out < Math.min(n, from + PART); i++) {
+    private int end(List<Integer> joints, int from, int n) {
+        int out = keepsEnd || n - from > WHOLE ? from : n;
+        for (int i = 0; i < joints.size() && out < Math.min(keepsEnd ? n - REST : n, from + PART); i++) {
             out = joints.get(i) > out && joints.get(i) <= Math.min(from + WHOLE, n - REST) ? joints.get(i) : out;
         }
         return out;

@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -30,7 +31,10 @@ final class RowsParts {
     private static final double SAME = 2.0e-3;
     private static final double NEAR = 2.0e-2;
     private static final double FIRST_NANOS = 3.0e7;
-    private static final int SWAPS = 2;
+    private static final double ON = 1.0e-5;
+    private static final int STEERS = 60;
+    private static final int LOST = 10;
+    private static final long STEER_NANOS = 50_000_000L;
     private static final int ROUNDS = 10;
     private static final double LONGER = 2.0;
     private static final long LEAST_MILLIS = 1500L;
@@ -61,11 +65,43 @@ final class RowsParts {
             int size = now + n - to;
             int[] keys = Arrays.copyOf(played.keys, size);
             float[] yaws = Arrays.copyOf(played.yaws, size);
+            FastPlayer[] states = Arrays.copyOf(played.states, size + 1);
+            FastWorld[] seen = new FastWorld[size + 1];
+            for (int i = 0; i < seen.length; i++) seen[i] = ModelReplay.at(worlds, i <= from ? i : i < now ? from : i - now + to);
             System.arraycopy(part.keys, 0, keys, from, part.keys.length);
             System.arraycopy(part.yaws, 0, yaws, from, part.yaws.length);
+            System.arraycopy(part.states, 0, states, from, part.keys.length);
             System.arraycopy(played.keys, to, keys, now, n - to);
             System.arraycopy(played.yaws, to, yaws, now, n - to);
+            System.arraycopy(played.states, to, states, now, n - to + 1);
+            if (!follows(keys, yaws, states, seen, from)) return null;
             return taker.take(keys, yaws, Arrays.stream(clicks).map(click -> click < to ? click : click - n + size).toArray());
+        }
+
+        private boolean follows(int[] keys, float[] yaws, FastPlayer[] states, FastWorld[] seen, int from) {
+            FastPlayer p = played.states[from].copy();
+            Movement189 movement = Movement189.on(seen[0]);
+            int next = from;
+            int lost = 0;
+            for (int i = from; i < keys.length; i++) {
+                if (i >= next && !Part.isBeside(p, states[i], ON)) {
+                    int end = Math.min(keys.length, i + STEERS);
+                    long until = System.nanoTime() + STEER_NANOS;
+                    RowsReturn.Result back = RowsReturn.after(Arrays.copyOfRange(seen, i, end + 1), p.copy(), Arrays.copyOf(keys, end), Arrays.copyOf(yaws, end), Arrays.copyOf(states, end + 1), i, () -> System.nanoTime() > until);
+                    lost = back.keys == null ? lost + 1 : 0;
+                    if (lost > LOST) return false;
+                    next = i + (back.keys == null ? 1 : back.keys.length);
+                    if (back.keys != null) {
+                        System.arraycopy(back.keys, 0, keys, i, back.keys.length);
+                        System.arraycopy(back.yaws, 0, yaws, i, back.yaws.length);
+                    }
+                }
+                yaws[i] = FacingTurn.turned(p.yaw, yaws[i]);
+                p.yaw = yaws[i];
+                movement.world(seen[i]);
+                movement.tick(p, keys[i]);
+            }
+            return true;
         }
     }
 
@@ -123,8 +159,11 @@ final class RowsParts {
         }
 
         private static boolean isNear(FastPlayer p, FastPlayer q, double near) {
-            return p.onGround == q.onGround && p.sprinting == q.sprinting && Math.abs(p.posX - q.posX) <= near && Math.abs(p.posY - q.posY) <= near && Math.abs(p.posZ - q.posZ) <= near
-                    && Math.abs(p.motionX - q.motionX) <= near && Math.abs(p.motionZ - q.motionZ) <= near;
+            return p.onGround == q.onGround && p.sprinting == q.sprinting && Math.abs(p.posY - q.posY) <= near && isBeside(p, q, near);
+        }
+
+        private static boolean isBeside(FastPlayer p, FastPlayer q, double near) {
+            return Math.abs(p.posX - q.posX) <= near && Math.abs(p.posZ - q.posZ) <= near && Math.abs(p.motionX - q.motionX) <= near && Math.abs(p.motionZ - q.motionZ) <= near;
         }
 
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
@@ -135,7 +174,6 @@ final class RowsParts {
                 way = now;
                 new RowsSwap(worlds, goal, swapped, over, this::takes).swap(way);
             }
-            if (nanos == 0.0) return;
             FastPlayer from = now.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
             if (!last) cut.keepsEnd();
@@ -176,7 +214,7 @@ final class RowsParts {
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
             Whole other = newest.get();
             whole = other == null ? whole : other;
-            double nanos = round < SWAPS ? 0.0 : FIRST_NANOS * Math.pow(LONGER, round - SWAPS);
+            double nanos = FIRST_NANOS * Math.pow(LONGER, round);
             parts = parts(round % 2 == 0 ? SIZE : SIZE / 2);
             next = 0;
             List<Thread> crew = new ArrayList<Thread>();
