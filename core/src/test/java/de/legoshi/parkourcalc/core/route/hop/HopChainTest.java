@@ -20,6 +20,7 @@ public class HopChainTest {
     private static final double OVER = 0.3;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 40, 30, 10);
@@ -45,6 +46,33 @@ public class HopChainTest {
         block(9, 6, 0, STONE);
         block(9, 7, 0, STONE);
         assertTrue(lands(on(0, 12, 0), top(0, 12, 0), top(4, 0, 0), HopGoal.ladder(8, 6, 0)));
+    }
+
+    @Test
+    public void waterBesideTheSlimeDoesNotStopTheBounce() {
+        block(0, 12, 0, STONE);
+        block(4, 0, 0, SLIME);
+        for (int x = 2; x < 7; x++) {
+            block(x, 0, 1, WATER);
+            block(x, 0, -1, WATER);
+        }
+        block(8, 5, 0, STONE);
+        assertTrue(lands(on(0, 12, 0), top(0, 12, 0), top(4, 0, 0), top(8, 5, 0)));
+    }
+
+    @Test
+    public void aKickOffTheWallLeadsOutOfThePoolAndOn() {
+        for (int x = 0; x < 3; x++) {
+            block(x, 0, 0, WATER);
+            block(x, 1, 0, WATER);
+        }
+        block(3, 0, 0, STONE);
+        block(3, 1, 0, STONE);
+        block(7, 1, 0, STONE);
+        FastPlayer in = new FastPlayer();
+        Movement189.on(world).setPosition(in, 1.5, 0.9, 0.5);
+        in.inWater = true;
+        assertTrue(lands(in, HopGoal.dip(-OVER, 3.0 + OVER, -OVER, 1.0 + OVER, 0, 1), top(3, 1, 0), top(7, 1, 0)));
     }
 
     @Test
