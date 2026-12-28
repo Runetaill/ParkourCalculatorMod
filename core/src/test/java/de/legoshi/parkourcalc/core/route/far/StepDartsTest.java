@@ -22,35 +22,55 @@ public class StepDartsTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final int[][] BLOCKS = {{0, 0, 0}, {4, 0, 0}, {7, 1, 2}, {7, 1, 6}, {4, 0, 9}, {1, 1, 9}};
     private static final long MOST_NANOS = 20_000_000_000L;
+    private static final long SLICE_NANOS = 1_000_000L;
 
     @Test(timeout = 60000)
     public void aimedJumpsReachTheGoalAndGetShorter() {
-        FastWorld world = new FastWorld(-20, -10, -20, 40, 30, 40);
-        for (int[] at : BLOCKS) {
-            world.set(at[0], at[1], at[2], STONE);
-        }
-        FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
-        start.onGround = true;
-        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 0.7, 2.3, true, true), Constraint.range(Constraint.Field.Z, 8.7, 10.3, true, true)), 2.0);
-        StepLand land = new StepLand(world, null, start, goal.region(), () -> false);
-        List<Integer> sizes = new ArrayList<Integer>();
-        StepDarts darts = new StepDarts(new FastWorld[]{world}, start, goal, land, new StepMap(land, goal.region()), new StepDarts.Taker() {
-            @Override
-            public void takes(StepArrival arrival) {
-            }
-
-            @Override
-            public void ends(StepArrival from, int[] keys, float[] yaws) {
-                StepArrival whole = new StepArrival(from, from.node, from.player, keys, yaws);
-                assertTrue(reaches(world, start, goal, whole.allKeys(), whole.allYaws()));
-                sizes.add(whole.tick);
-            }
-        });
+        Course course = new Course();
         long until = System.nanoTime() + MOST_NANOS;
-        darts.run(1L, () -> sizes.size() >= 2 || System.nanoTime() > until);
-        assertFalse(sizes.isEmpty());
-        assertTrue(sizes.get(sizes.size() - 1) < sizes.get(0));
+        course.darts.run(1L, () -> course.sizes.size() >= 2 || System.nanoTime() > until);
+        assertFalse(course.sizes.isEmpty());
+        assertTrue(course.sizes.get(course.sizes.size() - 1) < course.sizes.get(0));
+    }
+
+    @Test(timeout = 60000)
+    public void shortTurnsGoOnWhereTheLastOneStopped() {
+        Course course = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        for (long seed = 1L; course.sizes.isEmpty() && System.nanoTime() < until; seed++) {
+            long slice = System.nanoTime() + SLICE_NANOS;
+            course.darts.run(seed, () -> System.nanoTime() > slice, () -> !course.sizes.isEmpty() || System.nanoTime() > until);
+        }
+        assertFalse(course.sizes.isEmpty());
+    }
+
+    private static final class Course implements StepDarts.Taker {
+        private final FastWorld world = new FastWorld(-20, -10, -20, 40, 30, 40);
+        private final FastPlayer start = new FastPlayer();
+        private final RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 0.7, 2.3, true, true), Constraint.range(Constraint.Field.Z, 8.7, 10.3, true, true)), 2.0);
+        private final List<Integer> sizes = new ArrayList<Integer>();
+        private final StepDarts darts;
+
+        private Course() {
+            for (int[] at : BLOCKS) {
+                world.set(at[0], at[1], at[2], STONE);
+            }
+            new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+            start.onGround = true;
+            StepLand land = new StepLand(world, null, start, goal.region(), () -> false);
+            darts = new StepDarts(new FastWorld[]{world}, start, goal, land, new StepMap(land, goal.region()), this);
+        }
+
+        @Override
+        public void takes(StepArrival arrival) {
+        }
+
+        @Override
+        public void ends(StepArrival from, int[] keys, float[] yaws) {
+            StepArrival whole = new StepArrival(from, from.node, from.player, keys, yaws);
+            assertTrue(reaches(world, start, goal, whole.allKeys(), whole.allYaws()));
+            sizes.add(whole.tick);
+        }
     }
 
     private static boolean reaches(FastWorld world, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws) {

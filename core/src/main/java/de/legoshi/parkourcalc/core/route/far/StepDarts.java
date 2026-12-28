@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.IdentityHashMap;
@@ -60,6 +61,7 @@ final class StepDarts {
         private final Near[] nearest = new Near[NEAREST];
         private final Near[] farthest = new Near[2 * DIRECTIONS];
         private final int direction;
+        private final Map<Held, Near> hopes = new IdentityHashMap<Held, Near>();
         private final Deque<Mend> waiting = new ArrayDeque<Mend>();
         private HopGoal pad;
         private volatile boolean landed;
@@ -79,7 +81,12 @@ final class StepDarts {
         }
 
         void lands(Held from, StepDart.Throw how, FastPlayer p, int tick) {
-            landed = true;
+            if (!landed) {
+                synchronized (this) {
+                    landed = true;
+                    hopes.clear();
+                }
+            }
             for (int i = 0; i < farthest.length; i++) {
                 double off = lag(p, tick, i);
                 Near old = farthest[i];
@@ -94,12 +101,41 @@ final class StepDarts {
             int at = how.kind() % NEAREST;
             Near old = nearest[at];
             if (miss < FARTHEST && (old == null || miss <= old.miss)) {
-                Near near = new Near(from, how, miss);
-                if (!landed) {
-                    near.keys = dart.keys(dart.crossed());
-                    near.yaws = dart.yaws(dart.crossed());
+                nearest[at] = new Near(from, how, miss);
+            }
+            if (!landed && miss < (to.hangs() ? HANG_MISS : MOST_MISS) && from.at.worlds == null) {
+                hopes(from, how, miss, dart);
+            }
+        }
+
+        private synchronized void hopes(Held from, StepDart.Throw how, double miss, StepDart dart) {
+            Near known = hopes.get(from);
+            if (known != null && known.miss <= miss || from.mended == this && miss > CLOSER * from.missed) {
+                return;
+            }
+            if (known == null && hopes.size() >= HOPES) {
+                Near worst = Collections.max(hopes.values(), Comparator.comparingDouble(near -> near.miss));
+                if (worst.miss <= miss) {
+                    return;
                 }
-                nearest[at] = near;
+                hopes.remove(worst.from);
+            }
+            Near near = new Near(from, how, miss);
+            near.keys = dart.keys(dart.crossed());
+            near.yaws = dart.yaws(dart.crossed());
+            hopes.put(from, near);
+        }
+
+        private void hopes() {
+            if (hopes.isEmpty()) {
+                return;
+            }
+            Near best = Collections.min(hopes.values(), Comparator.comparingDouble(near -> near.miss));
+            hopes.remove(best.from);
+            best.from.mended = this;
+            best.from.missed = best.miss;
+            for (int back = 0; back <= MOST_BACK && best.keys.length > 0; back++) {
+                waiting.add(new Mend(best, back));
             }
         }
 
@@ -130,6 +166,8 @@ final class StepDarts {
         private int tries;
         private boolean dropped;
         private volatile Own own;
+        private Aim mended;
+        private double missed;
 
         FastWorld world(StepDarts darts, int ticks) {
             return at.worlds == null ? darts.world(at.tick + ticks) : at.worlds.at(at.tick + ticks);
@@ -324,8 +362,10 @@ final class StepDarts {
     private static final double MOST_MISS = 0.5;
     private static final double HANG_MISS = 1.5;
     private static final int MENDS = 500;
-    private static final int MENDS_LATER = 4;
-    private static final int MENDED = 4;
+    private static final int MENDS_LATER = 50;
+    private static final long THROW_NANOS = 27_000L;
+    private static final int HOPES = 48;
+    private static final double CLOSER = 0.5;
     private static final double RIM = 0.00199;
     private static final int MOST_BACK = 2;
     private static final long MEND_NANOS = 100_000_000L;
@@ -466,18 +506,11 @@ final class StepDarts {
     private Mend next(Aim aim) {
         synchronized (aim) {
             if (aim.waiting.isEmpty() && aim.thrown >= aim.mends) {
-                aim.mends *= MENDS_LATER;
                 aim.pad = aim.pad == null ? pad(aim.to) : aim.pad;
-                if (aim.pad == null) {
-                    aim.mends = Long.MAX_VALUE;
-                    return null;
+                aim.mends = aim.pad == null ? Long.MAX_VALUE : aim.thrown + MENDS_LATER;
+                if (aim.pad != null) {
+                    aim.hopes();
                 }
-                Arrays.stream(aim.nearest).filter(near -> near != null && near.miss < (aim.to.hangs() ? HANG_MISS : MOST_MISS) && near.keys != null && near.keys.length > 0 && near.from.at.worlds == null)
-                        .sorted(Comparator.comparingDouble(near -> near.miss)).limit(MENDED).forEach(near -> {
-                            for (int back = 0; back <= MOST_BACK; back++) {
-                                aim.waiting.add(new Mend(near, back));
-                            }
-                        });
             }
             return aim.waiting.poll();
         }
@@ -503,6 +536,9 @@ final class StepDarts {
         long began = StepClock.nanos();
         Held first = from;
         desks.computeIfAbsent(still, StepMend::new).lands(from.at.player, legs, near, aim.to, aim.pad, () -> aim.landed || StepClock.nanos() - began > MEND_NANOS || over.getAsBoolean(), (keys, yaws, cuts) -> joins(first, legs, aim, keys, yaws, cuts));
+        synchronized (aim) {
+            aim.mends = Math.max(aim.mends, aim.thrown) + (StepClock.nanos() - began) / THROW_NANOS;
+        }
     }
 
     private FastWorld still(int from, int to) {
