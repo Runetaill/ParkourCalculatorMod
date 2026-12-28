@@ -42,6 +42,10 @@ final class StepScout {
         private final Map<StepArrival, Integer> asked = new IdentityHashMap<StepArrival, Integer>();
         private StepMap.Step nearer;
 
+        private boolean known() {
+            return busy || real > 0 || tries > 0 || level > 0 || !asked.isEmpty() || !lands.isEmpty();
+        }
+
         private double strongest() {
             return lands.stream().mapToDouble(landing -> landing.player.motionY).max().getAsDouble();
         }
@@ -69,7 +73,7 @@ final class StepScout {
 
     private final StepBoard board;
     private Map<StepMap.Step, Look> looks = new IdentityHashMap<StepMap.Step, Look>();
-    private Map<Integer, List<StepLand.Node>> parts = new HashMap<Integer, List<StepLand.Node>>();
+    private Map<Integer, Map<StepLand.Node, List<StepMap.Step>>> parts = new HashMap<Integer, Map<StepLand.Node, List<StepMap.Step>>>();
     private List<StepMap.Step> plan = new ArrayList<StepMap.Step>();
     private StepMap.Reach reach;
     private StepArrival front;
@@ -95,10 +99,13 @@ final class StepScout {
         board.map.nodes.forEach(node -> places.put(place(node), node));
         Map<StepMap.Step, Look> known = old.looks;
         looks = new IdentityHashMap<StepMap.Step, Look>();
-        parts = new HashMap<Integer, List<StepLand.Node>>();
+        parts = new HashMap<Integer, Map<StepLand.Node, List<StepMap.Step>>>();
         for (Map.Entry<StepMap.Step, Look> one : known.entrySet()) {
             StepMap.Step was = one.getKey();
             Look look = one.getValue();
+            if (!look.known()) {
+                continue;
+            }
             StepLand.Node from = places.get(place(was.from));
             StepLand.Node to = places.get(place(was.to));
             StepMap.Step now = from == null || to == null || was.beside ? null : board.steps.known(from).stream().filter(step -> step.to == to && !step.beside).findFirst().orElse(null);
@@ -224,16 +231,23 @@ final class StepScout {
             return out;
         }
         if (parts.isEmpty()) {
-            board.map.nodes.stream().filter(StepLand.Node::stands).forEach(node -> parts.computeIfAbsent(node.part, k -> new ArrayList<StepLand.Node>()).add(node));
+            board.map.nodes.stream().filter(StepLand.Node::stands).forEach(this::sorts);
         }
-        for (StepLand.Node node : parts.get(step.from.part)) {
-            for (StepMap.Step other : board.steps.known(node)) {
-                if (other.to == step.to && !other.beside && other.doors.isEmpty() && other.ticks + WALKS < step.ticks && (out == step || other.cost() < out.cost())) {
-                    out = other;
-                }
+        for (StepMap.Step other : parts.get(step.from.part).getOrDefault(step.to, Collections.<StepMap.Step>emptyList())) {
+            if (other.ticks + WALKS < step.ticks && (out == step || other.cost() < out.cost())) {
+                out = other;
             }
         }
         return out;
+    }
+
+    private void sorts(StepLand.Node from) {
+        Map<StepLand.Node, List<StepMap.Step>> known = parts.computeIfAbsent(from.part, k -> new IdentityHashMap<StepLand.Node, List<StepMap.Step>>());
+        for (StepMap.Step step : board.steps.known(from)) {
+            if (!step.beside && step.doors.isEmpty()) {
+                known.computeIfAbsent(step.to, k -> new ArrayList<StepMap.Step>()).add(step);
+            }
+        }
     }
 
     double left(StepLand.Node node, double speed) {
