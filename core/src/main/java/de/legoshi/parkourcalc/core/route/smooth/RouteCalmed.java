@@ -14,9 +14,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class RouteCalmed implements RouteCalmer {
 
     private static final double TICKS = 50.0;
-    private static final long QUICK_NANOS = 1_600_000_000L;
-    private static final long SHAKE_NANOS = 700_000_000L;
-    private static final long LAST_NANOS = 13_000_000_000L;
+    private static final long QUICK_NANOS = 1_000_000_000L;
+    private static final long SHAKE_NANOS = 200_000_000L;
+    private static final long LAST_NANOS = 8_000_000_000L;
 
     private final List<Path> raws = new ArrayList<Path>();
     private volatile int round;

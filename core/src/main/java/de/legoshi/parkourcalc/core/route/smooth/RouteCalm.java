@@ -35,7 +35,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double TIDIES = 0.3;
     private static final int TIDY_STEPS = 25;
     private static final int REACH = 16;
-    private static final double RUN = 0.4;
+    private static final double RUN = 0.16;
     private static final int KEPT = 6;
     private static final int PARTS = 8;
     private static final double CAMERAS = 0.05;
