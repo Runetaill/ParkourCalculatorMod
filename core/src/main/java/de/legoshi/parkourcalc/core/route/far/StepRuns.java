@@ -20,6 +20,7 @@ final class StepRuns {
     private static final int PLACES = 2;
     private static final float ASIDE = 45.0F;
     private static final int LONGEST = 48;
+    private static final long MOST_NANOS = 500_000_000L;
     private static final int EVERY = 2;
     private static final double DEEPEST = 24.0;
     private static final double TURNS_ABOVE = 12.0;
@@ -81,7 +82,7 @@ final class StepRuns {
         return i * 360.0F / HEADINGS - 180.0F;
     }
 
-    void search(StepArrival from) {
+    void search(StepArrival from, StepMap.Step step) {
         FastPlayer p = from.player;
         boolean wet = board.worlds(from).wet(from);
         boolean jumps = p.onGround && !wet;
@@ -93,10 +94,11 @@ final class StepRuns {
         int ownZ = (int) Math.floor(hangs ? from.node.z : p.posZ);
         int[] styles = wet ? new int[]{RUN, RUN | FastMovement.JUMP} : hangs ? new int[]{RUN, RUN | HANGS} : new int[]{RUN};
         Map<Object, Ends> found = new HashMap<Object, Ends>();
-        for (int style : styles) {
-            for (int i = 0; i < HEADINGS && !board.task.over(); i++) {
-                fan(from, heading(i), style, styles, jumps, ownX, ownZ, found);
-            }
+        StepClock clock = StepClock.after(MOST_NANOS);
+        int ahead = (int) Math.round((Math.toDegrees(Math.atan2(p.posX - step.to.x, step.to.z - p.posZ)) + 180.0) * HEADINGS / 360.0);
+        for (int i = 0; i < HEADINGS * styles.length && !clock.over() && !board.task.over(); i++) {
+            int turn = i / styles.length;
+            fan(from, heading(Math.floorMod(ahead + (turn % 2 == 0 ? turn / 2 : -1 - turn / 2), HEADINGS)), styles[i % styles.length], styles, jumps, ownX, ownZ, found, clock);
         }
         for (Ends ends : found.values()) {
             plays(from, ends.soonest, jumps);
@@ -109,11 +111,11 @@ final class StepRuns {
         }
     }
 
-    private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<Object, Ends> found) {
+    private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<Object, Ends> found, StepClock clock) {
         FastPlayer p = from.player.copy();
         FastPlayer q = from.player.copy();
         Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
-        for (int tick = 0; tick < LONGEST; tick++) {
+        for (int tick = 0; tick < LONGEST && !clock.over(); tick++) {
             if (tick == 0 && !jumps) {
                 q.copyFrom(p);
                 flies(from, movement, q, new Run(0, firstYaw, firstKeys, firstYaw, firstKeys), ownX, ownZ, found);
