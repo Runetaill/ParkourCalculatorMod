@@ -188,7 +188,7 @@ final class HopLeap {
         if (pad != null && to.ground && to.pad != null && to.pad.id == pad.id) {
             return false;
         }
-        if (rung != null && to.rung == rung && (ticks > STAY || to.kind != HopNode.Kind.SLIDE)) {
+        if (rung != null && to.rung == rung && !to.ground && (ticks > STAY || to.kind != HopNode.Kind.SLIDE)) {
             return false;
         }
         to.home = to;
@@ -203,8 +203,10 @@ final class HopLeap {
     }
 
     private boolean arrives(HopNode to, int ticks) {
-        if (to.rung == null) {
+        if (to.ground) {
             test(to.pad.id, to, to.y, ticks, false);
+        }
+        if (to.rung == null || to.ground && to.rung == rung) {
             return false;
         }
         boolean slides = to.kind != HopNode.Kind.CLIMB;

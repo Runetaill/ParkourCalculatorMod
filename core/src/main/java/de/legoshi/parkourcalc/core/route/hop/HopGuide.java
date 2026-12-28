@@ -1121,6 +1121,9 @@ final class HopGuide {
         if (same(a, b)) {
             return a.high == b.low ? (int) (PART / RISE) : b.high == a.low ? (int) (PART / MovementRules.LADDER_FALL) : NEVER;
         }
+        if (a.climbs && !b.climbs && gap == 0.0 && b.low >= a.low && b.low < a.high) {
+            return 1;
+        }
         if (a.climbs) {
             return off(a.low, a.high, a.tip, b, gap, gap, 0);
         }
