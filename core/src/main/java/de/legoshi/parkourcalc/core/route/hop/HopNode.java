@@ -187,8 +187,52 @@ final class HopNode {
         return false;
     }
 
-    List<Object> state() {
-        return Arrays.<Object>asList(tick, drifts() ? Math.round(y * 4) : (Object) (float) y, drifts() ? Math.round(vy * 5) : (Object) (float) vy, ground, hits, slow, caught, climbed, coasts, pad, rung, left, ends, before == null ? null : before.scene, root == null ? null : root.anchor);
+    State state() {
+        return new State(this);
+    }
+
+    static final class State {
+
+        private final long high;
+        private final long fast;
+        private final int flags;
+        private final int tick;
+        private final Object pad;
+        private final Object rung;
+        private final Object left;
+        private final Object scene;
+        private final Object anchor;
+        private final int hash;
+
+        private State(HopNode of) {
+            boolean drifts = of.drifts();
+            tick = of.tick;
+            high = drifts ? Math.round(of.y * 4) : Float.floatToIntBits((float) of.y);
+            fast = drifts ? Math.round(of.vy * 5) : Float.floatToIntBits((float) of.vy);
+            flags = (drifts ? 1 : 0) | (of.ground ? 2 : 0) | (of.hits ? 4 : 0) | (of.slow ? 8 : 0) | (of.caught ? 16 : 0) | (of.climbed ? 32 : 0) | (of.coasts ? 64 : 0) | (of.ends ? 128 : 0);
+            pad = of.pad;
+            rung = of.rung;
+            left = of.left;
+            scene = of.before == null ? null : of.before.scene;
+            anchor = of.root == null ? null : of.root.anchor;
+            long mixed = (((high * 31 + fast) * 31 + flags) * 31 + tick) * 31 + (of.pad == null ? 0 : of.pad.id);
+            mixed = (mixed * 31 + (of.rung == null ? 0 : of.rung.id)) * 0x9E3779B97F4A7C15L;
+            hash = (int) (mixed >>> 32);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof State)) {
+                return false;
+            }
+            State to = (State) other;
+            return hash == to.hash && high == to.high && fast == to.fast && flags == to.flags && tick == to.tick && pad == to.pad && rung == to.rung && left == to.left && scene == to.scene && anchor == to.anchor;
+        }
     }
 
     int tight() {

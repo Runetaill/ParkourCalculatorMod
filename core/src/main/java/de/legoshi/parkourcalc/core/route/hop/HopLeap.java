@@ -63,7 +63,7 @@ final class HopLeap {
     private final HopPad pad;
     private final HopRung rung;
     private final Map<Object, Integer> found = new HashMap<Object, Integer>();
-    private final Map<List<Object>, List<HopNode>> seen = new HashMap<List<Object>, List<HopNode>>();
+    private final Map<Object, List<HopNode>> seen = new HashMap<Object, List<HopNode>>();
     private final Map<Object, Integer> settling = new HashMap<Object, Integer>();
     private HopPath path;
     private int lost;

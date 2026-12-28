@@ -35,20 +35,27 @@ public final class HopShade {
         }
 
         private void add(double q, double w) {
-            if (count == at.length) {
-                at = Arrays.copyOf(at, 2 * count);
-                speed = Arrays.copyOf(speed, 2 * count);
-            }
+            holds(count + 1);
             at[count] = q;
             speed[count++] = w;
         }
 
         private void adds(HopShade from, double[] all, int way) {
             int half = from.half();
-            for (int i = from.first(way), end = from.end(way); i < end; i++) {
-                add(all[i], all[half + i]);
-            }
+            int first = from.first(way);
+            int n = from.end(way) - first;
+            holds(count + n);
+            System.arraycopy(all, first, at, count, n);
+            System.arraycopy(all, half + first, speed, count, n);
+            count += n;
             ends(way);
+        }
+
+        private void holds(int most) {
+            if (at.length < most) {
+                at = Arrays.copyOf(at, 2 * most);
+                speed = Arrays.copyOf(speed, 2 * most);
+            }
         }
 
         private void adds(int first, double q, double w) {
@@ -71,19 +78,26 @@ public final class HopShade {
             double[] w = cutSpeed;
             System.arraycopy(at, first, q, 0, n);
             System.arraycopy(speed, first, w, 0, n);
-            count = first;
+            holds(first + 2 * n);
+            double[] atOut = at;
+            double[] speedOut = speed;
+            int out = first;
+            double here = sign * q[0] - limit;
             for (int i = 0; i < n; i++) {
                 int j = i + 1 == n ? 0 : i + 1;
-                double here = sign * q[i] - limit;
                 double next = sign * q[j] - limit;
                 if (here >= 0.0) {
-                    add(q[i], w[i]);
+                    atOut[out] = q[i];
+                    speedOut[out++] = w[i];
                 }
                 if (here >= 0.0 != next >= 0.0) {
                     double part = here / (here - next);
-                    add(q[i] + part * (q[j] - q[i]), w[i] + part * (w[j] - w[i]));
+                    atOut[out] = q[i] + part * (q[j] - q[i]);
+                    speedOut[out++] = w[i] + part * (w[j] - w[i]);
                 }
+                here = next;
             }
+            count = out;
         }
 
         private boolean cuts(int first, double low, double high) {
@@ -132,11 +146,12 @@ public final class HopShade {
             double low = Double.POSITIVE_INFINITY;
             double high = Double.NEGATIVE_INFINITY;
             for (int end = from.ends[way]; i < end; i++) {
-                low = Math.min(low, from.at[i]);
-                high = Math.max(high, from.at[i]);
+                double q = out[i];
+                low = q < low ? q : low;
+                high = q > high ? q : high;
             }
-            bounds[way] = low;
-            bounds[WAYS + way] = high;
+            bounds[2 * way] = low;
+            bounds[2 * way + 1] = high;
         }
         all = out;
         end0 = from.ends[0];
@@ -236,11 +251,11 @@ public final class HopShade {
     }
 
     double least(int way) {
-        return bounds[way];
+        return bounds[2 * way];
     }
 
     double most(int way) {
-        return bounds[WAYS + way];
+        return bounds[2 * way + 1];
     }
 
     double fastest(int way) {
@@ -248,7 +263,8 @@ public final class HopShade {
         double[] all = corners();
         int half = half();
         for (int i = first(way), end = end(way); i < end; i++) {
-            out = Math.max(out, Math.abs(all[half + i]));
+            double v = Math.abs(all[half + i]);
+            out = v > out ? v : out;
         }
         return out;
     }
@@ -289,11 +305,13 @@ public final class HopShade {
         }
         double turn = area < 0.0 ? -1.0 : 1.0;
         for (int i = first, j = end - 1; i < end; j = i++) {
-            double x = (q[i] - q[j]) * turn;
-            double v = (q[half + i] - q[half + j]) * LEAD * turn;
+            double at = q[j];
+            double speed = q[half + j];
+            double x = (q[i] - at) * turn;
+            double v = (q[half + i] - speed) * LEAD * turn;
             double least = -NEAR * Math.sqrt(x * x + v * v);
             for (int k = from; k < to; k++) {
-                if (x * (a[apart + k] - q[half + j]) * LEAD - v * (a[k] - q[j]) < least) {
+                if (x * (a[apart + k] - speed) * LEAD - v * (a[k] - at) < least) {
                     return false;
                 }
             }
@@ -306,7 +324,7 @@ public final class HopShade {
     }
 
     double[] box() {
-        return new double[]{least(0), most(0), least(1), most(1)};
+        return bounds;
     }
 
     boolean reaches(double[] box, double lead, double push) {
@@ -317,8 +335,8 @@ public final class HopShade {
             double high = Double.NEGATIVE_INFINITY;
             for (int i = first(way), end = end(way); i < end; i++) {
                 double v = all[i] + lead * all[half + i];
-                low = Math.min(low, v);
-                high = Math.max(high, v);
+                low = v < low ? v : low;
+                high = v > high ? v : high;
             }
             double wide = way < 2 ? push : push * DIAGONAL;
             if (low - wide > high(way, box) || high + wide < low(way, box)) {
@@ -326,23 +344,6 @@ public final class HopShade {
             }
         }
         return true;
-    }
-
-    void spans(double lead, double push, double[] out) {
-        double[] all = corners();
-        int half = half();
-        for (int way = 0; way < WAYS; way++) {
-            double low = Double.POSITIVE_INFINITY;
-            double high = Double.NEGATIVE_INFINITY;
-            for (int i = first(way), end = end(way); i < end; i++) {
-                double v = all[i] + lead * all[half + i];
-                low = Math.min(low, v);
-                high = Math.max(high, v);
-            }
-            double wide = way < 2 ? push : push * DIAGONAL;
-            out[2 * way] = low - wide;
-            out[2 * way + 1] = high + wide;
-        }
     }
 
     static double kept(int ticks) {
@@ -416,8 +417,10 @@ public final class HopShade {
         Draft out = Draft.begin();
         for (int way = 0; way < WAYS; way++) {
             int first = out.count;
+            double low = low(way, box);
+            double high = high(way, box);
             out.adds(this, all, way);
-            if (!out.cuts(first, low(way, box), high(way, box))) {
+            if ((least(way) < low || most(way) > high) && !out.cuts(first, low, high)) {
                 return null;
             }
             out.ends(way);

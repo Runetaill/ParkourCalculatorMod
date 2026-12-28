@@ -78,7 +78,7 @@ public final class HopTail {
                     }
                     child.bumps = 0;
                     child.home = child.home();
-                    List<Object> key = new ArrayList<Object>(child.state());
+                    List<Object> key = new ArrayList<Object>(Collections.singletonList(child.state()));
                     key.add(System.identityHashCode(child.before));
                     key.addAll(sign(child));
                     next.putIfAbsent(key, child);

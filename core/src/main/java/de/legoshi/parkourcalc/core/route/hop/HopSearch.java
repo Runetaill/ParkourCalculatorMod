@@ -256,7 +256,7 @@ public final class HopSearch {
     private int turn;
     private final boolean whole;
     private boolean learning;
-    private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
+    private final Map<Object, List<HopNode>> states = new HashMap<Object, List<HopNode>>();
     private final List<HopNode> twins = new ArrayList<HopNode>();
     private HopTrail trail;
     private HopQueue open;
