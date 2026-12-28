@@ -91,7 +91,7 @@ final class HopLines {
         this.width = width;
         this.spots = spots;
         landings = landings(loose);
-        shape = LineShape.of(loose, landings);
+        shape = LineShape.of(loose, landings, Math.max(MOST_SHIFT - 1, change));
     }
 
     boolean isQuick() {
