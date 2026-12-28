@@ -44,6 +44,26 @@ public class StepLandStartTest {
         assertTrue(near);
     }
 
+    @Test
+    public void nothingFallsPastAWallWhereTheReadBlocksEnd() {
+        FastWorld world = new FastWorld(-6, -10, -6, 8, 30, 6);
+        for (int y = 0; y <= 24; y++) {
+            for (int z = -6; z <= 6; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        for (int x = -2; x < 2; x++) {
+            world.set(x, 20, 0, STONE);
+        }
+        world.set(5, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 21.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(4.7, 1.0, -0.3), new Vec3dCore(6.3, 1.0, 1.3));
+        StepLand map = new StepLand(world, null, start, goal, () -> false);
+        assertFalse(map.leads());
+    }
+
     private static boolean reaches(double speed) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
         world.set(0, 0, 0, SLIME);

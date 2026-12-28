@@ -100,6 +100,9 @@ final class StepBlocks {
         AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
         double[] to = {Math.max(origin.posX, goal.max.x) + SIDE, Math.max(origin.posY, goal.max.y) + ABOVE, Math.max(origin.posZ, goal.max.z) + SIDE};
+        double[] at = {origin.posX, origin.posY, origin.posZ};
+        double[] least = {goal.min.x, goal.min.y, goal.min.z};
+        double[] most = {goal.max.x, goal.max.y, goal.max.z};
         int[] first = {world.minX(), world.minY(), world.minZ()};
         int[] last = {world.maxX(), world.maxY(), world.maxZ()};
         for (int i = 0; i < 3; i++) {
@@ -107,6 +110,10 @@ final class StepBlocks {
             high[i] = (int) Math.floor(to[i]);
             low[i] = Math.min(low[i], Math.max(low[i] - room, first[i]));
             high[i] = Math.max(high[i], Math.min(high[i] + room, last[i]));
+            if (i != 1) {
+                low[i] = Math.max(low[i], Math.min(first[i], (int) Math.floor(Math.min(at[i], least[i]))));
+                high[i] = Math.min(high[i], Math.max(last[i], (int) Math.floor(Math.max(at[i], most[i]))));
+            }
         }
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0, 1.0);
         columns = new Columns<StepWalls.Box>();
