@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
@@ -36,14 +37,28 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    public static boolean pressed(Task task, StepPresser presser, int[] low, int[] high, float pitch, boolean goesOn, RoutePresser.Found found) {
-        StepLand map = new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), StepScope.FIRST, StepDoors.in(task.world, low, high), task::over);
+    public static boolean pressed(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, Runnable begins, RoutePresser.Found found) {
+        StepDoors doors = StepDoors.in(task.world, hints);
+        if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
+            return false;
+        }
+        StepLand map = new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), StepScope.FIRST, doors, task::over);
         if (task.over()) {
             return false;
         }
         StepBoard board = new StepBoard(task, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(task));
+        if (!StepScout.far(board.steps, map)) {
+            return false;
+        }
         board.presses = new StepPresses(board, presser, pitch, goesOn, found);
-        return run(board);
+        begins.run();
+        task.tries.blocks(new StepSight(board));
+        try {
+            run(board);
+        } finally {
+            task.tries.blocks(null);
+        }
+        return true;
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {

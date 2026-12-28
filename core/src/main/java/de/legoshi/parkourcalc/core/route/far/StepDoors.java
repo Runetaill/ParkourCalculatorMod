@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
@@ -62,6 +63,14 @@ public final class StepDoors {
 
     public static StepDoors in(FastWorld world, int[] low, int[] high) {
         List<PressedBlocks> out = PressedBlocks.findSwitches(world, low, high);
+        out.addAll(PressedBlocks.findByHand(world, low, high));
+        return new StepDoors(world, out);
+    }
+
+    static StepDoors in(FastWorld world, List<ButtonHint> hints) {
+        int[] low = {world.minX(), world.minY(), world.minZ()};
+        int[] high = {world.maxX(), world.maxY(), world.maxZ()};
+        List<PressedBlocks> out = PressedBlocks.hinted(world, PressedBlocks.findSwitches(world, low, high), hints);
         out.addAll(PressedBlocks.findByHand(world, low, high));
         return new StepDoors(world, out);
     }
