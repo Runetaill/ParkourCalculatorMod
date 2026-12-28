@@ -40,6 +40,7 @@ final class RowsParts {
     private static final int AGAIN = 4;
     private static final long STEER_NANOS = 50_000_000L;
     private static final int ROUNDS = 10;
+    private static final int SWAPS = 2;
     private static final double LONGER = 2.0;
     private static final long LEAST_MILLIS = 1500L;
     private static final long SWAP_MILLIS = 2500L;
@@ -237,6 +238,7 @@ final class RowsParts {
                 way = now.way;
                 new RowsSwap(worlds, goal, swapped, over, this::takes).swap(way);
             }
+            if (nanos == 0.0) return;
             FastPlayer from = now.way.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
             if (!last) cut.keepsEnd();
@@ -280,9 +282,10 @@ final class RowsParts {
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
             Whole other = newest.get();
             whole = other == null ? whole : other;
-            double nanos = FIRST_NANOS * Math.pow(LONGER, round);
-            long millis = PRESS_MILLIS << round / 2;
             boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
+            int swaps = isLong ? 0 : SWAPS;
+            double nanos = round < swaps ? 0.0 : FIRST_NANOS * Math.pow(LONGER, round - swaps);
+            long millis = PRESS_MILLIS << round / 2;
             parts = isLong && round % 2 == 0 ? around() : parts(isLong || round % 2 == 0 ? SIZE : SIZE / 2);
             next = 0;
             open = parts.size();
