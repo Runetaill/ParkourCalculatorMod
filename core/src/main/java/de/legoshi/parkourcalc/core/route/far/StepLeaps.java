@@ -13,6 +13,8 @@ final class StepLeaps {
 
     private static final long LOOKS = 64L;
     private static final long SHORTER_TICKS = 3000L;
+    private static final long PAIR_TICKS = 50_000L;
+    private static final double PAIR_NEAR = 0.4;
 
     private static final double RIM = 0.05;
     private static final double PRESS = 0.5;
@@ -88,11 +90,12 @@ final class StepLeaps {
         }
         StepLeap leap = leaps.get();
         StepClock until = StepClock.after(nanos);
+        long since = leap.played;
         long[] looks = {0L};
         boolean[] over = {false};
         BooleanSupplier stop = () -> {
             if (looks[0]++ % LOOKS == 0L) {
-                over[0] = until.over() || board.task.over();
+                over[0] = until.over() || board.task.over() || legs.length > 1 && hopeless(leap.played - since, leap.closest);
             }
             return over[0];
         };
@@ -118,6 +121,10 @@ final class StepLeaps {
         double far = Math.max(EDGE, Math.hypot(x, z));
         kick.onward = new double[]{x / far, z / far};
         kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() ? StepBlocks.SOAKED : 0.0) - LIFTED);
+    }
+
+    private static boolean hopeless(long ticks, double closest) {
+        return ticks > PAIR_TICKS && closest * closest * ticks > PAIR_NEAR * PAIR_NEAR * PAIR_TICKS;
     }
 
     private static StepArrival arrives(StepLeap leap, StepArrival from, StepMap.Step[] steps, FastPlayer p, int ticks) {
