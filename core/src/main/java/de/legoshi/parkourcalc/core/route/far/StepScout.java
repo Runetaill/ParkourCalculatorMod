@@ -110,7 +110,12 @@ final class StepScout {
     }
 
     boolean lost() {
-        return leads() && left(front.node, front.player.motionY) >= (board.map.scope.tight() ? DOUBTFUL : LOST);
+        return leads() && (left(front.node, front.player.motionY) >= LOST || board.map.scope.tight() && plan.stream().anyMatch(StepScout::doubtful));
+    }
+
+    private static boolean doubtful(StepMap.Step step) {
+        Look look = step.look;
+        return look != null && look.lands.isEmpty() && !step.landed() && look.level > 0 && doubts(look, look.level - 1) >= DOUBTFUL;
     }
 
     boolean leads() {
