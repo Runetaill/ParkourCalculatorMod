@@ -39,7 +39,6 @@ public final class HopNear {
     private static final double LEAST = 2.0e-4;
     private static final double ROUGHLY = 1.0e-3;
     private static final double TIGHTER = 0.7;
-    private static final int TIGHTENED = 8;
     private static final double REFUSED = 3.0e-3;
     private static final double DUE = 1.0e-5;
     private static final double WAITS = 4.0;
@@ -118,6 +117,7 @@ public final class HopNear {
     private final Set<Object> done = new HashSet<Object>();
     private final List<Climb> fresh = new ArrayList<Climb>();
     private final List<Climb> climbs = new ArrayList<Climb>();
+    private final Map<Object, Double> refused = new HashMap<Object, Double>();
     private int next;
     private final double[] spent = new double[3];
     private volatile boolean won;
@@ -294,7 +294,7 @@ public final class HopNear {
     }
 
     private void drops(HopNode less, BooleanSupplier over, HopSearch.Keys taken) {
-        Way way = measure(old.tail, less, FARTHEST, TIGHTENED, over);
+        Way way = measure(old.tail, less, FARTHEST, MORE_SOLVES, over);
         Climb climb = way == null ? null : new Climb(way, new double[1]);
         if (climb == null || !isNew(climb)) {
             return;
@@ -318,8 +318,8 @@ public final class HopNear {
         double[] drop = new double[n];
         double[] add = new double[n];
         for (int i = 0; i < n && !over.getAsBoolean(); i++) {
-            Way less = measure(way.tail, less(tail, i), way.miss + FARTHEST, 1, over);
-            Way more = measure(way.tail, more(tree, tail, i), way.miss, 1, over);
+            Way less = measure(way.tail, less(tail, i), way.miss + FARTHEST, 0L, over);
+            Way more = measure(way.tail, more(tree, tail, i), way.miss, 0L, over);
             drop[i] = less == null ? Double.NaN : less.miss - way.miss;
             add[i] = more == null ? Double.NaN : more.miss - way.miss;
         }
@@ -337,7 +337,7 @@ public final class HopNear {
         for (int k = 0; k < Math.min(PAIRS, pairs.size()) && !over.getAsBoolean(); k++) {
             int i = (int) pairs.get(k)[1];
             int j = (int) pairs.get(k)[2];
-            Way both = measure(way.tail, more(tree, tail.like(less(tail, i)), j > i ? j - 1 : j), way.miss + BESIDE, TIGHTENED, over);
+            Way both = measure(way.tail, more(tree, tail.like(less(tail, i)), j > i ? j - 1 : j), way.miss + BESIDE, MORE_SOLVES, over);
             if (both != null) {
                 out.add(both);
             }
@@ -366,27 +366,25 @@ public final class HopNear {
         return out[0] == null ? null : tail.after(out[0], i);
     }
 
-    private static Way measure(HopTail tail, HopNode end, double slack, int tries, BooleanSupplier over) {
+    private Way measure(HopTail tail, HopNode end, double slack, long more, BooleanSupplier over) {
         if (end == null) {
             return null;
         }
-        HopPath path = new HopPath(tail.start, tail.goal, over);
-        path.cap = MOST_SOLVES;
-        Way out = null;
-        double least = slack;
-        for (int i = 0; i < tries; i++) {
-            path.eases(least);
-            if (!path.opens(end, null) || path.margin < -least) {
-                break;
-            }
-            out = new Way(tail.like(end), -path.margin, path.spots(), path.weight());
-            least = out.miss * TIGHTER;
-            path.cap = MORE_SOLVES;
-            if (out.miss < DUE) {
-                break;
+        Object mark = HopTail.mark(end);
+        synchronized (this) {
+            if (more > 0L && done.contains(mark) || refused.getOrDefault(mark, -1.0) >= slack) {
+                return null;
             }
         }
-        return out;
+        HopPath path = new HopPath(tail.start, tail.goal, over);
+        path.cap = MOST_SOLVES;
+        HopPath.Closest out = path.closest(end, slack, TIGHTER, more);
+        if (out == null && !over.getAsBoolean()) {
+            synchronized (this) {
+                refused.merge(mark, slack, Math::max);
+            }
+        }
+        return out == null ? null : new Way(tail.like(end), out.miss, out.spots, out.weight);
     }
 
     private Window best(Climb climb) {

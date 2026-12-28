@@ -40,6 +40,8 @@ final class HopPath {
     private static final int FORKS = 12;
     private static final double NEAR = 3.0e-3;
     private static final double DEEP = 0.05;
+    private static final double DUE = 1.0e-5;
+    private static final double SURELY = 0.99;
     private static final int MOST_WAYS = 600;
     private static final int FEW_WAYS = 40;
     private static final double SLANT = 45.0;
@@ -67,6 +69,7 @@ final class HopPath {
         private HopProof why;
         private int waits;
         private boolean shut;
+        private double bound = Double.POSITIVE_INFINITY;
 
         private Way(HopSides sides, double hope, Way from) {
             this(sides, hope);
@@ -147,6 +150,10 @@ final class HopPath {
     private double almost = ALMOST;
     private boolean eased;
     boolean rough;
+    private double closes = Double.NaN;
+    private Closest closest;
+    private long more;
+    private long began;
     private boolean cutting;
     private HopProof why;
     long solves;
@@ -180,6 +187,45 @@ final class HopPath {
 
     boolean opens(HopNode end, Landed landed) {
         return opens(end, landed != null, landed);
+    }
+
+    static final class Closest {
+        final double miss;
+        final double[][][] spots;
+        final double[] weight;
+
+        private Closest(double miss, double[][][] spots, double[] weight) {
+            this.miss = miss;
+            this.spots = spots;
+            this.weight = weight;
+        }
+    }
+
+    Closest closest(HopNode end, double slack, double tighter, long more) {
+        eases(slack);
+        closest = null;
+        closes = more > 0L ? tighter : 0.0;
+        this.more = more;
+        opens(end, null);
+        closes = Double.NaN;
+        return closest;
+    }
+
+    private boolean closes(PriorityQueue<Way> open) {
+        closest = new Closest(-desk.margin, spots(), weight());
+        if (closes == 0.0 || desk.margin > -DUE) {
+            return false;
+        }
+        eases(closes * closest.miss);
+        cap = solves - began + more;
+        List<Way> rest = new ArrayList<Way>(open);
+        open.clear();
+        for (Way way : rest) {
+            if (way.bound >= nearly) {
+                open.add(way);
+            }
+        }
+        return true;
     }
 
     static Supplier<double[][]> looking(FastPlayer start, HopGoal goal, HopNode end) {
@@ -278,17 +324,17 @@ final class HopPath {
             }
         }
         Arrays.fill(flowed, null);
-        PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> way.hope));
+        PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> closest == null ? 0.0 : -way.bound).thenComparingDouble(way -> way.hope));
         open.add(new Way(known, 0.0));
         if (known != base) {
             open.add(new Way(base, 1.0));
         }
-        long from = solves;
+        began = solves;
         boolean out = false;
         Set<Room> seen = new HashSet<Room>();
         List<double[]> dead = new ArrayList<double[]>();
         for (int ways = 0; !open.isEmpty() && !stopped.getAsBoolean(); ways++) {
-            if (ways >= most || solves - from > cap) {
+            if (ways >= most || solves - began > cap) {
                 if (!looks) {
                     end.vague = true;
                 }
@@ -352,6 +398,12 @@ final class HopPath {
             }
             miss = 0.0;
             margin = desk.margin;
+            if (closes == closes) {
+                if (!closes(open)) {
+                    return true;
+                }
+                continue;
+            }
             if (!fresh) {
                 end.sides = way.sides;
             }
@@ -376,11 +428,11 @@ final class HopPath {
     private boolean branched(Way way, PriorityQueue<Way> open) {
         List<Hit> hits = hits();
         int had = open.size();
-        way.why = new HopProof();
+        way.why = new HopProof(almost);
         if (!hits.isEmpty()) {
             split(way, hits, open);
             if (open.size() == had && hits.size() > 1) {
-                way.why = new HopProof();
+                way.why = new HopProof(almost);
                 split(way, hits.subList(0, 1), open);
             }
         } else if (!spread(way, open)) {
@@ -431,6 +483,7 @@ final class HopPath {
                 }
             }
             up.why.needs(by.home, by.push);
+            up.why.least = Math.max(up.why.least, by.least);
             if (--up.waits > 0 || up.why.open) {
                 return;
             }
@@ -457,13 +510,13 @@ final class HopPath {
         for (int i = ticks; i >= 0; i--) {
             HopProof[] known = line[i].proofs;
             for (int k = known == null ? -1 : known.length - 1; k >= 0; k--) {
-                if (known[k].holds(room, ticks + 1)) {
+                if (known[k].least <= almost && known[k].holds(room, ticks + 1)) {
                     return known[k];
                 }
             }
             known = i < ticks ? line[i].kids : null;
             for (int k = known == null ? -1 : known.length - 1; k >= 0; k--) {
-                if (known[k].allows(line[i + 1]) && known[k].holds(room, ticks + 1)) {
+                if (known[k].least <= almost && known[k].allows(line[i + 1]) && known[k].holds(room, ticks + 1)) {
                     return known[k];
                 }
             }
@@ -484,7 +537,7 @@ final class HopPath {
         if (proof == null) {
             return null;
         }
-        HopProof out = new HopProof();
+        HopProof out = new HopProof(almost);
         int last = (int) proof[0][0];
         boolean kid = last > 0 && last > desk.settled && line[last].side < 0;
         out.needs(kid ? last - 1 : last, kid ? line[last].push : Double.POSITIVE_INFINITY);
@@ -560,7 +613,7 @@ final class HopPath {
         for (int axis = 0; axis < 2; axis++) {
             for (int i = 1; i <= ticks; i++) {
                 if (!pinned(axis, i - 1) && desk.high[axis][i] - desk.low[axis][i] < 2.0 * LEAST || eased && pinned(axis, i - 1) && Math.min(desk.high[axis][i] - desk.pin[axis][i - 1], desk.pin[axis][i - 1] - desk.low[axis][i]) < LEAST) {
-                    HopProof out = new HopProof();
+                    HopProof out = new HopProof(Double.NEGATIVE_INFINITY);
                     out.needs(i, Double.POSITIVE_INFINITY);
                     out.add(axis, i, desk.low[axis][i]);
                     out.add(axis + 2, i, -desk.high[axis][i]);
@@ -938,6 +991,7 @@ final class HopPath {
     }
 
     private void offer(PriorityQueue<Way> open, Way way) {
+        way.bound = way.from == null ? way.bound : Math.min(way.from.bound, desk.margin < 0.0 ? SURELY * desk.margin : Double.POSITIVE_INFINITY);
         for (HopSides side = guide == null ? null : way.sides; side != null; side = side.before) {
             double off = (guide[side.side / 2][side.tick] - side.limit) * (side.side % 2 == 0 ? 1.0 : -1.0);
             if (off > GUIDED && !(side.tick > 0 && pinned(side.side / 2, side.tick - 1))) {
