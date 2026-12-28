@@ -199,6 +199,7 @@ public final class PressSearch implements RoutePresser {
     private static final int MOST_ALIKE = 3;
     private static final long QUICK_NANOS = 40_000_000L;
     private static final long CALM_NANOS = 300_000_000L;
+    private static final double CALM_ROW = 0.05;
     private static final double APART = 1.0e-3;
     private static final double ELSEWHERE = 0.3;
     private static final double ALIKE = 0.05;
@@ -461,6 +462,9 @@ public final class PressSearch implements RoutePresser {
         }
         int lanes = Math.min(task.threads, worth.length);
         for (long nanos : new long[]{QUICK_NANOS, CALM_NANOS}) {
+            if (least[0] <= CALM_ROW * best.keys.length) {
+                return;
+            }
             AtomicInteger next = new AtomicInteger();
             int most = nanos == CALM_NANOS ? lanes : worth.length;
             Runnable lane = () -> {
