@@ -612,6 +612,10 @@ final class StepDarts {
         taker.ends(from.at, keys, yaws);
     }
 
+    boolean isPlace(FastPlayer p, FastWorld world) {
+        return ground.under(p, world) != null;
+    }
+
     StepLand.Node lands(Held from, Aim aim, StepDart dart, FastPlayer p, int ticks) {
         StepLand.Node node = ground.under(p, from.world(this, ticks));
         if (node == null && !p.onGround && (p.medium & StepDart.SOAKED) == 0) {
