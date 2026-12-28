@@ -28,6 +28,7 @@ final class StepDart {
     private static final double RESTS = 0.8;
     private static final double MOST_CURVE = 1.1;
     private static final double AGAIN = 0.75;
+    private static final int STAYS = 3;
     private static final double CHANGE = 30.0;
     private static final double SLANTED = 45.0;
     private static final double HIGHER = 2.0;
@@ -94,7 +95,7 @@ final class StepDart {
 
     void flies(StepDarts.Held from, StepDarts.Aim aim) {
         StepDarts.Near near = random.nextDouble() < AGAIN ? aim.near(random) : null;
-        StepDarts.Held start = near == null || random.nextInt(4) == 0 ? from : near.from;
+        StepDarts.Held start = near == null || random.nextInt(4) < (darts.best() < Integer.MAX_VALUE ? STAYS : 1) ? from : near.from;
         p.copyFrom(start.at.player);
         one = near == null ? fresh(start, aim.to) : changed(near.how, aim.to);
         crossing = aim.crossing(random);
@@ -179,7 +180,7 @@ final class StepDart {
         int start = from.at.tick;
         for (int t = 0; t < LONGEST; t++) {
             if (t >= one.stops && (p.onGround || hangs && p.medium != 0)) {
-                return darts.lands(from, this, p, t) == aim.to;
+                return darts.lands(from, aim, this, p, t) == aim.to;
             }
             int k = RUNS;
             double yaw;
@@ -230,7 +231,7 @@ final class StepDart {
                 crossing = 0;
             }
             if (darts.reaches(p)) {
-                darts.ends(from, keys(t + 1), yaws(t + 1));
+                darts.ends(from, aim, keys(t + 1), yaws(t + 1));
                 return true;
             }
             if (start + t + 1 >= darts.best() || darts.isBelow(p) || leaves && !p.onGround && p.motionY < 0.0 && p.posY < height - MISSED) {
@@ -238,7 +239,7 @@ final class StepDart {
             }
             boolean later = t > one.run + 1;
             if (leaves && (p.onGround ? aloft || later : p.medium != 0 && later && (dry || !hangs))) {
-                return darts.lands(from, this, p, t + 1) == aim.to;
+                return darts.lands(from, aim, this, p, t + 1) == aim.to;
             }
         }
         return false;
