@@ -15,8 +15,12 @@ final class ThrustCamera {
     private static final double START = 0.6;
     private static final double BACK = 1.5;
     private static final double BACK_FULL = 14.0;
-    private static final float FAR = 1.0e9F;
-    private static final float ALIVE = 4.0F;
+    private static final double FAR = 1.0e9;
+    private static final double ALIVE = 4.0;
+    private static final int SPOTS = 16;
+    private static final long SPOT = (1L << SPOTS) - 1L;
+    private static final double UNIT = 1 << 28;
+    private static final long NEVER = 1L << 62;
     private static final double OPEN = 9.0;
     private static final int MOST_ROWS = 100;
     private static final int ALL_ROWS = 1200;
@@ -29,9 +33,11 @@ final class ThrustCamera {
         final int back;
         final int states;
         final int[] step;
-        final float[][] pass;
-        final int[][] goes;
-        final float[][] costs;
+        final long[][] into;
+        final int[] plain;
+        final int[] all;
+        final int[] older;
+        final long[][] near;
 
         Grid(int around, int[] levels) {
             this.around = around;
@@ -40,25 +46,37 @@ final class ThrustCamera {
             back = flick + 2;
             states = back + 2;
             step = new int[states];
-            pass = new float[states][states];
-            goes = new int[states][];
-            costs = new float[states][];
+            into = new long[states][states];
             for (int s = TURN; s < states; s++) {
                 step[s] = way(s) * (s >= flick ? around / 8 : levels[(s - TURN) / 2]);
             }
             for (int from = 0; from < states; from++) {
-                int[] kept = new int[states];
-                float[] worth = new float[states];
-                int count = 0;
                 for (int to = 0; to < states; to++) {
-                    pass[from][to] = (float) pass(from, to);
-                    if (pass[from][to] < FAR) {
-                        worth[count] = pass[from][to];
-                        kept[count++] = to;
-                    }
+                    double worth = pass(from, to);
+                    into[to][from] = worth < FAR ? units(worth) : NEVER;
                 }
-                goes[from] = Arrays.copyOf(kept, count);
-                costs[from] = Arrays.copyOf(worth, count);
+            }
+            all = new int[states - TURN + 3];
+            plain = new int[all.length - 2];
+            int kept = 0;
+            for (int s = 0; s < states; s++) {
+                if (s < TURN ? s == 0 || (s - REST) % AGES == 0 : s < flick || s >= back) {
+                    plain[kept++] = s;
+                }
+            }
+            System.arraycopy(plain, 0, all, 0, kept);
+            all[kept] = flick;
+            all[kept + 1] = flick + 1;
+            near = new long[around][3];
+            for (int a = 0; a < around; a++) {
+                for (int by : step) {
+                    int next = ((a + by) % around + around) % around;
+                    near[a][next >> 6] |= 1L << next;
+                }
+            }
+            older = new int[TURN];
+            for (int s = REST; s < TURN; s++) {
+                older[s] = (s - REST) % AGES == AGES - 1 ? s : s + 1;
             }
         }
 
@@ -114,22 +132,38 @@ final class ThrustCamera {
     private int to;
     private boolean sprints;
     private final double[][][] push;
+    private final int[] kind;
+    private final double[][][] thrustX;
+    private final double[][][] thrustZ;
     private final double[] middle;
-    private final float[][] swaps = new float[SETS][SETS];
+    private final double[][] away;
+    private final boolean[] ready;
+    private final long[][] swaps = new long[SETS][SETS];
     private final int[][] angle;
     private final int[][] set;
     private final int[] count;
-    private final short[][] back;
-    private float[] before = new float[0];
-    private float[] later = new float[0];
-    private float[] grown = new float[0];
-    private byte[] grownFrom = new byte[0];
+    private final int[][] parent;
+    private final int[][] state;
+    private int[] begins = new int[0];
+    private int[] mode = new int[0];
+    private long[] worth = new long[0];
+    private long[] later = new long[0];
+    private final int[] goes;
+    private final int[] ends;
+    private final long[] lows;
+    private final int[] spot;
+    private final int[] spotLow;
+    private final int[] spotRow;
+    private final double[][] rowPrice;
     private final double[] price;
+    private final int[] cells;
+    private final long[][] worths = new long[SETS][];
     private final int[] bins = new int[BINS + 1];
-    private int[] held = new int[0];
-    private boolean[] runs = new boolean[0];
-    private final float[][] rowPrice;
-    private final int[] first;
+    private final int[][] first;
+    private final long[][] slow;
+    private final long[][] fast;
+    private final long[] reached = new long[3];
+    private final long[] open = new long[3];
 
     final double[] yaw;
     final int[] keys;
@@ -143,21 +177,35 @@ final class ThrustCamera {
         sines = new double[around];
         cosines = new double[around];
         price = new double[around * SETS];
-        rowPrice = new float[2][around * SETS];
-        first = new int[around + 1];
+        cells = new int[around * SETS + 1];
+        rowPrice = new double[2 * SETS][around];
         this.model = model;
         n = model.n;
         push = new double[n][2 * SETS][];
         angle = new int[n][];
         set = new int[n][];
         count = new int[n];
-        back = new short[n][];
+        goes = new int[states];
+        ends = new int[states];
+        lows = new long[states];
+        spot = new int[states * SETS];
+        spotLow = new int[states * SETS];
+        spotRow = new int[states * SETS];
+        first = new int[n][];
+        slow = new long[n][];
+        fast = new long[n][];
+        parent = new int[n][];
+        state = new int[n][];
+        away = new double[n][];
+        ready = new boolean[n];
+        kind = new int[n];
+        thrustX = new double[n][][];
+        thrustZ = new double[n][][];
         yaw = new double[n];
         keys = new int[n];
         thrust = new double[2][n];
         middle = new double[n];
         flicks = new boolean[n];
-        window(0, n, start, model.sprintsAtStart, Double.NaN);
         double[] out = new double[2];
         for (int t = 0; t < n; t++) {
             for (int k = 0; k < SETS; k++) {
@@ -166,14 +214,23 @@ final class ThrustCamera {
                     push[t][2 * k + fast] = out.clone();
                 }
             }
+            kind[t] = t;
+            for (int same = 0; same < t && kind[t] == t; same++) {
+                kind[t] = kind[same] == same && Arrays.deepEquals(push[same], push[t]) ? same : t;
+            }
             middle[t] = RouteStyle.heading(place, t);
             flicks[t] = model.jumps[t] && RouteStyle.straightens(place, t);
         }
         for (int a = 0; a < SETS; a++) {
             for (int b = 0; b < SETS; b++) {
-                swaps[a][b] = (float) (a == b ? 0.0 : RouteStyle.switches(PlanCalmModel.SETS[a], PlanCalmModel.SETS[b]));
+                swaps[a][b] = units(a == b ? 0.0 : RouteStyle.switches(PlanCalmModel.SETS[a], PlanCalmModel.SETS[b]));
             }
         }
+        window(0, n, start, model.sprintsAtStart, Double.NaN);
+    }
+
+    private static long units(double worth) {
+        return (long) (worth * UNIT + 0.5) << SPOTS;
     }
 
     void window(int from, int to, double start, boolean sprints, double after) {
@@ -186,203 +243,328 @@ final class ThrustCamera {
             sines[a] = StrictMath.sin(Angles.rad(start + a * grid.size));
             cosines[a] = StrictMath.cos(Angles.rad(start + a * grid.size));
         }
+        Arrays.fill(ready, false);
+    }
+
+    private void turn(int t) {
+        if (!ready[kind[t]]) {
+            ready[kind[t]] = true;
+            turnThrust(kind[t]);
+        }
+        if (away[t] == null) {
+            away[t] = new double[around];
+        }
+        for (int a = 0; a < around; a++) {
+            away[t][a] = Double.isNaN(middle[t]) ? 0.0 : Math.max(0.0, Math.abs(RouteStyle.wrap(start + a * grid.size - middle[t])) - RouteStyle.AWAY) * RouteStyle.AWAY_WORTH;
+        }
+    }
+
+    private void turnThrust(int t) {
+        if (thrustX[t] == null) {
+            thrustX[t] = new double[2 * SETS][around];
+            thrustZ[t] = new double[2 * SETS][around];
+        }
+        for (int k = 0; k < 2 * SETS; k++) {
+            double x = push[t][k][0];
+            double z = push[t][k][1];
+            for (int a = 0; a < around; a++) {
+                thrustX[t][k][a] = cosines[a] * x - sines[a] * z;
+                thrustZ[t][k][a] = cosines[a] * z + sines[a] * x;
+            }
+        }
+    }
+
+    private static void rate(double[] out, double[] x, double[] z, double[] away, double px, double pz, double wx, double wz, double ax, double az) {
+        for (int a = 0; a < out.length; a++) {
+            double dx = x[a] - ax;
+            double dz = z[a] - az;
+            out[a] = px * x[a] + pz * z[a] + wx * dx * dx + wz * dz * dz + away[a];
+        }
     }
 
     private void list(int t, double[][] pull, double[][] aim, double[][] weight, double stiff) {
-        double least = Double.MAX_VALUE;
         double wx = aim == null ? 0.0 : stiff * weight[0][t];
         double wz = aim == null ? 0.0 : stiff * weight[1][t];
         double ax = aim == null ? 0.0 : aim[0][t];
         double az = aim == null ? 0.0 : aim[1][t];
-        double px = pull[0][t];
-        double pz = pull[1][t];
-        for (int a = 0; a < around; a++) {
-            double sin = sines[a];
-            double cos = cosines[a];
-            double off = Double.isNaN(middle[t]) ? 0.0 : Math.max(0.0, Math.abs(RouteStyle.wrap(start + a * grid.size - middle[t])) - RouteStyle.AWAY) * RouteStyle.AWAY_WORTH;
-            for (int k = 0; k < SETS; k++) {
-                for (int fast = 0; fast < 2; fast++) {
-                    double[] p = push[t][2 * k + fast];
-                    double x = cos * p[0] - sin * p[1];
-                    double z = cos * p[1] + sin * p[0];
-                    rowPrice[fast][a * SETS + k] = (float) (px * x + pz * z + wx * (x - ax) * (x - ax) + wz * (z - az) * (z - az) + off);
-                }
-                double both = Math.min(rowPrice[0][a * SETS + k], rowPrice[1][a * SETS + k]);
-                price[a * SETS + k] = both;
-                least = Math.min(least, both);
+        for (int k = 0; k < 2 * SETS; k++) {
+            rate(rowPrice[k], thrustX[kind[t]][k], thrustZ[kind[t]][k], away[t], pull[0][t], pull[1][t], wx, wz, ax, az);
+        }
+        double least = Double.MAX_VALUE;
+        for (int k = 0; k < SETS; k++) {
+            double[] slow = rowPrice[2 * k];
+            double[] fast = rowPrice[2 * k + 1];
+            double low = Double.MAX_VALUE;
+            for (int a = 0, at = k; a < slow.length; a++, at += SETS) {
+                double both = slow[a] < fast[a] ? slow[a] : fast[a];
+                price[at] = both;
+                low = both < low ? both : low;
             }
+            least = low < least ? low : least;
         }
         double open = OPEN * wide;
+        int near = near(least + open);
         Arrays.fill(bins, 0);
-        for (double p : price) {
-            if (p < least + open) {
-                bins[(int) (BINS * Math.sqrt((p - least) / open))]++;
-            }
+        for (int c = 0; c < near; c++) {
+            bins[(int) (BINS * Math.sqrt((price[cells[c]] - least) / open))]++;
         }
         int kept = bins[0];
         int bin = 1;
         while (bin < BINS && kept + bins[bin] <= Math.min(ALL_ROWS, MOST_ROWS * wide)) {
             kept += bins[bin++];
         }
-        double bar = least + open * bin * bin / (BINS * BINS);
-        if (angle[t] == null || angle[t].length < kept) {
-            angle[t] = new int[kept + 32];
-            set[t] = new int[kept + 32];
+        near = near(least + open * bin * bin / (BINS * BINS));
+        if (angle[t] == null || angle[t].length < near) {
+            angle[t] = new int[near + 32];
+            set[t] = new int[near + 32];
+            slow[t] = new long[near + 32];
+            fast[t] = new long[near + 32];
+            first[t] = new int[around + 1];
         }
-        count[t] = 0;
-        for (int at = 0; at < price.length && count[t] < ALL_ROWS; at++) {
-            if (price[at] < bar) {
-                angle[t][count[t]] = at / SETS;
-                set[t][count[t]++] = at % SETS;
+        int rows = Math.min(near, ALL_ROWS);
+        int next = 0;
+        for (int r = 0; r < rows; r++) {
+            int a = cells[r] / SETS;
+            int k = cells[r] - a * SETS;
+            while (next <= a) {
+                first[t][next++] = r;
+            }
+            angle[t][r] = a;
+            set[t][r] = k;
+            slow[t][r] = units(rowPrice[2 * k][a] - least);
+            fast[t][r] = units(rowPrice[2 * k + 1][a] - least);
+        }
+        while (next <= around) {
+            first[t][next++] = rows;
+        }
+        count[t] = rows;
+    }
+
+    private int near(double bar) {
+        int kept = 0;
+        for (int c = 0; c < price.length; c++) {
+            cells[kept] = c;
+            kept += price[c] < bar ? 1 : 0;
+        }
+        return kept;
+    }
+
+    private boolean reaches(int t) {
+        Arrays.fill(open, 0L);
+        if (t == from) {
+            Arrays.fill(reached, 0L);
+            reached[0] = 1L;
+        }
+        for (int r = 0; r < count[t]; r++) {
+            open[angle[t][r] >> 6] |= 1L << angle[t][r];
+        }
+        long low = 0L;
+        long middle = 0L;
+        long high = 0L;
+        for (int a = 0; a < around; a++) {
+            if ((reached[a >> 6] >>> a & 1L) != 0L) {
+                long[] near = grid.near[a];
+                low |= near[0];
+                middle |= near[1];
+                high |= near[2];
             }
         }
+        reached[0] = low & open[0];
+        reached[1] = middle & open[1];
+        reached[2] = high & open[2];
+        return (reached[0] | reached[1] | reached[2]) != 0L;
     }
 
     boolean plan(double[][] pull, double[][] aim, double[][] weight, double stiff) {
+        for (int t = from; t < to; t++) {
+            turn(t);
+        }
         for (wide = 1; wide <= 64; wide *= 4) {
-            if (search(pull, aim, weight, stiff)) {
+            boolean reaches = true;
+            for (int t = from; t < to && reaches; t++) {
+                list(t, pull, aim, weight, stiff);
+                reaches = reaches(t);
+            }
+            if (reaches && search()) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean search(double[][] pull, double[][] aim, double[][] weight, double stiff) {
-        float best = 0.0F;
+    private boolean search() {
         for (int t = from; t < to; t++) {
-            list(t, pull, aim, weight, stiff);
             int size = count[t] * states;
-            if (later.length < size) {
-                later = new float[size + 64 * states];
-            }
-            if (back[t] == null || back[t].length < size) {
-                back[t] = new short[size + 32 * states];
-            }
-            if (t > from) {
-                grow(t - 1, best);
-                held = held.length < count[t - 1] ? new int[count[t - 1] + 32] : held;
-                runs = runs.length < held.length ? new boolean[held.length] : runs;
-                for (int p = 0; p < count[t - 1]; p++) {
-                    held[p] = set[t - 1][p];
-                    runs[p] = model.sprintsAfter(t - 1, held[p], true);
-                }
-            }
-            float least = FAR;
-            for (int r = 0; r < count[t]; r++) {
-                int a = angle[t][r];
-                int k = set[t][r];
-                float slow = rowPrice[0][a * SETS + k];
-                float fast = rowPrice[1][a * SETS + k];
-                for (int s = 0; s < states; s++) {
-                    int was = a - grid.step[s];
-                    was = was < 0 ? was + around : was >= around ? was - around : was;
-                    float low = FAR;
-                    int spot = 0;
-                    if (s >= grid.flick && s < grid.back && !flicks[t]) {
-                        later[r * states + s] = FAR;
-                        continue;
-                    }
-                    if (t == from) {
-                        if (was == 0 && grid.pass[0][s] < FAR) {
-                            low = grid.pass[0][s] + (sprints ? fast : slow);
-                        }
-                    } else {
-                        for (int p = first[was]; p < first[was + 1]; p++) {
-                            float now = grown[p * states + s];
-                            if (now >= FAR) {
-                                continue;
-                            }
-                            now += swaps[held[p]][k] + (runs[p] ? fast : slow);
-                            if (now < low) {
-                                low = now;
-                                spot = p;
-                            }
-                        }
-                    }
-                    later[r * states + s] = low;
-                    if (low < FAR) {
-                        back[t][r * states + s] = (short) (t == from ? 0 : spot * states + (grownFrom[spot * states + s] & 255));
-                        least = Math.min(least, low);
-                    }
-                }
+            later = later.length < size ? new long[size + 64 * states] : later;
+            Arrays.fill(later, 0, size, NEVER);
+            if (t == from) {
+                begin(t);
+            } else {
+                grow(t);
             }
             if (t == to - 1 && !Double.isNaN(after)) {
-                least = seam();
+                seam();
             }
-            if (least >= FAR) {
+            if (!keep(t)) {
                 return false;
             }
-            best = least;
-            float[] old = before;
-            before = later;
-            later = old;
         }
-        return trail(best);
+        return trail();
     }
 
-    private float seam() {
-        float least = FAR;
+    private void begin(int t) {
+        for (int s = 0; s < states; s++) {
+            long low = s >= grid.flick && s < grid.back && !flicks[t] ? NEVER : grid.into[s][0];
+            int a = grid.step[s] < 0 ? grid.step[s] + around : grid.step[s];
+            for (int r = first[t][a]; r < first[t][a + 1] && low < NEVER; r++) {
+                later[r * states + s] = low + (sprints ? fast : slow)[t][r];
+            }
+        }
+    }
+
+    private void grow(int t) {
+        for (int k = 0; k < SETS; k++) {
+            worths[k] = worths[k] == null || worths[k].length < count[t] ? new long[count[t] + 32] : worths[k];
+            long[] prices = (model.sprintsAfter(t - 1, k, true) ? fast : slow)[t];
+            for (int r = 0; r < count[t]; r++) {
+                worths[k][r] = swaps[k][set[t][r]] + prices[r];
+            }
+        }
+        int[] targets = flicks[t] ? grid.all : grid.plain;
+        int[] from = angle[t - 1];
+        for (int p = 0, until; p < count[t - 1]; p = until) {
+            until = p + 1;
+            while (until < count[t - 1] && from[until] == from[p]) {
+                until++;
+            }
+            if (begins[p] == begins[until]) {
+                continue;
+            }
+            int most = targets(from[p], targets, first[t]);
+            int spots = spots(most, first[t]);
+            for (int q = p; q < until; q++) {
+                if (begins[q] < begins[q + 1]) {
+                    rest(from[q], first[t], worths[set[t - 1][q]], begins[q], begins[q + 1]);
+                    for (int i = 0; i < most; i++) {
+                        lows[i] = cheapest(grid.into[goes[i]], begins[q], begins[q + 1]);
+                    }
+                    push(worths[set[t - 1][q]], spots);
+                }
+            }
+        }
+    }
+
+    private int targets(int at, int[] targets, int[] first) {
+        int kept = 0;
+        for (int s : targets) {
+            int a = at + grid.step[s];
+            a += around & a >> 31;
+            a -= around & around - 1 - a >> 31;
+            goes[kept] = s;
+            ends[kept] = a;
+            kept += first[a] - first[a + 1] >>> 31;
+        }
+        return kept;
+    }
+
+    private int spots(int most, int[] first) {
+        int kept = 0;
+        for (int i = 0; i < most; i++) {
+            for (int r = first[ends[i]]; r < first[ends[i] + 1]; r++) {
+                spotRow[kept] = r;
+                spotLow[kept] = i;
+                spot[kept++] = r * states + goes[i];
+            }
+        }
+        return kept;
+    }
+
+    private void push(long[] more, int spots) {
+        for (int j = 0; j < spots; j++) {
+            long now = lows[spotLow[j]] + more[spotRow[j]];
+            int at = spot[j];
+            later[at] = now < later[at] ? now : later[at];
+        }
+    }
+
+    private void rest(int a, int[] first, long[] more, int begin, int end) {
+        for (int e = begin; e < end && mode[e] < TURN; e++) {
+            for (int r = first[a]; r < first[a + 1] && mode[e] > 0; r++) {
+                int at = r * states + grid.older[mode[e]];
+                later[at] = Math.min(later[at], worth[e] + more[r]);
+            }
+        }
+    }
+
+    private long cheapest(long[] into, int begin, int end) {
+        long low = NEVER;
+        for (int e = begin; e < end; e++) {
+            long now = worth[e] + into[mode[e]];
+            low = now < low ? now : low;
+        }
+        return low;
+    }
+
+    private void seam() {
         for (int r = 0; r < count[to - 1]; r++) {
             double turn = RouteStyle.wrap(after - start - angle[to - 1][r] * grid.size);
             for (int s = 0; s < states; s++) {
-                int at = r * states + s;
-                if (later[at] >= FAR) {
-                    continue;
+                if (later[r * states + s] < NEVER) {
+                    double change = Math.abs(turn - (s >= grid.flick ? 0.0 : grid.step[s] * grid.size));
+                    later[r * states + s] += units(RouteStyle.JERK * change * change + RouteStyle.CHANGE * change + RouteStyle.SQUARE * turn * turn + RouteStyle.TRAVEL * Math.abs(turn));
                 }
-                double was = s >= grid.flick ? 0.0 : grid.step[s] * grid.size;
-                double change = Math.abs(turn - was);
-                double worth = RouteStyle.JERK * change * change + RouteStyle.CHANGE * change + RouteStyle.SQUARE * turn * turn + RouteStyle.TRAVEL * Math.abs(turn);
-                later[at] += (float) worth;
-                least = Math.min(least, later[at]);
             }
         }
-        return least;
     }
 
-    private void grow(int t, float best) {
+    private boolean keep(int t) {
         int size = count[t] * states;
-        if (grown.length < size) {
-            grown = new float[size + 64 * states];
-            grownFrom = new byte[size + 64 * states];
+        long least = NEVER;
+        for (int at = 0; at < size; at++) {
+            least = later[at] < least ? later[at] : least;
         }
-        Arrays.fill(first, 0);
-        float bar = best + ALIVE * wide;
-        for (int p = 0; p < count[t]; p++) {
-            first[angle[t][p] + 1]++;
-            int at = p * states;
-            Arrays.fill(grown, at, at + states, FAR);
-            for (int s = 0; s < states; s++) {
-                float now = before[at + s];
-                if (now > bar) {
-                    continue;
-                }
-                int[] goes = grid.goes[s];
-                float[] costs = grid.costs[s];
-                for (int j = 0; j < goes.length; j++) {
-                    float to = now + costs[j];
-                    int spot = at + goes[j];
-                    if (to < grown[spot]) {
-                        grown[spot] = to;
-                        grownFrom[spot] = (byte) s;
-                    }
-                }
+        if (least >= NEVER) {
+            return false;
+        }
+        if (worth.length < size) {
+            worth = new long[size + 64 * states];
+            mode = new int[worth.length];
+        }
+        begins = begins.length <= count[t] ? new int[count[t] + 33] : begins;
+        if (parent[t] == null || parent[t].length < size) {
+            parent[t] = new int[size + 32 * states];
+            state[t] = new int[parent[t].length];
+        }
+        long bar = (least | SPOT) + units(ALIVE * wide);
+        int[] states = state[t];
+        int kept = 0;
+        for (int r = 0, at = 0; r < count[t]; r++) {
+            begins[r] = kept;
+            for (int s = 0; s < this.states; s++, at++) {
+                states[kept] = at;
+                mode[kept] = s;
+                kept += later[at] - bar - 1L >>> 63;
             }
         }
-        for (int a = 0; a < around; a++) {
-            first[a + 1] += first[a];
+        begins[count[t]] = kept;
+        for (int e = 0; e < kept; e++) {
+            long now = later[states[e]];
+            worth[e] = now & ~SPOT | e;
+            parent[t][e] = (int) (now & SPOT);
         }
+        return true;
     }
 
-    private boolean trail(float best) {
+    private boolean trail() {
         int at = 0;
-        while (at < count[to - 1] * states && before[at] != best) {
-            at++;
+        for (int e = 1; e < begins[count[to - 1]]; e++) {
+            at = worth[e] >> SPOTS < worth[at] >> SPOTS ? e : at;
         }
         double[] turn = new double[n];
         for (int t = to - 1; t >= from; t--) {
-            keys[t] = set[t][at / states];
-            turn[t] = grid.step[at % states] * grid.size;
-            at = back[t][at] & 65535;
+            keys[t] = set[t][state[t][at] / states];
+            turn[t] = grid.step[state[t][at] % states] * grid.size;
+            at = parent[t][at];
         }
         double facing = start;
         boolean fast = sprints;
