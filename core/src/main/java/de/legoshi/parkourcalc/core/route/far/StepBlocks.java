@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class StepBlocks {
@@ -431,6 +432,10 @@ final class StepBlocks {
         boolean walls = kicks(x, y, z);
         return IntStream.range(0, SIDES.length).filter(i -> walls && !wets(x + SIDES[i][0], y, z + SIDES[i][1])
                 && columns.at(x + SIDES[i][0], z + SIDES[i][1]).stream().noneMatch(box -> box.y == y)).toArray();
+    }
+
+    StepSoak soak(int x, int y, int z) {
+        return new StepSoak(IntStream.range(0, 9).boxed().flatMap(i -> columns.at(x + i % 3 - 1, z + i / 3 - 1).stream()).collect(Collectors.toList()), x, y, z);
     }
 
     boolean connected(int[] a, int[] b) {
