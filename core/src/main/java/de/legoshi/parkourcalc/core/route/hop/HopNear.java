@@ -113,7 +113,7 @@ public final class HopNear {
     }
 
     private final FastWorld world;
-    private final HopScenes scenes = new HopScenes();
+    private final HopScenes scenes;
     private final Way old;
     private final List<Window> windows = new ArrayList<Window>();
     private final Set<Object> done = new HashSet<Object>();
@@ -125,7 +125,8 @@ public final class HopNear {
     private volatile int parts = 1;
     private final AtomicBoolean dropped = new AtomicBoolean();
 
-    public HopNear(FastWorld world, HopTail tail, FastPlayer[] states) {
+    public HopNear(HopScenes scenes, FastWorld world, HopTail tail, FastPlayer[] states) {
+        this.scenes = scenes;
         this.world = world;
         double[][][] spots = new double[2][2][states.length];
         for (int i = 0; i < states.length; i++) {

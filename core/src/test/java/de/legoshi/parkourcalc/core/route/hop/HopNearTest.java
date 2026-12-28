@@ -39,7 +39,7 @@ public class HopNearTest {
         AABB pad = task.goal.region();
         HopTail line = HopTail.of(task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), () -> false);
         assertTrue("the route is not rebuilt, stuck at " + line.stuck(), line.works());
-        HopNear near = new HopNear(task.world, line, states);
+        HopNear near = new HopNear(new HopScenes(), task.world, line, states);
         long end = System.nanoTime() + MOST_NANOS;
         BooleanSupplier over = () -> System.nanoTime() > end;
         int[] ticks = {0};
