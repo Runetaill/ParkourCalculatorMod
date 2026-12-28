@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -77,11 +76,19 @@ final class StepGround {
         StepLand.Node out = null;
         double least = Double.MAX_VALUE;
         for (Top top : tops.getOrDefault(cell(x, 0, z), Collections.<Top>emptyList())) {
-            double off = top.holds(p) && (p.motionY <= 0.0 || top.node.slime) ? Arrays.stream(top.node.rects).mapToDouble(rect -> HopRects.gap(rect, at)).min().orElse(least) : least;
+            double off = top.holds(p) && (p.motionY <= 0.0 || top.node.slime) ? gap(top.node.rects, at) : least;
             if (off < least) {
                 least = off;
                 out = top.node;
             }
+        }
+        return out;
+    }
+
+    private static double gap(double[][] rects, double[] at) {
+        double out = Double.MAX_VALUE;
+        for (double[] rect : rects) {
+            out = Math.min(out, HopRects.gap(rect, at));
         }
         return out;
     }
