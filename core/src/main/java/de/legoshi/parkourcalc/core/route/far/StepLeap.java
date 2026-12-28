@@ -18,7 +18,6 @@ final class StepLeap {
     private static final double OUTSIDE = 0.1;
     static final int MOST_LEGS = 4;
     private static final int KNOTS = 6;
-    private static final int ALL_KNOTS = KNOTS * MOST_LEGS;
     static final int MOST = 140;
     private static final int FLIGHT = KNOTS - 3;
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
@@ -44,29 +43,32 @@ final class StepLeap {
     private static final double STEPS = 0.6;
     private static final double NEAR = 1.0;
     private static final int STROLLS = 8;
+    private static final int GOES_ON = 800;
+    private static final int[] LONGER = {1, 1, 1, 4, 16};
+    private static final int DONE = -1;
+    private static final int MISSED = -2;
+    private static final int LANDED = -3;
     private static final double[] SPREADS = spreads(new SplittableRandom(1L), 4096);
 
     private static final class Plan {
-        private final double[] turns = new double[ALL_KNOTS];
+        private final double[] turns = new double[KNOTS];
         private int leaves;
         private int runs;
         private int jumps;
-        private final int[] flies = new int[MOST_LEGS];
-        private final int[] spans = new int[MOST_LEGS];
-        private final int[] stays = new int[MOST_LEGS];
+        private int flies;
+        private int span;
         private boolean leaps;
         private boolean edge;
         private boolean climbs;
         private double ahead;
 
         private void copies(Plan other) {
-            System.arraycopy(other.turns, 0, turns, 0, ALL_KNOTS);
+            System.arraycopy(other.turns, 0, turns, 0, KNOTS);
             leaves = other.leaves;
             runs = other.runs;
             jumps = other.jumps;
-            System.arraycopy(other.flies, 0, flies, 0, MOST_LEGS);
-            System.arraycopy(other.spans, 0, spans, 0, MOST_LEGS);
-            System.arraycopy(other.stays, 0, stays, 0, MOST_LEGS);
+            flies = other.flies;
+            span = other.span;
             leaps = other.leaps;
             edge = other.edge;
             climbs = other.climbs;
@@ -108,15 +110,26 @@ final class StepLeap {
     private final double[] speedZ = new double[MOST + 1];
     private final int[] knots = new int[MOST];
     private final double[] shares = new double[MOST];
-    private final double[] missX = new double[ALL_KNOTS];
-    private final double[] missZ = new double[ALL_KNOTS];
+    private final double[] missX = new double[KNOTS];
+    private final double[] missZ = new double[KNOTS];
     private double offX;
     private double offZ;
     private double miss;
     private int missed;
     private double brakes;
     private int leg;
-    private int bestLeg;
+    private FastPlayer base;
+    private int since;
+    private StepLand.Node stand;
+    private final Plan[] landings = plans();
+    private final Plan[] goods = plans();
+    private final double[] nexts = new double[MOST_LEGS];
+    private final long[] ends = new long[MOST_LEGS];
+    private double near;
+    private int stale;
+    private double risen;
+    private double sprung;
+    private int span;
     final int[] landed = new int[MOST_LEGS];
     final FastPlayer[] bounced = new FastPlayer[MOST_LEGS];
     final int[] keys = new int[MOST];
@@ -125,6 +138,14 @@ final class StepLeap {
     long played;
     double closest;
     int landedAt;
+
+    private static Plan[] plans() {
+        Plan[] out = new Plan[MOST_LEGS];
+        for (int i = 0; i < MOST_LEGS; i++) {
+            out[i] = new Plan();
+        }
+        return out;
+    }
 
     StepLeap(long seed) {
         this.random = new SplittableRandom(seed);
@@ -142,16 +163,18 @@ final class StepLeap {
         closest = Double.MAX_VALUE;
         double last = Double.MAX_VALUE;
         int corrects = 0;
-        int since = 0;
-        double near = Double.MAX_VALUE;
-        bestLeg = 0;
+        leg = 0;
+        ends[0] = until;
+        starts();
         while (played < until && !stop.getAsBoolean()) {
             if (corrects == 0) {
                 last = Double.MAX_VALUE;
-                if (since > STALE) {
-                    since = 0;
+                if (leg > 0 && played >= ends[leg]) {
+                    returns();
+                }
+                if (stale > STALE) {
+                    stale = 0;
                     near = Double.MAX_VALUE;
-                    bestLeg = 0;
                 }
                 if (near < Double.MAX_VALUE && random.nextDouble() < CLIMBS) {
                     changes(near);
@@ -162,17 +185,23 @@ final class StepLeap {
                     aims();
                 }
             }
-            if (flies()) {
+            int out = flies();
+            if (out == DONE) {
                 return true;
             }
             plan.edge = false;
+            if (out == LANDED) {
+                landings[leg].copies(plan);
+                goesOn();
+                corrects = 0;
+                continue;
+            }
             corrects++;
-            since++;
-            if (miss < Double.MAX_VALUE && (leg > bestLeg || leg == bestLeg && miss < near)) {
-                since = 0;
+            stale++;
+            if (miss < near) {
+                stale = 0;
                 near = miss;
                 closest = leg == legs.length - 1 ? Math.min(closest, miss) : closest;
-                bestLeg = leg;
                 best.copies(plan);
             }
             if (corrects > CORRECTS || miss > FARTHEST || miss == 0.0 || miss > last * 0.8 || !corrects(0.001 + 0.15 * random.nextDouble())) {
@@ -183,15 +212,67 @@ final class StepLeap {
         return false;
     }
 
+    private void starts() {
+        base = leg == 0 ? from.player : bounced[leg - 1];
+        since = leg == 0 ? 0 : landed[leg - 1];
+        stand = leg == 0 ? from.node : legs[leg - 1].to;
+        ready.copyFrom(base);
+        walked = since;
+        near = Double.MAX_VALUE;
+        nexts[leg] = Double.MAX_VALUE;
+        stale = 0;
+        risen = Double.NaN;
+    }
+
+    private void goesOn() {
+        leg++;
+        starts();
+        ends[leg] = Math.min(ends[leg - 1], played + GOES_ON * LONGER[random.nextInt(LONGER.length)]);
+    }
+
+    private void returns() {
+        double off = near;
+        while (leg > 0 && played >= ends[leg]) {
+            leg--;
+            boolean better = off < nexts[leg];
+            double next = better ? off : nexts[leg];
+            if (better) {
+                goods[leg].copies(landings[leg]);
+            }
+            starts();
+            nexts[leg] = next;
+            off = next;
+        }
+        near = nexts[leg];
+        if (near < Double.MAX_VALUE) {
+            best.copies(goods[leg]);
+        }
+    }
+
+    private int reaches(Leg next, double x, double z, int ticks) {
+        boolean bounces = next.to.slime;
+        if (next.to.hangs() ? !grips(next.to) : !p.onGround || p.posY != next.to.height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
+            return MISSED;
+        }
+        if (!next.to.hangs() && p.motionY < next.springs) {
+            miss = Math.max(miss, WEAK);
+            return MISSED;
+        }
+        bounced[leg] = p.copy();
+        landed[leg] = ticks;
+        return LANDED;
+    }
+
     private boolean walks() {
-        ready.copyFrom(from.player);
-        walked = 0;
-        if (edge == from.node || hanging() || inside(edge, ready.posX, ready.posZ) && random.nextInt(3) > 0) {
+        ready.copyFrom(base);
+        walked = since;
+        StepLand.Node edge = leg == 0 ? this.edge : stand;
+        if (edge == stand || hanging() || inside(edge, ready.posX, ready.posZ) && random.nextInt(3) > 0) {
             return true;
         }
         double x = edge.region[0] + (edge.region[1] - edge.region[0]) * random.nextDouble();
         double z = edge.region[2] + (edge.region[3] - edge.region[2]) * random.nextDouble();
-        for (int i = 0; i < WALKS && walked < MOST / 2; i++) {
+        for (int i = 0; i < WALKS && walked < longest - 1; i++) {
             if (Math.abs(ready.posX + ready.motionX - x) < 0.3 && Math.abs(ready.posZ + ready.motionZ - z) < 0.3) {
                 return true;
             }
@@ -233,7 +314,7 @@ final class StepLeap {
 
     private void aims() {
         boolean springs = ready.onGround && ready.motionY > 0.1;
-        double[] at = on(legs[0].pads);
+        double[] at = on(legs[leg].pads);
         double aim = toward(ready.posX, ready.posZ, at);
         plan.climbs = false;
         plan.edge = !springs && random.nextDouble() < EDGES;
@@ -241,31 +322,24 @@ final class StepLeap {
         plan.leaves = springs ? random.nextInt(4) > 0 ? 0 : random.nextInt(3) : random.nextInt(3) > 0 ? random.nextInt(4) : random.nextInt(13);
         plan.leaps = springs ? random.nextInt(8) == 0 : random.nextInt(6) > 0;
         plan.runs = RUNS[random.nextInt(RUNS.length)];
-        for (int i = 0; i < legs.length; i++) {
-            plan.flies[i] = FLIES[random.nextInt(FLIES.length)];
-        }
-        plan.jumps = random.nextInt(8) > 0 ? FORWARD : plan.flies[0];
+        plan.flies = FLIES[random.nextInt(FLIES.length)];
+        plan.jumps = random.nextInt(8) > 0 ? FORWARD : plan.flies;
         double speed = springs ? ready.motionY : StepLand.JUMP;
-        plan.spans[0] = flight(legs[0].to.height - ready.posY, speed) / FLIGHT + 1;
-        turns(0, aim);
+        double rise = legs[leg].to.height - ready.posY;
+        if (rise != risen || speed != sprung) {
+            risen = rise;
+            sprung = speed;
+            span = flight(rise, speed) / FLIGHT + 1;
+        }
+        plan.span = span;
+        turns(aim);
         plan.turns[0] += random.nextInt(6) > 0 ? 0.0 : 180.0;
         if (hanging()) {
-            if (legs[0].to.height > ready.posY && random.nextInt(4) > 0) {
+            if (legs[leg].to.height > ready.posY && random.nextInt(4) > 0) {
                 climbs(aim);
             } else {
                 drops();
             }
-        }
-        for (int i = 1; i < legs.length; i++) {
-            double[] next = on(legs[i].pads);
-            double rise = legs[i].to.height - legs[i - 1].to.height;
-            boolean springy = StepBounces.springs(legs[i - 1].to);
-            speed = springy ? StepBounces.strength(speed, legs[i - 1].to.height - (i == 1 ? ready.posY : legs[i - 2].to.height)) : StepLand.JUMP;
-            plan.stays[i] = springy || random.nextInt(8) > 0 ? 0 : 1 + random.nextInt(4);
-            plan.flies[i] = !springy && random.nextInt(4) > 0 ? FORWARD : plan.flies[i];
-            plan.spans[i] = flight(rise, speed) / FLIGHT + 1;
-            turns(i, toward(at[0], at[1], next));
-            at = next;
         }
     }
 
@@ -279,7 +353,7 @@ final class StepLeap {
             for (int i = 0; i < KNOTS; i++) {
                 plan.turns[i] = turn + 5.0 * spread();
             }
-            plan.flies[0] = FORWARD;
+            plan.flies = FORWARD;
         }
     }
 
@@ -295,12 +369,12 @@ final class StepLeap {
         }
     }
 
-    private void turns(int of, double aim) {
+    private void turns(double aim) {
         double curve = random.nextDouble() < CURVES ? CURVE * spread() : 0.0;
         double middle = random.nextBoolean() ? (KNOTS + 1) / 2.0 : 1.0;
         for (int i = 0; i < KNOTS; i++) {
-            int key = i == 0 ? plan.runs : i == 1 && of == 0 ? plan.jumps : plan.flies[of];
-            plan.turns[of * KNOTS + i] = aim + aside(key) + spread() * (i == 0 ? SPREAD : BENDS) + curve * (i - middle);
+            int key = i == 0 ? plan.runs : i == 1 ? plan.jumps : plan.flies;
+            plan.turns[i] = aim + aside(key) + spread() * (i == 0 ? SPREAD : BENDS) + curve * (i - middle);
         }
     }
 
@@ -316,7 +390,7 @@ final class StepLeap {
     private void changes(double off) {
         plan.copies(best);
         double step = Math.min(40.0, 3.0 + 12.0 * off) * random.nextDouble() * 1.5;
-        for (int i = 0; i < KNOTS * legs.length; i++) {
+        for (int i = 0; i < KNOTS; i++) {
             plan.turns[i] += random.nextBoolean() ? step * spread() : 0.0;
         }
         switch (random.nextInt(8)) {
@@ -330,7 +404,7 @@ final class StepLeap {
                 plan.runs = RUNS[random.nextInt(RUNS.length)];
                 break;
             case 3:
-                plan.flies[random.nextInt(legs.length)] = FLIES[random.nextInt(FLIES.length)];
+                plan.flies = FLIES[random.nextInt(FLIES.length)];
                 break;
             default:
         }
@@ -348,39 +422,34 @@ final class StepLeap {
         return ticks + 2;
     }
 
-    private boolean flies() {
+    private int flies() {
         p.copyFrom(ready);
         keeps(0);
         miss = Double.MAX_VALUE;
-        leg = 0;
-        Leg next = legs[0];
+        Leg next = legs[leg];
         double low = Math.min(p.posY, next.to.height) - 3.0;
         boolean waits = plan.edge;
-        int left = plan.leaves;
         for (int n = 0; walked + n < longest; n++) {
             if (waits && (n >= (plan.climbs ? CLIMBS_MOST : 14) || (plan.climbs ? p.posY >= next.to.height - plan.ahead : p.onGround && leaves()))) {
                 plan.leaves = n;
                 waits = false;
             }
-            if (leg == 0) {
-                plan.leaves = waits ? n + 1 : plan.leaves;
-                left = plan.leaves;
-            }
+            plan.leaves = waits ? n + 1 : plan.leaves;
+            int left = plan.leaves;
             int knot = n < left ? 0 : 1;
             double share = 0.0;
             if (n > left) {
-                double at = (n - left - 1) / (double) plan.spans[leg];
+                double at = (n - left - 1) / (double) plan.span;
                 int k = Math.min(FLIGHT - 1, (int) at);
                 share = Math.min(1.0, at - k);
                 knot = 2 + k;
             }
-            knot += leg * KNOTS;
             float yaw = (float) (share == 0.0 ? plan.turns[knot] : plan.turns[knot] * (1.0 - share) + plan.turns[knot + 1] * share);
             boolean caught = !p.onGround && grips(next.to);
             if (caught) {
                 yaw = clings();
             }
-            int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && leg == 0 && plan.leaps ? plan.jumps | FastMovement.JUMP : n == left && leg > 0 && p.onGround && !StepBounces.springs(legs[leg - 1].to) ? plan.flies[leg] | FastMovement.JUMP : plan.flies[leg];
+            int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
             double x = p.posX;
             double y = p.posY;
             double z = p.posZ;
@@ -393,7 +462,7 @@ final class StepLeap {
             keeps(n + 1);
             played++;
             if (p.posY < low || p.inWeb || p.inWater) {
-                return false;
+                return MISSED;
             }
             double height = next.to.height;
             boolean hangs = next.to.hangs();
@@ -405,36 +474,22 @@ final class StepLeap {
             }
             if (p.onGround ? !waits && (!ground || n > left) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
                 if (leg < legs.length - 1) {
-                    if (!p.onGround || p.posY != height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
-                        return false;
-                    }
-                    if (p.motionY < next.springs) {
-                        miss = Math.max(miss, WEAK);
-                        return false;
-                    }
-                    bounced[leg] = p.copy();
-                    landed[leg] = walked + n + 1;
-                    leg++;
-                    left = n + 1 + plan.stays[leg];
-                    low = Math.min(low, legs[leg].to.height - 3.0);
-                    next = legs[leg];
-                    miss = Double.MAX_VALUE;
-                    continue;
+                    return reaches(next, x, z, walked + n + 1);
                 }
                 boolean stands = p.onGround;
                 if (landing.takes(p, walked + n + 1) || stands && !hangs && !bounces && Math.abs(p.posY - height) < STEPS && strolls(next, n + 1)) {
-                    return true;
+                    return DONE;
                 }
                 if (stands) {
                     miss = p.motionY < next.springs ? Math.max(miss, WEAK) : miss;
-                    return false;
+                    return MISSED;
                 }
             }
             if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - STEPS && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
-                return false;
+                return MISSED;
             }
         }
-        return false;
+        return MISSED;
     }
 
     private void keeps(int n) {
@@ -503,7 +558,7 @@ final class StepLeap {
     }
 
     private boolean leaves() {
-        return !inside(edge, p.posX + plan.ahead * p.motionX, p.posZ + plan.ahead * p.motionZ);
+        return !inside(leg == 0 ? edge : stand, p.posX + plan.ahead * p.motionX, p.posZ + plan.ahead * p.motionZ);
     }
 
     private static boolean inside(StepLand.Node node, double x, double z) {
@@ -511,7 +566,7 @@ final class StepLeap {
     }
 
     private boolean hanging() {
-        return !from.player.onGround && from.node.hangs();
+        return !base.onGround && stand.hangs();
     }
 
     private void misses(double[] pad, double x, double z, int ticks, boolean hangs) {
@@ -594,7 +649,7 @@ final class StepLeap {
         double a = 1.0e-6;
         double b = 0.0;
         double d = 1.0e-6;
-        for (int k = 0; k < KNOTS * legs.length; k++) {
+        for (int k = 0; k < KNOTS; k++) {
             a += missX[k] * missX[k];
             b += missX[k] * missZ[k];
             d += missZ[k] * missZ[k];
@@ -607,7 +662,7 @@ final class StepLeap {
         if (!(Math.abs(byX) < 1.0e6 && Math.abs(byZ) < 1.0e6)) {
             return false;
         }
-        for (int k = 0; k < KNOTS * legs.length; k++) {
+        for (int k = 0; k < KNOTS; k++) {
             plan.turns[k] += Math.max(-MOST_TURN, Math.min(MOST_TURN, missX[k] * byX + missZ[k] * byZ));
         }
         return true;
