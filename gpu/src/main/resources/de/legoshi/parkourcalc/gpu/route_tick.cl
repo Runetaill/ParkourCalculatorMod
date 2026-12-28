@@ -80,6 +80,7 @@
 #define NSLIP (1 << 28)
 #define NOVER (1 << 29)
 #define NHATCH (1 << 30)
+#define NTALL (1u << 31)
 
 typedef struct {
     int x0, y0, z0, sx, sy, sz;
@@ -111,7 +112,7 @@ typedef struct {
     int ground, colh, colv, water, web, sprint, sneak, psneak, pfwd, toggle, left, jump, jmf, medium, over, low;
     int amp;
     int lx, ly, lz, hx, hy, hz;
-    int seen;
+    int seen, odd;
     ulong2 near;
 #ifdef CROUCH
     int stand, known, gx, gy, gz, eyes, slides, crossed, slowf;
@@ -155,6 +156,33 @@ FN int high64(double v) {
     return b < 0 ? -q : q + r;
 }
 
+FN long finer(double v) {
+    long b = DBITS(v);
+    int e = (int) (b >> 52) & 0x7ff;
+    long m = e == 0 ? 0L : (b & MANT) | IMPL;
+    m = b < 0 ? -m : m;
+    return m >> min(1049 - e, 63);
+}
+RARE int farEnd(double at, double way) { return high64(at + way); }
+
+#define SIDE 39
+#define SIDE_AT 629144u
+#ifdef LATER
+#define TALL(p) ((p)->low ? 106 : 116)
+#define TALL_AT(p) ((p)->low ? 419432u : 838864u)
+#define HEIGHT(p) ((p)->low ? (double) 1.65F : (double) 1.8F)
+#else
+#define TALL(p) 116
+#define TALL_AT(p) 838864u
+#define HEIGHT(p) ((double) 1.8F)
+#endif
+FN int otherEnd(long v, int size, uint at, double b, double way) {
+    uint f = (uint) v & 0xfffffu;
+    int h = (int) (v >> 20) + size + (f > at ? 1 : 0);
+    if (f - (at - 3u) <= 6u) h = farEnd(b, way);
+    return h;
+}
+
 FN int ifloor(double v) { return low64(v) >> 6; }
 FN int iceil(double v) { return (high64(v) + 63) >> 6; }
 
@@ -174,6 +202,11 @@ FN double widen(float v) {
     return as_double(((b & 0x7fffffffu) == 0u ? 0UL : m + (896UL << 52)) | (ulong) (b & 0x80000000u) << 32);
 }
 
+FN float overDiagonal(float a) {
+    float q = a * 0.72153753F;
+    return fma(fma(-q, 1.38592935F, a), 0.72153753F, q);
+}
+
 #ifdef NATIVE_F32
 FN float fdivide(float a, float b) { return a / b; }
 FN float froot(float a) { return sqrt(a); }
@@ -181,11 +214,6 @@ FN float froot(float a) { return sqrt(a); }
 FN float fdivide(float a, float b) { return (float) ((double) a / (double) b); }
 FN float froot(float a) { return (float) sqrt((double) a); }
 #endif
-
-FN float overDiagonal(float a) {
-    float q = a * 0.72153753F;
-    return fma(fma(-q, 1.38592935F, a), 0.72153753F, q);
-}
 
 FN float over180(float a) {
     float q = a * 0.0055555557F;
@@ -230,6 +258,14 @@ FN ulong stack(uint cols, int l0, int l1) {
     if (l1 < l0) return 0UL;
     ulong all = (ulong) cols * LAYERS54;
     return all & (~0UL << (9 * l0)) & (CELLS54 >> (45 - 9 * l1));
+}
+
+FN ulong layers(int l0, int l1) { return (~0UL << (9 * l0)) & (CELLS54 >> (45 - 9 * l1)); }
+
+FN uint flat(ulong m) {
+    m |= m >> 27;
+    uint a = (uint) m & 0x7ffffffu;
+    return (a | a >> 9 | a >> 18) & 511u;
 }
 
 typedef struct { int x0, y0, z0, x1, y1, z1; } Box;
@@ -318,6 +354,13 @@ FN int wallAhead(const World* w, ulong2 n, Cell c, int alongZ, int up, int bl, i
         }
     END_BOX
     return best;
+}
+
+FN int sideCube(uint t, int up, int from, int to) {
+    int c0 = up ? (from + 63) >> 6 : to >> 6, c1 = up ? (to - 1) >> 6 : (from >> 6) - 1;
+    t &= span(c0, min(c1, 2));
+    if (t == 0u) return NONE;
+    return up ? ((t & 1u) ? 0 : (t & 2u) ? 64 : 128) : ((t & 4u) ? 192 : (t & 2u) ? 128 : 64);
 }
 
 FN int anyBox(const World* w, ulong2 n, Cell c, int lx, int ly, int lz, int hx, int hy, int hz) {
@@ -524,7 +567,7 @@ RARE double2 stayOn(World world, double x, double z, double ax, double ay, doubl
     return (double2) (x, z);
 }
 
-typedef struct { double ax, ay, az, bx, by, bz; int stop; } Moved;
+typedef struct { double ax, ay, az, bx, by, bz; int lx, ly, lz, hx, hy, hz, stop; } Moved;
 
 #define STOP_X 1
 #define STOP_Y 2
@@ -532,54 +575,6 @@ typedef struct { double ax, ay, az, bx, by, bz; int stop; } Moved;
 
 FN uint footprint(Cell c, int lx, int hx, int lz, int hz) {
     return columns(span((lx >> 6) - c.x, ((hx - 1) >> 6) - c.x), span((lz >> 6) - c.z, ((hz - 1) >> 6) - c.z));
-}
-
-FN double slideAlong(const World* w, ulong2 n, Cell c, int alongZ, double a, double b, int bl, int bh, int ly, int hy, double d) {
-    if (!NONZERO(d)) return d;
-    int up = POS(d);
-    double lead = up ? b : a;
-    int from = up ? high64(lead) : low64(lead);
-    double end = lead + d;
-    int to = up ? high64(end) : low64(end);
-    int f = wallAhead(w, n, c, alongZ, up, bl, bh, ly, hy, from, to);
-    if (f == NONE) return d;
-    double e = edge(f) - lead;
-    return (up ? LT(e, d) : LT(d, e)) ? e : d;
-}
-
-RARE Moved stepUp(World world, ulong2 n, Cell c, double ax, double ay, double az, double bx, double by, double bz, double x, double z, double wx, double wy, double wz) {
-    const World* w = &world;
-    Moved r;
-    const double step = (double) 0.6F;
-    int lx = low64(ax), ly = low64(ay), lz = low64(az), hx = high64(bx), hy = high64(by), hz = high64(bz);
-    int sx0 = NEG(x) ? low64(ax + x) : lx, sx1 = POS(x) ? high64(bx + x) : hx;
-    int sz0 = NEG(z) ? low64(az + z) : lz, sz1 = POS(z) ? high64(bz + z) : hz;
-    int top = high64(by + step);
-    double up[2], gx[2], gz[2];
-    for (int i = 0; i < 2; i++) {
-        int f = i == 0 ? roofOver(w, n, c, footprint(c, sx0, sx1, sz0, sz1), sx0, sx1, sz0, sz1, hy, top)
-                : roofOver(w, n, c, footprint(c, lx, hx, lz, hz), lx, hx, lz, hz, hy, top);
-        double u = step;
-        if (f != NONE) { double e = edge(f) - by; if (LT(e, u)) u = e; }
-        up[i] = u;
-        if (i == 1 && !NE(u, up[0])) { gx[1] = gx[0]; gz[1] = gz[0]; break; }
-        int l = low64(ay + u), h = high64(by + u);
-        gx[i] = slideAlong(w, n, c, 0, ax, bx, lz, hz, l, h, x);
-        gz[i] = slideAlong(w, n, c, 1, az, bz, low64(ax + gx[i]), high64(bx + gx[i]), l, h, z);
-    }
-    int k = gx[0] * gx[0] + gz[0] * gz[0] > gx[1] * gx[1] + gz[1] * gz[1] ? 0 : 1;
-    if (wx * wx + wz * wz >= gx[k] * gx[k] + gz[k] * gz[k]) {
-        r.ax = ax; r.ay = ay; r.az = az; r.bx = bx; r.by = by; r.bz = bz; r.stop = -1;
-        return r;
-    }
-    r.ax = ax + gx[k]; r.bx = bx + gx[k]; r.az = az + gz[k]; r.bz = bz + gz[k];
-    double uy = ay + up[k], vy = by + up[k], y = -up[k];
-    int nlx = low64(r.ax), nhx = high64(r.bx), nlz = low64(r.az), nhz = high64(r.bz);
-    int f = floorUnder(w, n, c, footprint(c, nlx, nhx, nlz, nhz), nlx, nhx, nlz, nhz, low64(uy), ly);
-    if (f != NONE) { double e = edge(f) - uy; if (LT(y, e)) y = e; }
-    r.ay = uy + y; r.by = vy + y;
-    r.stop = (NE(x, gx[k]) ? STOP_X : 0) | (NE(z, gz[k]) ? STOP_Z : 0) | (NE(wy, y) ? STOP_Y : 0);
-    return r;
 }
 
 typedef struct { int lx, ly, lz, hx, hy, hz, x0, z0, ex, ey, ez; } Reach;
@@ -648,8 +643,172 @@ RARE Moved moveWide(World world, int ground, double ax, double ay, double az, do
     Moved r;
     r.ax = ax + wx; r.ay = ay + lift + wy; r.az = az + wz;
     r.bx = bx + wx; r.by = by + lift + wy; r.bz = bz + wz;
+    r.lx = low64(r.ax); r.ly = low64(r.ay); r.lz = low64(r.az); r.hx = high64(r.bx); r.hy = high64(r.by); r.hz = high64(r.bz);
     r.stop = (NE(x, wx) ? STOP_X : 0) | (NE(y, wy) ? STOP_Y : 0) | (NE(z, wz) ? STOP_Z : 0);
     return r;
+}
+
+RARE int cornerWall(World world, ulong2 n, Cell c, int up, int bl, int bh, int ly, int hy, int from, int to) {
+    return wallAhead(&world, n, c, 1, up, bl, bh, ly, hy, from, to);
+}
+
+FN int halt(int f, int up, double lead, double* d, int size, int* l, int* h) {
+    double g = edge(f), e = g - lead;
+    if (!(up ? LT(e, *d) : LT(*d, e))) return 0;
+    double at = lead + e;
+    int past = NE(at, g) && LT(at, g) != up ? 1 : 0;
+    *d = e;
+    *l = up ? f - size : f - past;
+    *h = up ? f + past : f + size;
+    return 1;
+}
+
+typedef struct {
+    ulong2 n;
+    Cell c;
+    uint all;
+    int upX, upZ, tall, lx, hx, lz, hz, nlx, nhx, nlz, nhz;
+    double x, z, ax, az, bx, bz;
+} Way;
+
+typedef struct { double x, z; int lx, hx, lz, hz, stop, held; } Walls;
+
+FN int levelAhead(const World* w, const Way* way, uint foot, int lx, int hx, int lz, int hz, int down, int from, int to) {
+    ulong2 n = way->n;
+    Cell c = way->c;
+    ulong part = n.x & ~n.y & CELLS54;
+    int low = way->tall;
+    int base = c.y * 64, a = from - base, b = to - base;
+    ulong cols = (ulong) foot * LAYERS54;
+    int l0 = down ? (b >> 6) + 1 : ((a + 63) >> 6) + 1, l1 = down ? a >> 6 : ((b - 1) >> 6) + 1;
+    int best = NONE;
+    if (l0 <= l1) {
+        ulong m = n.y & cols & layers(l0, l1);
+        if (m) best = base + (63 - (int) clz(down ? m : m & (0UL - m))) / 9 * 64 - (down ? 0 : 64);
+    }
+    ulong o = part & cols & layers(down ? (b >> 6) + 1 - low : (a >> 6) + 1, down ? (a >> 6) + 1 : ((b - 1) >> 6) + 1);
+    EACH_BOX(o, c)
+        if (q.x0 < hx && lx < q.x1 && q.z0 < hz && lz < q.z1) {
+            int f = down ? q.y1 : q.y0;
+            if (down ? f <= from && f > to && (best == NONE || f > best) : f >= from && f < to && f < best) best = f;
+            if (f == from) { o = 0UL; more_ = 0; }
+        }
+    END_BOX
+    return best;
+}
+
+FN uint rowsOf(uint cols) { return ((cols & 7u) ? 1u : 0u) | ((cols & 56u) ? 2u : 0u) | ((cols & 448u) ? 4u : 0u); }
+
+FN Walls walls(const World* w, const Way* q0, int ly, int hy, int midL, int midH) {
+    Way m = *q0;
+    Cell c = m.c;
+    int cx = c.x * 64, cz = c.z * 64, base = c.y * 64;
+    int wlx = min(m.lx, m.nlx), whx = max(m.hx, m.nhx), f = NONE, g = NONE, fm = NONE, gm = NONE, corner = 0;
+    int l0 = ((ly - base) >> 6) + 1, l1 = ((hy - base - 1) >> 6) + 1;
+    uint cube = flat(m.n.y & layers(l0, l1)) & m.all;
+    ulong o = m.n.x & ~m.n.y & layers(l0 - m.tall, l1) & ((ulong) m.all * LAYERS54);
+    EACH_BOX(o, c)
+        int core = q.y0 < midH && q.y1 > midL;
+        if (q.y0 < hy && ly < q.y1) {
+            if (q.z0 < m.hz && m.lz < q.z1) {
+                int a = m.upX ? q.x0 : q.x1;
+                if (m.upX ? a >= m.hx && a < m.nhx : a <= m.lx && a > m.nlx) {
+                    if (f == NONE || (m.upX ? a < f : a > f)) f = a;
+                    if (core && (fm == NONE || (m.upX ? a < fm : a > fm))) fm = a;
+                }
+            }
+            if (q.x0 < whx && wlx < q.x1) {
+                int a = m.upZ ? q.z0 : q.z1;
+                if (m.upZ ? a >= m.hz && a < m.nhz : a <= m.lz && a > m.nlz) {
+                    corner = 1;
+                    if (q.x0 < m.nhx && m.nlx < q.x1 && (g == NONE || (m.upZ ? a < g : a > g))) g = a;
+                    if (core && q.x0 < min(m.nhx, m.hx) && max(m.nlx, m.lx) < q.x1 && (gm == NONE || (m.upZ ? a < gm : a > gm))) gm = a;
+                }
+            }
+        }
+    END_BOX
+    Walls r;
+    r.x = m.x; r.z = m.z; r.lx = m.nlx; r.hx = m.nhx; r.lz = m.nlz; r.hz = m.nhz; r.stop = 0; r.held = 0;
+    uint rows = columns(7u, span((m.lz >> 6) - c.z, ((m.hz - 1) >> 6) - c.z));
+    int fromX = (m.upX ? m.hx : m.lx) - cx, toX = (m.upX ? m.nhx : m.nlx) - cx, fromZ = (m.upZ ? m.hz : m.lz) - cz, toZ = (m.upZ ? m.nhz : m.nlz) - cz;
+    if (cube) {
+        uint t = cube & rows;
+        int k = sideCube((t | t >> 3 | t >> 6) & 7u, m.upX, fromX, toX);
+        if (k != NONE) { k += cx; f = f == NONE ? k : m.upX ? min(f, k) : max(f, k); }
+    }
+    if (f != NONE && halt(f, m.upX, m.upX ? m.bx : m.ax, &r.x, SIDE, &r.lx, &r.hx)) {
+        r.stop = STOP_X;
+        if (corner) g = cornerWall(*w, m.n, c, m.upZ, r.lx, r.hx, ly, hy, m.upZ ? m.hz : m.lz, m.upZ ? m.nhz : m.nlz);
+    }
+    if (cube) {
+        int k = sideCube(rowsOf(cube & (span((r.lx >> 6) - c.x, ((r.hx - 1) >> 6) - c.x) * 73u)), m.upZ, fromZ, toZ);
+        if (k != NONE) { k += cz; g = g == NONE ? k : m.upZ ? min(g, k) : max(g, k); }
+    }
+    if (g != NONE && halt(g, m.upZ, m.upZ ? m.bz : m.az, &r.z, SIDE, &r.lz, &r.hz)) r.stop |= STOP_Z;
+    if (r.stop && midL < midH) {
+        uint mid = flat(m.n.y & layers(((midL - base) >> 6) + 1, ((midH - 1 - base) >> 6) + 1)) & m.all;
+        if (mid) {
+            uint t = mid & rows;
+            int k = sideCube((t | t >> 3 | t >> 6) & 7u, m.upX, fromX, toX);
+            if (k != NONE && k + cx == f) fm = f;
+            k = sideCube(rowsOf(mid & (span((max(m.nlx, m.lx) >> 6) - c.x, ((min(m.nhx, m.hx) - 1) >> 6) - c.x) * 73u)), m.upZ, fromZ, toZ);
+            if (k != NONE && k + cz == g) gm = g;
+        }
+        r.held = (fm == f ? STOP_X : 0) | (gm == g ? STOP_Z : 0);
+    }
+    return r;
+}
+
+typedef struct {
+    World world;
+    Way way;
+    double ay, by, x, y, z, lift;
+    int tall, lx, hx, ly, hy, lz, hz, stop;
+    uint tallAt;
+} Step;
+
+RARE int stepUp(Step* d) {
+    const World* w = &d->world;
+    const Way* m = &d->way;
+    const double step = (double) 0.6F;
+    if (((d->hy + 39) >> 6) - m->c.y > 4) return -1;
+    long v = finer(d->ay + step);
+    int ly = (int) (v >> 20), hy = otherEnd(v, d->tall, d->tallAt, d->by, step), fa = NONE, fb = NONE;
+    if (d->hy != hy) {
+        fa = levelAhead(w, m, m->all, min(m->lx, m->nlx), max(m->hx, m->nhx), min(m->lz, m->nlz), max(m->hz, m->nhz), 0, d->hy, hy);
+        if (fa != NONE) fb = levelAhead(w, m, footprint(m->c, m->lx, m->hx, m->lz, m->hz), m->lx, m->hx, m->lz, m->hz, 0, d->hy, hy);
+    }
+    double lift = step, best = 0.0;
+    Walls r;
+    int bl = ly;
+    for (int turn = fa == fb ? 1 : 0; turn < 2; turn++) {
+        int f = turn ? fb : fa, l = ly, h = hy;
+        double up = step;
+        if (f != NONE) halt(f, 1, d->by, &up, d->tall, &l, &h);
+        Walls t = walls(w, m, l, h, 0, 0);
+        double far = t.x * t.x + t.z * t.z;
+        if (turn == 0 || fa == fb || !(best > far)) { r = t; best = far; lift = up; bl = l; }
+    }
+    if (d->x * d->x + d->z * d->z >= best) return 0;
+    double ey = -lift;
+    v = finer(d->ay + lift - lift);
+    int l = (int) (v >> 20), h = otherEnd(v, d->tall, d->tallAt, d->by + lift, -lift);
+    if (bl != l) {
+        int f = levelAhead(w, m, footprint(m->c, r.lx, r.hx, r.lz, r.hz), r.lx, r.hx, r.lz, r.hz, 1, bl, l);
+        if (f != NONE) halt(f, 0, d->ay + lift, &ey, d->tall, &l, &h);
+    }
+    d->stop = r.stop | (NE(d->y, ey) ? STOP_Y : 0);
+    d->x = r.x; d->z = r.z; d->y = ey; d->lift = lift;
+    d->lx = r.lx; d->hx = r.hx; d->lz = r.lz; d->hz = r.hz; d->ly = l; d->hy = h;
+    return 1;
+}
+
+FN int firm(const P* p, double x, double z) {
+    if (!ABSLT(x, 0.12) || !ABSLT(z, 0.12)) return 0;
+    int cx = p->lx >> 6, cz = p->lz >> 6;
+    if ((NEG(x) && (p->lx & 63) < 8) || (NEG(z) && (p->lz & 63) < 8)) return 0;
+    uint cols = columns(span(0, ((p->hx + (POS(x) ? 7 : -1)) >> 6) - cx), span(0, ((p->hz + (POS(z) ? 7 : -1)) >> 6) - cz));
+    return ((uint) (p->near.y >> ((p->ly & 63) ? 9 : 0)) & cols) == cols;
 }
 
 RARE int touched(World world, double ax, double ay, double az, double bx, double by, double bz) {
@@ -832,7 +991,7 @@ FN int clearC(const World* w, P* p, real ax, real ay, real az, real bx, real by,
     if ((n.x & CELLS54) == 0UL) return 1;
     uint cols = columns(span(0, ((g.x1 - 1) >> 6) - c.x), span(0, ((g.z1 - 1) >> 6) - c.z));
     ulong all = stack(cols, 0, ((g.y1 - 1) >> 6) - c.y + 1);
-    if (n.y & all) return 0;
+    if (n.y & all & ~511UL) return 0;
     ulong o = n.x & all;
     int hit = 0;
     EACH_BOX(o, c)
@@ -1594,77 +1753,64 @@ FN void moveEntity(const World* w, P* p, int* soul) {
         x *= 0.25; y *= 0.05000000074505806; z *= 0.25;
         p->mx = 0.0; p->my = 0.0; p->mz = 0.0;
     }
+    const double step = (double) 0.6F;
     int edged = p->ground && p->sneak;
-    if (edged) {
+    if (edged && !firm(p, x, z)) {
         double2 s = stayOn(*w, x, z, p->ax, p->ay, p->az, p->bx, p->by, p->bz);
         x = s.x; z = s.y;
     }
-    int goX = NONZERO(x), goZ = NONZERO(z), upX = POS(x), upY = POS(y), upZ = POS(z), downY = NEG(y);
-    double ax = p->ax + x, bx = p->bx + x, ay = p->ay + y, by = p->by + y, az = p->az + z, bz = p->bz + z;
-    int lx = low64(ax), hx = high64(bx), ly = low64(ay), hy = high64(by), lz = low64(az), hz = high64(bz);
+    int upX = POS(x), upZ = POS(z), downY = NEG(y), tall = TALL(p);
+    uint tallAt = TALL_AT(p);
+    long v = finer(p->ax + x);
+    int lx = (int) (v >> 20), hx = otherEnd(v, SIDE, SIDE_AT, p->bx, x);
+    v = finer(p->az + z);
+    int lz = (int) (v >> 20), hz = otherEnd(v, SIDE, SIDE_AT, p->bz, z);
+    v = finer(p->ay + y);
+    int ly = (int) (v >> 20), hy = otherEnd(v, tall, tallAt, p->by, y);
+    int wlx = min(lx, p->lx), whx = max(hx, p->hx), wlz = min(lz, p->lz), whz = max(hz, p->hz);
     Cell c;
-    c.x = min(lx, p->lx) >> 6; c.y = min(ly, p->ly) >> 6; c.z = min(lz, p->lz) >> 6;
-    int same = c.x == p->lx >> 6 && c.y == p->ly >> 6 && c.z == p->lz >> 6;
+    c.x = wlx >> 6; c.y = min(ly, p->ly) >> 6; c.z = wlz >> 6;
     ulong2 n = p->near;
-    if (!same) n = nearAt(w, c.x, c.y, c.z);
-    int wide = (max(hx, p->hx) >> 6) - c.x > 2 || (max(hz, p->hz) >> 6) - c.z > 2 || (max(hy, p->hy) >> 6) - c.y > 4 || OUT_OF_CELL(w, n);
+    if (c.x != p->lx >> 6 || c.y != p->ly >> 6 || c.z != p->lz >> 6) n = nearAt(w, c.x, c.y, c.z);
+    int cx1 = ((whx - 1) >> 6) - c.x, cz1 = ((whz - 1) >> 6) - c.z, cy1 = ((max(hy, p->hy) - 1) >> 6) - c.y;
+    int far = p->odd || cx1 > 2 || cz1 > 2 || cy1 > 4 || OUT_OF_CELL(w, n);
     int stop = 0;
-    if (wide || (n.x & CELLS54)) {
-        int long_ = wide;
-        if (!long_) {
-            double wy = y;
-            int f = NONE;
-            uint cols = footprint(c, p->lx, p->hx, p->lz, p->hz);
-            if (downY) f = floorUnder(w, n, c, cols, p->lx, p->hx, p->lz, p->hz, p->ly, ly);
-            else if (upY) f = roofOver(w, n, c, cols, p->lx, p->hx, p->lz, p->hz, p->hy, hy);
-            if (f != NONE) {
-                double e = edge(f) - (downY ? p->ay : p->by);
-                if (downY ? LT(y, e) : LT(e, y)) {
-                    wy = e; stop = STOP_Y;
-                    ay = p->ay + e; by = p->by + e;
-                    ly = low64(ay); hy = high64(by);
-                }
-            }
-            double fx = x, fz = z;
-            if (goX) {
-                f = wallAhead(w, n, c, 0, upX, p->lz, p->hz, ly, hy, upX ? p->hx : p->lx, upX ? hx : lx);
-                if (f != NONE) {
-                    double e = edge(f) - (upX ? p->bx : p->ax);
-                    if (upX ? LT(e, x) : LT(x, e)) {
-                        fx = e; stop |= STOP_X;
-                        ax = p->ax + e; bx = p->bx + e;
-                        lx = low64(ax); hx = high64(bx);
-                    }
-                }
-            }
-            if (goZ) {
-                f = wallAhead(w, n, c, 1, upZ, lx, hx, ly, hy, upZ ? p->hz : p->lz, upZ ? hz : lz);
-                if (f != NONE) {
-                    double e = edge(f) - (upZ ? p->bz : p->az);
-                    if (upZ ? LT(e, z) : LT(z, e)) {
-                        fz = e; stop |= STOP_Z;
-                        az = p->az + e; bz = p->bz + e;
-                        lz = low64(az); hz = high64(bz);
-                    }
-                }
-            }
-            if ((stop & (STOP_X | STOP_Z)) && (p->ground || ((stop & STOP_Y) && downY))) {
-                if (((p->hy + 39) >> 6) - c.y > 4) {
-                    long_ = 1;
-                } else {
-                    Moved m = stepUp(*w, n, c, p->ax, p->ay, p->az, p->bx, p->by, p->bz, x, z, fx, y, fz);
-                    if (m.stop >= 0) {
-                        ax = m.ax; ay = m.ay; az = m.az; bx = m.bx; by = m.by; bz = m.bz; stop = m.stop;
-                        lx = low64(ax); ly = low64(ay); lz = low64(az); hx = high64(bx); hy = high64(by); hz = high64(bz);
-                    }
-                }
+    double ex = x, ey = y, ez = z, lift = 0.0;
+    uint all = far ? 0u : columns((2u << cx1) - 1u, (2u << cz1) - 1u);
+    if (n.x & ((ulong) all * LAYERS54) & (far ? 0UL : CELLS54 >> (36 - 9 * cy1))) {
+        Way q;
+        q.n = n; q.c = c; q.all = all; q.upX = upX; q.upZ = upZ; q.tall = around(n) & NTALL ? 1 : 0;
+        q.x = x; q.z = z; q.ax = p->ax; q.az = p->az; q.bx = p->bx; q.bz = p->bz;
+        q.lx = p->lx; q.hx = p->hx; q.lz = p->lz; q.hz = p->hz; q.nlx = lx; q.nhx = hx; q.nlz = lz; q.nhz = hz;
+        int from = downY ? p->ly : p->hy, to = downY ? ly : hy;
+        if (from != to) {
+            int f = levelAhead(w, &q, footprint(c, p->lx, p->hx, p->lz, p->hz), p->lx, p->hx, p->lz, p->hz, downY, from, to);
+            if (f != NONE && halt(f, !downY, downY ? p->ay : p->by, &ey, tall, &ly, &hy)) stop = STOP_Y;
+        }
+        Walls r = walls(w, &q, ly, hy, p->ly + 39, p->hy);
+        ex = r.x; ez = r.z; lx = r.lx; hx = r.hx; lz = r.lz; hz = r.hz;
+        stop |= r.stop;
+        if (r.stop && (r.held & r.stop) != r.stop && (p->ground || ((stop & STOP_Y) && downY))) {
+            Step d;
+            d.world = *w; d.way = q; d.tall = tall; d.tallAt = tallAt; d.ly = p->ly; d.hy = p->hy;
+            d.ay = p->ay; d.by = p->by; d.y = y; d.x = ex; d.z = ez;
+            int got = stepUp(&d);
+            if (got < 0) far = 1;
+            if (got > 0) {
+                ex = d.x; ez = d.z; ey = d.y; lift = d.lift; stop = d.stop;
+                lx = d.lx; hx = d.hx; ly = d.ly; hy = d.hy; lz = d.lz; hz = d.hz;
             }
         }
-        if (long_) {
-            Moved m = moveWide(*w, p->ground, p->ax, p->ay, p->az, p->bx, p->by, p->bz, x, y, z);
-            ax = m.ax; ay = m.ay; az = m.az; bx = m.bx; by = m.by; bz = m.bz; stop = m.stop;
-            lx = low64(ax); ly = low64(ay); lz = low64(az); hx = high64(bx); hy = high64(by); hz = high64(bz);
-        }
+    }
+    double ax, ay = p->ay, az, bx, by = p->by, bz;
+    if (far) {
+        Moved m = moveWide(*w, p->ground, p->ax, p->ay, p->az, p->bx, p->by, p->bz, x, y, z);
+        ax = m.ax; ay = m.ay; az = m.az; bx = m.bx; by = m.by; bz = m.bz; stop = m.stop;
+        lx = m.lx; ly = m.ly; lz = m.lz; hx = m.hx; hy = m.hy; hz = m.hz;
+    } else {
+        ay += lift; by += lift;
+        ax = p->ax + ex; ay += ey; az = p->az + ez;
+        bx = p->bx + ex; by += ey; bz = p->bz + ez;
     }
     p->ax = ax; p->ay = ay; p->az = az; p->bx = bx; p->by = by; p->bz = bz;
     p->lx = lx; p->ly = ly; p->lz = lz; p->hx = hx; p->hy = hy; p->hz = hz;
@@ -1837,6 +1983,7 @@ FN void tick(const World* w, P* p, int keys) {
         if (!boxed(*w, p->ax, p->ay, p->az, bx, by, bz)) {
             p->bx = bx; p->by = by; p->bz = bz; p->low = p->sneak;
             p->hx = high64(bx); p->hy = high64(by); p->hz = high64(bz);
+            p->odd = 0;
         }
     }
 #endif
@@ -1865,7 +2012,9 @@ FN int packBits(const P* p) {
             ;
 }
 
+FN int unusual(double a, double b, double size) { return !ABSLT(b - a - size, 9.313225746154785e-10); }
 FN void settle(P* p) {
+    p->odd = unusual(p->ax, p->bx, (double) 0.6F) || unusual(p->az, p->bz, (double) 0.6F) || unusual(p->ay, p->by, HEIGHT(p));
     p->lx = low64(p->ax); p->ly = low64(p->ay); p->lz = low64(p->az);
     p->hx = high64(p->bx); p->hy = high64(p->by); p->hz = high64(p->bz);
     p->seen = 0;

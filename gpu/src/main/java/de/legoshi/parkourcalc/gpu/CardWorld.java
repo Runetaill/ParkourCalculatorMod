@@ -26,6 +26,7 @@ final class CardWorld {
     private static final int NEAR_SLIP = 1 << 28;
     private static final int NEAR_OUT_OF_CELL = 1 << 29;
     private static final int NEAR_HATCH = 1 << 30;
+    private static final int NEAR_TALL = 1 << 31;
     private static final int BOXED = 1;
     private static final int TALL = 1 << 1;
     private static final int FULL = 1 << 2;
@@ -177,7 +178,7 @@ final class CardWorld {
 
     private static int around(BlockKind k) {
         return (k.has(BlockKind.SLIME | BlockKind.BED) ? NEAR_SPRING : 0) | (k.slipperiness != PLAIN_SLIP ? NEAR_SLIP : 0)
-                | (reachesOut(k) ? NEAR_OUT_OF_CELL : 0) | (k.boxCount > 0 ? BOXED : 0) | (isTall(k) ? TALL : 0) | (isFull(k) ? FULL : 0);
+                | (reachesOut(k) ? NEAR_OUT_OF_CELL : 0) | (k.boxCount > 0 ? BOXED : 0) | (isTall(k) ? TALL | NEAR_TALL : 0) | (isFull(k) ? FULL : 0);
     }
 
     private static int inside(BlockKind k) {
@@ -222,8 +223,8 @@ final class CardWorld {
                     if ((all | own) == 0) continue;
                     for (int l = 0; l < LAYERS; l++) {
                         long marks = all & ~SHAPES | (l > 0 ? own : 0);
-                        long boxed = (all & (l > 0 ? BOXED : TALL)) != 0 ? 1L : 0L, full = l > 0 && (all & FULL) != 0 ? 1L : 0L;
-                        if (marks == 0L && boxed == 0L) continue;
+                        long boxed = (all & (l > 0 ? BOXED : TALL)) != 0 ? 1L : 0L, full = (all & FULL) != 0 ? 1L : 0L;
+                        if (marks == 0L && boxed == 0L && full == 0L) continue;
                         for (int q = 0; q < COLUMNS; q++) {
                             int to = 2 * (((y - l + LAYERS - 1) * mz + z - q / 3 + 2) * mx + x - q % 3 + 2);
                             int bit = l * COLUMNS + q;
