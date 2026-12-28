@@ -38,6 +38,17 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void nearMissesAreRepairedOnlyOnceNothingComesNearerForAWhile() {
+        long until = System.nanoTime() + MOST_NANOS;
+        Course shut = new Course(1, 1, true);
+        shut.darts.run(1L, () -> shut.darts.quiet > StepDarts.QUIET / 2 || System.nanoTime() > until);
+        assertTrue(shut.darts.quiet > StepDarts.QUIET / 2);
+        assertFalse(shut.repairs(shut.played));
+        shut.darts.run(2L, () -> shut.darts.quiet > 2 * StepDarts.QUIET || System.nanoTime() > until);
+        assertTrue(shut.repairs(shut.played));
+    }
+
+    @Test(timeout = 60000)
     public void shortTurnsGoOnWhereTheLastOneStopped() {
         Course course = new Course();
         long until = System.nanoTime() + MOST_NANOS;

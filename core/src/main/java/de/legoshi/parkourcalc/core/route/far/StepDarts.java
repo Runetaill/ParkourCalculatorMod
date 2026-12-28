@@ -468,6 +468,7 @@ final class StepDarts {
     private static final int STUCK = 4000;
     private static final double ASKED = 1.0;
     private static final double PER_LOST = 40.0;
+    static final int QUIET = 20000;
     private static final int MENDS = 150;
     private static final int MENDS_LATER = 50;
     private static final long THROW_NANOS = 27_000L;
@@ -522,6 +523,8 @@ final class StepDarts {
     final Queue<Map<FastWorld, StepMend>> desks = new ConcurrentLinkedQueue<Map<FastWorld, StepMend>>();
     private final double lowest;
     private final Held begins;
+    private volatile double nearest = Double.POSITIVE_INFINITY;
+    volatile long quiet;
     private volatile Leg[] along = new Leg[0];
     private volatile int best = Integer.MAX_VALUE;
 
@@ -750,13 +753,17 @@ final class StepDarts {
             if (all == 0) {
                 return;
             }
+            quiet += all * THROWS;
+            boolean mends = quiet > QUIET || best < Integer.MAX_VALUE;
             for (int i = 0; i < all; i++) {
                 for (int n = 0; n < THROWS; n++) {
                     if (aims[i][n] == null) {
                         dart.varies(picked[i][n]);
                     } else {
                         dart.flies(picked[i][n], aims[i][n]);
-                        mends(aims[i][n], desk, slice, over);
+                        if (mends) {
+                            mends(aims[i][n], desk, slice, over);
+                        }
                         if (aims[i][n].isLost() != aims[i][n].lost) {
                             loses(aims[i][n]);
                         }
@@ -1021,6 +1028,10 @@ final class StepDarts {
 
     private boolean holds(Held next, long cell) {
         Place place = next.place;
+        if (next.left < nearest) {
+            nearest = next.left;
+            quiet = 0;
+        }
         if (place.aims.length == 0) {
             return false;
         }
