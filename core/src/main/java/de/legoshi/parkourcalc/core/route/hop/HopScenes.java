@@ -132,6 +132,12 @@ public final class HopScenes {
         maker.start();
     }
 
+    HopScene around(FastWorld world, int[] low, int[] high, FastPlayer start) {
+        Cover around = cover;
+        HopScene shared = around == null ? null : around.region(new FastWorld[]{world}, low, high, start);
+        return shared != null ? shared : new HopScene(this, made.getAndIncrement(), world, low, high, start);
+    }
+
     int id(Object place) {
         return ids.computeIfAbsent(place, key -> next.getAndIncrement());
     }

@@ -250,7 +250,7 @@ final class RowsCut {
             restsOf = way;
             rests.clear();
         }
-        return rests.computeIfAbsent(to, from -> new HopRest(before[0], way.states, from, goal));
+        return rests.computeIfAbsent(to, from -> new HopRest(scenes, before[0], way.states, from, goal));
     }
 
     private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {

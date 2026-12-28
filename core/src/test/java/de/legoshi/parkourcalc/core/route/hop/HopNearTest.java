@@ -46,7 +46,7 @@ public class HopNearTest {
         RouteEngine.Task task = course.task(() -> 0, () -> false);
         FastPlayer[] states = states(course, task, still);
         AABB pad = task.goal.region();
-        HopTail line = HopTail.of(task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), () -> false);
+        HopTail line = HopTail.of(new HopScenes(), task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), () -> false);
         assertTrue("the route is not rebuilt, stuck at " + line.stuck(), line.works());
         HopNear near = new HopNear(new HopScenes(), task.world, line, states);
         long end = System.nanoTime() + MOST_NANOS;

@@ -24,7 +24,7 @@ public final class HopTail {
     private static final double WIDE = 1.0;
     private static final double PINNED = 1.0e-5;
     private static final int MOST = 24;
-    private static final int[] AROUND = {8, 4, 8};
+    private static final int[] AROUND = {4, 3, 4};
 
     private final HopNode[] line;
     final FastPlayer start;
@@ -39,7 +39,12 @@ public final class HopTail {
         this.misses = misses;
     }
 
-    public static HopTail of(FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
+    public static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
+        HopTail first = of(scenes, world, states, goal, over, 1);
+        return first.works() ? first : of(scenes, world, states, goal, over, MOST);
+    }
+
+    private static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over, int width) {
         FastPlayer from = states[0];
         int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
         int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
@@ -50,7 +55,7 @@ public final class HopTail {
                 high[k] = Math.max(high[k], (int) Math.ceil(at[k]) + AROUND[k]);
             }
         }
-        HopScene scene = new HopScene(new HopScenes(), 1, world, low, high, from);
+        HopScene scene = scenes.around(world, low, high, from);
         HopTree tree = new HopTree(goal, from);
         HopNode root = tree.root(scene);
         root.home = root.home();
@@ -105,10 +110,12 @@ public final class HopTail {
                 return out;
             }
             open.sort(Comparator.comparingInt((HopNode node) -> node.late).thenComparingInt(node -> node.odd));
-            if (open.size() > MOST || last) {
+            if (width == 1 && !last) {
+                open = open.subList(0, 1);
+            } else if (open.size() > width || last) {
                 List<HopNode> kept = new ArrayList<HopNode>();
                 List<HopNode> nearly = new ArrayList<HopNode>();
-                int most = last ? 1 : MOST / 2;
+                int most = last ? 1 : width / 2;
                 for (int pass = 0; pass < 2 && kept.isEmpty(); pass++) {
                     path.guide = pass == 0 ? guide : null;
                     for (HopNode node : open) {

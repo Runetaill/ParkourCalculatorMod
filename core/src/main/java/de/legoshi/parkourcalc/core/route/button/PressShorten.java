@@ -106,7 +106,7 @@ final class PressShorten {
                 FastWorld[] worlds = way.over(start.worlds, 0);
                 int end = from;
                 while (end < size && ModelReplay.at(worlds, end) == ModelReplay.at(worlds, from)) end++;
-                return new HopRest(ModelReplay.at(worlds, from), Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
+                return new HopRest(scenes, ModelReplay.at(worlds, from), Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
             });
         }
 

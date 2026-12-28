@@ -191,7 +191,7 @@ final class JoinedCut {
 
     private HopTail line(FastPlayer[] states, int from, int to, int n, BooleanSupplier over) {
         FastPlayer end = states[to];
-        return HopTail.of(world, Arrays.copyOfRange(states, from, to + 1), to == n ? stand() : HopGoal.stand(end.posX - NEAR, end.posX + NEAR, end.posZ - NEAR, end.posZ + NEAR, end.posY), over);
+        return HopTail.of(scenes, world, Arrays.copyOfRange(states, from, to + 1), to == n ? stand() : HopGoal.stand(end.posX - NEAR, end.posX + NEAR, end.posZ - NEAR, end.posZ + NEAR, end.posY), over);
     }
 
     private boolean takes(Part part, Supplier<Played> now, BooleanSupplier over, int[] keys, float[] yaws, RouteEngine.Found found) {
