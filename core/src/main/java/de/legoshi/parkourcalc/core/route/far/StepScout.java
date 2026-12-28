@@ -544,6 +544,13 @@ final class StepScout {
         if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {
             steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, PAIR_NANOS << LEAP_LEVELS, landings);
         }
+        if (landings.isEmpty() && ahead.level >= STANDING && closest < StepLeaps.MOMENTUM && step.from.stands() && !StepBounces.springs(step.from) && StepLeaps.asks(step)) {
+            List<StepArrival> quick = board.leaps.hops(from, step, springs, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level));
+            if (!quick.isEmpty()) {
+                quick.get(0).asks(from, step);
+                landings.add(quick.get(0));
+            }
+        }
         if (!landings.isEmpty() || ahead.level <= STANDING && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
             return;
         }
