@@ -242,7 +242,7 @@ public final class PressSearch implements RoutePresser {
     private volatile boolean tried;
     private volatile PressAgain again;
     private volatile PressDives dives;
-    private final HopScenes scenes = new HopScenes();
+    private final HopScenes scenes = HopScenes.withClicks();
     private final PressSpots spots = new PressSpots();
     private RouteEngine.Task task;
     private Target end;

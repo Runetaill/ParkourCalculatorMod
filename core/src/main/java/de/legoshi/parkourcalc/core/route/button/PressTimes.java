@@ -54,7 +54,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private final boolean bySince;
     private volatile HopSearch search;
     private PressSight sight;
-    private HopScenes scenes = new HopScenes();
+    private HopScenes scenes = HopScenes.withClicks();
     private PressSpots spots = new PressSpots();
     private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
