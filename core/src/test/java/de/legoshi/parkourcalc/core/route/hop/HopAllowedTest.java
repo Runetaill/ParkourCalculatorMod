@@ -9,6 +9,13 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class HopAllowedTest {
@@ -23,6 +30,32 @@ public class HopAllowedTest {
     private static final int JUMP = SPRINT | FastMovement.JUMP;
     private static final float EAST = -90.0F;
     private static final float WEST = 90.0F;
+
+    @Test
+    public void searchesOnManyThreadsShareTheirScenes() throws InterruptedException {
+        FastWorld world = world();
+        world.set(0, 0, 0, STONE);
+        HopScenes scenes = new HopScenes();
+        AtomicInteger places = new AtomicInteger();
+        List<Throwable> failed = Collections.synchronizedList(new ArrayList<Throwable>());
+        List<Thread> crew = new ArrayList<Thread>();
+        for (int i = 0; i < 4; i++) {
+            Thread one = new Thread(() -> {
+                try {
+                    for (int k = places.getAndIncrement(); k < 1200; k = places.getAndIncrement()) {
+                        FastPlayer start = start(world, 0.5, 0.5);
+                        scenes.guide(new FastWorld[]{world}, start, HopGoal.stand(k % 60, k % 60 + 1.0, k / 60 * 2, k / 60 * 2 + 1.0, 1.0), new HashMap<FastWorld, HopScene>(), 1, 0.0);
+                    }
+                } catch (RuntimeException e) {
+                    failed.add(e);
+                }
+            });
+            one.start();
+            crew.add(one);
+        }
+        for (Thread one : crew) one.join();
+        assertEquals(Collections.emptyList(), failed);
+    }
 
     @Test
     public void aFastPlayerRunsOverTheGapBetweenTwoBlocks() {

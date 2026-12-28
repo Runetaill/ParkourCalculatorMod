@@ -225,18 +225,32 @@ public final class HopScenes {
     }
 
     private int bounces(FastWorld[] worlds, int[] low, int[] high) {
-        return pits.computeIfAbsent(Arrays.<Object>asList(worlds[0], low[0], low[1], low[2], high[0], high[2]), key -> {
-            for (int y = low[1] - FALL; y < low[1]; y++) {
-                for (int x = low[0]; x <= high[0]; x++) {
-                    for (int z = low[2]; z <= high[2]; z++) {
-                        if (worlds[0].at(x, y, z).has(BlockKind.SLIME)) {
-                            return y - 1;
-                        }
+        List<Object> key = Arrays.<Object>asList(worlds[0], low[0], low[1], low[2], high[0], high[2]);
+        Integer known;
+        synchronized (pits) {
+            known = pits.get(key);
+        }
+        if (known == null) {
+            known = pit(worlds[0], low, high);
+            synchronized (pits) {
+                pits.put(key, known);
+                shrinks(pits);
+            }
+        }
+        return known;
+    }
+
+    private static int pit(FastWorld world, int[] low, int[] high) {
+        for (int y = low[1] - FALL; y < low[1]; y++) {
+            for (int x = low[0]; x <= high[0]; x++) {
+                for (int z = low[2]; z <= high[2]; z++) {
+                    if (world.at(x, y, z).has(BlockKind.SLIME)) {
+                        return y - 1;
                     }
                 }
             }
-            return low[1];
-        });
+        }
+        return low[1];
     }
 
     private static int even(double at) {
