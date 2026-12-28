@@ -8,52 +8,64 @@ final class Room {
     static final int ABOVE = 3;
     static final int BELOW = 2;
     private static final int SLOWS = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND;
-    private static final int LAYER = WIDE * WIDE;
-    private static final long[] FLAT = flat();
-    private static final long[] HIGH = high();
-    private static final Room OPEN = new Room(0L, 0L, 0L, new double[0]);
+    private static final int CELLS = WIDE * WIDE * (BELOW + ABOVE + 1);
+    private static final long[] ACROSS = spans(WIDE, 0, 1);
+    private static final long[] ALONG = spans(WIDE, 0, WIDE);
+    private static final long[] UP = spans(ABOVE + 1, BELOW, WIDE * WIDE);
+    private static final double[] NONE = new double[0];
 
+    final int x, y, z;
+    final boolean plain;
+    final double top;
     final long slows;
     final long climbs;
     final long bounces;
     final double[] boxes;
+    final double[] layers;
 
-    private Room(long slows, long climbs, long bounces, double[] boxes) {
+    private Room(int x, int y, int z, double top, long slows, long climbs, long bounces, double[] boxes, double[] layers) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.top = top;
+        this.plain = (slows | climbs | bounces) == 0L;
         this.slows = slows;
         this.climbs = climbs;
         this.bounces = bounces;
         this.boxes = boxes;
+        this.layers = layers;
     }
 
-    private static long[] flat() {
-        long[] out = new long[LAYER];
-        for (int i = 0; i < LAYER; i++) {
-            for (int z = 0; z <= i / WIDE; z++) {
-                for (int x = 0; x <= i % WIDE; x++) out[i] |= 1L << z * WIDE + x;
+    private static long[] spans(int most, int below, int step) {
+        long[] out = new long[most * most];
+        for (int cell = 0; cell < CELLS; cell++) {
+            int at = cell / step % (most + below) - below;
+            for (int i = 0; i < out.length; i++) {
+                if (at >= i / most && at <= i % most) out[i] |= 1L << cell;
             }
         }
         return out;
     }
 
-    private static long[] high() {
-        long[] out = new long[ABOVE + 1];
-        for (int i = 0; i < out.length; i++) {
-            for (int y = 0; y <= i; y++) out[i] |= 1L << (y + BELOW) * LAYER;
-        }
-        return out;
+    boolean holds(double highX, double highY, double highZ) {
+        return highX <= x + WIDE && highY <= y + ABOVE + 1 && highZ <= z + WIDE;
     }
 
-    static long bit(int x, int y, int z) {
-        return 1L << ((y + BELOW) * WIDE + z) * WIDE + x;
+    boolean climbs(double atX, double atY, double atZ) {
+        return climbs != 0L && (climbs & 1L << (((int) (atY - y) + BELOW) * WIDE + (int) (atZ - z)) * WIDE + (int) (atX - x)) != 0L;
     }
 
-    boolean slows(int wideX, int high, int wideZ) {
-        return (slows & FLAT[Math.min(wideZ, WIDE - 1) * WIDE + Math.min(wideX, WIDE - 1)] * HIGH[Math.min(high, ABOVE)]) != 0L;
+    boolean slows(double lowX, double lowY, double lowZ, double highX, double highY, double highZ) {
+        if (slows == 0L) return false;
+        int fromX = (int) (lowX - x), fromY = (int) (lowY - y), fromZ = (int) (lowZ - z);
+        int toX = Math.min((int) (highX - x), WIDE - 1), toY = Math.min((int) (highY - y), ABOVE), toZ = Math.min((int) (highZ - z), WIDE - 1);
+        return (slows & ACROSS[fromX * WIDE + toX] & ALONG[fromZ * WIDE + toZ] & UP[fromY * (ABOVE + 1) + toY]) != 0L;
     }
 
     static Room of(FastWorld world, int x, int y, int z) {
         boolean later = world.rules().later;
         int bouncy = later ? BlockKind.SLIME | BlockKind.BED : BlockKind.SLIME;
+        double top = Double.NEGATIVE_INFINITY;
         long slows = 0L, climbs = 0L, bounces = 0L;
         double[] out = new double[6 * 8];
         int size = 0;
@@ -61,7 +73,7 @@ final class Room {
             for (int cz = z; cz < z + WIDE; cz++) {
                 for (int cx = x; cx < x + WIDE; cx++) {
                     BlockKind kind = world.at(cx, cy, cz);
-                    long bit = bit(cx - x, cy - y, cz - z);
+                    long bit = 1L << ((cy - y + BELOW) * WIDE + cz - z) * WIDE + cx - x;
                     if (kind.has(SLOWS)) slows |= bit;
                     if (kind.has(bouncy)) bounces |= bit;
                     if (kind.has(BlockKind.LADDER) || later && kind.climbsFrom(world.at(cx, cy - 1, cz))) climbs |= bit;
@@ -75,16 +87,17 @@ final class Room {
                         out[size + 3] = cx + b[q + 3];
                         out[size + 4] = cy + b[q + 4];
                         out[size + 5] = cz + b[q + 5];
+                        top = Math.max(top, cy + b[q + 4]);
                         size += 6;
                     }
                 }
             }
         }
-        if (size == 0 && (slows | climbs | bounces) == 0L) return OPEN;
-        for (int axis = 0; axis < 3; axis++) {
-            size = joined(out, size, axis, (axis + 1) % 3, (axis + 2) % 3);
-        }
-        return new Room(slows, climbs, bounces, Arrays.copyOf(out, size));
+        size = joined(out, size, 0, 1, 2);
+        size = joined(out, size, 2, 0, 1);
+        double[] layers = size == 0 ? NONE : Arrays.copyOf(out, size);
+        int high = joined(out, size, 1, 0, 2);
+        return new Room(x, y, z, top, slows, climbs, bounces, high == size ? layers : Arrays.copyOf(out, high), layers);
     }
 
     private static int joined(double[] all, int size, int axis, int a, int b) {

@@ -9,7 +9,7 @@ public class Movement189 implements FastMovement {
 
     private static final double HALF_WIDTH = MovementRules.HALF_WIDTH;
     private static final double HEIGHT = MovementRules.HEIGHT;
-    private static final double STEP_HEIGHT = MovementRules.STEP_HEIGHT;
+    static final double STEP_HEIGHT = MovementRules.STEP_HEIGHT;
     private static final double BASE_SPEED = 0.10000000149011612D;
     private static final double SPRINT_MODIFIER = 0.30000001192092896D;
     private static final double SPEED_MODIFIER = 0.20000000298023224D;
@@ -17,6 +17,7 @@ public class Movement189 implements FastMovement {
     private FastWorld world;
     private final MovementRules rules;
     private final boolean later;
+    private final Glide glide;
     final int climbNear;
     double outX, outY, outZ;
     private double[] list = new double[6 * 4];
@@ -31,6 +32,7 @@ public class Movement189 implements FastMovement {
         this.world = world;
         this.rules = rules;
         later = rules.later;
+        glide = new Glide(rules);
         climbNear = later ? BlockKind.LADDER | FastWorld.NEAR_HATCH : BlockKind.LADDER;
     }
 
@@ -95,11 +97,10 @@ public class Movement189 implements FastMovement {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);
             p.facing = p.yaw;
         }
-        sprintMachine(p, keys);
-        if (glides(p, keys)) {
+        FastWorld w = world;
+        if (glide.plays(p, keys, w)) {
             return;
         }
-        FastWorld w = world;
         int near;
         if (seenWorld == w && seenVersion == w.version() && p.minX == seenMinX && p.minY == seenMinY && p.minZ == seenMinZ
                 && p.maxX == seenMaxX && p.maxY == seenMaxY && p.maxZ == seenMaxZ) {
@@ -112,6 +113,7 @@ public class Movement189 implements FastMovement {
         } else {
             handleWaterMovement(p);
         }
+        sprintMachine(p, keys);
         if (p.jumpTicks > 0) p.jumpTicks--;
         if (Math.abs(p.motionX) < rules.speedCut) p.motionX = 0.0D;
         if (Math.abs(p.motionY) < rules.speedCut) p.motionY = 0.0D;
@@ -135,159 +137,6 @@ public class Movement189 implements FastMovement {
         if (later && p.lowBox != p.sneaking) {
             resize(p);
         }
-    }
-
-    private boolean glides(FastPlayer p, int keys) {
-        boolean ground = p.onGround;
-        boolean sneaking = p.sneaking;
-        FastWorld w = world;
-        if (p.inWeb || p.inWater || sneaking && (ground || later) || p.lowBox || w.overhanging()) return false;
-        double cut = rules.speedCut;
-        double mx = p.motionX, my = p.motionY, mz = p.motionZ;
-        if (Math.abs(mx) < cut) mx = 0.0D;
-        if (Math.abs(my) < cut) my = 0.0D;
-        if (Math.abs(mz) < cut) mz = 0.0D;
-        int wait = p.jumpTicks > 0 ? p.jumpTicks - 1 : 0;
-        boolean sprinting = p.sprinting;
-        float yaw = p.yaw;
-        if ((keys & JUMP) == 0) {
-            wait = 0;
-        } else if (ground && wait == 0) {
-            my = MovementRules.JUMP_SPEED;
-            if (p.jumpBoost > 0) my += (double) ((float) p.jumpBoost * 0.1F);
-            if (sprinting) {
-                float rad = yaw * 0.017453292F;
-                mx -= (double) (Sines.sin(rad) * MovementRules.SPRINT_JUMP_PUSH);
-                mz += (double) (Sines.cos(rad) * MovementRules.SPRINT_JUMP_PUSH);
-            }
-            wait = 10;
-        }
-        float drag = MovementRules.AIR_DRAG;
-        float push = p.jumpMovementFactor;
-        if (ground) {
-            BlockKind floor = w.at(floor(p.posX), floor(p.minY) - 1, floor(p.posZ));
-            drag = floor.drag;
-            push = aiMoveSpeed(p) * floor.push;
-        }
-        float strafe = p.moveStrafe * MovementRules.INPUT_SCALE;
-        float forward = p.moveForward * MovementRules.INPUT_SCALE;
-        float length = strafe * strafe + forward * forward;
-        if (length >= 1.0E-4F) {
-            float scale = length < 1.0F ? push : push / (float) Math.sqrt((double) length);
-            strafe *= scale;
-            forward *= scale;
-            float rad = later ? yaw * 0.017453292F : yaw * (float) Math.PI / 180.0F;
-            float sin = Sines.sin(rad);
-            float cos = Sines.cos(rad);
-            mx += (double) (strafe * cos - forward * sin);
-            mz += (double) (forward * cos + strafe * sin);
-        }
-        double minX = p.minX, minY = p.minY, minZ = p.minZ;
-        double maxX = p.maxX, maxY = p.maxY, maxZ = p.maxZ;
-        double lowX, lowY, lowZ, highX, highY, highZ;
-        int cellX, cellY, cellZ;
-        Room room;
-        boolean climbs = false;
-        while (true) {
-            lowX = mx < 0.0D ? minX + mx : minX;
-            lowY = my < 0.0D ? minY + my : minY;
-            lowZ = mz < 0.0D ? minZ + mz : minZ;
-            highX = mx > 0.0D ? maxX + mx : maxX;
-            highY = my > 0.0D ? maxY + my : maxY;
-            highZ = mz > 0.0D ? maxZ + mz : maxZ;
-            cellX = floor(lowX);
-            cellY = floor(lowY);
-            cellZ = floor(lowZ);
-            if (highX > cellX + Room.WIDE || highZ > cellZ + Room.WIDE || highY > cellY + Room.ABOVE + 1) return false;
-            room = w.room(cellX, cellY, cellZ);
-            if (room == null) return false;
-            if (room.slows != 0L && room.slows((int) (highX - cellX), (int) (highY - cellY), (int) (highZ - cellZ))) return false;
-            if (climbs || room.climbs == 0L || (room.climbs & Room.bit(floor(p.posX) - cellX, floor(minY) - cellY, floor(p.posZ) - cellZ)) == 0L) break;
-            climbs = true;
-            mx = clamp(mx);
-            mz = clamp(mz);
-            my = Math.max(my, sneaking ? 0.0D : -MovementRules.LADDER_FALL);
-        }
-        double x = mx, y = my, z = mz;
-        double[] b = room.boxes;
-        if (b.length != 0) {
-            for (int o = 0; o < b.length; o += 6) {
-                if (!(maxX > b[o] && minX < b[o + 3] && maxZ > b[o + 2] && minZ < b[o + 5])) continue;
-                if (maxY <= b[o + 1]) {
-                    if (y > 0.0D && b[o + 1] < highY && b[o + 1] - maxY < y) y = b[o + 1] - maxY;
-                } else if (minY >= b[o + 4]) {
-                    if (y < 0.0D && b[o + 4] > lowY && b[o + 4] - minY > y) y = b[o + 4] - minY;
-                } else {
-                    return false;
-                }
-            }
-            double atLow = minY + y, atHigh = maxY + y;
-            for (int o = 0; o < b.length; o += 6) {
-                if (!(atHigh > b[o + 1] && atLow < b[o + 4] && maxZ > b[o + 2] && minZ < b[o + 5])) continue;
-                if (maxX <= b[o]) {
-                    if (x > 0.0D && b[o] < highX && b[o] - maxX < x) x = b[o] - maxX;
-                } else if (minX >= b[o + 3]) {
-                    if (x < 0.0D && b[o + 3] > lowX && b[o + 3] - minX > x) x = b[o + 3] - minX;
-                } else {
-                    return false;
-                }
-            }
-            double asideLow = minX + x, asideHigh = maxX + x;
-            for (int o = 0; o < b.length; o += 6) {
-                if (!(atHigh > b[o + 1] && atLow < b[o + 4] && asideHigh > b[o] && asideLow < b[o + 3])) continue;
-                if (maxZ <= b[o + 2]) {
-                    if (z > 0.0D && b[o + 2] < highZ && b[o + 2] - maxZ < z) z = b[o + 2] - maxZ;
-                } else if (minZ >= b[o + 5]) {
-                    if (z < 0.0D && b[o + 5] > lowZ && b[o + 5] - minZ > z) z = b[o + 5] - minZ;
-                } else {
-                    return false;
-                }
-            }
-        }
-        boolean stopped = mx != x || mz != z;
-        boolean held = my != y;
-        boolean lands = held && my < 0.0D;
-        if (stopped && (ground || lands)) return false;
-        if (held && room.bounces != 0L) return false;
-        p.jumpTicks = wait;
-        minX += x;
-        minY += y;
-        minZ += z;
-        maxX += x;
-        maxZ += z;
-        p.minX = minX;
-        p.minY = minY;
-        p.minZ = minZ;
-        p.maxX = maxX;
-        p.maxY = maxY + y;
-        p.maxZ = maxZ;
-        p.posX = (minX + maxX) / 2.0D;
-        p.posY = minY;
-        p.posZ = (minZ + maxZ) / 2.0D;
-        p.collidedHorizontally = stopped;
-        p.collidedVertically = held;
-        p.onGround = lands;
-        if (lands) {
-            p.fallDistance = 0.0F;
-        } else {
-            float fallen = climbs ? 0.0F : p.fallDistance;
-            p.fallDistance = y < 0.0D ? (float) ((double) fallen - y) : fallen;
-        }
-        if (held) my = 0.0D;
-        if (stopped) {
-            if (mx != x) mx = 0.0D;
-            if (mz != z) mz = 0.0D;
-            if (room.climbs != 0L && (room.climbs & Room.bit(floor(p.posX) - cellX, floor(minY) - cellY, floor(p.posZ) - cellZ)) != 0L) {
-                my = MovementRules.LADDER_CLIMB;
-            }
-        }
-        p.motionX = mx * (double) drag;
-        p.motionY = (my - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
-        p.motionZ = mz * (double) drag;
-        p.jumpMovementFactor = sprinting ? MovementRules.SPRINT_AIR_PUSH : MovementRules.AIR_PUSH;
-        p.medium = climbs ? MEDIUM_LADDER : 0;
-        soulSandContact = false;
-        return true;
     }
 
     private void resize(FastPlayer p) {
@@ -429,7 +278,7 @@ public class Movement189 implements FastMovement {
         }
     }
 
-    private static double clamp(double v) {
+    static double clamp(double v) {
         return Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v));
     }
 
@@ -484,9 +333,11 @@ public class Movement189 implements FastMovement {
     }
 
     private static float aiMoveSpeed(FastPlayer p) {
-        int speed = Math.max(0, Math.min(p.speed, 15));
-        int slow = Math.max(0, Math.min(p.slowness, 15));
-        return SPEED_CACHE[p.sprinting ? 1 : 0][speed][slow];
+        return moveSpeed(p.sprinting, p.speed, p.slowness);
+    }
+
+    static float moveSpeed(boolean sprinting, int speed, int slowness) {
+        return SPEED_CACHE[sprinting ? 1 : 0][Math.max(0, Math.min(speed, 15))][Math.max(0, Math.min(slowness, 15))];
     }
 
     private static float attributeSpeed(boolean sprinting, int speed, int slowness) {
