@@ -17,7 +17,8 @@ final class ThrustFlow {
     final boolean[][] clamped;
     private final int[] rows = new int[2];
     private final int[][] from = new int[2][];
-    private final int[][] end = new int[2][];
+    private final double[] gain;
+    private double drawn;
     private final double[][] bound = new double[2][];
     private final double[][] length = new double[2][];
     private final double[][][] line = new double[2][][];
@@ -29,11 +30,17 @@ final class ThrustFlow {
     private final int[][] model = new int[2][];
 
     private final boolean through;
-    double[] firm;
+    private final double[] firm;
 
     ThrustFlow(PlanCalmModel model, PlanCalmModel.Path path, boolean through) {
+        this(model, path, through, null);
+    }
+
+    ThrustFlow(PlanCalmModel model, PlanCalmModel.Path path, boolean through, double[] firm) {
         this.through = through;
+        this.firm = firm;
         n = model.n;
+        gain = new double[n];
         weight = new double[2][n];
         keeps = new boolean[2][n];
         clamped = new boolean[2][n];
@@ -72,48 +79,80 @@ final class ThrustFlow {
         for (int k = 0; k < model.count; k++) {
             most += model.axis[k] == i ? 1 : 0;
         }
-        from[i] = new int[most];
-        end[i] = new int[most];
-        bound[i] = new double[most];
-        length[i] = new double[most];
-        line[i] = new double[most][];
-        pull[i] = new double[most];
-        reach[i] = new double[most];
-        peak[i] = new double[most];
-        this.model[i] = new int[most];
-        double[] gain = new double[n];
+        if (from[i] == null || from[i].length < most) {
+            from[i] = new int[most];
+            bound[i] = new double[most];
+            length[i] = new double[most];
+            line[i] = new double[most][];
+            pull[i] = new double[most];
+            reach[i] = new double[most];
+            peak[i] = new double[most];
+            this.model[i] = new int[most];
+        }
+        Arrays.fill(pull[i], 0.0);
         for (int k = 0; k < model.count; k++) {
             if (model.axis[k] != i) {
                 continue;
             }
-            Arrays.fill(gain, 0.0);
-            int until = model.end(k);
-            int first = gains(model, path, through, k, i, gain);
-            double sum = 0.0;
-            double at = 0.0;
-            double wide = 0.0;
-            double high = 0.0;
-            for (int t = first; t < until; t++) {
-                gain[t] *= model.sign[k];
-                double size = Math.abs(gain[t]);
-                wide += size;
-                high = Math.max(high, size / weight[i][t]);
-                sum += gain[t] * gain[t] / weight[i][t];
-                at += gain[t] * path.thrust[i][t];
-            }
             int row = rows[i]++;
-            from[i][row] = first;
             this.model[i][row] = k;
-            end[i][row] = until;
-            line[i][row] = Arrays.copyOfRange(gain, first, until);
-            bound[i][row] = at - path.miss[k];
-            length[i][row] = Math.max(1.0e-12, sum);
-            reach[i][row] = wide * SURE;
-            peak[i][row] = high * SURE;
+            if (row > 0 && this.model[i][row - 1] == k - 1 && opposite(model, k - 1, k)) {
+                turned(i, row, path.miss[k]);
+            } else {
+                gather(model, path, i, row, k);
+            }
         }
     }
 
-    static int gains(PlanCalmModel model, PlanCalmModel.Path path, boolean through, int k, int i, double[] gain) {
+    private static boolean opposite(PlanCalmModel model, int j, int k) {
+        return model.kind[j] == model.kind[k] && model.tick[j] == model.tick[k] && model.sign[j] == -model.sign[k];
+    }
+
+    private void turned(int i, int row, double miss) {
+        double[] other = line[i][row - 1];
+        double[] own = new double[other.length];
+        for (int t = 0; t < own.length; t++) {
+            own[t] = -other[t];
+        }
+        line[i][row] = own;
+        drawn = -drawn;
+        from[i][row] = from[i][row - 1];
+        bound[i][row] = drawn - miss;
+        length[i][row] = length[i][row - 1];
+        reach[i][row] = reach[i][row - 1];
+        peak[i][row] = peak[i][row - 1];
+    }
+
+    private void gather(PlanCalmModel model, PlanCalmModel.Path path, int i, int row, int k) {
+        int until = model.end(k);
+        int first = gains(model, path, through, k, i, gain, 0);
+        double[] own = new double[until - first];
+        double[] heavy = weight[i];
+        double[] thrust = path.thrust[i];
+        double sign = model.sign[k];
+        double sum = 0.0;
+        double at = 0.0;
+        double wide = 0.0;
+        double high = 0.0;
+        for (int t = first; t < until; t++) {
+            double g = gain[t] * sign;
+            double size = Math.abs(g);
+            own[t - first] = g;
+            wide += size;
+            high = Math.max(high, size / heavy[t]);
+            sum += g * g / heavy[t];
+            at += g * thrust[t];
+        }
+        drawn = at;
+        from[i][row] = first;
+        line[i][row] = own;
+        bound[i][row] = at - path.miss[k];
+        length[i][row] = Math.max(1.0e-12, sum);
+        reach[i][row] = wide * SURE;
+        peak[i][row] = high * SURE;
+    }
+
+    static int gains(PlanCalmModel model, PlanCalmModel.Path path, boolean through, int k, int i, double[] gain, int least) {
         int what = model.kind[k];
         double position = what == PlanCalmModel.MOVE ? 0.0 : 1.0;
         double moving = 0.0;
@@ -128,7 +167,7 @@ final class ThrustFlow {
             moving = through || path.keeps[i][t] ? own : 0.0;
             t--;
         }
-        for (; t >= 0 && model.hit[i][t] == 0; t--) {
+        for (; t >= least && model.hit[i][t] == 0; t--) {
             double own = path.clamped[i][t] ? 0.0 : model.slows[t] * ((model.stuck[i][t] ? 0.0 : position) + model.drag[t] * moving);
             gain[t] = own;
             moving = through || path.keeps[i][t] ? own : 0.0;

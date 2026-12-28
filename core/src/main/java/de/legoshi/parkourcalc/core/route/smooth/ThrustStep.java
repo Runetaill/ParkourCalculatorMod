@@ -312,7 +312,7 @@ final class ThrustStep {
                     continue;
                 }
                 int until = model.end(k);
-                int since = ThrustFlow.gains(model, path, false, k, i, gain);
+                int since = ThrustFlow.gains(model, path, false, k, i, gain, known[k] > 0.0 ? 0 : from);
                 double sign = model.sign[k];
                 double[] own = line[kept];
                 begin[kept] = Math.max(from, since);

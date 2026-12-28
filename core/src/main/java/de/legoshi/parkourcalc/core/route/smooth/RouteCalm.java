@@ -331,12 +331,11 @@ public final class RouteCalm implements RouteSmoother {
             step.window(Math.max(0, first - EDGE), Math.min(n, last + EDGE));
             model.freeze(from.place);
             model.run(from.yaw, from.set, path);
-            ThrustFlow near = new ThrustFlow(model, path, true);
-            near.firm = new double[n];
+            double[] firm = new double[n];
             for (int t = 0; t < n; t++) {
-                near.firm[t] = t < first || t >= last ? FIRM : 1.0;
+                firm[t] = t < first || t >= last ? FIRM : 1.0;
             }
-            near.lean(model, path);
+            ThrustFlow near = new ThrustFlow(model, path, true, firm);
             double[][] none = new double[2][n];
             double[][] off = new double[2][n];
             double[][] aim = new double[2][n];
