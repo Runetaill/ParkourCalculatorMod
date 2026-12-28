@@ -38,6 +38,7 @@ final class RouteTas {
     private final Deque<List<InputRow>> written = new ArrayDeque<List<InputRow>>();
     private RouteAsk ask;
     private List<BlockOverride> blocksWere;
+    private List<BlockOverride> timed;
     private int lead;
     private int ticks;
 
@@ -115,6 +116,21 @@ final class RouteTas {
         return out;
     }
 
+    private List<BlockOverride> timedBefore(int first) {
+        List<BlockOverride> all = inputs.getBlockOverrides().all();
+        List<BlockOverride> out = new ArrayList<BlockOverride>();
+        for (BlockOverride o : all) {
+            boolean moves = o.button() != null || PressedBlocks.isHatch(o.block) || PressedBlocks.isPiston(o.block)
+                    || all.stream().anyMatch(piston -> PressedBlocks.isPiston(piston.block) && PistonMove.movesWith(piston, o));
+            if (moves && !o.waits() && !o.player && o.startTick <= first + 1 && o.endTick != BlockOverride.NO_END && !clickedAt(o.startTick, inputs.size() - 1, o.endTick + 1)) out.add(o);
+        }
+        for (BlockOverride o : all) {
+            if (o.player || o.endTick != BlockOverride.NO_END) continue;
+            if (out.stream().anyMatch(before -> before.endTick + 1 == o.startTick && before.x == o.x && before.y == o.y && before.z == o.z)) out.add(o);
+        }
+        return out;
+    }
+
     private boolean clickedAt(int first, int last, int startTick) {
         for (int i = Math.max(first, startTick - 2); i <= Math.min(last, startTick - 1); i++) {
             if (inputs.get(i).isKeyActive(InputRow.Key.RIGHT_CLICK)) return true;
@@ -159,7 +175,8 @@ final class RouteTas {
         a.blocksNow = all;
         a.blocksLater = new ArrayList<BlockOverride>();
         for (BlockOverride o : all) a.blocksLater.add(pressed.contains(o) ? o.withTicks(BlockOverride.WAITS, BlockOverride.WAITS) : o);
-        a.blocks = RouteRows.shifted(a.blocksLater, first, last, RouteAsk.MOST_TICKS);
+        timed = timedBefore(first);
+        a.blocks = RouteRows.shifted(a.blocksLater, timed, first, last, RouteAsk.MOST_TICKS);
         blocksWere = new ArrayList<BlockOverride>(all);
         blocksWere.removeAll(pressed);
         blocksWere.removeIf(BlockOverride::waits);
@@ -219,7 +236,7 @@ final class RouteTas {
         for (int i = 0; i < Math.min(ask.later.size(), RowsBack.MOST + 1); i++) {
             RouteRows.steer(inputs.get(first + ticks + i), i < route.after.size() ? route.after.get(i) : ask.later.get(i));
         }
-        List<BlockOverride> blocks = RouteRows.shifted(blocksWere, first, first + ask.old.size() - 1, ticks);
+        List<BlockOverride> blocks = RouteRows.shifted(blocksWere, timed, first, first + ask.old.size() - 1, ticks);
         blocks.addAll(route.blocks);
         for (BlockOverride hint : hints()) addMissing(blocks, hint);
         if (!blocks.equals(inputs.getBlockOverrides().all())) inputs.getBlockOverrides().replaceAll(blocks);
