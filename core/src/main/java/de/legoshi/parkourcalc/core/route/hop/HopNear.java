@@ -19,7 +19,7 @@ public final class HopNear {
 
     private static final double[] SLACKS = {0.002, 0.02, 0.15};
     private static final double AROUND = 1.5;
-    private static final double SEED_NANOS = 2.0e8;
+    private static final double SEED_NANOS = 2.5e7;
     private static final double SEED_TICKS = 16.0;
     private static final double STEP_NANOS = 3.0e8;
     private static final double STEP_TICKS = 28.0;
@@ -52,7 +52,7 @@ public final class HopNear {
     private static final long MOST_SOLVES = 20L;
     private static final long MORE_SOLVES = 40L;
     private static final int LONGEST = 64;
-    private static final int TRIES = 3;
+    private static final int TRIES = 4;
     private static final long EXACT_NANOS = 800_000_000L;
     private static final int GONE = 99;
     private static final long MOST_CLIMBS = Runtime.getRuntime().maxMemory() / 1_000_000L;
