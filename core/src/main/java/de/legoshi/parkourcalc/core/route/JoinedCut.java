@@ -264,7 +264,9 @@ final class JoinedCut {
 
     private RowsReturn.Result returns(Played way, Place place, int at, int[] keys, float[] yaws) {
         FastPlayer p = ModelReplay.states(worlds, place.from, way.states[place.from], keys, yaws)[keys.length];
-        return RowsReturn.after(Arrays.copyOfRange(worlds, Math.min(at, worlds.length - 1), worlds.length), p, way.keys, way.yaws, way.states, place.to, () -> false);
+        FastWorld[] after = new FastWorld[way.keys.length - place.to + 1];
+        Arrays.setAll(after, i -> ModelReplay.at(worlds, at + i));
+        return RowsReturn.after(after, p, way.keys, way.yaws, way.states, place.to, () -> false);
     }
 
     private HopGoal stand() {
