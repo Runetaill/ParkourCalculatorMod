@@ -24,6 +24,7 @@ final class HopTree {
     private static final double[][] NO_KERBS = {};
     private static final double GRIP = MovementRules.LADDER_SPEED;
     private static final double FLUSH = 1.0e-7;
+    private static final double LEVEL = 1.0e-4;
     static final double WEB = 0.25;
     private static final double WEB_FALL = 0.05F;
     private static final double NEAR_TOP = 0.4;
@@ -281,6 +282,9 @@ final class HopTree {
                 }
                 if (node.ground) {
                     steps(shade, null, landed && !slips ? node.y : y, out);
+                    if (landed && !slips) {
+                        gaps(box, out);
+                    }
                 }
             } else if (vy > 0.0) {
                 Map.Entry<Double, double[][]> roof = scene.roof(node.y, y, box);
@@ -299,6 +303,20 @@ final class HopTree {
             }
             if (!surely) {
                 child(kind, y, fall(vy), false, null, shade, null, out);
+            }
+        }
+
+        private void gaps(double[] box, HopBrood out) {
+            for (List<HopPad> level : scene.floors(node.y - LEVEL, node.y + LEVEL)) {
+                for (HopPad pad : level.size() < 2 || level.stream().anyMatch(other -> other.surely(box)) ? Collections.<HopPad>emptyList() : level) {
+                    HopShade after = pad.past != null || scene.isGone(pad) ? null : shade.moved(wide(), drag).within(HopRects.hull(pad.rects()));
+                    if (after != null) {
+                        HopNode next = next(HopNode.Kind.STEP, pad.height, fall(0.0), true, pad, after);
+                        next.into = pad.rects();
+                        next.late += ODD;
+                        give(next, out);
+                    }
+                }
             }
         }
 

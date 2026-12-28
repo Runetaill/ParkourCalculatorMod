@@ -22,6 +22,16 @@ public class HopAllowedTest {
     private static final float EAST = -90.0F;
 
     @Test
+    public void aFastPlayerRunsOverTheGapBetweenTwoBlocks() {
+        FastWorld world = world();
+        world.set(0, 0, 0, STONE);
+        world.set(2, 0, 0, STONE);
+        FastPlayer start = start(world, 1.0, 0.5);
+        start.motionX = 0.4;
+        finds(world, start, EAST, SPRINT, SPRINT);
+    }
+
+    @Test
     public void aJumpFromTheGroundInsideALadderReachesTheBlockBesideIt() {
         FastWorld world = world();
         world.set(0, 0, 0, STONE);
