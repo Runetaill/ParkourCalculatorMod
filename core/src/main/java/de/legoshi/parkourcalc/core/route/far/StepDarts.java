@@ -25,18 +25,45 @@ final class StepDarts {
         void ends(StepArrival from, int[] keys, float[] yaws);
     }
 
+    static final class Near {
+        final Held from;
+        final StepDart.Throw how;
+        private final double miss;
+
+        private Near(Held from, StepDart.Throw how, double miss) {
+            this.from = from;
+            this.how = how;
+            this.miss = miss;
+        }
+    }
+
     static final class Aim {
+        private static final int NEAREST = 8;
+        private static final double FARTHEST = 3.0;
         private static final int SEEN = 4;
         final StepLand.Node to;
         private final Place place;
         private final double weight;
         private final int[] crossed = new int[SEEN];
         private int crossings;
+        private final Near[] nearest = new Near[NEAREST];
 
         private Aim(StepLand.Node to, Place place, double weight) {
             this.to = to;
             this.place = place;
             this.weight = weight;
+        }
+
+        Near near(Random random) {
+            return nearest[random.nextInt(NEAREST)];
+        }
+
+        void nears(Held from, StepDart.Throw how, double miss, Random random) {
+            int at = random.nextInt(NEAREST);
+            Near old = nearest[at];
+            if (miss < FARTHEST && (old == null || miss <= old.miss)) {
+                nearest[at] = new Near(from, how, miss);
+            }
         }
 
         void crosses(int ticks) {
@@ -276,10 +303,10 @@ final class StepDarts {
         taker.ends(from.at, keys, yaws);
     }
 
-    void lands(Held from, StepDart dart, FastPlayer p, int ticks) {
+    StepLand.Node lands(Held from, StepDart dart, FastPlayer p, int ticks) {
         StepLand.Node node = ground.under(p, world(from.at.tick + ticks));
-        if (node == null && !p.onGround) {
-            return;
+        if (node == null && !p.onGround && (p.medium & StepDart.SOAKED) == 0) {
+            return null;
         }
         Held next;
         synchronized (this) {
@@ -287,7 +314,7 @@ final class StepDarts {
             Place place = places.get(key);
             if (place == null) {
                 if (node != null) {
-                    return;
+                    return node;
                 }
                 place = new Place(from.place.node, Math.max(1.0, from.left - ONWARD * ticks));
                 place.aims = from.place.aims;
@@ -296,12 +323,13 @@ final class StepDarts {
             place.landings++;
             next = new Held(new StepArrival(from.at, place.node, p.copy(), dart.keys(ticks), dart.yaws(ticks)), place, place.left);
             if (!holds(next)) {
-                return;
+                return node;
             }
         }
         if (node != null) {
             taker.takes(next.at);
         }
+        return node;
     }
 
     private boolean holds(Held next) {
