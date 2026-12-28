@@ -231,7 +231,7 @@ final class RowsCut {
     void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         StepWays all = ways(task, now, found);
         synchronized (waysLock) {
-            shortcuts = shortcuts != null ? shortcuts : new StepShortcuts(task, all, () -> way(now));
+            shortcuts = shortcuts != null ? shortcuts : new StepShortcuts(task, all, () -> way(now), spans.sharers);
         }
         while (!task.over()) {
             shortcuts.work(turn(task));
