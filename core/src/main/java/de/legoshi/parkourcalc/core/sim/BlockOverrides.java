@@ -291,10 +291,10 @@ public final class BlockOverrides {
             if (b.activeAtRow(row) && (active == null || b.startTick >= active.startTick)) active = b;
         }
         if (!includePlayer && leftToThePlayer(rows, row, active, base)) return null;
-        BlockOverride.Spec spec = active != null ? active.spec() : base.beforeSpec();
+        BlockOverride.Spec spec = active != null ? active.spec() : BlockOverride.Spec.parse(base.atRest());
         if (!spec.valid()) return null;
-        return new BlockPatch(base.x, base.y, base.z, active != null ? active.block : base.before,
-                active != null ? base.before : latest.block);
+        return new BlockPatch(base.x, base.y, base.z, active != null ? active.block : base.atRest(),
+                active != null ? base.atRest() : latest.block);
     }
 
     private static boolean leftToThePlayer(List<BlockOverride> rows, int row, BlockOverride active, BlockOverride base) {
