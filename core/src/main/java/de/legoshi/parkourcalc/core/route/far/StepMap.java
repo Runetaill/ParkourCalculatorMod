@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Stream;
 
 final class StepMap {
 
@@ -42,6 +43,7 @@ final class StepMap {
     private static final double FAR_PRESS = 60.0;
     private static final double OPENED = 10.0;
     private static final int SURE_AFTER = 3;
+    private static final int[] NOTHING = new int[0];
     static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
@@ -57,8 +59,11 @@ final class StepMap {
         final double bounce;
         final List<StepLand.Hop> springs;
         final Alike alike;
+        private final Alike rung;
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
+        final StepLand.Node through;
+        private int[] first = NOTHING;
         StepScout.Look look;
         private volatile double carrying = Double.MAX_VALUE;
         private double cost;
@@ -86,8 +91,10 @@ final class StepMap {
             this.bounce = to.bounce > 0.0 ? strongest(from, to, swims) : 0.0;
             this.springs = way.springs;
             this.alike = alike;
+            this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
+            this.through = way.doors.isEmpty() ? way.through : null;
             this.cost = this.ticks;
         }
 
@@ -189,11 +196,15 @@ final class StepMap {
         }
 
         boolean untried() {
-            return !alike.begun && !asked;
+            return !rung.begun && !asked;
         }
 
         int id() {
             return id;
+        }
+
+        int[] first() {
+            return first;
         }
 
         double after() {
@@ -219,7 +230,7 @@ final class StepMap {
         }
 
         void begins() {
-            alike.begun = true;
+            rung.begun = true;
             alike.busy++;
         }
 
@@ -310,6 +321,7 @@ final class StepMap {
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
         private final boolean left;
+        private final StepLand.Node through;
 
         private Way(StepLand.Node at, double ticks) {
             this(at, ticks, Collections.<StepDoors.Door>emptyList());
@@ -325,6 +337,7 @@ final class StepMap {
             this.over = false;
             this.edge = null;
             this.left = false;
+            this.through = null;
         }
 
         private Way(Way before, StepLand.Hop hop, boolean over) {
@@ -336,6 +349,7 @@ final class StepMap {
             this.doors = joined(before.doors, hop.doors);
             this.edge = before.left ? before.edge : hop.from;
             this.left = before.left || !alongside(hop.from, hop.to);
+            this.through = before.through == null && before.left && !hop.from.aim && (hop.from.hangs() || hop.from.stands()) ? hop.from : before.through;
             if (before.at.bounce > 0.0 && !hop.swims && !over) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
@@ -358,6 +372,7 @@ final class StepMap {
     private final Map<StepLand.Node, List<Step>> steps = new ConcurrentHashMap<StepLand.Node, List<Step>>();
     private final Map<StepLand.Node, List<Step>> untried = new HashMap<StepLand.Node, List<Step>>();
     private final Map<Long, Alike> alike = new HashMap<Long, Alike>();
+    private final Map<Long, Alike> rungs = new HashMap<Long, Alike>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
     private final boolean[][] there;
     private final Set<StepLand.Node> wide;
@@ -384,6 +399,7 @@ final class StepMap {
             strolls = true;
             steps.clear();
             alike.clear();
+            rungs.clear();
             back.clear();
             count = 0;
             connects();
@@ -637,6 +653,10 @@ final class StepMap {
                     open.add(next);
                 }
             }
+        }
+        for (Step step : out) {
+            StepLand.Node by = step.through;
+            step.first = by == null ? step.first : Stream.of(by, by.below, by.above).filter(to -> to != null && to != from && to != step.to && known.containsKey(to) && (to.hangs() || !alongside(to, from))).mapToInt(to -> to.id).toArray();
         }
         return out;
     }
