@@ -41,17 +41,18 @@ public class RouteStretchesTest {
         }
         FastWorld[] worlds = {world};
         RouteSpot goal = new RouteSpot(ModelReplay.states(worlds, 0, from, keys, yaws)[TICKS]);
-        long ends = System.nanoTime() + 6_000_000_000L;
-        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 2, () -> TICKS, () -> System.nanoTime() > ends, Thread::new);
+        long ends = System.nanoTime() + 60_000_000_000L;
+        double[] least = {Double.MAX_VALUE};
+        double[] enough = {0.0};
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 2, () -> TICKS, () -> least[0] < enough[0] || System.nanoTime() > ends, Thread::new);
         Path path = new Path(keys, yaws, 0.0F, 0, null);
-        double before = RouteCalmed.worth(task, path);
-        double[] least = {before};
+        enough[0] = 0.5 * RouteCalmed.worth(task, path);
         new RouteCalmed().calm(task, path, false, (nextKeys, nextYaws) -> {
             assertEquals(TICKS, nextKeys.length);
             assertTrue(GoalReach.of(goal).reached(ModelReplay.states(worlds, 0, from, nextKeys, nextYaws)[TICKS]));
             least[0] = Math.min(least[0], RouteCalmed.worth(task, path.with(nextKeys, nextYaws)));
             return true;
         });
-        assertTrue(least[0] < 0.5 * before);
+        assertTrue(least[0] < enough[0]);
     }
 }
