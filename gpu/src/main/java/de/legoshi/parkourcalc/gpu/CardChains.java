@@ -23,8 +23,9 @@ final class CardChains {
     private final RouteCard.Kernel plays;
     private final RouteCard.Kernel starts;
     private final cl_mem ends;
-    private final cl_mem rest;
     private final int items;
+    private cl_mem rest;
+    private cl_mem next;
     private cl_mem who;
     private cl_mem best;
     private cl_mem seen;
@@ -40,6 +41,7 @@ final class CardChains {
         finds = new CardFinds(card, MOST_FINDS);
         ends = card.buffer(4L * items, null);
         rest = card.buffer(4L * REST_INTS * items, null);
+        next = card.buffer(4L * REST_INTS * items, null);
         card.write(rest, 4L * items, Pointer.to(new int[items]));
         String text = RouteCard.resource("route_way.cl") + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_runs.cl");
         plays = card.kernel(text, "runs10");
@@ -93,12 +95,15 @@ final class CardChains {
             int turns = card.turns(plays, LEAST_TURNS, MOST_TURNS);
             course.arg(card.again(plays));
             finds.arg(plays);
-            card.arg(plays, who, best, seen, ends, rest);
+            card.arg(plays, who, best, seen, ends, rest, next);
             card.arg(plays, items);
             card.arg(plays, course.sizes.length);
             card.arg(plays, ++seed);
             card.arg(plays, turns);
             card.launch(plays, items, LOCAL, turns, LEAST_TURNS);
+            cl_mem before = rest;
+            rest = next;
+            next = before;
         } while (System.nanoTime() < until && !card.isOver());
         return finds.takes();
     }
