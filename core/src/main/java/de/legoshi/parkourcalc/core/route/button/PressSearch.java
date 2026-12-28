@@ -199,6 +199,7 @@ public final class PressSearch implements RoutePresser {
     private static final int TURNS = 6;
     private static final int STEPS = 3;
     private static final int DIVERS = 4;
+    private static final int DIVE_SHARE = 8;
     private static final int MOST_STEPS = 12;
     private static final int PLACES = 3;
     private static final int MOST_ALIKE = 3;
@@ -239,6 +240,7 @@ public final class PressSearch implements RoutePresser {
     private volatile boolean leads;
     private volatile boolean tried;
     private volatile PressAgain again;
+    private volatile PressDives dives;
     private final HopScenes scenes = new HopScenes();
     private final PressSpots spots = new PressSpots();
     private RouteEngine.Task task;
@@ -322,6 +324,7 @@ public final class PressSearch implements RoutePresser {
             plain[i] = ModelReplay.at(task.world, task.worlds, i);
         }
         start = new PressWay(task.origin(), plain);
+        dives = new PressDives(task.goal, ticks -> Math.min(LEG_TICKS, limit() - ticks), way -> landed(end, way));
         return plain;
     }
 
@@ -378,6 +381,9 @@ public final class PressSearch implements RoutePresser {
                     ends(timing);
                     work();
                 }));
+            }
+            for (int i = 0; i < Math.max(1, all / DIVE_SHARE); i++) {
+                crew.add(task.beside(this::dives));
             }
             for (int i = 0; i < all / 2; i++) {
                 crew.add(task.beside(() -> {
@@ -447,6 +453,18 @@ public final class PressSearch implements RoutePresser {
             Thread.currentThread().interrupt();
         }
         work(this::goesOnward);
+    }
+
+    private void dives() {
+        try {
+            dives.run(() -> over() || gainedAt != 0L);
+        } catch (HopScenes.Ended e) {
+            return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            fails(e);
+        }
     }
 
     private void ends(AtomicInteger timing) {
@@ -1207,6 +1225,9 @@ public final class PressSearch implements RoutePresser {
             Job job = new Job(way, null, null, end, way.keys.length + PER_PRESS * way.presses() + ahead(way.player), 0);
             job.onward = way.presses() > 0 ? to.spot : null;
             add(Collections.singletonList(job));
+            if (job.onward != null) {
+                dives.adds(way);
+            }
         }
         expand(way);
         if (timed && way.presses() > 0) {
