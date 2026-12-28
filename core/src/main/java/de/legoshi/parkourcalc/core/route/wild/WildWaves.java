@@ -13,6 +13,8 @@ import java.util.SplittableRandom;
 
 public final class WildWaves {
 
+    private static final double ROUND = 1.0e4;
+
     private final WildCard.Asks asks;
     private final SplittableRandom random;
     private final Deque<WildWave> idle = new ArrayDeque<WildWave>();
@@ -96,6 +98,10 @@ public final class WildWaves {
 
     private static List<Object> name(WildCourse course, WildCourse.Window window) {
         FastPlayer p = course.states[window.from];
-        return Arrays.<Object>asList(window.to - window.from, p.posX, p.posY, p.posZ, p.motionX, p.motionZ, Arrays.hashCode(Arrays.copyOfRange(course.keys, window.from, window.to)), Arrays.hashCode(Arrays.copyOfRange(course.yaws, window.from, window.to)));
+        return Arrays.<Object>asList(window.to - window.from, round(p.posX), round(p.posY), round(p.posZ), round(p.motionX), round(p.motionZ), Arrays.hashCode(Arrays.copyOfRange(course.keys, window.from, window.to)));
+    }
+
+    private static long round(double value) {
+        return Math.round(value * ROUND);
     }
 }

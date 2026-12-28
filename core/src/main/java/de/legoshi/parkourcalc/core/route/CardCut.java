@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -36,6 +37,7 @@ final class CardCut implements WildCard.Asks {
     private static final int MOST_WAITING = 4000;
     private static final int MOST_FITTING = 4000;
     private static final int SETS = 6;
+    private static final int MOST_WAYS = 32;
     private static final long JOIN_NANOS = 100_000_000L;
 
     private static final class Tried {
@@ -123,7 +125,12 @@ final class CardCut implements WildCard.Asks {
     private final Function<FastPlayer, RouteGoal> near;
     private final Supplier<Played> now;
     private final BooleanSupplier over;
-    private final Map<WildCourse, Played> ways = new HashMap<WildCourse, Played>();
+    private final Map<WildCourse, Played> ways = new LinkedHashMap<WildCourse, Played>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<WildCourse, Played> eldest) {
+            return size() > MOST_WAYS;
+        }
+    };
     private final Map<List<Object>, Asked> asked = new HashMap<List<Object>, Asked>();
     private List<Tried> waiting = new ArrayList<Tried>();
     private List<Fitting> fitting = new ArrayList<Fitting>();
@@ -150,17 +157,14 @@ final class CardCut implements WildCard.Asks {
     }
 
     @Override
-    public WildCourse course() {
+    public synchronized WildCourse course() {
         if (over.getAsBoolean()) return null;
         Played way = now.get();
         if (way == null) return null;
         if (way != courseOf) {
             courseOf = way;
             course = new WildCourse(worlds[0], way.states, way.keys, way.yaws, windows(way));
-            synchronized (this) {
-                ways.clear();
-                ways.put(course, way);
-            }
+            ways.put(course, way);
         }
         return course.windows.isEmpty() ? null : course;
     }

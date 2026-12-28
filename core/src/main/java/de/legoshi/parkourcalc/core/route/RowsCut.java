@@ -19,6 +19,7 @@ import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 import de.legoshi.parkourcalc.core.route.wild.WildCard;
+import de.legoshi.parkourcalc.core.route.wild.WildWaves;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -41,6 +42,8 @@ final class RowsCut {
     private static final double JOINED_SHARE = 5.6;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
+    private static final int WAVES = 4;
+    private static final double WAVES_SHARE = 0.15;
     private static final int MANY = 5;
     private static final double SOON_NANOS = 4.0e8;
     private static final double THROUGH_NANOS = 6.4e9;
@@ -65,6 +68,9 @@ final class RowsCut {
     private volatile Through through;
     private volatile JoinedCut joined;
     private volatile CardCut card;
+    private volatile WildWaves waves;
+    private final AtomicLong waved = new AtomicLong();
+    private final AtomicLong worked = new AtomicLong();
     private Played joinedOn;
     private long joinedFor;
     private int joining;
@@ -164,9 +170,10 @@ final class RowsCut {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
+        card = still ? new CardCut(before, task.goal, RowsCut::near, now, task::over) : null;
+        waves = still ? new WildWaves(card, System.nanoTime()) : null;
         WildCard runs = still ? WildCard.of(before[0].rules()) : null;
-        CardCut asks = runs == null ? null : new CardCut(before, task.goal, RowsCut::near, now, task::over);
-        card = asks != null && runs.plays(asks) ? asks : null;
+        if (runs != null) runs.plays(card);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads >= MANY && i == 1;
@@ -182,7 +189,7 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        if (card != null) System.out.println("[PKC-ROUTE] graphics card: " + card.tells());
+        if (card != null) System.out.println("[PKC-ROUTE] shorter stretches: " + waved.get() / 1_000_000L + " of " + (waved.get() + worked.get()) / 1_000_000L + " thread ms, " + card.tells());
     }
 
     private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {
@@ -202,7 +209,12 @@ final class RowsCut {
             if (way != null && card != null && card.checks(found)) {
                 continue;
             }
+            if (way != null && waves()) {
+                continue;
+            }
+            long began = System.nanoTime();
             if (way != null && (joins || spans.isThrough(way, joinedRank(way))) && joins(way, now, task, found)) {
+                worked.addAndGet(System.nanoTime() - began);
                 continue;
             }
             Span span = way == null || joined != null && spans.isThrough(way) ? null : spans.next(way);
@@ -224,8 +236,17 @@ final class RowsCut {
             } finally {
                 spans.ends(span, done, piece.arrivals);
                 busy.decrementAndGet();
+                worked.addAndGet(System.nanoTime() - began);
             }
         }
+    }
+
+    private boolean waves() {
+        if (waves == null || waves.rounds() >= WAVES && waved.get() > WAVES_SHARE * worked.get()) return false;
+        long began = System.nanoTime();
+        boolean any = waves.step();
+        waved.addAndGet(System.nanoTime() - began);
+        return any;
     }
 
     private boolean asks(Piece piece, Span span, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
