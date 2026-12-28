@@ -505,7 +505,7 @@ public final class HopNear {
             out[0] = new Way(way.tail.like(full), miss, spots, weight);
             return miss > 0.0 ? miss * CLOSE : miss - SAFER;
         });
-        spent[0] = search.run(() -> System.nanoTime() > until || over.getAsBoolean());
+        spent[0] = search.run(() -> System.nanoTime() > until || out[0] != null && out[0].miss < 0.0 || over.getAsBoolean());
         return out[0];
     }
 
