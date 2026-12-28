@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -302,7 +303,9 @@ final class StepBack {
     }
 
     Answer lands(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
-        return lands(via, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), nanos);
+        try (RouteTimes.Span span = RouteTimes.span("solves a jump with the jumps before it")) {
+            return lands(via, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), nanos);
+        }
     }
 
     Answer along(StepBoard board, Way way, StepMap.Step step) {
@@ -501,11 +504,13 @@ final class StepBack {
         StepWorlds world = worlds.apply(from);
         Object[] won = {null, null};
         long until = System.nanoTime() + CHAIN_NANOS;
-        HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
-            won[0] = keys.clone();
-            won[1] = yaws.clone();
-            return true;
-        });
+        try (RouteTimes.Span span = RouteTimes.span("plans a chain of jumps onto a takeoff")) {
+            HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
+                won[0] = keys.clone();
+                won[1] = yaws.clone();
+                return true;
+            });
+        }
         if (won[0] == null) {
             return out;
         }
