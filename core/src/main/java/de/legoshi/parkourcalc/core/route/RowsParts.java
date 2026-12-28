@@ -424,7 +424,7 @@ final class RowsParts {
     }
 
     private void joins() {
-        if (whole.clicks.length == 0) follows(newest.get());
+        follows(newest.get());
         for (Part part : parts) {
             Piece now = part.now;
             if (now == part.taken || part.refused >= REFUSALS || now.way.keys.length >= part.size) continue;
