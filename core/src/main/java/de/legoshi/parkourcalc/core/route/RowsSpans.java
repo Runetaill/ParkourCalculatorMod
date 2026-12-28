@@ -34,6 +34,7 @@ final class RowsSpans {
     private static final int WILD_ROUNDS = 2;
     private static final int WILD_LANDINGS = 2;
     private static final double FIRST_EASE = 0.1;
+    private static final double MOST_YIELD = 8.0;
     private static final double WILD_EASE = 0.25;
     private static final double REFUSED = 1.0;
     private static final double MOST_NANOS = 1.0e10;
@@ -159,6 +160,8 @@ final class RowsSpans {
     private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new HashSet<Known>();
     private final Set<Known> running = new HashSet<Known>();
+    private final RowsYield runs = new RowsYield();
+    private final RowsYield hops = new RowsYield();
     private volatile Least least;
     private Played way;
     private List<Span> spans = new ArrayList<Span>();
@@ -180,11 +183,12 @@ final class RowsSpans {
             lays(now);
         }
         running.forEach(this::ranks);
+        double later = hops.over(runs, MOST_YIELD);
         Span out = null;
         double first = Double.POSITIVE_INFINITY;
         double best = Double.POSITIVE_INFINITY;
         for (int i = 0; i < ranks.length; i++) {
-            double rank = ranks[i];
+            double rank = spans.get(i).isWild() ? ranks[i] * later : ranks[i];
             first = Math.min(first, rank);
             if (rank < best && spans.get(i).known.running == null) {
                 best = rank;
@@ -240,8 +244,9 @@ final class RowsSpans {
         return seen != null && seen.way == now && seen.rank > nanos;
     }
 
-    synchronized void ends(Span span, boolean done, List<RowsCut.Arrival> arrivals) {
+    synchronized void ends(Span span, boolean done, List<RowsCut.Arrival> arrivals, int saved) {
         Known known = span.known;
+        (span.isWild() ? runs : hops).adds(saved, span.nanos);
         for (RowsCut.Arrival next : arrivals) {
             if (next.joins(known.arrivals)) {
                 way = null;

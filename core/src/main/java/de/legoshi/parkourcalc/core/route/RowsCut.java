@@ -282,7 +282,7 @@ final class RowsCut {
             try {
                 done = asks(piece, span, now, task, found);
             } finally {
-                spans.ends(span, done, piece.arrivals);
+                spans.ends(span, done, piece.arrivals, piece.saved);
                 busy.decrementAndGet();
             }
         }
@@ -305,6 +305,7 @@ final class RowsCut {
                 Piece longer = new Piece(way, from, to + rejoined, piece.lead);
                 RowsJoined all = RowsJoined.after(piece.lead.keys, piece.lead.yaws, keys, yaws);
                 piece.taken |= takes(longer, all.keys, all.yaws, now, found);
+                piece.saved += longer.saved;
                 return piece.taken;
             });
         }
@@ -402,6 +403,7 @@ final class RowsCut {
         private final FastPlayer last;
         private final List<Arrival> arrivals = new ArrayList<Arrival>();
         private boolean taken;
+        private int saved;
         private boolean lets = true;
         private volatile boolean gone;
         private Played seen;
@@ -464,6 +466,7 @@ final class RowsCut {
             }
             if (splices(piece, keys, yaws, found)) {
                 piece.taken = true;
+                piece.saved += seen == null ? 0 : Math.max(1, seen.keys.length - now.get().keys.length);
                 return true;
             }
             if (now.get() == seen) {
