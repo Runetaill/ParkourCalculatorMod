@@ -699,6 +699,12 @@ final class StepScout {
         if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
             return;
         }
+        StepArrival glided = ahead.level == 0 ? null : steps.glides(from, step);
+        if (glided != null) {
+            glided.asks(from, step);
+            landings.add(glided);
+            return;
+        }
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
         boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         double closest = 0.0;
