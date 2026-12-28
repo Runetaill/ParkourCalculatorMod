@@ -321,6 +321,8 @@ final class StepBoard {
                 next = new StepArrival(before, node, at.player, at.keys, at.yaws);
                 next.worlds = at.worlds;
                 next.clicks = at.clicks;
+                next.moved = at.moved;
+                next.laid = at.laid;
             }
             now.put(at, next);
         }
@@ -1051,8 +1053,18 @@ final class StepBoard {
     }
 
     private boolean turns(StepArrival next) {
+        if (next.guessed || next.before == null || next.laid) {
+            return true;
+        }
+        synchronized (next) {
+            next.laid = next.laid || turns(next.before) && lays(next);
+            return next.laid;
+        }
+    }
+
+    private boolean lays(StepArrival next) {
         float[] turned = FacingTurn.turned(next.before.player.yaw, next.yaws);
-        if (next.guessed || Arrays.equals(turned, next.yaws)) {
+        if (!next.before.moved && Arrays.equals(turned, next.yaws)) {
             return true;
         }
         FastPlayer p = worlds(next).plays(next.before, next.keys, turned);
@@ -1060,6 +1072,7 @@ final class StepBoard {
             return false;
         }
         System.arraycopy(turned, 0, next.yaws, 0, turned.length);
+        next.moved = !next.exact(p);
         next.player.copyFrom(p);
         return true;
     }
