@@ -120,9 +120,10 @@ final class PressAgain {
                 continue;
             }
             long until = System.nanoTime() + nanos(source) / hands;
+            boolean isFirst = best.get() == null;
             try {
                 source.times = source.times != null ? source.times : source.span == null ? plans.apply(source.way, source.bySince) : parts.times(source.span, () -> source.span, buttons, this::stands);
-                source.spent = source.times.run(() -> over.getAsBoolean() || System.nanoTime() > until, () -> hands, hands, task::beside);
+                source.spent = source.times.run(() -> over.getAsBoolean() || System.nanoTime() > until || isFirst && best.get() != null, () -> hands, hands, task::beside);
             } finally {
                 synchronized (this) {
                     source.turns++;

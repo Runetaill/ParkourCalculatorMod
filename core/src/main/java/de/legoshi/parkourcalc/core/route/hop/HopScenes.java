@@ -12,8 +12,10 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 public final class HopScenes {
 
@@ -21,11 +23,13 @@ public final class HopScenes {
     private static final double DEEP = 3.0;
     private static final int GRID = 2;
     private static final double BESIDE = 2.0;
+    private static final int WIDEST = 4;
     private static final int LEAST_SHARE = 6;
     private static final int MOST = 400;
     private static final int MOST_LEAPS = 2000;
     private static final double NOWHERE = -1000.0;
 
+    final HopJoins joins = new HopJoins();
     private final AtomicInteger made = new AtomicInteger();
     private final Map<Object, Integer> ids = new ConcurrentHashMap<Object, Integer>();
     private final AtomicInteger next = new AtomicInteger();
@@ -35,12 +39,65 @@ public final class HopScenes {
     private final Map<Object, HopGuide> guides = recent(MOST);
     private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
 
-    private final Map<Object, HopGuide> maps = new ConcurrentHashMap<Object, HopGuide>();
-    private FastWorld ground;
-    private int[] lowest;
-    private int[] highest;
-    private HopScene whole;
-    private volatile boolean mapped = true;
+    final int widest;
+    private volatile Cover cover;
+    private volatile BooleanSupplier over = () -> false;
+
+    public static final class Ended extends CancellationException {
+    }
+
+    private final class Cover {
+        private final Map<Object, HopGuide> maps = new ConcurrentHashMap<Object, HopGuide>();
+        private final FastWorld world;
+        private final int[] low;
+        private final int[] high;
+        private volatile HopScene whole;
+
+        private Cover(FastWorld world, int[] low, int[] high) {
+            this.world = world;
+            this.low = low;
+            this.high = high;
+        }
+
+        private void maps(FastPlayer first) {
+            double jump = Movement189.jumpMotion(first.jumpBoost);
+            double run = Movement189.sprintSpeed(first.speed, first.slowness);
+            first.posY = NOWHERE;
+            HopScene scene = new HopScene(HopScenes.this, made.getAndIncrement(), world, low, high, first);
+            map(scene, jump, run, HopRunup.PAST);
+            map(scene, jump, run, 0.0);
+            whole = scene;
+        }
+
+        private HopGuide map(HopScene scene, double jump, double run, double past) {
+            return maps.computeIfAbsent(Arrays.<Object>asList(jump, run, past), key -> new HopGuide(leaps, Collections.singletonList(scene), next.get(), HopGoal.NOWHERE, jump, run, high[1], 0.0, past, HopScenes.this::goesOn));
+        }
+
+        private boolean holds(int[] least, int[] most) {
+            boolean out = true;
+            for (int axis = 0; axis < 3; axis++) {
+                out &= least[axis] >= low[axis] && most[axis] <= high[axis];
+            }
+            return out;
+        }
+
+        private HopScene region(FastWorld[] worlds, int[] least, int[] most, FastPlayer start) {
+            HopScene scene = whole;
+            return scene != null && Arrays.stream(worlds).allMatch(some -> some == world) && holds(least, most) && !scene.around(start) ? scene : null;
+        }
+    }
+
+    public HopScenes() {
+        this(WIDEST);
+    }
+
+    private HopScenes(int widest) {
+        this.widest = widest;
+    }
+
+    public static HopScenes narrow() {
+        return new HopScenes(1);
+    }
 
     private static <T> Map<Object, T> recent(int most) {
         return new LinkedHashMap<Object, T>(16, 0.75F, true) {
@@ -49,6 +106,16 @@ public final class HopScenes {
                 return size() > most;
             }
         };
+    }
+
+    public void until(BooleanSupplier over) {
+        this.over = over;
+    }
+
+    private void goesOn() {
+        if (over.getAsBoolean()) {
+            throw new Ended();
+        }
     }
 
     public void shares(boolean shared) {
@@ -75,7 +142,7 @@ public final class HopScenes {
         }
     }
 
-    public void covers(FastWorld world, FastPlayer[] way) {
+    public synchronized void covers(FastWorld world, FastPlayer[] way) {
         int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
         int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         for (FastPlayer p : way) {
@@ -86,23 +153,20 @@ public final class HopScenes {
                 high[axis] = Math.max(high[axis], (int) Math.floor(at[axis] + around) + GRID + 1);
             }
         }
-        ground = world;
-        lowest = low;
-        highest = high;
-        mapped = false;
-        Thread maker = new Thread(() -> maps(way[0].copy()), "pkc-route-map");
+        if (cover != null && cover.world == world && cover.holds(low, high)) {
+            return;
+        }
+        Cover next = new Cover(world, low, high);
+        cover = next;
+        Thread maker = new Thread(() -> next.maps(way[0].copy()), "pkc-route-map");
         maker.setDaemon(true);
         maker.start();
     }
 
-    private void maps(FastPlayer first) {
-        double jump = Movement189.jumpMotion(first.jumpBoost);
-        double run = Movement189.sprintSpeed(first.speed, first.slowness);
-        first.posY = NOWHERE;
-        whole = new HopScene(this, made.getAndIncrement(), ground, lowest, highest, first);
-        map(jump, run, HopRunup.PAST);
-        map(jump, run, 0.0);
-        mapped = true;
+    HopScene around(FastWorld world, int[] low, int[] high, FastPlayer start) {
+        Cover around = cover;
+        HopScene shared = around == null ? null : around.region(new FastWorld[]{world}, low, high, start);
+        return shared != null ? shared : new HopScene(this, made.getAndIncrement(), world, low, high, start);
     }
 
     int id(Object place) {
@@ -124,7 +188,8 @@ public final class HopScenes {
         }
         List<Integer> place = Arrays.asList(low[0], low[1], low[2], high[0], high[1], high[2]);
         List<HopScene> all = new ArrayList<HopScene>();
-        HopScene shared = Arrays.stream(worlds).allMatch(world -> world == ground) ? region(low, high, start) : null;
+        Cover around = cover;
+        HopScene shared = around == null ? null : around.region(worlds, low, high, start);
         for (FastWorld world : worlds) {
             HopScene scene = used.containsKey(world) ? used.get(world) : shared != null ? shared : scene(place, world, low, high, start);
             used.put(world, scene);
@@ -137,7 +202,7 @@ public final class HopScenes {
         all.sort((a, b) -> Integer.compare(a.id, b.id));
         List<Object> key = new ArrayList<Object>(all);
         key.addAll(Arrays.<Object>asList(goal.climbs, goal.swims, goal.height, goal.rises, Arrays.toString(goal.box), jump, run, past, all.stream().anyMatch(HopScene::bounces) ? start.motionY : 0.0));
-        boolean mapped = all.size() == 1 && all.get(0) == whole;
+        boolean mapped = shared != null && all.size() == 1 && all.get(0) == shared;
         if (mapped) {
             key.addAll(Arrays.<Object>asList(place, within, Math.floor(start.posX), Math.floor(start.posZ)));
         }
@@ -146,7 +211,7 @@ public final class HopScenes {
             out = guides.get(key);
         }
         if (out == null) {
-            out = mapped ? new HopGuide(map(jump, run, past), whole, goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past);
+            out = mapped ? new HopGuide(around.map(shared, jump, run, past), goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past, this::goesOn);
             synchronized (guides) {
                 guides.put(key, out);
                 shrinks(guides);
@@ -157,22 +222,6 @@ public final class HopScenes {
 
     private static int even(double at) {
         return Math.floorDiv((int) Math.floor(at), GRID) * GRID;
-    }
-
-    private HopGuide map(double jump, double run, double past) {
-        return maps.computeIfAbsent(Arrays.<Object>asList(jump, run, past), key -> new HopGuide(leaps, Collections.singletonList(whole), next.get(), HopGoal.NOWHERE, jump, run, highest[1], 0.0, past));
-    }
-
-    private HopScene region(int[] low, int[] high, FastPlayer start) {
-        if (!mapped) {
-            return null;
-        }
-        for (int axis = 0; axis < 3; axis++) {
-            if (low[axis] < lowest[axis] || high[axis] > highest[axis]) {
-                return null;
-            }
-        }
-        return whole.around(start) ? null : whole;
     }
 
     private HopScene scene(List<Integer> place, FastWorld world, int[] low, int[] high, FastPlayer start) {

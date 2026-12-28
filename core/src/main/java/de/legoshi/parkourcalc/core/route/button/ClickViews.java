@@ -22,8 +22,9 @@ public final class ClickViews implements HeldViews {
         final double pitch;
         private final boolean places;
         private final boolean follows;
+        private final double still;
 
-        Click(int tick, int[] at, FastWorld[] seen, float yaw, double pitch, boolean places, boolean follows) {
+        Click(int tick, int[] at, FastWorld[] seen, float yaw, double pitch, boolean places, boolean follows, double still) {
             this.tick = tick;
             this.at = at;
             this.seen = seen;
@@ -31,6 +32,7 @@ public final class ClickViews implements HeldViews {
             this.pitch = pitch;
             this.places = places;
             this.follows = follows;
+            this.still = still;
         }
 
         double pitch(FastPlayer p, float before, float now) {
@@ -49,7 +51,7 @@ public final class ClickViews implements HeldViews {
         }
 
         private boolean hits(FastPlayer p, float before, float now, double pitch) {
-            return Arrays.stream(seen).allMatch(world -> ClickViews.hits(world, p, before, now, pitch, at, places));
+            return Arrays.stream(seen).allMatch(world -> ClickViews.hits(world, p, before, now, pitch, at, places, still));
         }
     }
 
@@ -66,7 +68,7 @@ public final class ClickViews implements HeldViews {
     ClickViews(List<PressWay.Press> done) {
         moving = null;
         for (PressWay.Press p : done) {
-            clicks.add(new Click(p.click, p.blocks.button, new FastWorld[]{p.seen}, 0.0F, Double.NaN, false, true));
+            clicks.add(new Click(p.click, p.blocks.button, new FastWorld[]{p.seen}, 0.0F, Double.NaN, false, true, STILL));
         }
     }
 
@@ -94,15 +96,16 @@ public final class ClickViews implements HeldViews {
         if (held.length == 0) {
             return false;
         }
-        boolean follows = Arrays.stream(held).allMatch(world -> hits(world, from, before, now, pitch, at, placed));
-        clicks.add(new Click(tick, at, held, now, pitch, places, follows));
+        double still = Arrays.stream(held).allMatch(world -> hits(world, from, now, now, pitch, at, placed, STILL)) ? STILL : 0.0;
+        boolean follows = Arrays.stream(held).allMatch(world -> hits(world, from, before, now, pitch, at, placed, still));
+        clicks.add(new Click(tick, at, held, now, pitch, places, follows, still));
         return true;
     }
 
-    private static boolean hits(FastWorld world, FastPlayer p, float before, float now, double pitch, int[] at, boolean places) {
+    private static boolean hits(FastWorld world, FastPlayer p, float before, float now, double pitch, int[] at, boolean places, double still) {
         for (float yaw : before == now ? new float[]{now} : new float[]{before, now}) {
             for (int side = -1; side <= 1; side += 2) {
-                float off = (float) (yaw + side * STILL);
+                float off = (float) (yaw + side * still);
                 if (places ? !Arrays.equals(ButtonRay.first(world, p, off, pitch), at) : !ButtonRay.hits(world, p, off, pitch, at)) {
                     return false;
                 }
@@ -178,7 +181,7 @@ public final class ClickViews implements HeldViews {
             for (int i = 1; i <= REACH; i++) {
                 double off = (side % 2 == 0 ? -i : i) * STEP;
                 movement.setPosition(at, from.posX + (side < 2 ? off : 0.0), from.posY, from.posZ + (side < 2 ? 0.0 : off));
-                if (PressLook.seen(click.seen[0], at, click.at).length == 0) {
+                if (!PressLook.isSeen(click.seen[0], at, click.at)) {
                     break;
                 }
                 out[side] = side < 2 ? at.posX : at.posZ;

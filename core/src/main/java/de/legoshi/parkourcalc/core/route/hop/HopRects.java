@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.IntStream;
 
 public final class HopRects {
 
@@ -31,6 +33,16 @@ public final class HopRects {
             out[1] = Math.max(out[1], r[1]);
             out[2] = Math.min(out[2], r[2]);
             out[3] = Math.max(out[3], r[3]);
+        }
+        return out;
+    }
+
+    static double[] hull(double[][] rects, double[] box) {
+        double[] out = null;
+        for (double[] r : rects) {
+            if (touch(r, box)) {
+                out = out == null ? r : new double[]{Math.min(out[0], r[0]), Math.max(out[1], r[1]), Math.min(out[2], r[2]), Math.max(out[3], r[3])};
+            }
         }
         return out;
     }
@@ -77,15 +89,15 @@ public final class HopRects {
     }
 
     static List<double[]> rooms(double[] from, double[] to, double[][] walls) {
-        double[] whole = hull(new double[][]{from, to});
-        double[] box = {whole[0] - NEAR, whole[1] + NEAR, whole[2] - NEAR, whole[3] + NEAR};
-        List<double[]> near = new ArrayList<double[]>();
+        double[] box = {Math.min(from[0], to[0]) - NEAR, Math.max(from[1], to[1]) + NEAR, Math.min(from[2], to[2]) - NEAR, Math.max(from[3], to[3]) + NEAR};
+        List<double[]> near = null;
         for (double[] wall : walls) {
             if (across(wall, box)) {
+                near = near == null ? new ArrayList<double[]>() : near;
                 near.add(wall);
             }
         }
-        if (near.isEmpty()) {
+        if (near == null) {
             return Collections.singletonList(box);
         }
         double[][] cuts = {cuts(box, near, 0), cuts(box, near, 2)};
@@ -199,43 +211,90 @@ public final class HopRects {
     }
 
     static boolean covered(double[] rect, List<double[]> covers) {
-        List<double[]> near = new ArrayList<double[]>();
-        for (double[] cover : covers) {
-            if (touch(rect, cover)) {
-                near.add(cover);
-            }
+        return new Covers(covers).holds(rect);
+    }
+
+    static final class Covers {
+        private final double[][] rects;
+        private final int[] order;
+        private final double widest;
+
+        Covers(List<double[]> covers) {
+            rects = covers.toArray(new double[0][]);
+            order = IntStream.range(0, rects.length).boxed().sorted(Comparator.comparingDouble(i -> rects[i][0])).mapToInt(i -> i).toArray();
+            widest = covers.stream().mapToDouble(rect -> rect[1] - rect[0]).max().orElse(0.0);
         }
-        for (double[] cover : joined(near)) {
-            if (inside(rect, cover)) {
-                return true;
+
+        boolean holds(double[] rect) {
+            int from = 0;
+            int to = order.length;
+            while (from < to) {
+                int middle = (from + to) >>> 1;
+                if (rects[order[middle]][0] < rect[0] - widest - NEAR) {
+                    from = middle + 1;
+                } else {
+                    to = middle;
+                }
             }
+            int[] near = new int[order.length - from];
+            int count = 0;
+            for (int i = from; i < order.length && rects[order[i]][0] <= rect[1]; i++) {
+                if (touch(rect, rects[order[i]])) {
+                    if (inside(rect, rects[order[i]])) {
+                        return true;
+                    }
+                    near[count++] = order[i];
+                }
+            }
+            Arrays.sort(near, 0, count);
+            List<double[]> found = new ArrayList<double[]>(count);
+            for (int i = 0; i < count; i++) {
+                found.add(rects[near[i]]);
+            }
+            for (double[] cover : count > 1 ? joined(found) : new double[0][]) {
+                if (inside(rect, cover)) {
+                    return true;
+                }
+            }
+            return false;
         }
-        return false;
     }
 
     static double[][] joined(List<double[]> rects) {
-        List<double[]> all = new ArrayList<double[]>(rects);
-        boolean again = true;
+        double[][] all = rects.toArray(new double[0][]);
+        int count = all.length;
+        long[] changed = new long[count];
+        long[] checked = new long[count];
+        long now = 1L;
+        boolean again = count > 1;
         while (again) {
             again = false;
-            for (int i = 0; i < all.size(); i++) {
-                for (int j = all.size() - 1; j > i; j--) {
-                    double[] one = one(all.get(i), all.get(j));
-                    if (one != null) {
-                        all.set(i, one);
-                        all.remove(j);
-                        again = true;
+            for (int i = 0; i < count; i++) {
+                long since = checked[i];
+                checked[i] = now;
+                double[] a = all[i];
+                for (int j = count - 1; j > i; j--) {
+                    double[] b = all[j];
+                    if (a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3] && (changed[i] >= since || changed[j] >= since)) {
+                        double[] one = one(a, b);
+                        if (one != null) {
+                            all[i] = a = one;
+                            changed[i] = ++now;
+                            count--;
+                            System.arraycopy(all, j + 1, all, j, count - j);
+                            System.arraycopy(changed, j + 1, changed, j, count - j);
+                            System.arraycopy(checked, j + 1, checked, j, count - j);
+                            again = true;
+                        }
                     }
                 }
+                now++;
             }
         }
-        return all.toArray(new double[0][]);
+        return count == all.length ? all : Arrays.copyOf(all, count);
     }
 
     private static double[] one(double[] a, double[] b) {
-        if (!touch(a, b)) {
-            return null;
-        }
         boolean x = same(a[0], b[0]) && same(a[1], b[1]);
         boolean z = same(a[2], b[2]) && same(a[3], b[3]);
         if (x || z) {

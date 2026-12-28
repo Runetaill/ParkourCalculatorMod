@@ -30,7 +30,6 @@ import java.util.stream.Stream;
 public final class HopSearch {
 
     private static final int TIGHT = 6;
-    private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
     private static final int MOST_TWINS = 4;
     private static final int WIDE_TWINS = 12;
@@ -256,7 +255,7 @@ public final class HopSearch {
     private int turn;
     private final boolean whole;
     private boolean learning;
-    private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
+    private final Map<Object, List<HopNode>> states = new HashMap<Object, List<HopNode>>();
     private final List<HopNode> twins = new ArrayList<HopNode>();
     private HopTrail trail;
     private HopQueue open;
@@ -319,7 +318,7 @@ public final class HopSearch {
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
         int width = 1;
-        for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
+        for (int times = 1; times <= (doors == null || doors.isFar() ? known.widest : 1) && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
             best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within, reach);
             width = times;
@@ -471,8 +470,17 @@ public final class HopSearch {
         return scenes.get(worlds[doors == null ? Math.min(tick, worlds.length - 1) : HopTimes.moved(doors.start)]);
     }
 
+    public boolean isOff() {
+        HopNode root = tree.root(scene(0));
+        return root != null && strict.aims() && strict.left(root) >= HopGuide.NEVER;
+    }
+
     public int size() {
         return size;
+    }
+
+    public int shorterThan() {
+        return limit;
     }
 
     public synchronized void shorterThan(int ticks) {
@@ -555,11 +563,13 @@ public final class HopSearch {
     private int same(HopNode node) {
         List<HopNode> known = states.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         boolean loose = doors != null || scenes.size() > 1 || node.before != null && !node.before.scene.water.pools.isEmpty();
+        int most = mostTwins();
         int same = 0;
-        for (int i = 0; i < known.size() && same < mostTwins(); i++) {
-            same += known.get(i).home.tick <= node.home.tick && (loose ? node.shade.spans(known.get(i).shade) : node.shade.inside(known.get(i).shade)) && (doors == null || doors.covers(known.get(i).times, node.times)) && !known.get(i).isShut() ? 1 : 0;
+        for (int i = 0, size = known.size(); i < size && same < most; i++) {
+            HopNode twin = known.get(i);
+            same += twin.home.tick <= node.home.tick && (loose ? node.shade.spans(twin.shade) : node.shade.inside(twin.shade)) && (doors == null || doors.covers(twin.times, node.times)) && !twin.isShut() ? 1 : 0;
         }
-        if (same < mostTwins()) {
+        if (same < most) {
             known.add(node);
         }
         return same;
@@ -744,16 +754,19 @@ public final class HopSearch {
         line(node);
     }
 
-    private synchronized void put(HopNode node, List<HopNode> next, HopGuide by) {
+    private synchronized void put(HopNode node, List<HopNode> next, HopNode rest, HopGuide by) {
         if (by != guide) {
             return;
         }
-        if (learning) {
+        if (learning && node.later == null) {
             trail.reached(node);
             trail.tried(node);
         }
         grown++;
         next.forEach(this::put);
+        if (rest != null) {
+            line(rest);
+        }
         node.shade.rests();
         if (doors != null) {
             next.forEach(child -> child.shade.rests());
@@ -913,6 +926,7 @@ public final class HopSearch {
                 }
                 if (tail != null) {
                     path.eases(slack);
+                    path.rough = true;
                     path.base = before;
                 }
                 boolean opens = path.opens(node, null);
@@ -961,21 +975,29 @@ public final class HopSearch {
                     }
                 }
             }
-            tells(node);
+            if (node.later == null) {
+                tells(node);
+            }
             HopGuide by = guide;
             if (by != known) {
                 known = by;
                 mine = new HopGuide(by);
                 orders = by == order || whole ? mine : new HopGuide(order);
             }
-            node.shade.corners();
             List<HopNode> next = new ArrayList<HopNode>();
-            if (doors == null) {
-                grow(node, scene(node.tick), next);
+            HopNode rest = null;
+            if (node.later != null) {
+                brood(false, next).grow(node);
+            } else if (doors == null) {
+                node.shade.corners();
+                HopBrood brood = brood(true, next);
+                tree.grow(node, scene(node.tick), brood);
+                rest = brood.rest(node);
             } else {
-                doors.grow(node, (as, scene) -> grow(as, scene, next));
+                node.shade.corners();
+                doors.grow(node, (as, scene) -> tree.grow(as, scene, brood(false, next)));
             }
-            put(node, next, by);
+            put(node, next, rest, by);
         }
 
         private HopNode proven(HopNode node, int[] keys, float[] yaws, FastPlayer end) {
@@ -989,13 +1011,14 @@ public final class HopSearch {
             return out;
         }
 
-        private void grow(HopNode node, HopScene scene, List<HopNode> next) {
-            tree.grow(node, scene, to -> {
+        private HopBrood brood(boolean defers, List<HopNode> next) {
+            return new HopBrood(defers, to -> {
                 if (same && !tail.touches(to, free, joint)) {
                     return;
                 }
-                to.far = to.ends ? 0 : mine.left(to);
-                to.doubt = to.ends || orders == mine ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
+                int most = Math.max(0, bar() - to.tick);
+                to.far = to.ends ? 0 : mine.left(to, most);
+                to.doubt = to.ends || orders == mine || to.far >= most ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
                 next.add(to);
             });
         }

@@ -28,10 +28,10 @@ public final class RowsReturn {
     private static final double FAR = 0.01;
     private static final double AWAY = 4.0e-7;
     private static final int AFTER = 100;
+    private static final int SOON = 100;
     private static final int HALVINGS = 16;
     private static final int JOINED = 20;
-    private static final int PAIRS = 1 << 13;
-    private static final double BIN = 2.0e-6;
+    private static final int WIDE = 7;
 
     private final int end;
     private final FastWorld[] timeline;
@@ -48,6 +48,8 @@ public final class RowsReturn {
     private final FastPlayer[] sim;
     private int broken;
     private boolean nudges;
+    private boolean missed;
+    private boolean wider;
 
     private final double[] side;
     private final double[] front;
@@ -118,9 +120,9 @@ public final class RowsReturn {
     }
 
     public static Result after(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int since, BooleanSupplier stopped) {
-        int rest = oldKeys.length - since;
-        return back(timeline, from, Arrays.copyOfRange(oldKeys, since, oldKeys.length), Arrays.copyOfRange(oldYaws, since, oldKeys.length),
-                Arrays.copyOfRange(oldStates, since, oldKeys.length + 1), 0, null, 1, rest, stopped);
+        int until = Math.min(oldKeys.length, since + SOON + AFTER);
+        return back(timeline, from, Arrays.copyOfRange(oldKeys, since, until), Arrays.copyOfRange(oldYaws, since, until),
+                Arrays.copyOfRange(oldStates, since, until + 1), 0, null, 1, SOON, stopped);
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
@@ -161,8 +163,16 @@ public final class RowsReturn {
     }
 
     private Result run(int least) {
-        Result out = new Result();
         pushes();
+        Result out = tried(least);
+        if (out.keys != null || !missed) return out;
+        wider = true;
+        rows = ENDS;
+        return tried(least);
+    }
+
+    private Result tried(int least) {
+        Result out = new Result();
         int low = least;
         int skip = 1;
         for (int k = 0; k < TRIES && low <= end && !stopped.getAsBoolean(); k++) {
@@ -770,75 +780,40 @@ public final class RowsReturn {
         for (int t = m - 1; t >= 0 && count < JOINED; t--) {
             if (reach[t] > 1.0e-3) ticks[count++] = t;
         }
+        if (count < RowsMeet.TICKS) return;
         int cells = count < 9 ? 5 : count < 14 ? 3 : 2;
-        int wide = 2 * cells + 1;
-        double[][] move = new double[count * wide][rows];
-        for (int i = 0; i < move.length; i++) {
-            int t = ticks[i / wide];
-            push(push, t, (float) (yaws[t] + (i % wide - cells) * FacingTurn.CELL));
-            for (int j = 0; j < rows; j++) move[i][j] = coef[j][t] * push[axis[j]][t];
+        int limits = rows - ENDS;
+        RowsMeet meet = RowsMeet.own();
+        meet.begin(2 * cells * count, limits);
+        double[] near = new double[rows];
+        double[] moved = new double[rows];
+        int[] turns = new int[2 * cells * count + 1];
+        for (int i = 0; i < count; i++) {
+            int t = ticks[i];
             turned(t);
-            for (int j = 0; j < rows; j++) move[i][j] -= coef[j][t] * push[axis[j]][t];
-        }
-        double[] room = new double[rows];
-        for (int j = ENDS; j < rows; j++) room[j] = Math.max(BUDGE, 0.5 * sign[j] * (shift[j] - away(j)));
-        double[] miss = {awayX - away(0), awayZ - away(1), -away(2), -away(3)};
-        double[][] pairs = new double[PAIRS][];
-        int[] made = new int[PAIRS];
-        int[] next = new int[PAIRS];
-        int[] head = new int[PAIRS];
-        double best = 0.6 * SAME;
-        long found = -1L;
-        int n = 0;
-        for (int a = 0; a < move.length; a++) {
-            for (int b = (a / wide + 1) * wide; b < move.length; b++) {
-                if (!calm(move[a], move[b], room)) continue;
-                double[] d = new double[ENDS];
-                for (int j = 0; j < ENDS; j++) d[j] = move[a][j] + move[b][j];
-                int one = a << 16 | b;
-                for (int cell = 0; cell < 4; cell++) {
-                    for (int e = head[bin(miss[0] - d[0], miss[1] - d[1], cell)]; e > 0; e = next[e]) {
-                        double off = 0.0;
-                        for (int j = 0; j < ENDS; j++) off = Math.max(off, (j < 2 ? 1.0 : 0.5) * Math.abs(miss[j] - d[j] - pairs[e][j]));
-                        if (off < best && apart(one, made[e], wide)) {
-                            best = off;
-                            found = (long) one << 32 | made[e];
-                        }
-                    }
-                }
-                pairs[++n] = d;
-                made[n] = one;
-                int bin = bin(d[0] + 0.5 * BIN, d[1] + 0.5 * BIN, 0);
-                next[n] = head[bin];
-                head[bin] = n;
+            for (int j = 0; j < rows; j++) near[j] = coef[j][t] * push[axis[j]][t];
+            for (int by = -cells; by <= cells; by++) {
+                if (by == 0) continue;
+                push(push, t, (float) (yaws[t] + by * FacingTurn.CELL));
+                for (int j = 0; j < rows; j++) moved[j] = coef[j][t] * push[axis[j]][t] - near[j];
+                int one = meet.add(i, moved);
+                turns[one] = by;
+                for (int j = 0; j < limits; j++) meet.hold(j, one, sign[ENDS + j] * moved[ENDS + j]);
             }
-        }
-        for (int k = 0; found >= 0L && k < 64; k += 16) {
-            int part = (int) (found >> k & 0xFFFF);
-            int t = ticks[part / wide];
-            yaws[t] = (float) (yaws[t] + (part % wide - cells) * FacingTurn.CELL);
             turned(t);
         }
-    }
-
-    private static int bin(double x, double z, int cell) {
-        int h = (int) (Math.floor(x / BIN) + (cell & 1)) * 73856093 ^ (int) (Math.floor(z / BIN) + (cell >> 1)) * 19349663;
-        return (h ^ h >>> 15) & PAIRS - 1;
-    }
-
-    private boolean calm(double[] a, double[] b, double[] room) {
-        for (int j = ENDS; j < rows; j++) {
-            double sum = sign[j] * (a[j] + b[j]);
-            if (sum >= room[j] || sum <= -0.01) return false;
+        for (int j = ENDS; j < rows; j++) meet.room(j - ENDS, Math.max(BUDGE, 0.5 * sign[j] * (shift[j] - away(j))));
+        double[] miss = {awayX - away(0), awayZ - away(1), -away(2), -away(3)};
+        int[] found = meet.search(miss, limits, 0.6 * SAME, wider);
+        if (found == null) {
+            missed |= count >= WIDE;
+            return;
         }
-        return true;
-    }
-
-    private static boolean apart(int one, int two, int wide) {
-        int a = (one >> 16) / wide;
-        int b = (one & 0xFFFF) / wide;
-        int c = (two >> 16) / wide;
-        int d = (two & 0xFFFF) / wide;
-        return a != c && a != d && b != c && b != d;
+        for (int one : found) {
+            if (one == 0) continue;
+            int t = ticks[meet.tick(one)];
+            yaws[t] = (float) (yaws[t] + turns[one] * FacingTurn.CELL);
+            turned(t);
+        }
     }
 }

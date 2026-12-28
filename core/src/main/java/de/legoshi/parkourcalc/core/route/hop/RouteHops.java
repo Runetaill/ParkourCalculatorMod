@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -118,7 +119,8 @@ public class RouteHops implements RouteEngine {
         AABB pad = goal.region();
         boolean level = pad.max.y - pad.min.y < LEVEL;
         if (!level && !(origin.onGround && origin.posY >= pad.min.y && origin.posY <= pad.max.y)) return null;
-        return HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY);
+        HopGoal out = HopGoal.stand(low(pad.min.x, origin.posX), high(pad.max.x, origin.posX), low(pad.min.z, origin.posZ), high(pad.max.z, origin.posZ), level ? pad.min.y : origin.posY);
+        return goal instanceof NearGoal && ((NearGoal) goal).rises > 0.0 ? out.rising(((NearGoal) goal).rises) : out;
     }
 
     @Override

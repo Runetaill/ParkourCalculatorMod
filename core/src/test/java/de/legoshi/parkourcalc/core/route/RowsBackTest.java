@@ -110,6 +110,25 @@ public class RowsBackTest {
     }
 
     @Test
+    public void aSmoothedWayTurnsTheShortWayRoundUntilItIsBackInTheOldRows() {
+        RowsBack back = back();
+        List<InputRow> rough = new ArrayList<InputRow>();
+        for (int i = 0; i < SPAN; i++) rough.add(row(i % 2 == 0 ? 25.0F : -25.0F));
+        RowsBack.Fit fit = back.fit(rough, RouteRows.play(rough, start, worlds), worlds, worlds, false, () -> false);
+        assertNotNull(fit);
+        RowsBack.Fit[] calm = {null};
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, goal, 1, () -> 0, () -> calm[0] != null, Thread::new);
+        back.calm(fit, task, 0.0F, worlds, (on, way, found) -> new RouteCalmed().calm(on, way, false, (keys, yaws) -> {
+            float[] wound = yaws.clone();
+            for (int i = SPAN / 2; i < SPAN; i++) wound[i] += 360.0F;
+            return found.take(keys, wound);
+        }), next -> (calm[0] = next) != null);
+        assertNotNull(calm[0]);
+        Played now = whole(calm[0]);
+        for (int i = 1; i < SPAN + calm[0].ticks(); i++) assertEquals(now.yaws[i - 1], now.yaws[i], 180.0F);
+    }
+
+    @Test
     public void theSmootherGetsEveryThreadForTheRowsTogether() {
         RowsBack back = back();
         List<InputRow> found = turned(3.0F);

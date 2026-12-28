@@ -184,13 +184,30 @@ final class PressLook {
         double[] span = ButtonRay.facing(world, at, button);
         double[] out = new double[(int) Math.ceil((span[1] - span[0]) / SCAN) + 1];
         int count = 0;
-        for (int i = 0; i < out.length; i++) {
+        ButtonRay.Eye eye = ButtonRay.near(at, button, 0.0) ? new ButtonRay.Eye(world, at, button) : null;
+        for (int i = 0; i < out.length && eye != null; i++) {
             float to = (float) (span[0] + i * SCAN);
-            if (!Double.isNaN(ButtonRay.pitch(world, at, button, to, to))) {
+            if (eye.sees(to)) {
                 out[count++] = to;
             }
         }
         return Arrays.copyOf(out, count);
+    }
+
+    static boolean isSeen(FastWorld world, FastPlayer at, int[] button) {
+        if (!ButtonRay.near(at, button, 0.0)) {
+            return false;
+        }
+        double[] span = ButtonRay.facing(world, at, button);
+        ButtonRay.Eye eye = new ButtonRay.Eye(world, at, button);
+        int most = (int) Math.ceil((span[1] - span[0]) / SCAN);
+        for (int i = 0; i <= most; i++) {
+            int next = i % 2 == 0 ? most / 2 - i / 2 : most / 2 + (i + 1) / 2;
+            if (eye.sees((float) (span[0] + next * SCAN))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static double nearest(FastWorld world, FastPlayer at, int[] button, double wanted) {
@@ -200,13 +217,14 @@ final class PressLook {
         double[] span = ButtonRay.facing(world, at, button);
         double[] far = new double[(int) Math.ceil((span[1] - span[0]) / SCAN) + 1];
         Arrays.setAll(far, i -> Math.abs(FacingTurn.least(wanted - (float) (span[0] + i * SCAN))));
+        ButtonRay.Eye eye = new ButtonRay.Eye(world, at, button);
         for (int tries = 0; tries < far.length; tries++) {
             int next = 0;
             for (int i = 1; i < far.length; i++) {
                 next = far[i] < far[next] ? i : next;
             }
             float to = (float) (span[0] + next * SCAN);
-            if (!Double.isNaN(ButtonRay.pitch(world, at, button, to, to))) {
+            if (eye.sees(to)) {
                 return nearest(new double[]{to}, wanted);
             }
             far[next] = Double.POSITIVE_INFINITY;

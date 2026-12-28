@@ -22,6 +22,9 @@ public final class HopRunup {
     static final double PAST = OVER * PLACE;
     private static final int HOP = 12;
     private static final int MOST_LOW = 6;
+    private static final int ROWS = 1 << 8;
+    private static final int WIDE = 256;
+    private static final int UNDER = 64;
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double[][] TURNS = {{1.0, 1.0}, {0.0, 0.0}, {-1.0, -1.0}, {1.0, -1.0}, {-1.0, 1.0}};
     private static final ThreadLocal<int[][]> OPEN = ThreadLocal.withInitial(() -> new int[NEVER + 1][]);
@@ -35,6 +38,7 @@ public final class HopRunup {
     private final int[] costs;
     private final Map<Long, byte[]> tables = new ConcurrentHashMap<Long, byte[]>();
     private final AtomicReferenceArray<byte[]> soonest;
+    private final Row[] rows = new Row[ROWS];
 
     private HopRunup(double length, double run, int low) {
         int[] hops = low == 0 ? new int[]{HOP} : new int[]{low, HOP};
@@ -102,6 +106,12 @@ public final class HopRunup {
         return (int) Math.max(0, Math.min(speeds - 1, Math.round(w / SPEED) + fast));
     }
 
+    private static int round(double value) {
+        double up = value + 0.5;
+        int out = (int) up;
+        return up < out ? out - 1 : out;
+    }
+
     private static int fast(double run) {
         return (int) Math.ceil(FAST * HopTree.scale(run));
     }
@@ -156,6 +166,17 @@ public final class HopRunup {
         return more[more.length - 1];
     }
 
+    private static final class Row {
+        private final double lead;
+        private final int most;
+        private final byte[] ticks = new byte[WIDE];
+
+        private Row(double lead, int most) {
+            this.lead = lead;
+            this.most = most;
+        }
+    }
+
     static final class Floors {
         private final double run;
         private final int fast;
@@ -167,7 +188,7 @@ public final class HopRunup {
         }
 
         int speed(double w) {
-            return (int) Math.max(0, Math.min(2 * fast, Math.round(w / SPEED) + fast));
+            return Math.max(0, Math.min(2 * fast, round(w / SPEED) + fast));
         }
 
         HopRunup on(double length, int low) {
@@ -230,7 +251,30 @@ public final class HopRunup {
 
     static int least(double length, double lead, double need, double most, double run, int low) {
         HopRunup floor = floors(run).on(length, low);
-        return floor.least(lead, needs(need) * PLACE, floor.speed(most));
+        return floor.least(lead, needs(need), floor.speed(most));
+    }
+
+    private int least(double lead, int needs, int most) {
+        int at = needs + UNDER;
+        if (at < 0 || at >= WIDE) {
+            return least(lead, needs * PLACE, most);
+        }
+        byte[] known = row(lead, most).ticks;
+        if (known[at] == 0) {
+            known[at] = (byte) (1 + least(lead, needs * PLACE, most));
+        }
+        return known[at] - 1;
+    }
+
+    private Row row(double lead, int most) {
+        long mix = (Double.doubleToRawLongBits(lead) + most) * 0x9E3779B97F4A7C15L;
+        int at = (int) (mix >>> 56);
+        Row known = rows[at];
+        if (known == null || known.lead != lead || known.most != most) {
+            known = new Row(lead, most);
+            rows[at] = known;
+        }
+        return known;
     }
 
     private int least(double lead, double need, int most) {
@@ -271,8 +315,7 @@ public final class HopRunup {
     }
 
     int at(byte[] ticks, double q, int speed) {
-        int place = (int) Math.max(0L, Math.round(-q / PLACE) + OVER);
-        int more = Math.max(0, place - places + 1);
-        return ticks[Math.min(place, places - 1) * speeds + speed] + (more == 0 ? 0 : (int) (more * PLACE / 0.35));
+        int place = Math.max(0, round(-q / PLACE) + OVER);
+        return place < places ? ticks[place * speeds + speed] : ticks[(places - 1) * speeds + speed] + (int) ((place - places + 1) * PLACE / 0.35);
     }
 }

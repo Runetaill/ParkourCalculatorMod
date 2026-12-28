@@ -1,9 +1,11 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,6 +38,7 @@ final class StepArrival {
     final StepLand.Node node;
     final FastPlayer player;
     final int tick;
+    final boolean guessed;
     final int[] keys;
     final float[] yaws;
     final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
@@ -43,6 +46,7 @@ final class StepArrival {
     final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
     final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
+    final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
     double crowd;
     int tried;
     int drifts;
@@ -50,6 +54,7 @@ final class StepArrival {
     boolean drifting;
     boolean further;
     boolean runsUp;
+    volatile HopLine line;
     Boolean webs;
     Boolean wet;
     List<StepLand.Node> around;
@@ -60,6 +65,8 @@ final class StepArrival {
     final Map<StepLand.Node, Missed> missed = new ConcurrentHashMap<StepLand.Node, Missed>();
     final Map<Integer, Integer> aimed = new HashMap<Integer, Integer>();
     boolean goesOn;
+    StepWorlds worlds;
+    List<StepPresser.Click> clicks = Collections.emptyList();
     final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();
     Set<StepMap.Step> toward;
 
@@ -74,6 +81,22 @@ final class StepArrival {
         this.keys = keys;
         this.yaws = yaws;
         this.tick = before == null ? 0 : before.tick + keys.length;
+        this.worlds = before == null ? null : before.worlds;
+        this.guessed = before != null && before.guessed;
+    }
+
+    private StepArrival(StepLand.Node node, FastPlayer player, int tick) {
+        this.before = null;
+        this.node = node;
+        this.player = player;
+        this.keys = new int[0];
+        this.yaws = new float[0];
+        this.tick = tick;
+        this.guessed = true;
+    }
+
+    static StepArrival guess(StepLand.Node node, FastPlayer player, int tick) {
+        return new StepArrival(node, player, tick);
     }
 
     void asks(StepArrival via, StepMap.Step step) {
@@ -104,6 +127,10 @@ final class StepArrival {
 
     boolean springs() {
         return player.onGround && player.motionY > Movement189.jumpMotion(player.jumpBoost);
+    }
+
+    boolean same(FastPlayer other) {
+        return player.onGround == other.onGround && Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < SAME_PLACE && Math.abs(player.posY - other.posY) < SAME_HEIGHT;
     }
 
     boolean near(FastPlayer other) {

@@ -10,6 +10,10 @@ public interface RoutePresser {
 
     void calm(RouteEngine.Task task);
 
+    Pressed pressed(RouteEngine.Task task, float pitch, boolean goesOn, Known known);
+
+    void hears(Pressed route);
+
     interface Found {
         boolean take(Pressed route);
     }
@@ -30,6 +34,8 @@ public interface RoutePresser {
 
     interface Blocks {
         FastWorld[] on(FastWorld[] worlds, int firstTick);
+
+        Pressed moved(FastPlayer from, FastWorld[] plain, int[] keys, float[] yaws, int[] clicks);
     }
 
     final class Pressed {

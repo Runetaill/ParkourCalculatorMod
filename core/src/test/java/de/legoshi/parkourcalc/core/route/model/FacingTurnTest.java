@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.model;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -73,5 +74,35 @@ public class FacingTurnTest {
         assertEquals(30f, out[0], 0f);
         float[] near = {-20f, 90f, 200f, 210f};
         assertArrayEquals(near, FacingTurn.unwound(10f, near), 0f);
+    }
+
+    @Test
+    public void aSpinOfTheOldRowsStaysWhereItWas() {
+        float[] old = {-1125f, -1127f, -47.4f, -45.3f, -44f};
+        int[] spins = FacingTurn.spins(-1120f, old);
+        assertArrayEquals(new int[]{2}, spins);
+        assertArrayEquals(old, FacingTurn.followed(-1120f, old, spins, 5), 0f);
+        float[] shorter = Arrays.copyOfRange(old, 1, 5);
+        assertArrayEquals(shorter, FacingTurn.followed(-1120f, shorter, spins, 5), 0f);
+    }
+
+    @Test
+    public void noSpinIsAddedToThoseOfTheOldRows() {
+        float[] twice = {-1127f, -47.4f, -1127f, -1125f, -1124f};
+        assertEquals(1, FacingTurn.spins(-1120f, FacingTurn.followed(-1120f, twice, new int[]{1}, 5)).length);
+        assertArrayEquals(FacingTurn.followed(-1120f, twice), FacingTurn.followed(-1120f, twice, new int[0], 5), 0f);
+    }
+
+    @Test
+    public void aWholeTurnKeepsItsSpinAndPushesLikeTheTargetExceptOnACellEdge() {
+        assertEquals(1117f, FacingTurn.whole(-1074.7256f, 42.26727f), 0.01f);
+        Random random = new Random(3L);
+        int edges = 0;
+        for (int i = 0; i < 100_000; i++) {
+            float facing = random.nextFloat() * -1500f - 300f;
+            float target = random.nextFloat() * 90f;
+            edges += FacingTurn.pushesAlike(facing + FacingTurn.whole(facing, target), target) ? 0 : 1;
+        }
+        assertTrue(edges + " of 100000 miss the cell", edges < 500);
     }
 }
