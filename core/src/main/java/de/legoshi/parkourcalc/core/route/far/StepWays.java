@@ -73,7 +73,6 @@ public final class StepWays {
         private final double seconds;
         private final double worth;
         private final boolean isCapped;
-        private boolean goesOn;
 
         private Job(StepArrival from, WayEdge edge, int level, int most, boolean isCapped, double seconds, double worth) {
             this.from = from;
@@ -192,7 +191,7 @@ public final class StepWays {
     private synchronized void ends(Job job) {
         busy--;
         job.from.busy.remove(job.edge.to.id);
-        job.from.levels.merge(job.edge.to.id, job.goesOn ? job.level : job.level + 1, Math::max);
+        job.from.levels.merge(job.edge.to.id, job.level + 1, Math::max);
         notifyAll();
     }
 
@@ -440,9 +439,9 @@ public final class StepWays {
         WayEdge edge = job.edge;
         FastPlayer player = job.from.player;
         if (lead == 0 && isSpent && ask.all.isEmpty() && job.isCapped) {
-            job.goesOn = true;
             job.from.possible.merge(edge.to.id, job.most + 1, Math::max);
             edge.proves(job.most + 1);
+            edge.misses(seconds);
             stale = true;
             return;
         }
