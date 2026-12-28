@@ -9,8 +9,10 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 final class WildTops {
 
@@ -51,6 +53,7 @@ final class WildTops {
         volatile double worst = NEAR;
         volatile boolean reached;
         private volatile Top[] above;
+        private volatile Rise rise;
         WildWeb[] webs = {};
         int visits;
 
@@ -90,14 +93,44 @@ final class WildTops {
         }
     }
 
+    private static final class Rise {
+        private final int seen;
+        private final double height;
+
+        private Rise(int seen, double height) {
+            this.seen = seen;
+            this.height = height;
+        }
+    }
+
+    static final class Cell {
+        private static final Cell NONE = new Cell(new Top[0], new double[0]);
+
+        final Top[] tops;
+        final double[] heights;
+
+        private Cell(Top[] tops, double[] heights) {
+            this.tops = tops;
+            this.heights = heights;
+        }
+
+        private Cell with(Top top) {
+            Cell out = new Cell(Arrays.copyOf(tops, tops.length + 1), Arrays.copyOf(heights, heights.length + 1));
+            out.tops[tops.length] = top;
+            out.heights[tops.length] = top.height;
+            return out;
+        }
+    }
+
     private final int[] low;
     private final int wide;
     private final int deep;
-    private final Top[][] cells;
+    private final Cell[] cells;
     private final List<Top> all = new ArrayList<Top>();
     final List<WildAim> aims = new ArrayList<WildAim>();
     private final double springs;
     private final boolean knows;
+    private volatile int reached;
     final List<Top> open = new ArrayList<Top>();
 
     WildTops(FastWorld[] worlds, AABB goal, int[] low, int[] high, double springs, boolean knows) {
@@ -106,7 +139,8 @@ final class WildTops {
         this.low = low;
         this.wide = high[0] - low[0] + 1;
         this.deep = high[2] - low[2] + 1;
-        this.cells = new Top[wide * deep][0];
+        this.cells = new Cell[wide * deep];
+        Arrays.fill(cells, Cell.NONE);
         boolean stands = false;
         List<int[]> webs = new ArrayList<int[]>();
         for (int x = low[0]; x <= high[0]; x++) {
@@ -182,39 +216,64 @@ final class WildTops {
         all.add(top);
         for (int x = Math.max(0, (int) Math.floor(top.rect[0] - NEAR) - low[0]); x <= Math.min(wide - 1, (int) Math.floor(top.rect[1] + NEAR) - low[0]); x++) {
             for (int z = Math.max(0, (int) Math.floor(top.rect[2] - NEAR) - low[2]); z <= Math.min(deep - 1, (int) Math.floor(top.rect[3] + NEAR) - low[2]); z++) {
-                Top[] old = cells[x * deep + z];
-                Top[] out = new Top[old.length + 1];
-                System.arraycopy(old, 0, out, 0, old.length);
-                out[old.length] = top;
-                cells[x * deep + z] = out;
+                cells[x * deep + z] = cells[x * deep + z].with(top);
             }
         }
     }
 
     Top[] around(double x, double z) {
-        int i = (int) Math.floor(x) - low[0];
-        int k = (int) Math.floor(z) - low[2];
-        return i < 0 || k < 0 || i >= wide || k >= deep ? new Top[0] : cells[i * deep + k];
+        return cell(x, z).tops;
     }
 
-    boolean lifts(Top floor, double from, double to) {
-        return lifted(floor, from, to) != null;
+    Cell cell(double x, double z) {
+        int i = (int) Math.floor(x) - low[0];
+        int k = (int) Math.floor(z) - low[2];
+        return i < 0 || k < 0 || i >= wide || k >= deep ? Cell.NONE : cells[i * deep + k];
+    }
+
+    boolean lifts(Top floor, double to) {
+        if (knows) {
+            return false;
+        }
+        Rise rise = floor.rise;
+        int now = reached;
+        if (rise == null || rise.seen != now) {
+            double least = Double.POSITIVE_INFINITY;
+            for (Top top : above(floor)) {
+                least = top.reached ? least : Math.min(least, top.height);
+            }
+            floor.rise = rise = new Rise(now, least);
+        }
+        return rise.height <= to + springs;
+    }
+
+    double liftsBelow(Top floor, double to) {
+        double most = Double.NEGATIVE_INFINITY;
+        for (Top top : above(floor)) {
+            most = !top.reached && top.height <= to + springs ? Math.max(most, top.height) : most;
+        }
+        return most;
+    }
+
+    boolean lifts(double from, double most) {
+        return most > from + springs;
     }
 
     Top lifted(Top floor, double from, double to) {
-        if (knows) {
-            return null;
-        }
-        Top[] above = floor.above;
-        if (above == null) {
-            floor.above = above = all.stream().filter(top -> top.height > floor.height + springs && top.height <= floor.height + springs + HIGHEST && apart(top.rect, floor.rect) < LEAP).toArray(Top[]::new);
-        }
-        for (Top top : above) {
+        for (Top top : knows ? new Top[0] : above(floor)) {
             if (!top.reached && top.height > from + springs && top.height <= to + springs) {
                 return top;
             }
         }
         return null;
+    }
+
+    private Top[] above(Top floor) {
+        Top[] above = floor.above;
+        if (above == null) {
+            floor.above = above = all.stream().filter(top -> top.height > floor.height + springs && top.height <= floor.height + springs + HIGHEST && apart(top.rect, floor.rect) < LEAP).toArray(Top[]::new);
+        }
+        return above;
     }
 
     private static double apart(double[] a, double[] b) {
@@ -248,6 +307,7 @@ final class WildTops {
 
     private void reached(Top top, int beside) {
         top.reached = true;
+        reached++;
         top.misses.clear();
         for (Top next : beside == 0 ? new Top[0] : around((top.rect[0] + top.rect[1]) / 2.0, (top.rect[2] + top.rect[3]) / 2.0)) {
             if (!next.goal && !next.reached && Math.abs(next.height - top.height) < SAME) {
@@ -256,23 +316,23 @@ final class WildTops {
         }
     }
 
-    void misses(Top top, Miss next) {
+    void misses(Top top, WildArrival from, double off, Supplier<Miss> whole) {
         Miss worst = null;
         for (Miss known : top.misses) {
-            if (known.from == next.from) {
+            if (known.from == from) {
                 worst = known;
                 break;
             }
             worst = worst == null || known.off > worst.off ? known : worst;
         }
-        boolean full = top.misses.size() >= MISSES || worst != null && worst.from == next.from;
-        if (top.reached || full && worst.off <= next.off) {
+        boolean full = top.misses.size() >= MISSES || worst != null && worst.from == from;
+        if (top.reached || full && worst.off <= off) {
             return;
         }
         if (full) {
             top.misses.remove(worst);
         }
-        top.misses.add(next);
+        top.misses.add(whole.get());
         top.worst = top.misses.size() < MISSES ? NEAR : top.misses.stream().mapToDouble(miss -> miss.off).max().orElse(NEAR);
     }
 }
