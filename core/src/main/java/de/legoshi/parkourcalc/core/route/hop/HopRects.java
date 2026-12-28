@@ -37,6 +37,16 @@ public final class HopRects {
         return out;
     }
 
+    static double[] hull(double[][] rects, double[] box) {
+        double[] out = null;
+        for (double[] r : rects) {
+            if (touch(r, box)) {
+                out = out == null ? r : new double[]{Math.min(out[0], r[0]), Math.max(out[1], r[1]), Math.min(out[2], r[2]), Math.max(out[3], r[3])};
+            }
+        }
+        return out;
+    }
+
     static double[] holding(double[][] rects, double x, double z) {
         for (double[] r : rects) {
             if (x > r[0] - NEAR && x < r[1] + NEAR && z > r[2] - NEAR && z < r[3] + NEAR) {
@@ -79,15 +89,15 @@ public final class HopRects {
     }
 
     static List<double[]> rooms(double[] from, double[] to, double[][] walls) {
-        double[] whole = hull(new double[][]{from, to});
-        double[] box = {whole[0] - NEAR, whole[1] + NEAR, whole[2] - NEAR, whole[3] + NEAR};
-        List<double[]> near = new ArrayList<double[]>();
+        double[] box = {Math.min(from[0], to[0]) - NEAR, Math.max(from[1], to[1]) + NEAR, Math.min(from[2], to[2]) - NEAR, Math.max(from[3], to[3]) + NEAR};
+        List<double[]> near = null;
         for (double[] wall : walls) {
             if (across(wall, box)) {
+                near = near == null ? new ArrayList<double[]>() : near;
                 near.add(wall);
             }
         }
-        if (near.isEmpty()) {
+        if (near == null) {
             return Collections.singletonList(box);
         }
         double[][] cuts = {cuts(box, near, 0), cuts(box, near, 2)};

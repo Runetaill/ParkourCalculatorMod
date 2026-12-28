@@ -365,6 +365,9 @@ final class HopScene {
     }
 
     double[][] webs(double y) {
+        if (webs.isEmpty()) {
+            return NOTHING;
+        }
         double[][] out = caught.get(y);
         if (out == null) {
             List<double[]> found = new ArrayList<double[]>();

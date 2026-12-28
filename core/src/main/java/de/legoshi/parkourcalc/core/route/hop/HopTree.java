@@ -473,8 +473,8 @@ final class HopTree {
             open = open == null || rung == null ? open : open.within(walled(y));
             if (core != null && open != null) {
                 double[] box = open.box();
-                double[][] near = Arrays.stream(core).filter(rect -> HopRects.touch(rect, box)).toArray(double[][]::new);
-                open = near.length == 0 ? null : open.within(HopRects.hull(near));
+                double[] near = HopRects.hull(core, box);
+                open = near == null ? null : open.within(near);
             }
             HopNode next = next(kind, y, vy, ground, pad, open);
             next.over = over;
