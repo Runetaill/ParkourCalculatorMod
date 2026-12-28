@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
@@ -108,7 +109,7 @@ public final class PressLeg implements StepPresser {
             if (guides.isEmpty()) {
                 RouteWhy.notes(over ? "no way through even with the door open" : "ran out of time before a way through the open door");
             }
-            if (guides.isEmpty() && doors.size() == 1) {
+            if (guides.isEmpty() && doors.size() == 1 && !movesAround(at.player, doors.get(0))) {
                 return;
             }
             List<Start> starts = new ArrayList<Start>();
@@ -213,6 +214,11 @@ public final class PressLeg implements StepPresser {
                 out.add(new Start(from.press(press, start.click, start.keys, start.yaws), from.keys.length - at.keys.length + start.click + start.loss * LOSS, guide));
             }
         }
+    }
+
+    private static boolean movesAround(FastPlayer p, List<PressedBlocks> door) {
+        return door.stream().flatMap(press -> press.moved().stream()).anyMatch(at -> p.posX + MovementRules.HALF_WIDTH > at[0] && p.posX - MovementRules.HALF_WIDTH < at[0] + 1.0
+                && p.posZ + MovementRules.HALF_WIDTH > at[2] && p.posZ - MovementRules.HALF_WIDTH < at[2] + 1.0 && p.posY + MovementRules.HEIGHT > at[1] && p.posY < at[1] + 1.0);
     }
 
     private static PressedBlocks now(PressedBlocks press, PressWay at) {

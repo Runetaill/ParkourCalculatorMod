@@ -100,6 +100,18 @@ public class PressLegTest {
         landsWithOneClick();
     }
 
+    @Test
+    public void anOpenHatchAboveALadderIsClosedAroundThePlayerToStandOnIt() {
+        halls(false);
+        for (int y = 1; y < 5; y++) {
+            world.set(END, y, 1, STONE);
+            world.set(END, y, 0, BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1}));
+        }
+        world.set(END, 5, 0, BlockKind.of("minecraft:trapdoor", 4, 0.6F, new double[]{0, 0, 0.8125, 1, 1, 1}));
+        goal = goal(END - 6, 6.0);
+        landsWithOneClick();
+    }
+
     private void landsWithOneClick() {
         List<RoutePresser.Pressed> seen = Collections.synchronizedList(new ArrayList<RoutePresser.Pressed>());
         assertTrue(searches(seen));

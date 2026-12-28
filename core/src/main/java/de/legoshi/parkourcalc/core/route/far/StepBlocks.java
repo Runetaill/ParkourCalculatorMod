@@ -50,8 +50,8 @@ final class StepBlocks {
         final int x;
         final int z;
         final int flags;
-        final BitSet when;
-        final int door;
+        BitSet when;
+        int door;
         double[][] open;
         int surface = -1;
 
@@ -215,6 +215,15 @@ final class StepBlocks {
         }
     }
 
+    private StepWalls.Box covers(Top top, List<double[]> open) {
+        for (StepWalls.Box box : shut) {
+            if (box.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(box.rect, top.rect) && HopRects.without(open, box.rect).isEmpty()) {
+                return box;
+            }
+        }
+        return null;
+    }
+
     static double[] around(int x, int z) {
         return new double[]{x - MovementRules.HALF_WIDTH, x + 1.0 + MovementRules.HALF_WIDTH, z - MovementRules.HALF_WIDTH, z + 1.0 + MovementRules.HALF_WIDTH};
     }
@@ -294,6 +303,12 @@ final class StepBlocks {
             if (top.when == null && !out.isEmpty() && panel.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(panel.rect, top.rect)) {
                 out = HopRects.without(out, panel.rect);
             }
+        }
+        StepWalls.Box over = top.when != null || out.isEmpty() ? null : covers(top, out);
+        if (over != null) {
+            top.door = over.door;
+            top.when = new BitSet();
+            top.when.set(1);
         }
         return out.toArray(new double[0][]);
     }
