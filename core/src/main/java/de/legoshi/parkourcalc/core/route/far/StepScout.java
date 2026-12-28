@@ -524,7 +524,7 @@ final class StepScout {
 
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
-        double springs = !StepBounces.springs(step.to) ? Double.NEGATIVE_INFINITY : ahead.look.lands.isEmpty() ? (ahead.level == 0 ? STRONG : SPRINGS) * step.bounce : ahead.look.strongest() + StepMap.STRONGER;
+        double springs = !StepBounces.springs(step.to) ? Double.NEGATIVE_INFINITY : ahead.look.lands.isEmpty() ? (ahead.level == 0 ? STRONG : SPRINGS) * step.bounce : ahead.look.strongest() + (ahead.more ? -StepMap.STRONGER : StepMap.STRONGER);
         double closest = 0.0;
         if (StepLeaps.asks(step)) {
             List<StepArrival> quick = board.leaps.lands(from, step, springs, LEAP_NANOS << Math.min(LEAP_LEVELS, ahead.level));
