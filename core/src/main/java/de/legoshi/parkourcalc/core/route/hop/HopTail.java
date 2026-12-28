@@ -23,6 +23,7 @@ public final class HopTail {
     private static final double NEAR = 0.02;
     private static final double WIDER = 0.02;
     private static final double WIDE = 1.0;
+    private static final double POOL = 2.0;
     private static final double PINNED = 1.0e-5;
     private static final int MOST = 24;
     private static final int[] AROUND = {4, 3, 4};
@@ -83,7 +84,8 @@ public final class HopTail {
         for (int i = 0; i < n; i++) {
             FastPlayer to = states[i + 1];
             boolean last = i == n - 1;
-            double beside = misses ? near : last && goal.climbs ? CATCH : BESIDE;
+            double wide = last && goal.swims ? Math.max(near, POOL) : near;
+            double beside = misses ? wide : last && goal.climbs ? CATCH : BESIDE;
             boolean enters = goal.climbs && !goal.swims;
             double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
             double[] was = {states[i].posX, states[i].posX, states[i].posZ, states[i].posZ};
@@ -93,7 +95,7 @@ public final class HopTail {
                 tree.slips = pass >= now.size();
                 tree.grow(node, scene, child -> {
                     if (child.ends != last && !(last && enters) || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
-                            || child.hits != (to.collidedHorizontally && !misses) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? near : BESIDE) || isOff(child.into, spot, beside)) {
+                            || (misses ? child.hits && !to.collidedHorizontally : child.hits != to.collidedHorizontally) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? wide : BESIDE) || isOff(child.into, spot, beside)) {
                         return;
                     }
                     child.bumps = 0;
@@ -397,6 +399,7 @@ public final class HopTail {
         }
         if (at != null && at.before != null && at.tick > node.tick + 1) {
             at.before.sides = sides(node, from, to + 1);
+            at.before.inputs = inputs(node, from, at.tick - 1);
         }
         return at;
     }
@@ -427,6 +430,20 @@ public final class HopTail {
 
     HopSides around(int free, int joint, int at) {
         return sides(sides(null, 0, free + 1, 0), joint + 1, line.length, at - joint);
+    }
+
+    private double[] inputs(HopNode node, int from, int count) {
+        HopNode end = end().inputs == null ? end().before : end();
+        if (end.inputs == null) {
+            return null;
+        }
+        double[] out = new double[2 * count];
+        for (int i = 0; i < count; i++) {
+            int at = Math.min(i < node.tick ? i : from + i - node.tick, end.tick - 1);
+            out[i] = end.inputs[at];
+            out[count + i] = end.inputs[end.tick + at];
+        }
+        return out;
     }
 
     private HopSides sides(HopNode node, int from, int to) {

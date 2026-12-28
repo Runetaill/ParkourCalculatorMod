@@ -775,6 +775,7 @@ public final class HopSearch {
         if (doors != null && size > this.known.room(CROWDED)) {
             List<HopNode> kept = proven.stream().filter(one -> rounds % AFRESH != AFRESH - 1 && !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
+            doors.forgives();
             begin();
             rounds++;
             strikes.putAll(known);
