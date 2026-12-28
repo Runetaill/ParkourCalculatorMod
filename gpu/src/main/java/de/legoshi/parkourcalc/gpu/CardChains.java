@@ -7,6 +7,7 @@ import java.util.Arrays;
 
 final class CardChains {
 
+    static final String TEXT = RouteCard.resource("route_way.cl") + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_runs.cl");
     private static final int ITEMS = Integer.getInteger("pkc.route.cardItems", 32768);
     private static final int LOCAL = Integer.getInteger("pkc.route.cardLocal", 32);
     private static final int LEAST_TURNS = 64;
@@ -43,9 +44,8 @@ final class CardChains {
         rest = card.buffer(4L * REST_INTS * items, null);
         next = card.buffer(4L * REST_INTS * items, null);
         card.write(rest, 4L * items, Pointer.to(new int[items]));
-        String text = RouteCard.resource("route_way.cl") + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_runs.cl");
-        plays = card.kernel(text, "runs10");
-        starts = card.kernel(text, "starts_from");
+        plays = card.kernel(TEXT, "runs10");
+        starts = card.kernel(TEXT, "starts_from");
     }
 
     void begins() {
