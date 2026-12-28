@@ -1081,7 +1081,7 @@ final class StepBoard {
     }
 
     private boolean lays(StepArrival next) {
-        float[] turned = FacingTurn.turned(next.before.player.yaw, next.yaws);
+        float[] turned = FacingTurn.played(next.before.player.yaw, next.yaws);
         if (!next.before.moved && Arrays.equals(turned, next.yaws)) {
             return true;
         }
