@@ -113,7 +113,7 @@ final class StepDarts {
             if (miss < FARTHEST && (old == null || miss <= old.miss)) {
                 nearest[at] = new Near(from, how, miss);
             }
-            if (wants() && miss < (to.hangs() ? HANG_MISS : MOST_MISS) && from.at.worlds == null) {
+            if (wants() && miss < (to.hangs() ? HANG_MISS : MOST_MISS)) {
                 hopes(from, how, miss, dart);
             }
         }
@@ -181,6 +181,10 @@ final class StepDarts {
 
         FastWorld world(StepDarts darts, int ticks) {
             return at.worlds == null ? darts.world(at.tick + ticks) : at.worlds.at(at.tick + ticks);
+        }
+
+        FastPlayer[] states(StepDarts darts, int[] keys, float[] yaws) {
+            return at.worlds == null ? ModelReplay.states(darts.worlds, at.tick, at.player, keys, yaws) : ModelReplay.states(at.worlds.from(at.tick), 0, at.player, keys, yaws);
         }
 
         Held beside(SplittableRandom random) {
@@ -424,7 +428,7 @@ final class StepDarts {
     private final Place[] places;
     private final Map<Long, Place> beside = new ConcurrentHashMap<Long, Place>();
     private final List<Place> begun = new CopyOnWriteArrayList<Place>();
-    private final Queue<Map<FastWorld, StepMend>> desks = new ConcurrentLinkedQueue<Map<FastWorld, StepMend>>();
+    final Queue<Map<FastWorld, StepMend>> desks = new ConcurrentLinkedQueue<Map<FastWorld, StepMend>>();
     private final double lowest;
     private final Held begins;
     private volatile Leg[] along = new Leg[0];
@@ -569,11 +573,11 @@ final class StepDarts {
         Near near = next.near;
         Held from = near.from;
         List<Held> legs = new ArrayList<Held>();
-        while (from.before != null && legs.size() < next.back) {
+        while (from.before != null && legs.size() < next.back && from.before.at.worlds == from.at.worlds) {
             legs.add(0, from);
             from = from.before;
         }
-        FastWorld still = legs.size() < next.back ? null : still(from.at.tick, near.from.at.tick + near.keys.length + StepMend.LATEST);
+        FastWorld still = legs.size() < next.back ? null : still(from, near.from.at.tick + near.keys.length + StepMend.LATEST - from.at.tick);
         if (still == null) {
             return;
         }
@@ -585,16 +589,16 @@ final class StepDarts {
         }
     }
 
-    private FastWorld still(int from, int to) {
-        FastWorld out = world(from);
-        for (int t = from + 1; t <= to && out != null; t++) {
-            out = world(t) == out ? out : null;
+    private FastWorld still(Held from, int ticks) {
+        FastWorld out = from.world(this, 0);
+        for (int t = 1; t <= ticks && out != null; t++) {
+            out = from.world(this, t) == out ? out : null;
         }
         return out;
     }
 
     private boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
-        FastPlayer[] states = ModelReplay.states(worlds, from.at.tick, from.at.player, keys, yaws);
+        FastPlayer[] states = from.states(this, keys, yaws);
         Held at = from;
         int since = 0;
         for (int i = 0; i <= legs.size(); i++) {
