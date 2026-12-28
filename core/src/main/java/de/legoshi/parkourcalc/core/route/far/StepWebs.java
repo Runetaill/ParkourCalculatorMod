@@ -172,7 +172,7 @@ final class StepWebs {
         private Search(StepArrival from, int width) {
             this.from = from;
             this.width = width;
-            this.movement = Movement189.on(board.worlds.at(from.tick));
+            this.movement = Movement189.on(board.worlds(from).at(from.tick));
             this.p = from.player.copy();
             synchronized (board) {
                 this.aim = board.map.nodes.stream().filter(node -> node.aim).findFirst().orElse(null);
@@ -262,7 +262,7 @@ final class StepWebs {
             boolean hit = p.collidedHorizontally;
             long part = half(p);
             for (int tick = drift.tick; tick - drift.tick + drift.stuck < STUCK && from.tick + tick < board.best(); ) {
-                board.worlds.tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
+                board.worlds(from).tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
                 tick++;
                 ends(drift, keys, yaw, tick);
                 boolean turns = p.onGround != stood || p.collidedHorizontally && !hit;
@@ -291,7 +291,7 @@ final class StepWebs {
         }
 
         private boolean in(FastPlayer player, int tick) {
-            return player.inWater || player.inWeb || StepWorlds.climbs(player, board.worlds.at(from.tick + tick));
+            return player.inWater || player.inWeb || StepWorlds.climbs(player, board.worlds(from).at(from.tick + tick));
         }
 
         private void drifts(Drift drift, int keys, float yaw) {
@@ -300,7 +300,7 @@ final class StepWebs {
             boolean soaked = drift.soaked;
             p.copyFrom(drift.player);
             for (int tick = drift.tick; tick - drift.stuck < LONGEST; ) {
-                board.worlds.tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
+                board.worlds(from).tick(movement, p, from.tick + tick, drift.pressed(keys, tick), drift.faces(keys, yaw, tick));
                 boolean now = in(p, tick);
                 tick++;
                 soaked |= now;
@@ -329,7 +329,7 @@ final class StepWebs {
 
         private void ends(Drift drift, int keys, float yaw, int ticks) {
             boolean there = aim != null && StepWorlds.on(p, board.task.goal);
-            StepLand.Node node = there ? aim : board.ground.under(p, board.worlds.at(from.tick + ticks - 1));
+            StepLand.Node node = there ? aim : board.ground.under(p, board.worlds(from).at(from.tick + ticks - 1));
             boolean own = !p.onGround && !from.player.onGround && (int) Math.floor(p.posX) == (int) Math.floor(from.player.posX)
                     && (int) Math.floor(p.posZ) == (int) Math.floor(from.player.posZ);
             if (node == null || own) {
@@ -385,7 +385,7 @@ final class StepWebs {
             if (!p.inWeb) {
                 return 0.0;
             }
-            FastWorld world = board.worlds.at(from.tick);
+            FastWorld world = board.worlds(from).at(from.tick);
             double way = Math.hypot(mark[0] - p.posX, mark[2] - p.posZ);
             double side = 0.0;
             while (side < way && touches(world, p.posX + (mark[0] - p.posX) * side / way, p.posY, p.posZ + (mark[2] - p.posZ) * side / way)) {

@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -15,10 +17,13 @@ public final class RouteSteps implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
-        StepWider wider = new StepWider(task, found);
-        boolean shows = task.tries.least() > 0.0;
+        StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
+        return search(task, wider, wider.next(null), task.tries.least() > 0.0);
+    }
+
+    private static boolean search(Task task, StepWider wider, StepBoard first, boolean shows) {
         try {
-            for (StepBoard board = wider.next(null); board != null; board = wider.next(board)) {
+            for (StepBoard board = first; board != null; board = wider.next(board)) {
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
                 }
@@ -33,6 +38,49 @@ public final class RouteSteps implements RouteEngine {
         } finally {
             task.tries.blocks(null);
         }
+    }
+
+    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, RoutePresser.Found found) {
+        StepDoors doors = StepDoors.in(task.world, hints);
+        if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
+            return null;
+        }
+        StepWider wider = new StepWider(task, (now, scope, than) -> {
+            StepLand map = land(now, scope, doors);
+            for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
+                map = land(now, next, doors);
+            }
+            if (now.over() || than != null && !map.leadsFurtherThan(than)) {
+                return null;
+            }
+            StepBoard board = new StepBoard(now, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(now));
+            board.presses = new StepPresses(board, presser, pitch, goesOn, found);
+            return board;
+        });
+        StepBoard first = wider.next(null);
+        return first == null || !StepScout.far(first.steps, first.map) ? null : new Doors(task, wider, first);
+    }
+
+    public static final class Doors {
+        public final double left;
+        private final Task task;
+        private final StepWider wider;
+        private final StepBoard first;
+
+        private Doors(Task task, StepWider wider, StepBoard first) {
+            this.left = first.steps.left(first.map.start);
+            this.task = task;
+            this.wider = wider;
+            this.first = first;
+        }
+
+        public void run() {
+            RouteSteps.search(task, wider, first, true);
+        }
+    }
+
+    private static StepLand land(Task task, StepScope scope, StepDoors doors) {
+        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, task::over);
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {
@@ -74,11 +122,14 @@ public final class RouteSteps implements RouteEngine {
     }
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
-        long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
-        int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
         StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
-        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
+        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
+    }
+
+    private static int workers(Task task) {
+        long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
+        return (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
     }
 
     static boolean run(StepBoard board) {
@@ -137,11 +188,22 @@ public final class RouteSteps implements RouteEngine {
                 board.windows.search(steps, job.window);
                 return;
             }
+            if (job.ahead != null) {
+                board.scout.search(steps, job.ahead);
+                return;
+            }
             if (job.wild()) {
                 board.wild.search();
                 return;
             }
             if (!job.drifts()) {
+                if (job.walks != null && walks.walks(job.from, job.step, job.walks)) {
+                    board.walked(job);
+                    return;
+                }
+                if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
+                    return;
+                }
                 kicks.search(job.from);
                 runs.search(job.from);
                 walks.search(job.from);

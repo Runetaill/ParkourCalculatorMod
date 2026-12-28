@@ -22,18 +22,24 @@ public final class StepWorlds {
 
     private final FastWorld world;
     private final FastWorld[] worlds;
+    private final int since;
 
     StepWorlds(RouteEngine.Task task) {
-        this.world = task.world;
-        this.worlds = task.worlds;
+        this(task.world, task.worlds, 0);
+    }
+
+    StepWorlds(FastWorld world, FastWorld[] worlds, int since) {
+        this.world = world;
+        this.worlds = worlds;
+        this.since = since;
     }
 
     FastWorld at(int tick) {
-        return ModelReplay.at(world, worlds, tick);
+        return ModelReplay.at(world, worlds, Math.max(0, tick - since));
     }
 
     FastWorld[] later(int tick) {
-        return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(tick, worlds.length - 1), worlds.length);
+        return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(Math.max(0, tick - since), worlds.length - 1), worlds.length);
     }
 
     FastWorld[] from(int tick) {

@@ -48,7 +48,7 @@ final class StepTrial {
                 for (HopGoal goal : goals) {
                     FastPlayer start = from.player.copy();
                     start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
-                    searches.add(new HopSearch(board.scenes, true, board.worlds.from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
+                    searches.add(new HopSearch(board.scenes, true, board.worlds(from).from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
                 }
             }
         }
@@ -155,7 +155,7 @@ final class StepTrial {
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
         boolean enough = board.ends(step) || end.motionY >= board.leastBounce(step);
         enough &= board.leadsOn(step.to, end.motionY);
-        enough &= !step.to.hangs() || board.worlds.holds(end, from.tick + keys.length);
+        enough &= !step.to.hangs() || board.worlds(from).holds(end, from.tick + keys.length);
         if (!enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }

@@ -20,8 +20,10 @@ final class StepWalls {
         private final int east;
         private final int north;
         private final int south;
+        final int door;
 
-        Box(int y, double low, double high, double[] rect, StepPatch.Grid grid) {
+        Box(int y, double low, double high, double[] rect, StepPatch.Grid grid, int door) {
+            this.door = door;
             this.y = y;
             this.low = low;
             this.high = high;
@@ -69,8 +71,10 @@ final class StepWalls {
     private final double from;
     private final double to;
     private final long[][] tiles;
+    private final int door;
 
-    StepWalls(Index index, double from, double to) {
+    StepWalls(Index index, double from, double to, int door) {
+        this.door = door;
         this.index = index;
         this.from = from;
         this.to = to;
@@ -103,7 +107,7 @@ final class StepWalls {
             }
             for (int i = low; i < all.length && all[i].low < to; i++) {
                 Box box = all[i];
-                if (box.high > from) {
+                if (box.high > from && (box.door == StepDoors.NONE || door == StepDoors.ALL || box.door == door)) {
                     out = out == EMPTY ? new long[TILE] : out;
                     long mask = StepPatch.mask(word, box.west, box.east);
                     for (int row = Math.max(0, box.north - first); row <= Math.min(TILE - 1, box.south - first); row++) {

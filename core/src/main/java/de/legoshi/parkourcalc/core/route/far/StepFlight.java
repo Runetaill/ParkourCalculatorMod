@@ -90,15 +90,21 @@ final class StepFlight {
     private final double push;
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
+    private final int shut;
     private boolean carried;
 
     StepFlight(StepLand land, StepLand.Node from, double[][] rects) {
+        this.shut = land.shut();
         this.land = land;
         this.blocks = land.blocks;
         this.from = from;
         this.rects = rects;
         this.run = running(land.pace);
         this.push = RUN_PUSH * land.pace;
+    }
+
+    private StepWalls walls(double from, double to) {
+        return blocks.walls(from, to, shut);
     }
 
     static double running(double pace) {
@@ -221,6 +227,10 @@ final class StepFlight {
         }
     }
 
+    private void looks(Leg leg, double low, double high) {
+        from.passes |= !from.passes && shut == StepDoors.NONE && blocks.isShut(leg.cells, low, high);
+    }
+
     private double stop(Leg leg) {
         if (leg.stop == Double.NEGATIVE_INFINITY || leg.tick % STOPS == 0) {
             leg.stop = land.lows.under(leg.cells, leg.y, leg.vy, Math.max(leg.speed, FASTEST), LONGEST + 1 - leg.tick, leg.wet);
@@ -231,9 +241,10 @@ final class StepFlight {
     private void climbs(Leg leg) {
         leg.tick++;
         double next = leg.y + leg.vy;
+        looks(leg, leg.y, Math.max(leg.y, next) + StepBlocks.TALL);
         if (leg.vy > 0.0) {
             for (double roof : blocks.roofs(leg.y, next)) {
-                StepPatch hit = leg.cells.copy().keep(blocks.walls(leg.y, roof + 2 * EDGE));
+                StepPatch hit = leg.cells.copy().keep(walls(leg.y, roof + 2 * EDGE));
                 if (!hit.empty()) {
                     leg.cells.drop(hit);
                     Leg low = leg.with(hit);
@@ -247,7 +258,8 @@ final class StepFlight {
                 lands(leg, land.levels.get(i));
             }
         }
-        StepWalls walls = blocks.walls(Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL);
+        looks(leg, Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL);
+        StepWalls walls = walls(Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL);
         if (walls != leg.walls) {
             leg.cells.drop(walls);
         }
@@ -286,7 +298,7 @@ final class StepFlight {
         }
         double over = leg.y + MovementRules.STEP_HEIGHT;
         Leg up = leg.with(leg.cells.copy().keep(to.cells));
-        StepPatch beside = up.cells.around(blocks.walls(to.height, over)).drop(blocks.walls(over, over + StepBlocks.TALL));
+        StepPatch beside = up.cells.around(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         up.cells.keep(beside);
         if (!up.cells.empty()) {
@@ -318,7 +330,8 @@ final class StepFlight {
         leg.share *= leg.wet ? MovementRules.WATER_DRAG : leg.drag;
         leg.speed = leg.wet ? leg.speed * MovementRules.WATER_DRAG + SWIM : leg.speed * leg.drag + MovementRules.SPRINT_AIR_PUSH;
         leg.drag = MovementRules.AIR_DRAG;
-        StepWalls walls = blocks.walls(leg.y, leg.y + StepBlocks.TALL);
+        looks(leg, leg.y, leg.y + StepBlocks.TALL);
+        StepWalls walls = walls(leg.y, leg.y + StepBlocks.TALL);
         if (leg.clear != leg.y) {
             leg.cells.drop(walls);
         }

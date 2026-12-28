@@ -17,6 +17,10 @@ final class StepScope {
         this.spare = SPARES[level];
     }
 
+    boolean tight() {
+        return level < 2;
+    }
+
     StepScope wider() {
         return level + 1 < ROOMS.length ? new StepScope(level + 1) : null;
     }
