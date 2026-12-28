@@ -171,6 +171,20 @@ final class StepFlight {
         return new double[]{carry, reach};
     }
 
+    static double most(int ticks, double pace, double place, double speed, double from, double motion) {
+        double places = 0.0;
+        double speeds = 1.0;
+        double out = place * from;
+        for (int tick = ticks - 1; tick >= 0; tick--) {
+            double drag = tick == 0 ? SLIME : MovementRules.AIR_DRAG;
+            places = 1.0 + drag * places;
+            speeds *= drag;
+            double push = tick == 0 ? RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0) : MovementRules.SPRINT_AIR_PUSH;
+            out += push * Math.abs(place * places + speed * speeds);
+        }
+        return out + motion * (place * places + speed * speeds);
+    }
+
     static double apex(double vy) {
         double out = 0.0;
         for (double up = vy; up > 0.0; up = falling(up)) {

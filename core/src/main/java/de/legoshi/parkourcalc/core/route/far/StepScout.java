@@ -326,11 +326,25 @@ final class StepScout {
         return from.stream().filter(at -> look.asked.getOrDefault(at, 0) < ASKS).min(Comparator.<StepArrival>comparingInt(at -> look.asked.getOrDefault(at, 0)).thenComparingInt(at -> at.tick)).orElse(null);
     }
 
-    private static boolean opens(StepMap.Step step, Look look) {
+    private boolean opens(StepMap.Step step, Look look) {
         if (look.busy || look.level >= LEVELS) {
             return false;
         }
-        return look.lands.isEmpty() ? !step.landed() : StepBounces.springs(step.to) && look.level < STRONGER && look.strongest() < step.bounce - StepMap.STRONGER;
+        if (StepBounces.springs(step.to) && step.landed()) {
+            strongest(step, look);
+        }
+        return look.lands.isEmpty() ? !step.landed() : StepBounces.springs(step.to) && look.strongest() < step.bounce - StepMap.STRONGER && (look.level < STRONGER || opensMore(step, look.strongest()));
+    }
+
+    private void strongest(StepMap.Step step, Look look) {
+        board.there(step.to).stream().filter(at -> at.before != null && at.before.node == step.from).max(Comparator.comparingDouble(at -> at.player.motionY)).filter(at -> at.player.motionY > look.strongest()).ifPresent(at -> {
+            look.lands.add(at);
+            look.level = Math.max(1, look.level);
+        });
+    }
+
+    private boolean opensMore(StepMap.Step step, double strongest) {
+        return board.steps.known(step.to).stream().anyMatch(next -> !next.carried(strongest) && next.carried(step.bounce));
     }
 
     private double risks(StepMap.Step step) {
@@ -560,7 +574,7 @@ final class StepScout {
             }
             plan.add(next);
             Look look = next.look;
-            vy = look == null || look.lands.isEmpty() ? bounces(next, vy) : opens(next, look) ? Math.max(look.strongest(), bounces(next, vy)) : look.strongest();
+            vy = look == null || look.lands.isEmpty() ? bounces(next, vy) : look.level < STRONGER && opens(next, look) ? Math.max(look.strongest(), bounces(next, vy)) : look.strongest();
             at = next.to;
         }
     }
@@ -646,8 +660,9 @@ final class StepScout {
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
         double springs = springs(step, ahead.look, ahead.level, ahead.more);
+        boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         double closest = 0.0;
-        if (StepLeaps.asks(step)) {
+        if (!hopeless && StepLeaps.asks(step)) {
             List<StepArrival> quick = board.leaps.solves(from, step, springs, LEAP_NANOS << Math.min(LEAP_LEVELS, ahead.level));
             if (!quick.isEmpty()) {
                 quick.get(0).asks(from, step);
@@ -656,11 +671,14 @@ final class StepScout {
             }
             closest = board.leaps.closest();
             ahead.look.closest = Math.min(ahead.look.closest, closest);
-        } else if (ahead.level == 0 && step.ticks > FAR_TICKS) {
+        } else if (!hopeless && ahead.level == 0 && step.ticks > FAR_TICKS) {
             return;
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
         double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings);
+        if (hopeless) {
+            return;
+        }
         if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {
             steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, PAIR_NANOS << LEAP_LEVELS, landings);
         }
@@ -736,7 +754,7 @@ final class StepScout {
 
     private static void springs(StepMap.Step step, Look look) {
         if (StepBounces.springs(step.to) && look.level >= STRONGER) {
-            step.springs(look.strongest());
+            step.springs(look.strongest(), doubts(look, look.level - STRONGER));
         }
     }
 

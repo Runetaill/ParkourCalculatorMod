@@ -180,10 +180,11 @@ final class StepSpread {
         double least = Math.max(need, step.weakest());
         for (int i = first[node]; i < first[node + 1]; i++) {
             StepMap.Step into = all[steps[i]];
-            if (still != null && !still[into.from.id] || !step.carried(into.springs()) || into.springs() < need) {
+            if (still != null && !still[into.from.id] || !step.carried(into.bounce) || into.bounce < need) {
                 continue;
             }
-            double rest = Math.max(ticks + step.cost(into.springs()), into.after());
+            boolean strong = step.carried(into.springs()) && into.springs() >= need;
+            double rest = Math.max(ticks + (strong ? step.cost(into.springs()) : step.cost(into.bounce) + into.stronger()), into.after());
             double speed = springs[into.from.id] ? into.bouncing(least) : 0.0;
             if (rest < out.beyond(steps[i], speed)) {
                 open.add(rest, -1 - out.adds(steps[i], speed, rest));

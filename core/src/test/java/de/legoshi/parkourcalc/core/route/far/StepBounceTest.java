@@ -262,6 +262,20 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aSlimeArrivalTooSlowForTheNextBounceIsHopeless() {
+        StepBoard board = stairs();
+        StepLand.Node high = at(board.map, 24.0);
+        StepLand.Node low = at(board.map, 11.0);
+        StepMap.Step into = step(board.steps, high, low);
+        StepMap.Step next = step(board.steps, low, at(board.map, 14.0));
+        StepArrival before = lands(board.start, high, 40, high.bounce);
+        assertTrue(StepGoals.hopeless(lands(before, low, 30, 0.0), into, next, 1.0));
+        StepArrival strong = lands(before, low, 30, low.bounce);
+        strong.player.motionX = 0.3;
+        assertFalse(StepGoals.hopeless(strong, into, next, 1.0));
+    }
+
+    @Test
     public void aJumpOutOfReachDoesNotReplaceTheMissedOneThatCanBeReached() {
         StepBoard board = stairs();
         StepLand.Node slime = at(board.map, 24.0);

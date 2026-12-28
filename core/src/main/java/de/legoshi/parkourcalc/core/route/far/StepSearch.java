@@ -357,7 +357,8 @@ final class StepSearch {
         if (carry != null) {
             StepTrial trial = new StepTrial(board, landed.before, into, StepTrial.on(goal(into), into.to).rising(rising).carrying(carry));
             trial.run(nanos / CARRIES, Integer.MAX_VALUE);
-            for (int i = 0; i < trial.landings.size() && landings.isEmpty(); i++) {
+            StepClock until = StepClock.after(nanos);
+            for (int i = 0; i < trial.landings.size() && landings.isEmpty() && !until.over(); i++) {
                 tries(trial.landings.get(i), step, goal(step), Integer.MAX_VALUE, nanos / CARRIES, Double.NEGATIVE_INFINITY, landings);
             }
         }
@@ -386,7 +387,8 @@ final class StepSearch {
             return false;
         }
         trial.run(Math.max(nanos, FASTER_NANOS), Integer.MAX_VALUE);
-        for (int i = 0; i < trial.landings.size() && landings.isEmpty(); i++) {
+        StepClock until = StepClock.after(nanos);
+        for (int i = 0; i < trial.landings.size() && landings.isEmpty() && !until.over(); i++) {
             tries(trial.landings.get(i), step, goal(step), Integer.MAX_VALUE, nanos / CARRIES, Double.NEGATIVE_INFINITY, landings);
         }
         trial.landings.clear();

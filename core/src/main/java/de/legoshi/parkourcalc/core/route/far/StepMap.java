@@ -85,6 +85,7 @@ final class StepMap {
         private double weak = -UNKNOWN;
         private double doubts;
         private double sprung;
+        private double stronger;
         private int id = -1;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
@@ -247,8 +248,13 @@ final class StepMap {
             return sprung > 0.0 ? sprung : bounce;
         }
 
-        void springs(double most) {
+        double stronger() {
+            return stronger;
+        }
+
+        void springs(double most, double doubts) {
             sprung = most;
+            stronger = doubts;
         }
 
         boolean landed() {
