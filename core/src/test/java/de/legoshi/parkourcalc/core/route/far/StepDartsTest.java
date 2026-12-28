@@ -38,6 +38,17 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void nearMissesAreRepairedOnlyOnceNothingComesNearerForAWhile() {
+        long until = System.nanoTime() + MOST_NANOS;
+        Course shut = new Course(1, 1, true);
+        shut.darts.run(1L, () -> shut.darts.quiet > StepDarts.QUIET / 2 || System.nanoTime() > until);
+        assertTrue(shut.darts.quiet > StepDarts.QUIET / 2);
+        assertFalse(shut.repairs(shut.played));
+        shut.darts.run(2L, () -> shut.darts.quiet > 2 * StepDarts.QUIET || System.nanoTime() > until);
+        assertTrue(shut.repairs(shut.played));
+    }
+
+    @Test(timeout = 60000)
     public void shortTurnsGoOnWhereTheLastOneStopped() {
         Course course = new Course();
         long until = System.nanoTime() + MOST_NANOS;
@@ -76,6 +87,20 @@ public class StepDartsTest {
             repaired = !shut.sizes.isEmpty() && shut.repairs(open.world);
         }
         assertTrue(repaired);
+    }
+
+    @Test(timeout = 60000)
+    public void aPlaceWhoseOnlyJumpOnNeverComesNearIsRankedFartherFromTheGoal() {
+        long until = System.nanoTime() + MOST_NANOS;
+        Course open = new Course(-1, 0, false);
+        open.darts.run(1L, () -> !open.sizes.isEmpty() || System.nanoTime() > until);
+        Course shut = new Course(-1, 0, true);
+        StepDarts.Place end = shut.darts.hears(shut.copies(open.last)).place;
+        assertEquals(0.0, end.extra, 0.0);
+        shut.darts.run(1L, () -> end.extra > 0.0 || System.nanoTime() > until);
+        assertTrue(shut.sizes.isEmpty());
+        assertTrue(end.extra > 10.0);
+        assertEquals(0.0, open.darts.hears(open.last).place.extra, 0.0);
     }
 
     @Test

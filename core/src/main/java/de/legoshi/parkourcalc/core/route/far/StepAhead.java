@@ -11,7 +11,7 @@ final class StepAhead implements StepDarts.Taker {
     private static final long SLICE_NANOS = 50_000_000L;
     private static final long FIRST_NANOS = 400_000_000L;
     private static final long SHORTEN_NANOS = 1_000_000_000L;
-    private static final double SHARE = 0.25;
+    private static final double SHARE = 1.0;
     private static final int CREW_SHARE = 4;
 
     private final StepBoard board;

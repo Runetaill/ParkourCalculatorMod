@@ -126,7 +126,7 @@ final class StepDart {
 
     void flies(StepDarts.Held from, StepDarts.Aim aim) {
         StepDarts.Near own = random.nextDouble() < OWN ? from.near(aim, random) : null;
-        StepDarts.Near near = own != null ? own : random.nextDouble() < AGAIN ? aim.near(random) : null;
+        StepDarts.Near near = own != null ? own : random.nextDouble() < AGAIN ? aim.near(from, random) : null;
         StepDarts.Held start = near == null || own != null || random.nextInt(4) < (darts.best() < Integer.MAX_VALUE ? STAYS : 1) ? from : near.from;
         p.copyFrom(start.at.player);
         one = near == null ? fresh(start, aim.to) : changed(near.how, aim.to);
@@ -277,7 +277,7 @@ final class StepDart {
         boolean hangs = hangs(from);
         boolean leaves = !hangs && (!p.onGround || p.motionY > SPRINGS);
         boolean wet = aim.to.swims() || aim.to.dips();
-        double height = aim.to.height + (wet ? 1.0 - StepBlocks.WET : 0.0);
+        double height = aim.to.swims() ? aim.to.soak.enters : aim.to.height + (wet ? 1.0 - StepBlocks.WET : 0.0);
         boolean stands = aim.to.stands() || aim.to.hangs();
         boolean dry = false;
         boolean crosses = true;
@@ -344,6 +344,14 @@ final class StepDart {
                 crosses = false;
                 crossing = 0;
             }
+            if (aim.to.swims() && air > 0 && aim.to.soak.soaks(p.posY)) {
+                double off = off(aim.to);
+                if (off < miss || crosses) {
+                    miss = off;
+                    crossed = t + 2;
+                }
+                crosses = false;
+            }
             if (darts.reaches(p)) {
                 darts.ends(from, aim, keys(t + 1), yaws(t + 1));
                 return true;
@@ -385,15 +393,17 @@ final class StepDart {
     }
 
     private void aims(Throw out, StepLand.Node to) {
-        double[] rect = to.rects.length > 0 ? to.rects[random.nextInt(to.rects.length)] : to.region;
+        double[][] spots = to.spots(to.height);
+        double[] rect = spots.length > 0 ? spots[random.nextInt(spots.length)] : to.region;
         out.toX = rect[0] + random.nextDouble() * (rect[1] - rect[0]);
         out.toZ = rect[2] + random.nextDouble() * (rect[3] - rect[2]);
     }
 
     private double off(StepLand.Node to) {
-        double out = gap(to.region);
-        for (double[] rect : to.rects) {
-            out = rect == to.rects[0] ? gap(rect) : Math.min(out, gap(rect));
+        double[][] spots = to.spots(p.posY);
+        double out = spots.length == 0 ? gap(to.region) : Double.POSITIVE_INFINITY;
+        for (double[] rect : spots) {
+            out = Math.min(out, gap(rect));
         }
         return out;
     }
