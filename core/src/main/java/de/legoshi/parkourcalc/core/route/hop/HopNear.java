@@ -149,7 +149,7 @@ public final class HopNear {
         cuts = cuts(old);
         lines = loose == null ? null : new HopLines(loose, spots[0], -1, WIDTH);
         scenes.covers(world, states);
-        List<Integer> joints = joints(old.line);
+        List<Integer> joints = joints(old);
         for (int from : joints) {
             for (int to : joints) {
                 int size = to - from;
@@ -488,7 +488,7 @@ public final class HopNear {
         }
         double slack = way.miss > 0.0 ? Math.min(way.miss * CLOSER, way.miss - LEAST) : way.miss - SAFER;
         Window out = null;
-        List<Integer> joints = joints(way.line);
+        List<Integer> joints = joints(way);
         for (int from : joints) {
             for (int to : joints) {
                 for (int kind = 0; kind < 2 && to - from > 1 && from < last; kind++) {
@@ -568,10 +568,12 @@ public final class HopNear {
         return out;
     }
 
-    private static List<Integer> joints(HopNode[] line) {
+    private List<Integer> joints(Way way) {
+        HopNode[] line = way.line;
+        int last = old.tail.isPinned() ? line.length - 1 : line.length;
         List<Integer> out = new ArrayList<Integer>();
         out.add(0);
-        for (int i = 1; i < line.length; i++) {
+        for (int i = 1; i < last; i++) {
             if (i == line.length - 1 || line[i].ground && !line[i - 1].ground && line[i].rung == null && line[i].flow == null) {
                 out.add(i);
             }
