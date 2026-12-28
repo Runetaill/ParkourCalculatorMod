@@ -60,6 +60,15 @@ public final class FacingTurn {
         return out;
     }
 
+    public static float[] turned(float facing, float[] yaws, int[] spins, int size) {
+        float[] out = followed(facing, yaws, spins, size);
+        for (int i = 0; i < out.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            out[i] = before + by(before, isSpin(before, out[i]) ? out[i] : follow(before, out[i]));
+        }
+        return out;
+    }
+
     public static float turned(float facing, float yaw) {
         return facing + by(facing, follow(facing, yaw));
     }

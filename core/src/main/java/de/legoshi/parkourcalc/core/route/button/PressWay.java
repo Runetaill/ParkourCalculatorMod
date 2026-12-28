@@ -253,13 +253,19 @@ final class PressWay {
             if (click < Math.max(from, out.free(p.blocks.button)) || !p.finds(ModelReplay.at(out.worlds, click - from))) {
                 return null;
             }
-            out = out.press(p.blocks, click - from, Arrays.copyOfRange(keys, from, click + 1), Arrays.copyOfRange(yaws, from, click + 1));
+            int[] some = Arrays.copyOfRange(keys, from, click + 1);
+            float[] turns = Arrays.copyOfRange(yaws, from, click + 1);
+            out = out.press(p.blocks, click - from, some, turns, out.stillHits(p, click - from, some, turns) ? p.pitch : Double.NaN);
             if (!out.isSeen()) {
                 return null;
             }
         }
         out = out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
         return out.clear ? out : null;
+    }
+
+    private boolean stillHits(Press known, int click, int[] keys, float[] yaws) {
+        return ButtonRay.hits(ModelReplay.at(worlds, click), ModelReplay.states(worlds, 0, player, keys, yaws)[click], yaws[click], known.pitch, known.blocks.button);
     }
 
     private static void look(Float[] pitches, int from, float before, int to, float after) {

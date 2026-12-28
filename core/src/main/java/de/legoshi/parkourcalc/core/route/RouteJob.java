@@ -145,7 +145,7 @@ final class RouteJob {
         if (!views()) viewer.ends();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
-        spins = ask.shortens || ask.smooths ? FacingTurn.spins(origin.yaw, RouteRows.play(ask.old, origin, worlds).yaws) : new int[0];
+        spins = ask.shortens || ask.smooths || isKnownWithClicks() ? FacingTurn.spins(origin.yaw, RouteRows.play(ask.old, origin, worlds).yaws) : new int[0];
         later = seen.later == null ? null : seen.later.timeline();
         clicks = RowsClicks.of(ask, origin, worlds);
         back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline(), clicks);
@@ -351,9 +351,9 @@ final class RouteJob {
             if (ticks > 0 || over()) return;
             roams = false;
         }
-        if (isKnownWithClicks() && ask.old.size() > LONG_TICKS) {
+        if (isKnownWithClicks() && (ask.old.size() > LONG_TICKS || spins.length > 0)) {
             FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-            RoutePresser.Pressed known = presser.pressed(pressing(1, plain, this::over), ask.pitch, back != null, known());
+            RoutePresser.Pressed known = presser.pressed(pressing(1, free(), plain, this::over), ask.pitch, back != null, known());
             if (known != null) {
                 walks(known);
                 shorten(known);
@@ -439,11 +439,17 @@ final class RouteJob {
         RouteEngine.Task task = pressing(ask.threads, plain, this::over);
         RoutePresser.Pressed[] now = {way};
         new RowsParts(whole(way, plain), goal, (keys, yaws, clicks) -> {
-            RoutePresser.Pressed next = now[0].worlds.moved(origin.copy(), plain, keys, yaws, clicks);
+            RoutePresser.Pressed next = now[0].worlds.moved(free(), plain, keys, spins.length == 0 ? yaws : FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()), clicks);
             if (next == null || !lands(next, plain)) return null;
             now[0] = next;
             return whole(next, plain);
         }).shorten(task);
+    }
+
+    private FastPlayer free() {
+        FastPlayer from = origin.copy();
+        from.follows = spins.length == 0;
+        return from;
     }
 
     private RowsParts.Whole whole(RoutePresser.Pressed way, FastWorld[] plain) {
@@ -525,7 +531,11 @@ final class RouteJob {
     }
 
     private RouteEngine.Task pressing(int threads, FastWorld[] plain, BooleanSupplier over) {
-        return new RouteEngine.Task(plain[0], plain, origin, goal, threads, this::bound, over, work -> group.thread("pkc-route-press", work));
+        return pressing(threads, origin, plain, over);
+    }
+
+    private RouteEngine.Task pressing(int threads, FastPlayer from, FastWorld[] plain, BooleanSupplier over) {
+        return new RouteEngine.Task(plain[0], plain, from, goal, threads, this::bound, over, work -> group.thread("pkc-route-press", work));
     }
 
     private RoutePresser.Known known() {

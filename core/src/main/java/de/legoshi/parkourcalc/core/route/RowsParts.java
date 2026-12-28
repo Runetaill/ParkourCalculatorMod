@@ -74,6 +74,7 @@ final class RowsParts {
         private final boolean last;
         private final Whole old;
         private final int end;
+        private final int[] spins;
         private int from;
         private volatile Played now;
         private Played taken;
@@ -89,11 +90,12 @@ final class RowsParts {
             worlds = new FastWorld[]{ModelReplay.at(whole.worlds, from)};
             now = RouteRows.play(rows, whole.played.states[from], worlds);
             taken = now;
+            spins = FacingTurn.spins(now.states[0].yaw, now.yaws);
         }
 
         private synchronized boolean takes(int[] keys, float[] yaws) {
             if (keys.length >= now.keys.length || refused >= REFUSALS) return false;
-            Played next = new Played(keys, FacingTurn.turned(now.states[0].yaw, yaws), now.states[0], worlds[0]);
+            Played next = new Played(keys, FacingTurn.turned(now.states[0].yaw, yaws, spins, rows.size()), now.states[0], worlds[0]);
             if (!last && (!isNear(next.end(), now.end(), SAME) || !goesOn(next.end()))) return false;
             now = next;
             return true;
@@ -107,8 +109,10 @@ final class RowsParts {
         private boolean goesOn(FastPlayer from) {
             FastPlayer p = from.copy();
             Movement189 movement = Movement189.on(worlds[0]);
+            float[] behind = Arrays.copyOfRange(old.played.yaws, end, old.rows.size());
+            float[] yaws = FacingTurn.turned(p.yaw, behind, FacingTurn.spins(old.played.states[end].yaw, behind), behind.length);
             for (int i = end; i < old.rows.size(); i++) {
-                p.yaw = FacingTurn.turned(p.yaw, old.played.yaws[i]);
+                p.yaw = yaws[i - end];
                 movement.world(ModelReplay.at(old.worlds, i));
                 movement.tick(p, old.played.keys[i]);
                 if (!isNear(p, old.played.states[i + 1], NEAR)) return false;

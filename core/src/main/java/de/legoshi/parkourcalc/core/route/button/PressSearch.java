@@ -173,6 +173,7 @@ public final class PressSearch implements RoutePresser {
     private static final int LATER_SHARE = 3;
     private static final int GROUP = 4;
     private static final int AROUND = 16;
+    private static final int REACH = 7;
     private static final int HANDS = 4;
     private static final double OVER = 0.5;
     private static final Object PART = new Object();
@@ -464,7 +465,7 @@ public final class PressSearch implements RoutePresser {
             float[] yaws = Arrays.copyOfRange(known.yaws, from, click + 1);
             FastWorld seen = ModelReplay.at(way.worlds, click - from);
             FastPlayer player = ModelReplay.states(way.worlds, 0, way.player, keys, yaws)[click - from];
-            for (PressedBlocks press : buttons(seen, player)) {
+            for (PressedBlocks press : inReach(seen, player)) {
                 if (click >= way.free(press.button) && ButtonRay.hits(seen, player, known.yaws[click], known.pitches[click], press.button)) {
                     way = way.press(press, click - from, keys, yaws, known.pitches[click]);
                     break;
@@ -817,12 +818,24 @@ public final class PressSearch implements RoutePresser {
             low[i] -= AROUND;
             high[i] += AROUND;
         }
-        List<PressedBlocks> out = PressedBlocks.findSwitches(world, low, high);
-        out.addAll(PressedBlocks.findReleases(world, low, high));
-        out = PressedBlocks.hinted(world, out, hints);
+        List<PressedBlocks> out = powered(world, low, high);
         List<PressedBlocks> hands = PressedBlocks.findByHand(world, low, high);
         hands.sort((a, b) -> Double.compare(detour(a, from), detour(b, from)));
         out.addAll(hands.subList(0, Math.min(HANDS, hands.size())));
+        return out;
+    }
+
+    private List<PressedBlocks> powered(FastWorld world, int[] low, int[] high) {
+        List<PressedBlocks> out = PressedBlocks.findSwitches(world, low, high);
+        out.addAll(PressedBlocks.findReleases(world, low, high));
+        return PressedBlocks.hinted(world, out, hints);
+    }
+
+    private List<PressedBlocks> inReach(FastWorld world, FastPlayer from) {
+        int[] low = {floor(from.posX) - REACH, floor(from.posY) - REACH, floor(from.posZ) - REACH};
+        int[] high = {floor(from.posX) + REACH, floor(from.posY) + REACH, floor(from.posZ) + REACH};
+        List<PressedBlocks> out = powered(world, low, high);
+        out.addAll(PressedBlocks.findByHand(world, low, high));
         return out;
     }
 
