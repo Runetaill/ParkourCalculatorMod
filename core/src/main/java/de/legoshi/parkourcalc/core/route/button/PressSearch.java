@@ -24,6 +24,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -197,9 +198,8 @@ public final class PressSearch implements RoutePresser {
     private static final int MOST_STEPS = 12;
     private static final int PLACES = 3;
     private static final int MOST_ALIKE = 3;
-    private static final long QUICK_NANOS = 40_000_000L;
-    private static final long CALM_NANOS = 300_000_000L;
-    private static final double CALM_ROW = 0.05;
+    private static final long SMOOTH_NANOS = 1_000_000_000L;
+    private static final long WATCH_MILLIS = 20L;
     private static final double APART = 1.0e-3;
     private static final double ELSEWHERE = 0.3;
     private static final double ALIKE = 0.05;
@@ -255,6 +255,8 @@ public final class PressSearch implements RoutePresser {
     private volatile PressWay best;
     private volatile long gainedAt;
     private volatile PressShorten shorter;
+    private volatile RouteEngine.Task smoothing;
+    private PressSmooth smooth;
     private volatile boolean climbed;
     private long leastNanos;
     private int rows;
@@ -356,6 +358,9 @@ public final class PressSearch implements RoutePresser {
             int hands = Math.max(1, beside - beside / 2);
             crew.add(task.beside(() -> times.run(this::over, () -> hands, hands, task::beside)));
         }
+        if (task.threads > 1) {
+            crew.add(task.beside(this::smoothsBeside));
+        }
         for (int i = shortens + Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
         }
@@ -373,8 +378,10 @@ public final class PressSearch implements RoutePresser {
 
     @Override
     public void calm(RouteEngine.Task task) {
-        if (best != null && best.presses() > 0) {
-            calms(task.until(() -> task.bestTicks() > 0 && task.bestTicks() < best.keys.length), start.worlds);
+        smoothing = task;
+        PressSmooth last = smooths();
+        if (last != null) {
+            last.ends();
         }
     }
 
@@ -452,48 +459,42 @@ public final class PressSearch implements RoutePresser {
         return way.presses() > 0 && GoalReach.of(end.goal).reached(way.player) ? way : null;
     }
 
-    private void calms(RouteEngine.Task task, FastWorld[] plain) {
-        List<PressWay> ways = new ArrayList<PressWay>(Arrays.asList(best));
-        ways.addAll(alike.values());
-        double[] worth = ways.stream().mapToDouble(way -> PressCalm.worth(task, plain, way)).toArray();
-        double[] least = {worth[0]};
-        List<Integer> order = new ArrayList<Integer>();
-        for (int i = 0; i < worth.length; i++) {
-            order.add(i);
-        }
-        int lanes = Math.min(task.threads, worth.length);
-        for (long nanos : new long[]{QUICK_NANOS, CALM_NANOS}) {
-            if (least[0] <= CALM_ROW * best.keys.length) {
-                return;
-            }
-            AtomicInteger next = new AtomicInteger();
-            int most = nanos == CALM_NANOS ? lanes : worth.length;
-            Runnable lane = () -> {
-                for (int i = next.getAndIncrement(); i < most; i = next.getAndIncrement()) {
-                    int which = order.get(i);
-                    PressCalm.calm(task, plain, ways.get(which), nanos, way -> calmer(PressCalm.worth(task, plain, way), way, worth, which, least));
+    private void smoothsBeside() {
+        try {
+            while (!over()) {
+                if (gainedAt != 0L && System.nanoTime() - gainedAt > SMOOTH_NANOS) {
+                    smooths();
                 }
-            };
-            List<Thread> crew = new ArrayList<Thread>();
-            while (crew.size() + 1 < lanes) {
-                crew.add(task.beside(lane));
+                Thread.sleep(WATCH_MILLIS);
             }
-            lane.run();
-            join(crew);
-            order.sort((a, b) -> Double.compare(worth[a], worth[b]));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
-    private synchronized boolean calmer(double now, PressWay way, double[] worth, int which, double[] least) {
-        if (now >= worth[which] || now < least[0] && !found.take(way.pressed(pitch, goesOn))) {
-            return false;
+    private PressSmooth smooths() {
+        PressWay way = best;
+        if (way == null || way.presses() == 0) {
+            return null;
         }
-        worth[which] = now;
-        least[0] = Math.min(least[0], now);
-        return true;
+        if (smooth == null || smooth.best != way) {
+            smooth = new PressSmooth(way, task.untilOnly(() -> isLeft(way)), start.worlds, calm -> found.take(calm.pressed(pitch, goesOn)));
+        }
+        List<PressWay> ways = new ArrayList<PressWay>(Arrays.asList(way));
+        synchronized (this) {
+            ways.addAll(best == way ? alike.values() : Collections.<PressWay>emptyList());
+        }
+        smooth.begins(ways);
+        return smooth;
     }
 
-    private static void join(List<Thread> crew) {
+    private boolean isLeft(PressWay way) {
+        RouteEngine.Task last = smoothing;
+        int ticks = task.bestTicks();
+        return best != way || failure != null || ticks > 0 && ticks < way.keys.length || last != null && last.over();
+    }
+
+    static void join(Collection<Thread> crew) {
         for (Thread t : crew) {
             try {
                 t.join();
