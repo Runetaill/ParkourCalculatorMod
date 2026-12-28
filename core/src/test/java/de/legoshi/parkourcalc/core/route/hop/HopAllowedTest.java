@@ -1,0 +1,64 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import org.junit.Test;
+
+import static org.junit.Assert.assertTrue;
+
+public class HopAllowedTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
+    private static final double NEAR = 0.05;
+    private static final long MOST_NANOS = 3_000_000_000L;
+    private static final int SPRINT = FastMovement.W | FastMovement.SPRINT;
+    private static final int JUMP = SPRINT | FastMovement.JUMP;
+    private static final float EAST = -90.0F;
+
+    @Test
+    public void aJumpFromTheGroundInsideALadderReachesTheBlockBesideIt() {
+        FastWorld world = world();
+        world.set(0, 0, 0, STONE);
+        world.set(2, 1, 0, STONE);
+        for (int y = 1; y < 6; y++) {
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, 0, LADDER);
+        }
+        finds(world, start(world, 0.9, 0.5), EAST, JUMP, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT);
+    }
+
+    private static FastWorld world() {
+        return new FastWorld(-20, -10, -20, 40, 40, 40);
+    }
+
+    private static FastPlayer start(FastWorld world, double x, double z) {
+        FastPlayer out = new FastPlayer();
+        new Movement189(world).setPosition(out, x, 1.0, z);
+        out.onGround = true;
+        out.motionY = -0.0784000015258789;
+        out.follows = false;
+        return out;
+    }
+
+    private static void finds(FastWorld world, FastPlayer start, float yaw, int... keys) {
+        FastPlayer end = start.copy();
+        end.yaw = yaw;
+        for (int key : keys) {
+            Movement189.on(world).tick(end, key);
+        }
+        int[] ticks = {Integer.MAX_VALUE};
+        long until = System.nanoTime() + MOST_NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, new NearGoal(end.posX, end.posY, end.posZ, NEAR), 1, () -> 0, () -> ticks[0] <= keys.length || System.nanoTime() > until, Thread::new);
+        new RouteHops().search(task, (played, yaws) -> {
+            ticks[0] = Math.min(ticks[0], played.length);
+            return true;
+        });
+        assertTrue("the end at " + end.posX + " " + end.posY + " " + end.posZ + " takes " + ticks[0] + " ticks", ticks[0] <= keys.length);
+    }
+}
