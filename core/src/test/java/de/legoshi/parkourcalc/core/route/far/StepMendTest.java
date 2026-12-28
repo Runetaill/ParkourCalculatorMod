@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -22,6 +23,7 @@ public class StepMendTest {
     private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:iron_trapdoor", 6, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1});
     private static final int RUNS = FastMovement.W | FastMovement.SPRINT;
     private static final int RUN_UP = 9;
+    private static final int BUMP_RUN = 8;
     private static final float ASIDE = -65.0F;
     private static final double REST = -0.0784000015258789;
     private static final double SURFACE = 2.0 - StepBlocks.WET;
@@ -82,6 +84,51 @@ public class StepMendTest {
     @Test
     public void aJumpThatLeavesTheEndOfAWallInItsFirstTickIsRepaired() {
         assertTrue(crosses(1.2, 0.237, -60.0F));
+    }
+
+    @Test
+    public void aJumpThatBumpsItsHeadIsRepairedAsIfItDidNot() {
+        FastWorld world = new FastWorld(-20, -20, -20, 20, 20, 20);
+        for (int x = -2; x <= 0; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(1, 4, 0, STONE);
+        world.set(4, 0, 1, STONE);
+        FastPlayer start = new FastPlayer();
+        Movement189 movement = Movement189.on(world);
+        movement.setPosition(start, -1.5, 1.0, 0.5);
+        start.onGround = true;
+        start.motionY = REST;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(4.0, 1.0, 1.0), new Vec3dCore(5.0, 1.0, 2.0)), () -> false);
+        StepLand.Node pad = land.nodes.stream().filter(node -> node.stands() && node.region[1] > 5.0).findFirst().get();
+        HopGoal goal = StepTrial.on(new StepGround(land, true).goal(pad), pad);
+
+        int[] keys = new int[40];
+        float[] yaws = new float[40];
+        FastPlayer p = start.copy();
+        int ticks = 0;
+        boolean bumps = false;
+        for (boolean falls = false; !falls; falls = ticks > BUMP_RUN && p.motionY < 0.0 && p.posY <= 1.0) {
+            keys[ticks] = ticks == BUMP_RUN ? RUNS | FastMovement.JUMP : RUNS;
+            yaws[ticks] = -90.0F;
+            p.yaw = yaws[ticks];
+            movement.tick(p, keys[ticks++]);
+            bumps |= Math.abs(p.posY - 2.2) < 1.0e-6;
+        }
+        assertTrue(bumps);
+        assertFalse(goal.holds(p));
+
+        FastPlayer[] last = new FastPlayer[1];
+        long until = System.nanoTime() + MOST_NANOS;
+        assertTrue(new StepMend(world).lands(start, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), new int[0], pad, goal, () -> System.nanoTime() > until, (pressed, turned, cuts) -> {
+            last[0] = start.copy();
+            for (int t = 0; t < pressed.length; t++) {
+                last[0].yaw = turned[t];
+                movement.tick(last[0], pressed[t]);
+            }
+            return true;
+        }));
+        assertTrue(goal.holds(last[0]));
     }
 
     private static boolean crosses(double z, double speed, float first) {
