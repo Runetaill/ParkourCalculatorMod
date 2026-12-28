@@ -30,6 +30,8 @@ public final class FastWorld {
     private volatile boolean fluidsShared;
     private volatile boolean flagsShared;
     private volatile boolean boxesShared;
+    private volatile boolean roomsShared;
+    private Room[][] rooms;
     private int version;
     private boolean overhanging;
     private MovementRules rules = MovementRules.V1_8_9;
@@ -97,6 +99,7 @@ public final class FastWorld {
         this.lookup = o.lookup;
         this.rules = o.rules;
         this.overhanging = o.overhanging;
+        this.rooms = o.rooms;
     }
 
     private void share() {
@@ -105,6 +108,7 @@ public final class FastWorld {
         fluidsShared = true;
         flagsShared = true;
         boxesShared = true;
+        roomsShared = true;
     }
 
     private char[] own(int layer) {
@@ -153,6 +157,8 @@ public final class FastWorld {
 
     public FastWorld play(MovementRules game) {
         rules = game;
+        rooms = null;
+        roomsShared = false;
         return this;
     }
 
@@ -212,6 +218,7 @@ public final class FastWorld {
             own(dy)[cell] = (char) id;
         }
         version++;
+        forgets(dx, dy, dz);
         if (kind.overhangs()) overhanging = true;
         boxes((dz * sx + dx) * wy + (dy >> 6), 1L << dy, kind);
         int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0)
@@ -231,6 +238,47 @@ public final class FastWorld {
             if (hot) {
                 lava[bit >> 6] |= 1L << bit;
                 near(lavaNear, dx >> 2, dy >> 2, dz >> 2);
+            }
+        }
+    }
+
+    Room room(int x, int y, int z) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return null;
+        Room[][] all = rooms;
+        Room[] layer = all == null ? null : all[dy];
+        Room room = layer == null ? null : layer[dz * sx + dx];
+        return room == null ? furnished(x, y, z, dy, dz * sx + dx) : room;
+    }
+
+    private Room furnished(int x, int y, int z, int layer, int cell) {
+        Room[][] all = rooms;
+        if (all == null) {
+            all = new Room[sy][];
+            rooms = all;
+        }
+        Room[] in = all[layer];
+        if (in == null) {
+            in = new Room[sx * sz];
+            all[layer] = in;
+        }
+        Room room = Room.of(this, x, y, z);
+        in[cell] = room;
+        return room;
+    }
+
+    private void forgets(int dx, int dy, int dz) {
+        Room[][] all = rooms;
+        if (all == null || roomsShared) {
+            rooms = null;
+            roomsShared = false;
+            return;
+        }
+        for (int y = Math.max(0, dy - Room.ABOVE); y <= Math.min(sy - 1, dy + Room.BELOW + 1); y++) {
+            for (int z = Math.max(0, dz - Room.WIDE + 1); z <= dz && all[y] != null; z++) {
+                for (int x = Math.max(0, dx - Room.WIDE + 1); x <= dx; x++) {
+                    all[y][z * sx + x] = null;
+                }
             }
         }
     }
