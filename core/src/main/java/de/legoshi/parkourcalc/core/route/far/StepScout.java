@@ -379,7 +379,22 @@ final class StepScout {
             Collections.shuffle(known, turns);
             ahead.running = known.isEmpty() ? ahead.from : known.get(0);
         }
+        if (ahead.step.from.boosts() && ahead.running.guessed) {
+            StepArrival root = ahead.running;
+            while (root.before != null) {
+                root = root.before;
+            }
+            List<StepArrival> real = new ArrayList<StepArrival>(board.there(root.node));
+            real.removeIf(at -> at.before == null || at.guessed);
+            if (!real.isEmpty()) {
+                ahead.running = after(real.get(turns.nextInt(real.size())), ahead.running);
+            }
+        }
         return ahead;
+    }
+
+    private static StepArrival after(StepArrival root, StepArrival at) {
+        return at.before == null ? root : new StepArrival(after(root, at.before), at.node, at.player, at.keys, at.yaws);
     }
 
     private List<StepArrival> known(StepMap.Step step, Look before) {
@@ -560,6 +575,10 @@ final class StepScout {
             return;
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
+        if (step.from.boosts()) {
+            steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, nanos / PAIR, landings);
+            return;
+        }
         if (StepBounces.springs(step.from) && ahead.level > 0 && steps.faster(from, step, nanos, landings)) {
             return;
         }
