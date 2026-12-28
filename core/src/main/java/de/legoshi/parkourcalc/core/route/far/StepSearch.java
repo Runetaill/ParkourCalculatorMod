@@ -24,6 +24,7 @@ import java.util.Set;
 
 final class StepSearch {
 
+    private static final long RUN_UP_NANOS = 2_000_000_000L;
     private static final class Level {
         private final int back;
         private final long nanos;
@@ -310,17 +311,16 @@ final class StepSearch {
         steps.push(step);
         double closest = Double.MAX_VALUE;
         for (StepArrival at = landed; steps.size() < most && at.before != null && StepLeaps.asks(steps.peek()); at = at.before) {
-            StepMap.Step into = board.step(at.before.node, at.node);
+            StepMap.Step kick = at.node.dips() && steps.size() > 1 && steps.peek().to.dip == at.node ? board.step(at.before.node, steps.peek().to) : null;
+            StepMap.Step into = kick != null ? kick : board.step(at.before.node, at.node);
             if (into == null || !StepLeaps.asks(into)) {
                 break;
             }
-            StepMap.Step kick = at.node.dips() && steps.size() > 1 && steps.peek().to.dip == at.node ? board.step(at.before.node, steps.peek().to) : null;
             if (kick != null) {
                 steps.pop();
-                into = kick;
             }
             steps.push(into);
-            List<StepArrival> quick = board.leaps.together(at.before, steps.toArray(new StepMap.Step[0]), springs, nanos);
+            List<StepArrival> quick = board.leaps.together(at.before, steps.toArray(new StepMap.Step[0]), springs, step.from.boosts() ? Math.max(nanos, Math.min(RUN_UP_NANOS, nanos << 2 * (steps.size() - 2))) : nanos);
             closest = Math.min(closest, board.leaps.closest());
             if (!quick.isEmpty()) {
                 StepArrival landing = quick.get(0);
