@@ -25,6 +25,11 @@ public final class RouteRuns implements WildCard {
         return card.offer(new Runs(asks));
     }
 
+    @Override
+    public String tells() {
+        return card.status();
+    }
+
     private final class Runs implements RouteCard.Work {
         private final Asks asks;
         private CardCourse course;

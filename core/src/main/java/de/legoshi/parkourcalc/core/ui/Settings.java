@@ -100,6 +100,7 @@ public final class Settings {
     private static final boolean DEFAULT_VIEW_TURN_PROFILE = false;
     private static final boolean DEFAULT_VIEW_SENSE_FINDER = false;
     private static final boolean DEFAULT_VIEW_ROUTE = false;
+    private static final boolean DEFAULT_ROUTE_GPU = true;
     private static final int DEFAULT_ROUTE_BUDGET_MS = 120_000;
     private static final boolean DEFAULT_SENSE_FINDER_COUNT_VIEW = false;
     private static final boolean DEFAULT_VIEW_RECORDER = false;
@@ -265,6 +266,7 @@ public final class Settings {
     public boolean viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
     public boolean viewRoute = DEFAULT_VIEW_ROUTE;
     public boolean routeButtons = false;
+    public boolean routeGpu = DEFAULT_ROUTE_GPU;
     public int routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
     public boolean senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
     public boolean viewOnejumpSetup = false;
@@ -418,6 +420,7 @@ public final class Settings {
         viewSenseFinder = DEFAULT_VIEW_SENSE_FINDER;
         viewRoute = DEFAULT_VIEW_ROUTE;
         routeButtons = false;
+        routeGpu = DEFAULT_ROUTE_GPU;
         routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
         senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
         viewOnejumpSetup = false;

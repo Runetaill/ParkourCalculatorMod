@@ -36,7 +36,7 @@ public final class RouteHelperMain {
         beat.setDaemon(true);
         beat.start();
         own.send(RouteWire.READY, 0, null);
-        own.warms(args.length == 0 ? null : MovementRules.forVersion(args[0]));
+        own.warms(args.length == 0 ? null : MovementRules.forVersion(args[0]), args.length > 1 && RouteHelper.CARD.equals(args[1]));
         try {
             own.read(new DataInputStream(new BufferedInputStream(System.in, 1 << 16)));
         } finally {
@@ -44,11 +44,11 @@ public final class RouteHelperMain {
         }
     }
 
-    private void warms(MovementRules rules) {
+    private void warms(MovementRules rules, boolean card) {
         if (rules == null) return;
-        warmup = new RouteWarmup(rules);
+        warmup = new RouteWarmup(rules, card);
         new Thread(warmup::run, "pkc-route-warm").start();
-        WildCard.of(rules);
+        if (card) WildCard.of(rules);
     }
 
     private void beat() {

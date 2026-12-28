@@ -41,6 +41,7 @@ final class RouteHelper {
     private static final long WATCH_MILLIS = 1000L;
     private static final int MOST_SILENT = 4;
     private static final int MOST_STARTS = 3;
+    static final String CARD = "card";
     private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final File NICE = new File("/usr/bin/nice");
     private static final String[] CARD_CLASSES = {"de/legoshi/parkourcalc/gpu/RouteCard.class", "org/jocl/CL.class"};
@@ -79,7 +80,7 @@ final class RouteHelper {
         return starting;
     }
 
-    static synchronized void wanted(Supplier<String> rules) {
+    static synchronized void wanted(Supplier<String> rules, boolean card) {
         long now = System.nanoTime();
         wantedAt = now;
         if (current != null && !current.over || starts >= MOST_STARTS || starts > 0 && now - startedAt < START_AGAIN_NANOS) return;
@@ -87,7 +88,7 @@ final class RouteHelper {
         startedAt = now;
         starting = true;
         String version = rules.get();
-        daemon("pkc-route-helper-start", () -> start(version)).start();
+        daemon("pkc-route-helper-start", () -> start(version, card)).start();
     }
 
     private static Thread daemon(String name, Runnable body) {
@@ -96,7 +97,7 @@ final class RouteHelper {
         return t;
     }
 
-    private static void start(String version) {
+    private static void start(String version, boolean card) {
         try {
             long memory = Math.min(MOST_MEMORY, Math.min(megabytes("getTotalPhysicalMemorySize") / 5L, megabytes("getFreePhysicalMemorySize") / 2L));
             if (!isWorthIt(memory, roomHere())) {
@@ -104,7 +105,7 @@ final class RouteHelper {
                 starting = false;
                 return;
             }
-            ProcessBuilder builder = new ProcessBuilder(command(memory, version)).directory(new File(System.getProperty("java.io.tmpdir")));
+            ProcessBuilder builder = new ProcessBuilder(command(memory, version, card)).directory(new File(System.getProperty("java.io.tmpdir")));
             builder.environment().keySet().removeAll(FOREIGN_FLAGS);
             RouteHelper h = new RouteHelper(builder.start(), memory);
             daemon("pkc-route-helper-out", h::read).start();
@@ -138,7 +139,7 @@ final class RouteHelper {
         return game.maxMemory() - game.totalMemory() + game.freeMemory() >> 20;
     }
 
-    private static List<String> command(long memory, String version) throws IOException {
+    private static List<String> command(long memory, String version, boolean card) throws IOException {
         List<String> all = new ArrayList<String>();
         if (!WINDOWS && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
         File bin = new File(System.getProperty("java.home"), "bin");
@@ -156,6 +157,7 @@ final class RouteHelper {
         }
         if (fell) all.add("-Dpkc.route.card=false");
         Collections.addAll(all, "-cp", classPath(RouteHelper.class.getClassLoader()), RouteHelper.class.getName() + "Main", version);
+        if (card) all.add(CARD);
         return all;
     }
 

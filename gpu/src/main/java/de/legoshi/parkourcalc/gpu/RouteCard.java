@@ -161,6 +161,7 @@ public final class RouteCard {
     private final Map<String, Build> programs = new HashMap<>();
     private final List<Build> begun = new ArrayList<>();
     private final String[] soon;
+    private final long began = System.nanoTime();
 
     private volatile String status = "starts";
     private volatile boolean ready;
@@ -275,6 +276,7 @@ public final class RouteCard {
             if (wrong == 0) {
                 status = OpenClContext.deviceString(device, CL_DEVICE_NAME);
                 ready = true;
+                System.out.println("[PKC-ROUTE] graphics card: " + status + " ready after " + (System.nanoTime() - began) / 1_000_000L + " ms");
                 return;
             }
             forgets();

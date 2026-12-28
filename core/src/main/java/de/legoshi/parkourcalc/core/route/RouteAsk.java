@@ -28,6 +28,7 @@ final class RouteAsk {
     boolean alone;
     boolean presses;
     boolean startsInAir;
+    boolean card = true;
     int threads;
     int first;
     int most = MOST_TICKS;
@@ -141,5 +142,6 @@ final class RouteAsk {
         boolean rough;
         int missed;
         String failure;
+        String card;
     }
 }

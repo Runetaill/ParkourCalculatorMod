@@ -19,6 +19,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
+import de.legoshi.parkourcalc.core.route.wild.WildCard;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -222,6 +223,7 @@ final class RouteJob {
             e.printStackTrace();
         } finally {
             if (views()) sees();
+            progress.card = ask.card ? WildCard.status() : null;
             progress.over = true;
             tell(false);
             group.halt();
@@ -359,6 +361,7 @@ final class RouteJob {
     private void shorten(List<InputRow> rows) {
         RowsCut parts = new RowsCut(rows, back == null ? Collections.<InputRow>emptyList() : back.behind(), origin, worlds, back == null ? worlds : later);
         Played old = RouteRows.play(rows, origin, worlds);
+        parts.usesCard = ask.card;
         cut = parts;
         long patience = Math.max(SHORTEN_ENDS_NANOS, patience(rows.size()));
         BooleanSupplier over = () -> over() || parts.isThrough() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);

@@ -14,7 +14,7 @@ public class RouteWarmupTest {
     @Test
     public void thePracticeFindsAndShortensItsRouteAndEndsWhenAsked() throws InterruptedException {
         for (MovementRules rules : new MovementRules[]{MovementRules.V1_8_9, MovementRules.V1_12_2, MovementRules.V26_3}) {
-            RouteWarmup practice = new RouteWarmup(rules);
+            RouteWarmup practice = new RouteWarmup(rules, true);
             Thread run = new Thread(practice::run);
             run.start();
             long late = System.currentTimeMillis() + MOST_MILLIS;
@@ -31,7 +31,7 @@ public class RouteWarmupTest {
 
     @Test
     public void aPracticeThatWasEndedBeforeItBeganDoesNothing() {
-        RouteWarmup practice = new RouteWarmup(MovementRules.V1_8_9);
+        RouteWarmup practice = new RouteWarmup(MovementRules.V1_8_9, true);
         practice.ends();
         practice.run();
         assertTrue(practice.routes == 0);
