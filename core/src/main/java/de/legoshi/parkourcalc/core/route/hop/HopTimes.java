@@ -185,7 +185,7 @@ public final class HopTimes {
             }
             HopNode as = node.copy(node.shade);
             as.sides = node.sides;
-            as.near = node.near;
+            as.beyond = node.beyond;
             as.score = node.score;
             as.late += clicks * PER_CLICK;
             as.times = states;

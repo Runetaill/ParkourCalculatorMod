@@ -59,7 +59,7 @@ final class HopNode {
     HopRung left;
     boolean climbed;
     boolean coasts;
-    int[] near;
+    long[] beyond;
     boolean fresh;
     int bumps;
     int late;

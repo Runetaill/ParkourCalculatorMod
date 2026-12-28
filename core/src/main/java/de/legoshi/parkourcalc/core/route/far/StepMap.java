@@ -105,7 +105,8 @@ final class StepMap {
 
         private double price() {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
-            return FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures)) + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
+            double failed = FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures));
+            return seconds <= 0.0 ? failed : failed + Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0));
         }
 
         void bounces(boolean once) {
@@ -286,6 +287,7 @@ final class StepMap {
 
     private final StepLand map;
     private final Map<StepLand.Node, List<Step>> steps = new HashMap<StepLand.Node, List<Step>>();
+    private final Map<StepLand.Node, List<Step>> untried = new HashMap<StepLand.Node, List<Step>>();
     private final Map<Long, Alike> alike = new HashMap<Long, Alike>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
     private final boolean[][] there;
@@ -423,6 +425,16 @@ final class StepMap {
             steps.put(node, known);
         }
         return known;
+    }
+
+    List<Step> untried(StepLand.Node node) {
+        List<Step> out = untried.get(node);
+        if (out == null) {
+            out = new ArrayList<Step>(from(node));
+            untried.put(node, out);
+        }
+        out.removeIf(step -> !step.untried());
+        return out;
     }
 
     Step into(StepLand.Node from, StepLand.Node to, boolean goesOn) {

@@ -178,7 +178,7 @@ public final class ClickViews implements HeldViews {
             for (int i = 1; i <= REACH; i++) {
                 double off = (side % 2 == 0 ? -i : i) * STEP;
                 movement.setPosition(at, from.posX + (side < 2 ? off : 0.0), from.posY, from.posZ + (side < 2 ? 0.0 : off));
-                if (PressLook.seen(click.seen[0], at, click.at).length == 0) {
+                if (!PressLook.isSeen(click.seen[0], at, click.at)) {
                     break;
                 }
                 out[side] = side < 2 ? at.posX : at.posZ;

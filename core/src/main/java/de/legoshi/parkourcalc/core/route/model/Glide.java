@@ -47,7 +47,7 @@ final class Glide {
     boolean plays(FastPlayer p, int keys, FastWorld w) {
         boolean ground = p.onGround;
         boolean sneak = (keys & FastMovement.SNEAK) != 0;
-        if (p.inWeb || p.inWater || p.lowBox || sneak && (ground || later) || w.overhanging()) return false;
+        if (p.inWeb || p.inWater || p.lowBox || sneak && (ground || later) || w.overhanging() || w.rules().later != later) return false;
         int input = (keys & 15 | (sneak ? 16 : 0)) * COLUMNS;
         float forward = INPUTS[input + 1];
         int toggle = p.sprintToggleTimer > 0 ? p.sprintToggleTimer - 1 : 0;

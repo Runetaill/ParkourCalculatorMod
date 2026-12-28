@@ -70,12 +70,13 @@ final class WildBlips {
 
     WildBlip nearest(WildTops.Top floor, FastPlayer before, float yaw, int keys) {
         double stand = before.posY;
-        if (before.onGround || stand - floor.height < LEAST || !tops.lifts(floor, floor.height, stand)) {
+        if (before.onGround || stand - floor.height < LEAST) {
             return null;
         }
-        FastPlayer to = free(before, yaw, keys);
         double roof = stand + MovementRules.STEP_HEIGHT + MovementRules.HEIGHT;
         List<Box> boxes = boxes(before, floor.height, roof);
+        double most = tops.liftsBelow(floor, stand);
+        FastPlayer to = free(before, yaw, keys);
         double[] xs = edges(boxes, floor.rect, 0, before.posX);
         double[] zs = edges(boxes, floor.rect, 2, before.posZ);
         int[][] kinds = new int[xs.length - 1][zs.length - 1];
@@ -85,7 +86,7 @@ final class WildBlips {
                 double z = (zs[k] + zs[k + 1]) / 2.0;
                 double top = top(boxes, x, z);
                 boolean over = x > floor.rect[0] && x < floor.rect[1] && z > floor.rect[2] && z < floor.rect[3];
-                kinds[i][k] = top == Double.NEGATIVE_INFINITY ? over ? ON : 0 : top < stand - LEAST && tops.lifts(floor, top, stand) ? PAST : 0;
+                kinds[i][k] = top == Double.NEGATIVE_INFINITY ? over ? ON : 0 : top < stand - LEAST && tops.lifts(top, most) ? PAST : 0;
             }
         }
         List<double[]> on = areas(kinds, ON, xs, zs);
@@ -107,6 +108,36 @@ final class WildBlips {
             }
         }
         return null;
+    }
+
+    boolean mayLift(WildTops.Top floor, double x, double stand, double z) {
+        if (stand - floor.height < LEAST || !tops.lifts(floor, stand)) {
+            return false;
+        }
+        double most = tops.liftsBelow(floor, stand);
+        double wide = AROUND + MovementRules.HALF_WIDTH;
+        int x1 = floor(x + wide);
+        int z1 = floor(z + wide);
+        int y1 = floor(stand);
+        for (int y = floor(floor.height) - 1; y <= y1; y++) {
+            for (int bx = floor(x - wide); bx <= x1; bx++) {
+                for (int bz = floor(z - wide); bz <= z1; bz++) {
+                    BlockKind kind = movement.world().at(bx, y, bz);
+                    for (int box = 0; box < kind.boxCount; box++) {
+                        double high = y + kind.boxes[box * 6 + 4];
+                        if (high > floor.height + SAME && high < stand - LEAST && tops.lifts(high, most)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int floor(double at) {
+        int down = (int) at;
+        return at < down ? down - 1 : down;
     }
 
     private boolean lifts(WildBlip blip, FastPlayer before, FastPlayer to, float yaw, int keys) {
@@ -179,9 +210,9 @@ final class WildBlips {
         List<Box> out = new ArrayList<Box>();
         FastWorld world = movement.world();
         double wide = AROUND + MovementRules.HALF_WIDTH;
-        for (int x = (int) Math.floor(at.posX - wide); x <= Math.floor(at.posX + wide); x++) {
-            for (int z = (int) Math.floor(at.posZ - wide); z <= Math.floor(at.posZ + wide); z++) {
-                for (int y = (int) Math.floor(floor) - 1; y <= Math.floor(roof); y++) {
+        for (int x = floor(at.posX - wide); x <= floor(at.posX + wide); x++) {
+            for (int z = floor(at.posZ - wide); z <= floor(at.posZ + wide); z++) {
+                for (int y = floor(floor) - 1; y <= floor(roof); y++) {
                     BlockKind kind = world.at(x, y, z);
                     for (int box = 0; box < kind.boxCount; box++) {
                         double high = y + kind.boxes[box * 6 + 4];

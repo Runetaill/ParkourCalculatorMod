@@ -1,0 +1,121 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+
+final class StepWalls {
+
+    private static final int TILE = 64;
+    private static final double TALLEST = 2.0;
+    private static final long[] EMPTY = new long[0];
+
+    static final class Box {
+        final int y;
+        final double low;
+        final double high;
+        final double[] rect;
+        private final int west;
+        private final int east;
+        private final int north;
+        private final int south;
+
+        Box(int y, double low, double high, double[] rect, StepPatch.Grid grid) {
+            this.y = y;
+            this.low = low;
+            this.high = high;
+            this.rect = rect;
+            this.west = Math.max(0, StepPatch.first(rect[0], grid.west, true));
+            this.east = Math.min(grid.words * 64 - 1, StepPatch.last(rect[0], rect[1], grid.west, true));
+            this.north = Math.max(0, StepPatch.first(rect[2], grid.north, true));
+            this.south = Math.min(grid.rows - 1, StepPatch.last(rect[2], rect[3], grid.north, true));
+        }
+
+        boolean stands(double from, double to) {
+            return high > from && low < to;
+        }
+    }
+
+    static final class Index {
+        private final StepPatch.Grid grid;
+        private final int deep;
+        private final Box[][] boxes;
+
+        Index(StepPatch.Grid grid, List<Box> all) {
+            this.grid = grid;
+            this.deep = (grid.rows + TILE - 1) / TILE;
+            List<List<Box>> parts = new ArrayList<List<Box>>();
+            for (int i = 0; i < grid.words * deep; i++) {
+                parts.add(null);
+            }
+            all.sort(Comparator.comparingDouble(box -> box.low));
+            for (Box box : all) {
+                for (int word = box.west >> 6; word <= box.east >> 6 && box.west <= box.east && box.north <= box.south; word++) {
+                    for (int part = box.north / TILE; part <= box.south / TILE; part++) {
+                        int at = word * deep + part;
+                        if (parts.get(at) == null) {
+                            parts.set(at, new ArrayList<Box>());
+                        }
+                        parts.get(at).add(box);
+                    }
+                }
+            }
+            this.boxes = parts.stream().map(part -> part == null ? null : part.toArray(new Box[0])).toArray(Box[][]::new);
+        }
+    }
+
+    private final Index index;
+    private final double from;
+    private final double to;
+    private final long[][] tiles;
+
+    StepWalls(Index index, double from, double to) {
+        this.index = index;
+        this.from = from;
+        this.to = to;
+        this.tiles = new long[index.boxes.length][];
+    }
+
+    long[] tile(int word, int row) {
+        int at = word * index.deep + row / TILE;
+        long[] out = tiles[at];
+        if (out == null) {
+            out = made(at, word, row / TILE * TILE);
+            tiles[at] = out;
+        }
+        return out;
+    }
+
+    private long[] made(int at, int word, int first) {
+        Box[] all = index.boxes[at];
+        long[] out = EMPTY;
+        if (all != null) {
+            int low = 0;
+            int high = all.length;
+            while (low < high) {
+                int middle = low + high >>> 1;
+                if (all[middle].low < from - TALLEST) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            for (int i = low; i < all.length && all[i].low < to; i++) {
+                Box box = all[i];
+                if (box.high > from) {
+                    out = out == EMPTY ? new long[TILE] : out;
+                    long mask = StepPatch.mask(word, box.west, box.east);
+                    for (int row = Math.max(0, box.north - first); row <= Math.min(TILE - 1, box.south - first); row++) {
+                        out[row] |= mask;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    boolean meets(double[] rect) {
+        return !new StepPatch(index.grid).add(rect, false).keep(this).empty();
+    }
+}

@@ -12,7 +12,6 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
-import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -39,7 +38,6 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private static final int LOOKS = 3;
     private static final int SOONER = 12;
     private static final int WIDER = 12;
-    private static final double GRID = 0.05;
     private static final long WAY_NANOS = 2_000_000_000L;
 
     private final PressWay from;
@@ -50,13 +48,13 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private final IntSupplier limit;
     private final Predicate<PressWay> lands;
     private final List<PressedBlocks> switches = new ArrayList<PressedBlocks>();
-    private final Map<List<Object>, Boolean> seen = new ConcurrentHashMap<List<Object>, Boolean>();
     private final Set<List<List<Integer>>> failed = ConcurrentHashMap.newKeySet();
     private final List<Click> held = new ArrayList<Click>();
     private final boolean bySince;
     private volatile HopSearch search;
     private PressSight sight;
     private HopScenes scenes = new HopScenes();
+    private PressSpots spots = new PressSpots();
     private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
 
@@ -101,6 +99,11 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
 
     PressTimes on(HopScenes known) {
         scenes = known;
+        return this;
+    }
+
+    PressTimes on(PressSpots known) {
+        spots = known;
         return this;
     }
 
@@ -318,17 +321,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
 
     @Override
     public boolean at(int which, double[] box, double y, FastWorld world) {
-        int[] button = switches.get(which).button;
-        double[] xs = {Math.max(box[0], Math.min(box[1], button[0] + 0.5)), box[0], box[1]};
-        double[] zs = {Math.max(box[2], Math.min(box[3], button[2] + 0.5)), box[2], box[3]};
-        for (int i = 0; i < 9; i++) {
-            long x = Math.round(xs[i / 3] / GRID);
-            long z = Math.round(zs[i % 3] / GRID);
-            if (seen.computeIfAbsent(Arrays.<Object>asList(which, x, z, (float) y, world), key -> sees(button, x * GRID, y, z * GRID, world))) {
-                return true;
-            }
-        }
-        return false;
+        return spots.anyIn(world, switches.get(which).button, origin, box, y);
     }
 
     @Override
@@ -340,12 +333,6 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
                 return;
             }
         }
-    }
-
-    private boolean sees(int[] button, double x, double y, double z, FastWorld world) {
-        FastPlayer at = origin.copy();
-        Movement189.on(world).setPosition(at, x, y, z);
-        return ButtonRay.near(at, button, 0.0) && PressLook.seen(world, at, button).length > 0;
     }
 
     private HopGoal goal() {

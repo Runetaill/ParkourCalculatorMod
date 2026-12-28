@@ -199,6 +199,7 @@ public final class PressSearch implements RoutePresser {
     private static final int MOST_ALIKE = 3;
     private static final long QUICK_NANOS = 40_000_000L;
     private static final long CALM_NANOS = 300_000_000L;
+    private static final double CALM_ROW = 0.05;
     private static final double APART = 1.0e-3;
     private static final double ELSEWHERE = 0.3;
     private static final double ALIKE = 0.05;
@@ -232,6 +233,7 @@ public final class PressSearch implements RoutePresser {
     private volatile boolean tried;
     private volatile PressAgain again;
     private final HopScenes scenes = new HopScenes();
+    private final PressSpots spots = new PressSpots();
     private RouteEngine.Task task;
     private Target end;
     private AABB region;
@@ -303,7 +305,7 @@ public final class PressSearch implements RoutePresser {
         this.shorter = old == null ? null : shorter;
         List<PressedBlocks> near = buttons(plain[0], task.origin());
         scenes.shares(old == null);
-        PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way)).on(scenes).tells(sight);
+        PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way)).on(scenes).on(spots).tells(sight);
         List<Thread> crew = new ArrayList<Thread>();
         int shortens = old == null ? 0 : Math.max(1, task.threads * 3 / 4);
         for (int i = 0; i < shortens; i++) {
@@ -317,7 +319,7 @@ public final class PressSearch implements RoutePresser {
         timed = beside > 0;
         leads = timed && old != null && old.keys.length > PressTimes.MOST_TICKS;
         if (timed) {
-            again = new PressAgain(task, start, () -> old == null ? shortest() : shortest(old), this::limit, (way, bySince) -> new PressTimes(way, task.goal, buttons(way.settled(), way.player), this::limit, bySince, whole -> landed(end, whole)).on(scenes).tells(sight), shorter, this::buttons);
+            again = new PressAgain(task, start, () -> old == null ? shortest() : shortest(old), this::limit, (way, bySince) -> new PressTimes(way, task.goal, buttons(way.settled(), way.player), this::limit, bySince, whole -> landed(end, whole)).on(scenes).on(spots).tells(sight), shorter, this::buttons);
             int lanes = Math.max(1, old == null ? beside / LATER_SHARE : leads ? Math.max(beside, all) : beside / 2);
             int groups = (lanes + GROUP - 1) / GROUP;
             for (int i = 0; i < groups; i++) {
@@ -331,7 +333,7 @@ public final class PressSearch implements RoutePresser {
             AtomicInteger timing = new AtomicInteger(tops.size() + 1);
             for (Target top : tops) {
                 List<PressWay> stood = new CopyOnWriteArrayList<PressWay>();
-                PressTimes onto = new PressTimes(start, top.goal, near, this::limit, false, way -> stood.stream().noneMatch(other -> beside(other, way)) && landed(top, way) && (climbed = stood.add(way))).on(scenes).tells(sight);
+                PressTimes onto = new PressTimes(start, top.goal, near, this::limit, false, way -> stood.stream().noneMatch(other -> beside(other, way)) && landed(top, way) && (climbed = stood.add(way))).on(scenes).on(spots).tells(sight);
                 crew.add(task.beside(() -> {
                     onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), () -> rests() ? 0 : Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size()), Math.max(all, beside), task::beside);
                     onto.forgets();
@@ -460,6 +462,9 @@ public final class PressSearch implements RoutePresser {
         }
         int lanes = Math.min(task.threads, worth.length);
         for (long nanos : new long[]{QUICK_NANOS, CALM_NANOS}) {
+            if (least[0] <= CALM_ROW * best.keys.length) {
+                return;
+            }
             AtomicInteger next = new AtomicInteger();
             int most = nanos == CALM_NANOS ? lanes : worth.length;
             Runnable lane = () -> {
@@ -976,7 +981,7 @@ public final class PressSearch implements RoutePresser {
             return true;
         }
         if (job.hops || job.press != null && job.then == null && lifts(at, job.press, job.to)) {
-            job.times = job.times == null ? new PressTimes(at, job.to.goal, job.hops ? buttons(at.settled(), at.player) : Collections.singletonList(job.press), this::limit, false, way -> landed(job.to, way)).on(scenes).tells(sight) : job.times;
+            job.times = job.times == null ? new PressTimes(at, job.to.goal, job.hops ? buttons(at.settled(), at.player) : Collections.singletonList(job.press), this::limit, false, way -> landed(job.to, way)).on(scenes).on(spots).tells(sight) : job.times;
             long until = System.nanoTime() + (LIFT_NANOS << job.turn);
             int hands = job.hops && job == lead ? all : 1;
             return job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), () -> hands, hands, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
