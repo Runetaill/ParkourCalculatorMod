@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.model;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public final class ModelReplay {
@@ -10,6 +11,38 @@ public final class ModelReplay {
 
     public static FastWorld at(FastWorld[] worlds, int tick) {
         return worlds[Math.min(tick, worlds.length - 1)];
+    }
+
+    public static FastWorld[] until(FastWorld[] worlds, int last) {
+        int end = Math.min(last, worlds.length - 1);
+        while (end > 0 && worlds[end] == worlds[end - 1]) {
+            end--;
+        }
+        return end == worlds.length - 1 ? worlds : Arrays.copyOf(worlds, end + 1);
+    }
+
+    public static FastWorld steady(FastWorld[] worlds, int from, int to) {
+        FastWorld out = at(worlds, from);
+        for (int t = from + 1; t <= to && t < worlds.length; t++) {
+            if (worlds[t] != out) {
+                return null;
+            }
+        }
+        return out;
+    }
+
+    public static List<Object> seen(FastWorld[] worlds, int from, int to) {
+        List<Object> out = new ArrayList<Object>();
+        FastWorld last = null;
+        for (int t = from; t <= to && (t == from || t < worlds.length); t++) {
+            FastWorld now = at(worlds, t);
+            if (now != last) {
+                out.add(t - from);
+                out.add(now);
+                last = now;
+            }
+        }
+        return out;
     }
 
     public static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
