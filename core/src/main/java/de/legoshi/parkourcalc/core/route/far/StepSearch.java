@@ -8,10 +8,12 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.lang.ref.SoftReference;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -100,14 +102,19 @@ final class StepSearch {
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
             double closest = board.leaps.closest();
-            if (bouncesQuick(via, step, Double.NEGATIVE_INFINITY, StepScout.PAIR_NANOS, quick)) {
+            double chased = bouncesQuick(via, step, Double.NEGATIVE_INFINITY, StepScout.PAIR, StepScout.PAIR_NANOS, quick);
+            if (!quick.isEmpty()) {
                 StepArrival landing = quick.get(0);
                 told(via, step, landing.keys.length, 0, level);
-                board.takes(landing.before);
+                Deque<StepArrival> between = new ArrayDeque<StepArrival>();
+                for (StepArrival leg = landing.before; !isBefore(leg, via); leg = leg.before) {
+                    between.push(leg);
+                }
+                between.forEach(board::takes);
                 takes(landing.before, step, landing);
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
-            if ((StepBounces.springs(via.node) ? Math.min(closest, board.leaps.closest()) : closest) > StepScout.OFF) {
+            if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
                 told(via, step, 0, 0, level);
                 return level + 1;
             }
@@ -263,21 +270,39 @@ final class StepSearch {
         return true;
     }
 
-    boolean bouncesQuick(StepArrival landed, StepMap.Step step, double springs, long nanos, List<StepArrival> landings) {
-        StepMap.Step into = landed.before == null || !StepLeaps.asks(step) ? null : board.step(landed.before.node, landed.node);
-        if (into == null || !StepLeaps.asks(into)) {
-            return false;
+    private static boolean isBefore(StepArrival at, StepArrival via) {
+        for (StepArrival before = via; before != null; before = before.before) {
+            if (before == at) {
+                return true;
+            }
         }
-        List<StepArrival> quick = board.leaps.together(landed.before, into, step, springs, nanos);
-        if (quick.isEmpty()) {
-            return false;
+        return false;
+    }
+
+    double bouncesQuick(StepArrival landed, StepMap.Step step, double springs, int most, long nanos, List<StepArrival> landings) {
+        Deque<StepMap.Step> steps = new ArrayDeque<StepMap.Step>();
+        steps.push(step);
+        double closest = Double.MAX_VALUE;
+        for (StepArrival at = landed; steps.size() < most && at.before != null && StepLeaps.asks(steps.peek()); at = at.before) {
+            StepMap.Step into = board.step(at.before.node, at.node);
+            if (into == null || !StepLeaps.asks(into)) {
+                break;
+            }
+            steps.push(into);
+            List<StepArrival> quick = board.leaps.together(at.before, steps.toArray(new StepMap.Step[0]), springs, nanos);
+            closest = Math.min(closest, board.leaps.closest());
+            if (!quick.isEmpty()) {
+                StepArrival landing = quick.get(0);
+                Iterator<StepMap.Step> back = steps.descendingIterator();
+                for (StepArrival leg = landing; leg != at.before; leg = leg.before) {
+                    leg.asks(leg.before, back.next());
+                    leg.further = leg != landing;
+                }
+                landings.add(landing);
+                return 0.0;
+            }
         }
-        StepArrival landing = quick.get(0);
-        landing.before.asks(landed.before, into);
-        landing.before.further = true;
-        landing.asks(landing.before, step);
-        landings.add(landing);
-        return true;
+        return closest;
     }
 
     boolean bounces(StepArrival landed, StepMap.Step step, long nanos, int part, List<StepArrival> landings) {

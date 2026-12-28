@@ -12,6 +12,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 
 final class StepScout {
 
@@ -19,6 +20,7 @@ final class StepScout {
     private static final double[] SECONDS = {0.3, 0.5, 0.8, 0.8, 2.5};
     private static final int ASKS = 3;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
+    private static final double LOST = 30000.0;
     private static final int LEVELS = 9;
     private static final int FAR_TICKS = 20;
     private static final int CREW = 2;
@@ -34,7 +36,7 @@ final class StepScout {
     static final double STRONG = 0.85;
     private static final double TALL = 1.8F;
     private static final double RESTS = -0.0784000015258789;
-    private static final double SHARE = 0.1;
+    private static final double SHARE = 0.02;
     static final double OFF = 1.0;
     private static final double CLOSE = 0.4;
     private static final double CLOSER = 0.3;
@@ -43,6 +45,8 @@ final class StepScout {
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
     private static final int LEAP_LEVELS = 3;
+    private static final int SPOTS = 6;
+    static final int PAIR = 2;
 
     static final class Look {
         private final List<StepArrival> lands = new ArrayList<StepArrival>();
@@ -103,7 +107,7 @@ final class StepScout {
     }
 
     boolean lost() {
-        return leads() && left(front.node, front.player.motionY) >= DOUBTS[DOUBTS.length - 1];
+        return leads() && left(front.node, front.player.motionY) >= LOST;
     }
 
     boolean leads() {
@@ -268,7 +272,7 @@ final class StepScout {
         if (step.look == null) {
             step.look = new Look();
             step.look.nearer = nearer(step);
-            step.look.vain = step.doors.isEmpty() ? NONE : vain.computeIfAbsent(Arrays.asList(place(step.to), step.doors), k -> new int[1]);
+            step.look.vain = step.doors.isEmpty() && !step.swims ? NONE : vain.computeIfAbsent(Arrays.asList(place(step.to), step.doors), k -> new int[1]);
             looked.add(step);
         }
         return step.look;
@@ -355,15 +359,19 @@ final class StepScout {
                 on = rect;
             }
         }
+        return stands(node, (on[0] + on[1]) / 2.0, (on[2] + on[3]) / 2.0, tick);
+    }
+
+    private StepArrival stands(StepLand.Node node, double x, double z, int tick) {
         FastPlayer p = new FastPlayer();
         FastPlayer own = board.task.origin();
         p.speed = own.speed;
         p.slowness = own.slowness;
         p.jumpBoost = own.jumpBoost;
         p.yaw = own.yaw;
-        p.posX = (on[0] + on[1]) / 2.0;
+        p.posX = x;
         p.posY = node.height;
-        p.posZ = (on[2] + on[3]) / 2.0;
+        p.posZ = z;
         p.minX = p.posX - MovementRules.HALF_WIDTH;
         p.maxX = p.posX + MovementRules.HALF_WIDTH;
         p.minY = p.posY;
@@ -445,13 +453,29 @@ final class StepScout {
     }
 
     private void presses(Ahead ahead, StepArrival from, List<StepArrival> landings) {
-        int most = StepPresses.ROUNDS / ASKS;
-        for (int round = ahead.level % ASKS * most; round < (ahead.level % ASKS + 1) * most && landings.isEmpty(); round++) {
-            StepArrival landing = board.presses.lands(from, ahead.step, round);
+        int rounds = ahead.level == 0 ? 1 : board.presses.rounds(from, ahead.step);
+        for (int round = 0; round < rounds + SPOTS && landings.isEmpty() && !board.task.over(); round++) {
+            StepArrival at = round < rounds ? from : spot(from, ahead.step);
+            StepArrival landing = at == null ? null : board.presses.lands(at, ahead.step, round % rounds);
             if (landing != null) {
                 landings.add(landing);
             }
         }
+    }
+
+    private StepArrival spot(StepArrival from, StepMap.Step step) {
+        if (!step.from.stands() || StepBounces.springs(step.from)) {
+            return null;
+        }
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        double[] on = step.from.rects[random.nextInt(step.from.rects.length)];
+        StepArrival out = stands(step.from, on[0] + (on[1] - on[0]) * random.nextDouble(), on[2] + (on[3] - on[2]) * random.nextDouble(), from.tick);
+        if (from.before == null) {
+            return out;
+        }
+        StepStill still = new StepStill(board, from, out.player);
+        still.lands(Double.NEGATIVE_INFINITY);
+        return still.rest();
     }
 
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
@@ -471,11 +495,11 @@ final class StepScout {
             return;
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
-        boolean pairs = steps.bouncesQuick(running, step, springs, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings);
-        if (!pairs && ahead.level >= STANDING && board.leaps.closest() < CLOSE) {
-            pairs = steps.bouncesQuick(running, step, springs, PAIR_NANOS << LEAP_LEVELS, landings);
+        double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings);
+        if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {
+            steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, PAIR_NANOS << LEAP_LEVELS, landings);
         }
-        if (pairs || ahead.level <= STANDING && (StepBounces.springs(step.from) ? Math.min(closest, board.leaps.closest()) : closest) > OFF) {
+        if (!landings.isEmpty() || ahead.level <= STANDING && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
             return;
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
@@ -517,7 +541,7 @@ final class StepScout {
             springs(ahead.step, look);
             return;
         }
-        look.vain[0] += ahead.step.doors.isEmpty() ? 0 : 1;
+        look.vain[0] += look.vain == NONE ? 0 : 1;
         boolean hangs = !ahead.step.from.stands() || StepBounces.springs(ahead.step.from);
         if (!hangs || look.tries % GUESSES == 0) {
             look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, ahead.from.player.motionY);

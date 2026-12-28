@@ -36,6 +36,9 @@ final class StepLeap {
     private static final int CLIMBS_MOST = 40;
     private static final int WALKS = 60;
     private static final double WEAK = 0.5;
+    private static final double STEPS = 0.6;
+    private static final double NEAR = 1.0;
+    private static final int STROLLS = 8;
 
     private static final class Plan {
         private final double[] turns = new double[ALL_KNOTS];
@@ -407,7 +410,7 @@ final class StepLeap {
                     miss = Double.MAX_VALUE;
                     continue;
                 }
-                if (landing.takes(p, walked + n + 1)) {
+                if (landing.takes(p, walked + n + 1) || p.onGround && !hangs && !bounces && Math.abs(p.posY - height) < STEPS && strolls(next, n + 1)) {
                     return true;
                 }
                 if (p.onGround) {
@@ -417,6 +420,33 @@ final class StepLeap {
             }
             if (!bounces) {
                 slopes(knot, share, key, x, z, vx, vz);
+            }
+        }
+        return false;
+    }
+
+    private boolean strolls(Leg last, int since) {
+        double[] pad = last.pads[0];
+        double least = Double.MAX_VALUE;
+        for (double[] one : last.pads) {
+            double off = Far.of(Math.max(0.0, Math.max(one[0] - p.posX, p.posX - one[1])), Math.max(0.0, Math.max(one[2] - p.posZ, p.posZ - one[3])));
+            if (off < least) {
+                least = off;
+                pad = one;
+            }
+        }
+        if (least > NEAR) {
+            return false;
+        }
+        double x = Math.max(pad[0] + INSIDE * (pad[1] - pad[0]), Math.min(pad[1] - INSIDE * (pad[1] - pad[0]), p.posX));
+        double z = Math.max(pad[2] + INSIDE * (pad[3] - pad[2]), Math.min(pad[3] - INSIDE * (pad[3] - pad[2]), p.posZ));
+        for (int n = since; n < since + STROLLS && walked + n < longest && p.posY > last.to.height - STEPS; n++) {
+            keys[walked + n] = FastMovement.W;
+            yaws[walked + n] = toward(p.posX + p.motionX, p.posZ + p.motionZ, x, z);
+            worlds.tick(movement, p, from.tick + walked + n, keys[walked + n], yaws[walked + n]);
+            played++;
+            if (p.onGround && landing.takes(p, walked + n + 1)) {
+                return true;
             }
         }
         return false;

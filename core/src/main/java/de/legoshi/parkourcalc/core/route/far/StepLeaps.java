@@ -52,14 +52,10 @@ final class StepLeaps {
     }
 
     List<StepArrival> lands(StepArrival from, StepMap.Step step, double springs, long nanos) {
-        return lands(from, new StepMap.Step[]{step}, springs, nanos);
+        return together(from, new StepMap.Step[]{step}, springs, nanos);
     }
 
-    List<StepArrival> together(StepArrival from, StepMap.Step onto, StepMap.Step off, double springs, long nanos) {
-        return lands(from, new StepMap.Step[]{onto, off}, springs, nanos);
-    }
-
-    private List<StepArrival> lands(StepArrival from, StepMap.Step[] steps, double springs, long nanos) {
+    List<StepArrival> together(StepArrival from, StepMap.Step[] steps, double springs, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepMap.Step last = steps[steps.length - 1];
         boolean ends = board.ends(last);

@@ -33,6 +33,10 @@ final class StepPresses {
         this.found = found;
     }
 
+    int rounds(StepArrival via, StepMap.Step step) {
+        return board.map.doors.asks(step.from, step.to, step.doors, board.worlds(via).at(via.tick)).size();
+    }
+
     StepArrival lands(StepArrival via, StepMap.Step step, int level) {
         StepWorlds worlds = board.worlds(via);
         List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, worlds.at(via.tick));

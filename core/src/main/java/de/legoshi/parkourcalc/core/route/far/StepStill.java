@@ -21,6 +21,7 @@ final class StepStill {
 
     private final StepBoard board;
     private final StepArrival from;
+    private final FastPlayer start;
     private final StepArrival landed;
     private final StepMap.Step step;
     private final StepWorlds worlds;
@@ -32,8 +33,17 @@ final class StepStill {
     private StepArrival rest;
 
     StepStill(StepBoard board, StepArrival from, StepArrival landed, StepMap.Step step) {
+        this(board, from, landed.before.player, landed, step);
+    }
+
+    StepStill(StepBoard board, StepArrival from, FastPlayer start) {
+        this(board, from, start, null, null);
+    }
+
+    private StepStill(StepBoard board, StepArrival from, FastPlayer start, StepArrival landed, StepMap.Step step) {
         this.board = board;
         this.from = from;
+        this.start = start;
         this.landed = landed;
         this.step = step;
         this.worlds = board.worlds(from);
@@ -46,7 +56,6 @@ final class StepStill {
     }
 
     StepArrival lands(double springs) {
-        FastPlayer start = landed.before.player;
         while (ticks < MOST - 1) {
             double x = start.posX - p.posX - COASTS * p.motionX;
             double z = start.posZ - p.posZ - COASTS * p.motionZ;
@@ -54,8 +63,8 @@ final class StepStill {
             boolean rests = Far.of(p.motionX, p.motionZ) < RESTS;
             if (rests && off < NEAR) {
                 rest = new StepArrival(from, from.node, p.copy(), Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
-                StepArrival out = step.doors.isEmpty() ? again(springs) : null;
-                if (out != null || off < SAME) {
+                StepArrival out = landed != null && step.doors.isEmpty() ? again(springs) : null;
+                if (out != null || landed == null || off < SAME) {
                     return out;
                 }
             }
