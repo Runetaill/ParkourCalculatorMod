@@ -9,9 +9,9 @@ final class Room {
     static final int BELOW = 2;
     private static final int SLOWS = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND;
     private static final int CELLS = WIDE * WIDE * (BELOW + ABOVE + 1);
-    private static final long[] ACROSS = spans(WIDE, 0, 1);
-    private static final long[] ALONG = spans(WIDE, 0, WIDE);
-    private static final long[] UP = spans(ABOVE + 1, BELOW, WIDE * WIDE);
+    private static final long[] ACROSS = spans(WIDE, 1);
+    private static final long[] ALONG = spans(WIDE, WIDE);
+    private static final long[] UP = tall();
     private static final double[] NONE = new double[0];
 
     final int x, y, z;
@@ -36,10 +36,20 @@ final class Room {
         this.layers = layers;
     }
 
-    private static long[] spans(int most, int below, int step) {
+    private static long[] tall() {
+        int most = ABOVE + 1 + BELOW;
+        long layer = (1L << WIDE * WIDE) - 1L;
+        long[] out = new long[most * most];
+        for (int i = 0; i < out.length; i++) {
+            for (int at = i / most; at <= i % most; at++) out[i] |= layer << at * WIDE * WIDE;
+        }
+        return out;
+    }
+
+    private static long[] spans(int most, int step) {
         long[] out = new long[most * most];
         for (int cell = 0; cell < CELLS; cell++) {
-            int at = cell / step % (most + below) - below;
+            int at = cell / step % most;
             for (int i = 0; i < out.length; i++) {
                 if (at >= i / most && at <= i % most) out[i] |= 1L << cell;
             }
@@ -51,15 +61,26 @@ final class Room {
         return highX <= x + WIDE && highY <= y + ABOVE + 1 && highZ <= z + WIDE;
     }
 
+    boolean meets(double lowX, double lowY, double lowZ, double highX, double highY, double highZ) {
+        double[] b = boxes;
+        for (int o = 0; o < b.length; o += 6) {
+            long meets = Double.doubleToRawLongBits(b[o] - highX) & Double.doubleToRawLongBits(lowX - b[o + 3])
+                    & Double.doubleToRawLongBits(b[o + 1] - highY) & Double.doubleToRawLongBits(lowY - b[o + 4])
+                    & Double.doubleToRawLongBits(b[o + 2] - highZ) & Double.doubleToRawLongBits(lowZ - b[o + 5]);
+            if (meets < 0L) return true;
+        }
+        return false;
+    }
+
     boolean climbs(double atX, double atY, double atZ) {
         return climbs != 0L && (climbs & 1L << (((int) (atY - y) + BELOW) * WIDE + (int) (atZ - z)) * WIDE + (int) (atX - x)) != 0L;
     }
 
     boolean slows(double lowX, double lowY, double lowZ, double highX, double highY, double highZ) {
         if (slows == 0L) return false;
-        int fromX = (int) (lowX - x), fromY = (int) (lowY - y), fromZ = (int) (lowZ - z);
-        int toX = Math.min((int) (highX - x), WIDE - 1), toY = Math.min((int) (highY - y), ABOVE), toZ = Math.min((int) (highZ - z), WIDE - 1);
-        return (slows & ACROSS[fromX * WIDE + toX] & ALONG[fromZ * WIDE + toZ] & UP[fromY * (ABOVE + 1) + toY]) != 0L;
+        int fromX = (int) (lowX - x), fromY = (int) (lowY - y + BELOW), fromZ = (int) (lowZ - z);
+        int toX = Math.min((int) (highX - x), WIDE - 1), toY = Math.min((int) (highY - y), ABOVE) + BELOW, toZ = Math.min((int) (highZ - z), WIDE - 1);
+        return (slows & ACROSS[fromX * WIDE + toX] & ALONG[fromZ * WIDE + toZ] & UP[fromY * (ABOVE + 1 + BELOW) + toY]) != 0L;
     }
 
     static Room of(FastWorld world, int x, int y, int z) {
