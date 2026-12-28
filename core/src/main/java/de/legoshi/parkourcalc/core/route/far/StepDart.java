@@ -228,6 +228,7 @@ final class StepDart {
         boolean stands = aim.to.stands() || aim.to.hangs();
         boolean dry = false;
         boolean crosses = true;
+        boolean webbed = false;
         int air = 0;
         nextFall = 0;
         int start = from.at.tick;
@@ -277,7 +278,8 @@ final class StepDart {
             double before = p.posY;
             double beside = stands && t > 0 && before > height + EDGE && before + p.motionY < height + EDGE ? off(aim.to) : Double.NaN;
             keys[t] = k;
-            yaws[t] = wrapped(yaw);
+            yaws[t] = webbed && p.inWeb ? yaws[t - 1] : wrapped(yaw);
+            webbed = p.inWeb;
             p.yaw = yaws[t];
             movement.world(from.world(darts, t));
             movement.tick(p, k);
