@@ -17,6 +17,7 @@ import java.util.concurrent.ThreadLocalRandom;
 final class StepScout {
 
     private static final double FAR = 100.0;
+    private static final double FAR_WITH_DOORS = 40.0;
     private static final double[] SECONDS = {0.3, 0.5, 0.8, 0.8, 2.5};
     private static final int ASKS = 3;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
@@ -557,6 +558,6 @@ final class StepScout {
     }
 
     static boolean far(StepMap steps, StepLand map) {
-        return map.leads() && steps.left(map.start) >= FAR;
+        return map.leads() && steps.left(map.start) >= (map.doors == null ? FAR : FAR_WITH_DOORS);
     }
 }

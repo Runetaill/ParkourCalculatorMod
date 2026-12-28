@@ -169,6 +169,7 @@ final class StepBoard {
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
+    private int hands;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new LinkedHashMap<StepLand.Node, List<StepArrival>>();
     private final Map<StepLand.Node, StepLand.Node> quirks = new HashMap<StepLand.Node, StepLand.Node>();
@@ -331,7 +332,8 @@ final class StepBoard {
     synchronized Job next() {
         while (!task.over() && !rests.getAsBoolean() && (presses == null || best == Integer.MAX_VALUE)) {
             follows();
-            boolean full = active > 0 && active >= Math.min(task.hands(), room.crew());
+            hands = Math.max(1, Math.min(task.hands(), room.crew()));
+            boolean full = active >= hands;
             Job job = full ? null : chosen();
             if (job != null) {
                 active++;
@@ -376,7 +378,7 @@ final class StepBoard {
     }
 
     private boolean looksAhead() {
-        return workers == 1 ? scouted <= worked : scouting < workers * 3 / 4;
+        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4;
     }
 
     synchronized void done(Job job) {
