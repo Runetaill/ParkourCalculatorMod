@@ -31,7 +31,7 @@ public final class HopNear {
     private static final double FIRST_NANOS = 1.0e8;
     private static final double BARE = 0.05;
     private static final double INSIDE = 0.3;
-    private static final double[] SHARES = {1.0, 1.0, 1.0};
+    private static final double[] SHARES = {3.0, 1.0, 1.0};
     private static final double FELT = 0.01;
     private static final double CLOSER = 0.95;
     private static final double CLOSE = 0.9;
