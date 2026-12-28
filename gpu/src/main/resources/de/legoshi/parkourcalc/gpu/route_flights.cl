@@ -22,7 +22,7 @@
 #define MAP_ARGS __global const int* stTick, __global const int* stTop, __global const int* stMedium, __global const double* topReals, __global const int* tops, __global const int* linkTop, \
     __global const double* aims, __global const float* linkShare, __global const int* ceilings, __global const int* grid
 
-typedef struct { int kind, ticks, crossed; float miss; } End;
+typedef struct { int kind, ticks, crossed, ceiled; float miss; } End;
 typedef struct { int walks, stops, sneaks, swims; } Ways;
 typedef struct { int start, link, slot; ulong g, s; } Pick;
 
@@ -132,7 +132,7 @@ FN void flightOf(Flight* q, Ways* v, Pick* k, const P* p, float aim, int ceiling
         v->sneaks = o[17];
         v->swims = o[18];
         flightChanged(q, &k->s);
-        q->cap = rndInt(&k->s, 4) ? ceiling : UNKNOWN;
+        if (rndInt(&k->s, 4) == 0) q->cap = UNKNOWN;
     }
     q->start = k->start;
 }
@@ -141,6 +141,7 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
         __global uchar* keysOut, __global float* yawsOut) {
     End e;
     e.crossed = UNKNOWN;
+    e.ceiled = 0;
     e.kind = NOBODY;
     e.miss = -1.0f;
     Spot t = topSpot(aims, k->link), whole = topSpot(topReals, linkTop[k->link]);
@@ -165,9 +166,12 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
         n++;
         if (left != UNKNOWN) left--;
         dry |= !p->medium;
-        if (e.miss < 0.0f && !ground && by > t.y + 1e-3 && p->ay < t.y + 1e-3) e.miss = awayFrom(&whole, p);
         bumped |= p->colv && !p->ground && rise > 0.0;
-        if (bumped && !ground && by >= t.y && p->ay <= t.y + 1e-9) e.crossed = min(e.crossed, air);
+        if (e.miss < 0.0f && !ground && by > t.y + 1e-3 && p->ay < t.y + 1e-3) {
+            e.miss = awayFrom(&whole, p);
+            e.crossed = air;
+            e.ceiled = bumped;
+        }
         air = p->ground ? 0 : air + 1;
         if (v.stops && n > q.runs) e.kind = p->ground ? KIND_GROUND : p->medium ? KIND_HUNG : NOBODY;
         if (n > q.runs && e.kind == NOBODY) {
@@ -238,7 +242,7 @@ __kernel void fly(WORLD_ARGS, STATE_ARGS, MAP_ARGS, __global const int* starts, 
     loadState(&p, st, stYaw, stBits, stAmp, mostStates, k.start);
     p.medium = stMedium[k.start];
     End e = flies(&w, &p, &k, aims, topReals, linkTop, ceilings, misses, 0, 0);
-    if (e.crossed < ceilings[k.link]) atomic_min(crossings + k.link, e.crossed);
+    if (e.ceiled && e.crossed < ceilings[k.link]) atomic_min(crossings + k.link, e.crossed);
     if (e.miss < 3.0f) {
         int slot = NEAR_SLOTS * k.link + flight % NEAR_SLOTS, miss = (int) (e.miss * NEAR_GRAINS);
         if (miss <= misses[NEAR_INTS * slot + 19]) atomic_min(missWins + slot, (uint) miss << FLIGHT_BITS | flight);
@@ -313,7 +317,8 @@ __kernel void fly_rows(__global const int* from, __global const uchar* keysOf, _
     rows[2 * i + 1] = as_int(yawsOf[own]);
 }
 
-__kernel void fly_nears(STATE_ARGS, MAP_ARGS, __global const int* starts, __global const int* misses, __global int* next, __global uint* missWins, ulong seed) {
+__kernel void fly_nears(WORLD_ARGS, STATE_ARGS, MAP_ARGS, __global const int* starts, __global const int* misses, __global int* next, __global uint* missWins, ulong seed) {
+    WORLD_INIT
     int slot = (int) get_global_id(0);
     uint win = missWins[slot];
     __global int* o = next + NEAR_INTS * slot;
@@ -322,7 +327,8 @@ __kernel void fly_nears(STATE_ARGS, MAP_ARGS, __global const int* starts, __glob
         return;
     }
     missWins[slot] = NO_FLIGHT;
-    Pick k = picks(starts, stTop, tops, linkShare, misses, seed, win & ((1u << FLIGHT_BITS) - 1u));
+    uint flight = win & ((1u << FLIGHT_BITS) - 1u);
+    Pick k = picks(starts, stTop, tops, linkShare, misses, seed, flight);
     P p;
     loadState(&p, st, stYaw, stBits, stAmp, mostStates, k.start);
     p.medium = stMedium[k.start];
@@ -330,6 +336,9 @@ __kernel void fly_nears(STATE_ARGS, MAP_ARGS, __global const int* starts, __glob
     Flight q;
     Ways v;
     flightOf(&q, &v, &k, &p, headingTo(&t, p.x, p.z), ceilings[k.link], misses);
+    k = picks(starts, stTop, tops, linkShare, misses, seed, flight);
+    End e = flies(&w, &p, &k, aims, topReals, linkTop, ceilings, misses, 0, 0);
+    q.cap = e.crossed;
     flightKeep(o, &q);
     o[15] = v.walks;
     o[16] = v.stops;

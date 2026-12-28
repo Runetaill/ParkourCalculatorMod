@@ -291,7 +291,8 @@ final class CardFlights {
         lost = count[1];
         List<Arrival> out = keeps(froms, Math.min(count[0], Math.min(MOST_NEW, frees)));
 
-        states.arg(card.again(learns));
+        card.arg(card.again(learns), blocks.parts);
+        states.arg(learns);
         card.arg(learns, ticksOf, topsOf, mediumOf, spots, topFacts, linkTop, aims, linkShare, ceilingOf, grid, starts, nears, nextNears, nearWins);
         card.arg(learns, seed);
         card.launch(learns, (long) NEAR_SLOTS * ceilings.length, 1);
