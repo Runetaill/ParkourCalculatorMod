@@ -44,6 +44,7 @@ final class StepLeap {
     private static final double KICK = 0.3F;
     private static final double FASTEST = 0.28;
     private static final double PACES = 0.01;
+    private static final int WADES = 4;
     private static final double STEPS = 0.6;
     private static final double NEAR = 1.0;
     private static final int STROLLS = 8;
@@ -82,7 +83,7 @@ final class StepLeap {
 
     static final class Leg {
         final StepLand.Node to;
-        final double[][] pads;
+        double[][] pads;
         final double springs;
         double[] onward;
         double pace;
@@ -435,8 +436,8 @@ final class StepLeap {
     private static double carries(double speed, int ticks) {
         double out = 0.0;
         for (int i = 0; i < ticks; i++) {
-            speed = speed * MovementRules.AIR_DRAG + MovementRules.SPRINT_AIR_PUSH;
-            out += speed;
+            out += speed + MovementRules.SPRINT_AIR_PUSH;
+            speed = (speed + MovementRules.SPRINT_AIR_PUSH) * MovementRules.AIR_DRAG;
         }
         return out;
     }
@@ -462,6 +463,7 @@ final class StepLeap {
         boolean wet = kicks || stand.boosts();
         double low = Math.min(p.posY, next.to.height) - 3.0;
         boolean waits = plan.edge;
+        int wades = 0;
         for (int n = 0; walked + n < longest; n++) {
             if (waits && (n >= (plan.climbs ? CLIMBS_MOST : 14) || (plan.climbs ? p.posY >= next.to.height - plan.ahead : p.onGround && leaves()))) {
                 plan.leaves = n;
@@ -495,7 +497,8 @@ final class StepLeap {
             worlds.tick(movement, p, from.tick + walked + n, key, yaw);
             keeps(n + 1);
             played++;
-            if (p.posY < low || p.inWeb || p.inWater && !wet) {
+            wades += p.inWater ? 1 : 0;
+            if (p.posY < low || p.inWeb || p.inWater && !wet || next.onward != null && wades > WADES) {
                 return MISSED;
             }
             double height = next.to.height;

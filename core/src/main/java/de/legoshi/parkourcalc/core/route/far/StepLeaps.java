@@ -18,8 +18,10 @@ final class StepLeaps {
 
     private static final double RIM = 0.05;
     private static final double PRESS = 0.5;
+    private static final double NEAR = 0.25;
     private static final double EDGE = 1.0e-9;
     private static final double LIFTED = 0.2;
+    private static final double EASED = 0.9;
     private static final double LEAST_BOUNCE = 0.1;
 
     private final StepBoard board;
@@ -59,14 +61,26 @@ final class StepLeaps {
     }
 
     private static double[][] rims(StepLand.Node pool) {
-        double[][] out = new double[pool.sides.length][];
-        for (int i = 0; i < out.length; i++) {
-            int side = pool.sides[i];
-            out[i] = new double[]{pool.floor[0] - PRESS, pool.floor[1] + PRESS, pool.floor[2] - PRESS, pool.floor[3] + PRESS};
-            out[i][side] = pool.floor[side];
-            out[i][side ^ 1] = pool.floor[side] + (side % 2 == 0 ? RIM : -RIM);
+        List<double[]> out = new ArrayList<double[]>();
+        for (int side : pool.sides) {
+            for (int wall = side ^ 2, i = 0; i < 2; wall ^= 1, i++) {
+                int shut = wall;
+                if (Arrays.stream(pool.sides).noneMatch(open -> open == shut)) {
+                    double[] rim = pool.floor.clone();
+                    inside(rim, side, 0.0, RIM);
+                    inside(rim, wall, PRESS, NEAR);
+                    out.add(rim);
+                }
+            }
         }
-        return out;
+        return out.isEmpty() ? new double[][]{pool.floor} : out.toArray(new double[0][]);
+    }
+
+    private static void inside(double[] rect, int side, double beyond, double deep) {
+        double edge = rect[side];
+        double way = side % 2 == 0 ? 1.0 : -1.0;
+        rect[side] = edge - way * beyond;
+        rect[side ^ 1] = edge + way * deep;
     }
 
     List<StepArrival> lands(StepArrival from, StepMap.Step step, double springs, long nanos) {
@@ -83,9 +97,11 @@ final class StepLeaps {
             StepLand.Node to = steps[i].to;
             legs[i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), StepBounces.springs(to) ? lifts(steps[i + 1].to.height - to.height) : Double.NEGATIVE_INFINITY);
         }
-        for (int i = 0; i + 1 < legs.length; i++) {
-            if (steps[i].to.boosts()) {
+        for (int i = 0; i < legs.length; i++) {
+            if (steps[i].to.boosts() && i + 1 < legs.length) {
                 goesOn(legs[i], steps[i + 1].to);
+            } else if (steps[i].to.boosts()) {
+                leaves(legs[i], steps[i].to.x - steps[i].from.x, steps[i].to.z - steps[i].from.z);
             }
         }
         StepLeap leap = leaps.get();
@@ -95,7 +111,7 @@ final class StepLeaps {
         boolean[] over = {false};
         BooleanSupplier stop = () -> {
             if (looks[0]++ % LOOKS == 0L) {
-                over[0] = until.over() || board.task.over() || legs.length > 1 && hopeless(leap.played - since, leap.closest);
+                over[0] = until.over() || board.task.over() || legs.length > 1 && !legs[0].to.boosts() && hopeless(leap.played - since, leap.closest);
             }
             return over[0];
         };
@@ -115,12 +131,18 @@ final class StepLeaps {
         return out;
     }
 
+    private static void leaves(StepLeap.Leg kick, double x, double z) {
+        double[][] onward = Arrays.stream(kick.pads).filter(pad -> (pad[0] + pad[1] - 2.0 * kick.to.x) * x + (pad[2] + pad[3] - 2.0 * kick.to.z) * z > 0.0).toArray(double[][]::new);
+        kick.pads = onward.length > 0 ? onward : kick.pads;
+    }
+
     private static void goesOn(StepLeap.Leg kick, StepLand.Node next) {
         double x = next.x - kick.to.x;
         double z = next.z - kick.to.z;
         double far = Math.max(EDGE, Math.hypot(x, z));
         kick.onward = new double[]{x / far, z / far};
-        kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() ? StepBlocks.SOAKED : 0.0) - LIFTED);
+        leaves(kick, x, z);
+        kick.pace = EASED * StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() ? StepBlocks.WET : 0.0) - LIFTED);
     }
 
     private static boolean hopeless(long ticks, double closest) {
