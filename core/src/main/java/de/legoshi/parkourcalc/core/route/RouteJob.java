@@ -641,7 +641,7 @@ final class RouteJob {
         float facing = from.yaw;
         float[] yaws = FacingTurn.followed(facing, way.yaws, spins, ask.old.size());
         for (int i = 0; i < way.keys.length; i++) {
-            float turn = RouteRows.turn(facing, yaws[i]);
+            float turn = FacingTurn.by(facing, yaws[i]);
             facing += turn;
             InputRow row = RouteRows.blankLike(ask.template);
             RouteRows.press(row, way.keys[i]);

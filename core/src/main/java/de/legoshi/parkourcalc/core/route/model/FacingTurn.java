@@ -49,6 +49,21 @@ public final class FacingTurn {
         return closest;
     }
 
+    public static float by(float facing, float want) {
+        float turn = (float) ((double) want - facing);
+        return facing + turn == want ? turn : whole(facing, want);
+    }
+
+    public static float[] turned(float facing, float[] yaws) {
+        float[] out = new float[yaws.length];
+        for (int i = 0; i < yaws.length; i++) out[i] = turned(i == 0 ? facing : out[i - 1], yaws[i]);
+        return out;
+    }
+
+    public static float turned(float facing, float yaw) {
+        return facing + by(facing, follow(facing, yaw));
+    }
+
     public static float follow(float facing, float target) {
         float turn = target - facing;
         return turn >= -180.0F && turn <= 180.0F ? (float) ((double) facing + turn) : (float) near(facing, target);

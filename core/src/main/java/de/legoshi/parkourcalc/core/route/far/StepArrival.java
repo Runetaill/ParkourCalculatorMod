@@ -129,6 +129,10 @@ final class StepArrival {
         return player.onGround && player.motionY > Movement189.jumpMotion(player.jumpBoost);
     }
 
+    boolean same(FastPlayer other) {
+        return player.onGround == other.onGround && Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < SAME_PLACE && Math.abs(player.posY - other.posY) < SAME_HEIGHT;
+    }
+
     boolean near(FastPlayer other) {
         return Math.hypot(player.posX - other.posX, player.posZ - other.posZ) < APART;
     }

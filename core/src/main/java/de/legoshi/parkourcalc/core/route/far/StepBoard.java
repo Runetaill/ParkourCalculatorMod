@@ -2,12 +2,14 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.Far;
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -944,8 +946,25 @@ final class StepBoard {
     }
 
     boolean takes(StepArrival next) {
+        if (!turns(next)) {
+            return false;
+        }
         boolean ends = next.node.aim && worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null;
         return (ends || wants(next)) && takes(next, ends);
+    }
+
+    private boolean turns(StepArrival next) {
+        float[] turned = FacingTurn.turned(next.before.player.yaw, next.yaws);
+        if (next.guessed || Arrays.equals(turned, next.yaws)) {
+            return true;
+        }
+        FastPlayer p = worlds(next).plays(next.before, next.keys, turned);
+        if (!next.same(p)) {
+            return false;
+        }
+        System.arraycopy(turned, 0, next.yaws, 0, turned.length);
+        next.player.copyFrom(p);
+        return true;
     }
 
     private boolean wants(StepArrival next) {
@@ -1030,7 +1049,8 @@ final class StepBoard {
     }
 
     synchronized boolean ends(StepArrival from, int[] keys, float[] yaws) {
-        return finishes(new StepArrival(from, map.aims.get(0), worlds(from).plays(from, keys, yaws), keys, yaws));
+        StepArrival last = new StepArrival(from, map.aims.get(0), worlds(from).plays(from, keys, yaws), keys, yaws);
+        return turns(last) && finishes(last);
     }
 
     synchronized void joins(StepLand.Node from, StepLand.Node to, int ticks) {
