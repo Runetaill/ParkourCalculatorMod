@@ -41,6 +41,7 @@ final class StepSearch {
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     private static final long FIRST_NANOS = 8_000_000L;
+    private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
     private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
@@ -156,6 +157,12 @@ final class StepSearch {
                 return via.vain.contains(step.to.id) ? StepBoard.DONE : level + 1;
             }
         }
+        StepArrival glided = level == 0 ? null : glides(via, step);
+        if (glided != null) {
+            told(via, step, glided.keys.length, 0, level);
+            takes(via, step, glided);
+            return StepBoard.FIRST_PART;
+        }
         StepArrival from = back(via, step, level);
         if (from == null) {
             return level + 1;
@@ -196,6 +203,14 @@ final class StepSearch {
             }
         }
         return level + 1;
+    }
+
+    StepArrival glides(StepArrival via, StepMap.Step step) {
+        if (!StepGlide.asks(via, step.to, board.worlds(via))) {
+            return null;
+        }
+        int round = via.glided.merge(step.to.id, 1, Integer::sum) - 1;
+        return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
     }
 
     private StepTrial bouncesOnce(StepArrival via, StepMap.Step step, int level) {
