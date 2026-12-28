@@ -342,7 +342,7 @@ final class StepSearch {
             return false;
         }
         double rising = SPRINGS * into.bounce;
-        HopCarry carry = StepGoals.carry(step, step.to.hangs() ? step.to.region : StepTrial.pad(goal(step), step.to), Collections.singletonList(landed.player), board.map.pace, part);
+        HopCarry carry = StepGoals.carry(step, StepTrial.pad(goal(step), step.to), Collections.singletonList(landed.player), board.map.pace, part);
         if (carry != null) {
             StepTrial trial = new StepTrial(board, landed.before, into, StepTrial.on(goal(into), into.to).rising(rising).carrying(carry));
             trial.run(nanos / CARRIES, Integer.MAX_VALUE);
@@ -368,7 +368,7 @@ final class StepSearch {
                 trial = rested == null ? null : rested.get();
                 begun = !before.add(place);
             }
-            HopCarry carry = trial != null || begun ? null : StepGoals.carry(step, step.to.hangs() ? step.to.region : StepTrial.pad(goal(step), step.to), Collections.singletonList(landed.player), board.map.pace, part);
+            HopCarry carry = trial != null || begun ? null : StepGoals.carry(step, StepTrial.pad(goal(step), step.to), Collections.singletonList(landed.player), board.map.pace, part);
             trial = carry == null ? trial : new StepTrial(board, landed.before, into, StepTrial.on(goal(into), into.to).rising(SPRINGS * into.bounce).carrying(carry));
         }
         if (trial == null) {
@@ -430,7 +430,7 @@ final class StepSearch {
             }
             HopCarry carry = null;
             for (; carry == null && part < StepGoals.MOST_PARTS; part++) {
-                carry = StepGoals.carry(missed, missed.to.hangs() ? missed.to.region : StepTrial.pad(goal(missed), missed.to), landed, board.map.pace, part);
+                carry = StepGoals.carry(missed, StepTrial.pad(goal(missed), missed.to), landed, board.map.pace, part);
             }
             if (carry != null) {
                 StepTrial trial = new StepTrial(board, via, step, StepTrial.on(goal(step), step.to).rising(strongest - StepWindows.SOFTER).carrying(carry));
