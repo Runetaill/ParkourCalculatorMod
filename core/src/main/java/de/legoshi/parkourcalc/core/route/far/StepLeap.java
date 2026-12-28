@@ -34,6 +34,9 @@ final class StepLeap {
     private static final double CURVE = 40.0;
     private static final double CURVES = 0.4;
     private static final double EDGES = 0.4;
+    private static final double HURRIES = 0.7;
+    private static final double RUNS_UP = 0.4;
+    private static final double ASIDE = 0.1;
     private static final double SWIMS = 0.6;
     private static final int SWIM_TICKS = 16;
     private static final double SWIM_SPREAD = 10.0;
@@ -88,6 +91,9 @@ final class StepLeap {
         private boolean edge;
         private boolean climbs;
         private boolean swims;
+        private boolean walks;
+        private double walkX;
+        private double walkZ;
         private double ahead;
 
         private void copies(Plan other) {
@@ -101,6 +107,9 @@ final class StepLeap {
             edge = other.edge;
             climbs = other.climbs;
             swims = other.swims;
+            walks = other.walks;
+            walkX = other.walkX;
+            walkZ = other.walkZ;
             ahead = other.ahead;
         }
     }
@@ -215,6 +224,9 @@ final class StepLeap {
                 }
                 if (near < Double.MAX_VALUE && random.nextDouble() < CLIMBS) {
                     changes(near);
+                    if (!steps()) {
+                        continue;
+                    }
                 } else {
                     if (!walks()) {
                         continue;
@@ -343,20 +355,30 @@ final class StepLeap {
     }
 
     private boolean walks() {
+        StepLand.Node edge = edge();
+        plan.walks = edge == stand ? leg == 0 && base.onGround && legs[leg].pace > 0.0 && random.nextDouble() < RUNS_UP
+                : !hanging() && !(inside(edge, base.posX, base.posZ) && random.nextInt(3) > 0);
+        plan.walkX = edge.region[0] + (edge.region[1] - edge.region[0]) * random.nextDouble();
+        plan.walkZ = edge.region[2] + (edge.region[3] - edge.region[2]) * random.nextDouble();
+        return steps();
+    }
+
+    private StepLand.Node edge() {
+        return leg == 0 ? edge : stand;
+    }
+
+    private boolean steps() {
         ready.copyFrom(base);
         walked = since;
-        StepLand.Node edge = leg == 0 ? this.edge : stand;
-        if (edge == stand || hanging() || inside(edge, ready.posX, ready.posZ) && random.nextInt(3) > 0) {
+        if (!plan.walks) {
             return true;
         }
-        double x = edge.region[0] + (edge.region[1] - edge.region[0]) * random.nextDouble();
-        double z = edge.region[2] + (edge.region[3] - edge.region[2]) * random.nextDouble();
         for (int i = 0; i < WALKS && walked < longest - 1; i++) {
-            if (Math.abs(ready.posX + ready.motionX - x) < 0.3 && Math.abs(ready.posZ + ready.motionZ - z) < 0.3) {
+            if (Math.abs(ready.posX + ready.motionX - plan.walkX) < 0.3 && Math.abs(ready.posZ + ready.motionZ - plan.walkZ) < 0.3) {
                 return true;
             }
-            plays(ready, from.tick, FORWARD, toward(ready.posX, ready.posZ, x, z));
-            if (ready.posY < edge.height - 1.0) {
+            plays(ready, from.tick, FORWARD, toward(ready.posX, ready.posZ, plan.walkX, plan.walkZ));
+            if (ready.posY < edge().height - 1.0) {
                 return false;
             }
         }
@@ -416,8 +438,15 @@ final class StepLeap {
             span = flight(rise, speed) / FLIGHT + 1;
         }
         plan.span = span;
+        boolean hurries = !springs && ready.onGround && legs[leg].pace > 0.0 && random.nextDouble() < HURRIES;
+        if (hurries) {
+            plan.edge = true;
+            plan.leaps = true;
+            plan.runs = FORWARD;
+            plan.jumps = FORWARD;
+        }
         turns(aim);
-        plan.turns[0] += random.nextInt(6) > 0 ? 0.0 : 180.0;
+        plan.turns[0] += hurries || random.nextInt(6) > 0 ? 0.0 : 180.0;
         if (rises && random.nextDouble() < SWIMS) {
             plan.turns[0] = 90.0 * random.nextInt(4) + SWIM_SPREAD * spread();
             plan.runs = FORWARD;
@@ -480,6 +509,10 @@ final class StepLeap {
         double step = Math.min(40.0, 3.0 + 12.0 * off) * random.nextDouble() * 1.5;
         for (int i = 0; i < KNOTS; i++) {
             plan.turns[i] += random.nextBoolean() ? step * spread() : 0.0;
+        }
+        if (plan.walks && random.nextBoolean()) {
+            plan.walkX += ASIDE * spread();
+            plan.walkZ += ASIDE * spread();
         }
         switch (random.nextInt(8)) {
             case 0:
@@ -701,7 +734,7 @@ final class StepLeap {
     }
 
     private boolean leaves() {
-        return !inside(leg == 0 ? edge : stand, p.posX + plan.ahead * p.motionX, p.posZ + plan.ahead * p.motionZ);
+        return !inside(edge(), p.posX + plan.ahead * p.motionX, p.posZ + plan.ahead * p.motionZ);
     }
 
     private static boolean inside(StepLand.Node node, double x, double z) {
