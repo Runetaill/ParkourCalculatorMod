@@ -11,22 +11,9 @@
 #define TRIES 4
 #define LATER_TICKS 3
 #define MOST_BASE 64
-#ifndef ONWARD
-#define ONWARD 1
-#endif
-#ifndef GAIN
 #define GAIN 1
-#endif
-#ifndef CLOSER
-#define CLOSER 1.0f
-#endif
-#ifndef EACH
-#define EACH 32
-#endif
-#ifndef SHORT_
-#define SHORT_ 10
-#define SPREAD_ 21
-#endif
+#define SHORTEST_RUN 10
+#define RUN_SPREAD 21
 
 __constant float reachX[8] = {1.0f, 0.9238795f, 0.70710677f, 0.38268343f, 0.0f, -0.38268343f, -0.70710677f, -0.9238795f};
 __constant float reachZ[8] = {0.0f, 0.38268343f, 0.70710677f, 0.9238795f, 1.0f, 0.9238795f, 0.70710677f, 0.38268343f};
@@ -107,7 +94,7 @@ FN int isNear(const Ground* g, const P* p, double x, double y, double z, int job
         if (known == 0) continue;
         float off = topOff(top, x, z) + (top[5] != 0.0 ? topOff(top, p->x, p->z) : 0.0f);
         int own = as_int(off);
-        if (off < as_float(known) * CLOSER && !(p->ground && off == 0.0f) && atomic_min(mark, own) > own) near = 1;
+        if (off < as_float(known) && !(p->ground && off == 0.0f) && atomic_min(mark, own) > own) near = 1;
     }
     return near;
 }
@@ -148,10 +135,10 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
         int step = 1, i = 0, limit = base, idle = 0;
         float factor = 1.0f;
         if (mode == EXPLORES) {
-            if (!fresh || behind + SHORT_ + SPREAD_ > WAY) { behind = 0; at = start; } else at = last;
+            if (!fresh || behind + SHORTEST_RUN + RUN_SPREAD > WAY) { behind = 0; at = start; } else at = last;
             fresh = 0;
             i = behind;
-            limit = behind + SHORT_ + rndInt(&team, SPREAD_);
+            limit = behind + SHORTEST_RUN + rndInt(&team, RUN_SPREAD);
         }
         else if (mode == EVOLVES) { step = turn == 0 ? 0 : 1; turn = turn == TRIES ? 0 : turn + 1; }
         else {
@@ -234,7 +221,7 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
             if (p.ground || p.water || (p.medium & 8)) {
                 if (isNews(&g, &w, &p, tickNow, p.ground ? 1 : (p.water ? 2 : 3))) {
                     wanted = i + (over == 3);
-                    if (ONWARD && mode == EXPLORES) { last = p; fresh = 1; behind = i; }
+                    if (mode == EXPLORES) { last = p; fresh = 1; behind = i; }
                 }
                 if (LE(edges[6], p.x) && LE(p.x, edges[7]) && LE(edges[8] - 0.01, p.ay) && LE(p.ay, edges[9] + 0.01) && LE(edges[10], p.z) && LE(p.z, edges[11])) {
                     if (raises(soonest, FIRST_TICK - tickNow, 0)) wanted = i + (over == 3);

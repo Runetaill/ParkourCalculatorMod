@@ -52,8 +52,8 @@ public final class WildSearch implements WildCard.Grounds {
     private static final double VISITS = 3.0;
     private static final int LANES = 2;
     private static final int MOST_OPEN = 60000;
-    private static final double CARD_REPAIRS = Double.parseDouble(System.getProperty("cardRepairs", "0.35"));
-    private static final double CARD_EVOLVES = Double.parseDouble(System.getProperty("cardEvolves", "0.3"));
+    private static final double CARD_REPAIRS = 0.35;
+    private static final double CARD_EVOLVES = 0.3;
     private static final int CARD_LONGEST = 60;
     private static final int MOST_WAITING = 4096;
     private static final int AHEAD = 10;
