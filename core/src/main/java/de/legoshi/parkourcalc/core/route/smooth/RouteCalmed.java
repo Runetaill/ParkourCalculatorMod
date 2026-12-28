@@ -48,12 +48,11 @@ public final class RouteCalmed implements RouteCalmer {
             }
         };
         int first = round * task.threads;
-        boolean bends = round % 2 == 1;
         AtomicInteger next = new AtomicInteger();
         Runnable lane = () -> {
             for (int at = next.getAndIncrement(); at < Math.max(starts.size(), task.threads); at = next.getAndIncrement()) {
                 Path start = starts.get(at % starts.size());
-                new RouteCalm(first + at, bends).smooth(on(task, start, LAST_NANOS), start == path ? null : path, better);
+                new RouteCalm(first + at).smooth(on(task, start, LAST_NANOS), start == path ? null : path, better);
                 Path from;
                 synchronized (best) {
                     from = calmest[0];
