@@ -406,7 +406,7 @@ public final class WildSearch {
 
     synchronized void rests(WildClimb climb, int runs) {
         climb.aim.spent += runs / (double) climb.aim.tries;
-        climb.aim.lost += climb.ends() ? 1 : 0;
+        climb.aim.lost += climb.isLost() ? 1 : 0;
         climbs.add(climb);
     }
 

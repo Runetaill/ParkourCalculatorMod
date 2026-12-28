@@ -63,7 +63,7 @@ final class WildClimb {
         return runs >= aim.tries || isLost();
     }
 
-    private boolean isLost() {
+    boolean isLost() {
         return aim instanceof WildBlip && least > LOST && runs >= SOON * aim.tries;
     }
 
