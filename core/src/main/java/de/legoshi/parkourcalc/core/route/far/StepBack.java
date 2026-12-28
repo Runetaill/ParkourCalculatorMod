@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
+import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
@@ -46,6 +47,9 @@ final class StepBack {
     private static final double SPARE = 0.03;
     private static final int AIMS = 2;
     private static final long LONG_NANOS = 3_000_000_000L;
+    private static final long CHAIN_NANOS = 1_000_000_000L;
+    private static final int CHAINS = 4;
+    private static final int CHAINED = 3;
     private static final int LONGER = 2;
     private static final int TURNS_PER_BACK = 1000;
 
@@ -127,6 +131,7 @@ final class StepBack {
         StepArrival kept;
         boolean busy;
         int longer;
+        int chained;
     }
 
     private static final class Round {
@@ -136,6 +141,7 @@ final class StepBack {
         int used;
         int cut = -1;
         boolean spent;
+        int chained;
         volatile boolean longer;
         double miss = Double.POSITIVE_INFINITY;
         final Aims runs = new Aims();
@@ -209,6 +215,7 @@ final class StepBack {
             int back;
             int turn;
             int landed;
+            int asked;
             synchronized (jump) {
                 if (round.back > DEEPEST && round.first + round.used < jump.ends.size()) {
                     round.first += round.used;
@@ -222,8 +229,23 @@ final class StepBack {
                 back = round.back;
                 turn = round.turn;
                 landed = jump.landed;
+                asked = jump.asked;
             }
             if (known.isEmpty() || back > DEEPEST) {
+                int chain = 0;
+                synchronized (jump) {
+                    if ((back > DEEPEST || asked >= TAKEOFFS) && round.chained < CHAINS && (round.chained > 0 || jump.chained < CHAINED)) {
+                        jump.chained += round.chained == 0 ? 1 : 0;
+                        chain = ++round.chained;
+                    }
+                }
+                if (chain > 0) {
+                    List<StepArrival> out = chained(via, to, goal, chain);
+                    if (!out.isEmpty()) {
+                        return new Answer(out, chain, 0.0);
+                    }
+                    continue;
+                }
                 if (!known.isEmpty() && longer(jump, round)) {
                     continue;
                 }
@@ -300,6 +322,56 @@ final class StepBack {
                 jump.busy = false;
             }
         }
+    }
+
+    private List<StepArrival> chained(StepArrival via, StepLand.Node to, HopGoal goal, int back) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        List<StepArrival> hops = hops(via, back);
+        StepArrival from = hops == null ? null : hops.get(0).before;
+        StepLand.Node first = from == null ? null : from.node.hangs() ? from.node : place(from);
+        if (first == null || hops.stream().anyMatch(hop -> !hop.node.stands() && !hop.node.hangs())) {
+            return out;
+        }
+        List<HopGoal> stops = new ArrayList<HopGoal>();
+        stops.add(goals.apply(first));
+        for (StepArrival hop : hops) {
+            stops.add(goals.apply(hop.node));
+        }
+        stops.add(goal);
+        StepWorlds world = worlds.apply(from);
+        Object[] won = {null, null};
+        long until = System.nanoTime() + CHAIN_NANOS;
+        HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
+            won[0] = keys.clone();
+            won[1] = yaws.clone();
+            return true;
+        });
+        if (won[0] == null) {
+            return out;
+        }
+        int[] keys = (int[]) won[0];
+        float[] yaws = (float[]) won[1];
+        FastPlayer[] states = ModelReplay.states(world.from(from.tick), 0, from.player.copy(), keys, yaws);
+        if (!goal.reached(states[keys.length], world.at(from.tick + keys.length))) {
+            return out;
+        }
+        StepArrival at = from;
+        int since = 0;
+        for (int i = 0; i < hops.size(); i++) {
+            HopGoal place = stops.get(i + 1);
+            int tick = since + 1;
+            while (tick < keys.length && !place.reached(states[tick], world.at(from.tick + tick))) {
+                tick++;
+            }
+            if (tick >= keys.length) {
+                return new ArrayList<StepArrival>();
+            }
+            at = new StepArrival(at, hops.get(i).node, states[tick], Arrays.copyOfRange(keys, since, tick), Arrays.copyOfRange(yaws, since, tick));
+            out.add(at);
+            since = tick;
+        }
+        out.add(new StepArrival(at, to, states[keys.length], Arrays.copyOfRange(keys, since, keys.length), Arrays.copyOfRange(yaws, since, keys.length)));
+        return out;
     }
 
     private static boolean longer(Jump jump, Round round) {
