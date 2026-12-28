@@ -128,7 +128,7 @@ final class Room {
                 double[] b = kind.boxes;
                 for (int q = 0; q < kind.boxCount * 6; q += 6) {
                     if (!(cy + b[q + 4] > y)) continue;
-                    for (int at = cy - y; at < cy - y + b[q + 4] && at <= ABOVE; at++) {
+                    for (int at = cy - y; (at == cy - y || at < cy - y + b[q + 4]) && at <= ABOVE; at++) {
                         if (at >= 0) solids |= 1L << (at + BELOW) * WIDE * WIDE + column;
                     }
                     if (size == out.length) out = Arrays.copyOf(out, 2 * size);
