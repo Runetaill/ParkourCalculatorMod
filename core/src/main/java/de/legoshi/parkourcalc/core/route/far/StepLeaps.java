@@ -31,6 +31,8 @@ final class StepLeaps {
     static final double MOMENTUM = 1.0;
     private static final int HOPS = 2;
     private static final double HOPS_AT = 0.25;
+    private static final double STRAIGHT = 0.05;
+    private static final double STRAIGHT_AT = 0.26;
     private static final double HOPS_EASED = 0.4;
     private static final long MEND_NANOS = 60_000_000L;
     private static final double LEAST_BOUNCE = 0.1;
@@ -145,7 +147,7 @@ final class StepLeaps {
         StepWorlds worlds = board.worlds(from);
         StepLeap.Leg[] legs = new StepLeap.Leg[hops + steps.length];
         for (int i = 0; i < hops; i++) {
-            legs[i] = i < hops - 1 ? new StepLeap.Leg(steps[0].edge, pads(steps[0].edge), Double.NEGATIVE_INFINITY) : hop(steps[0].edge, steps[0].to);
+            legs[i] = i < hops - 1 ? new StepLeap.Leg(steps[0].edge, pads(steps[0].edge), Double.NEGATIVE_INFINITY) : hop(steps[0].edge, steps[0].to, CORNER);
         }
         for (int i = 0; i < steps.length; i++) {
             StepLand.Node to = steps[i].to;
@@ -153,7 +155,8 @@ final class StepLeaps {
         }
         for (int i = 0; i < steps.length; i++) {
             if (i + 2 < steps.length && steps[i].to.stands() && !StepBounces.springs(steps[i].to) && steps[i + 1].to.boosts()) {
-                legs[hops + i] = hop(steps[i].to, steps[i + 1].to);
+                legs[hops + i] = hop(steps[i].to, steps[i + 1].to, STRAIGHT);
+                legs[hops + i].pace = STRAIGHT_AT;
                 legs[hops + i].eased = EASED;
             }
             if (steps[i].to.boosts() && i + 1 < steps.length) {
@@ -190,16 +193,16 @@ final class StepLeaps {
         return out;
     }
 
-    private static StepLeap.Leg hop(StepLand.Node on, StepLand.Node next) {
+    private static StepLeap.Leg hop(StepLand.Node on, StepLand.Node next, double corner) {
         double[][] pads = pads(on);
         double least = Arrays.stream(pads).mapToDouble(pad -> HopRects.gap(pad, next.floor)).min().getAsDouble();
-        double[][] near = Arrays.stream(pads).filter(pad -> HopRects.gap(pad, next.floor) < least + CORNER).map(double[]::clone).toArray(double[][]::new);
+        double[][] near = Arrays.stream(pads).filter(pad -> HopRects.gap(pad, next.floor) < least + corner).map(double[]::clone).toArray(double[][]::new);
         for (double[] pad : near) {
             for (int axis = 0; axis < 4; axis += 2) {
-                double low = Math.min(pad[axis + 1], Math.max(pad[axis], next.floor[axis] - CORNER));
-                double high = Math.max(pad[axis], Math.min(pad[axis + 1], next.floor[axis + 1] + CORNER));
-                pad[axis] = low == pad[axis + 1] ? Math.max(pad[axis], low - CORNER) : low;
-                pad[axis + 1] = high == pad[axis] ? Math.min(pad[axis + 1], high + CORNER) : Math.max(high, Math.min(pad[axis + 1], pad[axis] + CORNER));
+                double low = Math.min(pad[axis + 1], Math.max(pad[axis], next.floor[axis] - corner));
+                double high = Math.max(pad[axis], Math.min(pad[axis + 1], next.floor[axis + 1] + corner));
+                pad[axis] = low == pad[axis + 1] ? Math.max(pad[axis], low - corner) : low;
+                pad[axis + 1] = high == pad[axis] ? Math.min(pad[axis + 1], high + corner) : Math.max(high, Math.min(pad[axis + 1], pad[axis] + corner));
             }
         }
         StepLeap.Leg out = new StepLeap.Leg(on, near, Double.NEGATIVE_INFINITY);
