@@ -12,28 +12,45 @@ final class Room {
     private static final long[] ACROSS = spans(WIDE, 1);
     private static final long[] ALONG = spans(WIDE, WIDE);
     private static final long[] UP = tall();
+    private static final long[] HULL = hull();
     private static final double[] NONE = new double[0];
 
     final int x, y, z;
     final boolean plain;
     final double top;
     final long slows;
+    final long solids;
     final long climbs;
     final long bounces;
     final double[] boxes;
     final double[] layers;
 
-    private Room(int x, int y, int z, double top, long slows, long climbs, long bounces, double[] boxes, double[] layers) {
+    private Room(int x, int y, int z, double top, long solids, long slows, long climbs, long bounces, double[] boxes, double[] layers) {
         this.x = x;
         this.y = y;
         this.z = z;
         this.top = top;
         this.plain = (slows | climbs | bounces) == 0L;
         this.slows = slows;
+        this.solids = solids;
         this.climbs = climbs;
         this.bounces = bounces;
         this.boxes = boxes;
         this.layers = layers;
+    }
+
+    private static long[] hull() {
+        long[] out = new long[WIDE * WIDE * (ABOVE + 1)];
+        for (int i = 0; i < out.length; i++) {
+            for (int cell = BELOW * WIDE * WIDE; cell < CELLS; cell++) {
+                if (cell % WIDE <= i % WIDE && cell / WIDE % WIDE <= i / WIDE % WIDE && cell / (WIDE * WIDE) - BELOW <= i / (WIDE * WIDE)) out[i] |= 1L << cell;
+            }
+        }
+        return out;
+    }
+
+    static long hull(int alongX, int up, int alongZ) {
+        return HULL[(up * WIDE + alongZ) * WIDE + alongX];
     }
 
     private static long[] tall() {
@@ -96,7 +113,8 @@ final class Room {
                 if (kind.has(BlockKind.LADDER) || later && kind.climbsFrom(world.at(cx, cy - 1, cz))) climbs |= 1L << cell;
             }
         }
-        if ((near & FastWorld.NEAR_BOXED) == 0) return new Room(x, y, z, Double.NEGATIVE_INFINITY, slows, climbs, bounces, NONE, NONE);
+        if ((near & FastWorld.NEAR_BOXED) == 0) return new Room(x, y, z, Double.NEGATIVE_INFINITY, 0L, slows, climbs, bounces, NONE, NONE);
+        long solids = 0L;
         double top = Double.NEGATIVE_INFINITY;
         double[] out = new double[6 * 8];
         int size = 0;
@@ -110,6 +128,9 @@ final class Room {
                 double[] b = kind.boxes;
                 for (int q = 0; q < kind.boxCount * 6; q += 6) {
                     if (!(cy + b[q + 4] > y)) continue;
+                    for (int at = cy - y; at < cy - y + b[q + 4] && at <= ABOVE; at++) {
+                        if (at >= 0) solids |= 1L << (at + BELOW) * WIDE * WIDE + column;
+                    }
                     if (size == out.length) out = Arrays.copyOf(out, 2 * size);
                     out[size] = cx + b[q];
                     out[size + 1] = cy + b[q + 1];
@@ -126,7 +147,7 @@ final class Room {
         size = joined(out, size, 2, 0, 1);
         double[] layers = size == 0 ? NONE : Arrays.copyOf(out, size);
         int high = joined(out, size, 1, 0, 2);
-        return new Room(x, y, z, top, slows, climbs, bounces, high == size ? layers : Arrays.copyOf(out, high), layers);
+        return new Room(x, y, z, top, solids, slows, climbs, bounces, high == size ? layers : Arrays.copyOf(out, high), layers);
     }
 
     private static int joined(double[] all, int size, int axis, int a, int b) {
