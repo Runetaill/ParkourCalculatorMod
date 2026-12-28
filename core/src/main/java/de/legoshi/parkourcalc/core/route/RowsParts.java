@@ -34,6 +34,7 @@ final class RowsParts {
     private static final double ON = 1.0e-5;
     private static final int STEERS = 60;
     private static final int LOST = 10;
+    private static final int AGAIN = 4;
     private static final long STEER_NANOS = 50_000_000L;
     private static final int ROUNDS = 10;
     private static final double LONGER = 2.0;
@@ -117,6 +118,9 @@ final class RowsParts {
         private volatile Played now;
         private Played taken;
         private volatile int refused;
+        private final Set<Long> swapped = new HashSet<Long>();
+        private int times;
+        private boolean busy;
 
         private Part(Whole whole, int from, int to, RouteGoal goal) {
             this.from = from;
@@ -167,7 +171,6 @@ final class RowsParts {
         }
 
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
-            Set<Long> swapped = new HashSet<Long>();
             long swaps = System.currentTimeMillis() + SWAP_MILLIS;
             BooleanSupplier over = () -> task.over() || refused >= REFUSALS || System.currentTimeMillis() > swaps;
             for (Played way = null; way != now && !over.getAsBoolean(); ) {
@@ -198,6 +201,7 @@ final class RowsParts {
     private Whole whole;
     private List<Part> parts;
     private int next;
+    private volatile int open;
 
     RowsParts(Whole whole, RouteGoal goal, Taker taker) {
         this(whole, goal, taker, () -> null);
@@ -217,9 +221,10 @@ final class RowsParts {
             double nanos = FIRST_NANOS * Math.pow(LONGER, round);
             parts = parts(round % 2 == 0 ? SIZE : SIZE / 2);
             next = 0;
+            open = parts.size();
             List<Thread> crew = new ArrayList<Thread>();
             int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
-            int sharers = Math.max(1, Math.min(task.threads, parts.size()));
+            int sharers = Math.max(1, task.threads / hands);
             for (int i = 0; i < sharers; i++) {
                 crew.add(task.beside(() -> work(task, hands, sharers, nanos)));
             }
@@ -242,11 +247,35 @@ final class RowsParts {
     private void work(RouteEngine.Task task, int hands, int sharers, double nanos) {
         for (Part part = next(); part != null && !task.over(); part = next()) {
             part.shorten(task, hands, sharers, nanos);
+            leaves(part, true);
+        }
+        RouteEngine.Task waiting = task.until(() -> open == 0);
+        for (Part part = again(); part != null && !waiting.over(); part = again()) {
+            part.shorten(waiting, 1, sharers, nanos * Math.pow(LONGER, part.times));
+            leaves(part, false);
         }
     }
 
+    private synchronized void leaves(Part part, boolean first) {
+        part.busy = false;
+        part.times++;
+        open -= first ? 1 : 0;
+    }
+
+    private synchronized Part again() {
+        Part least = null;
+        for (Part part : parts) {
+            if (part.busy || part.times == 0 || part.times > AGAIN || part.refused >= REFUSALS) continue;
+            least = least == null || part.times < least.times ? part : least;
+        }
+        if (least != null) least.busy = true;
+        return least;
+    }
+
     private synchronized Part next() {
-        return next < parts.size() ? parts.get(next++) : null;
+        if (next == parts.size()) return null;
+        parts.get(next).busy = true;
+        return parts.get(next++);
     }
 
     private void joins() {
