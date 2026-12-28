@@ -575,6 +575,10 @@ final class StepMap {
         return left[node.id];
     }
 
+    double plain(StepLand.Node node) {
+        return plain[node.id];
+    }
+
     double sure(StepLand.Node node) {
         return Math.max(0.0, SURELY * plain[node.id] - CLOSER);
     }

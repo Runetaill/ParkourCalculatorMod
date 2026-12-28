@@ -51,7 +51,7 @@ final class StepMend {
     }
 
     boolean lands(FastPlayer from, int[] keys, float[] yaws, int[] cuts, StepLand.Node to, HopGoal goal, BooleanSupplier over, Joined joined) {
-        HopLine line = keys.length > LONGEST ? null : HopLine.missing(scenes, world, states(from, keys, yaws, to), goal, over);
+        HopLine line = keys.length > LONGEST ? null : HopLine.missing(scenes, world, states(from, keys, yaws, to, goal), goal, over);
         for (int i = 0; line != null && i < LATER.length && !over.getAsBoolean(); i++) {
             int all = line.ticks() + LATER[i];
             Object[] won = {null, null};
@@ -68,7 +68,7 @@ final class StepMend {
         return false;
     }
 
-    private FastPlayer[] states(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to) {
+    private FastPlayer[] states(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to, HopGoal goal) {
         Movement189 movement = Movement189.on(world);
         int crossing = keys.length - 1;
         FastPlayer[] out = new FastPlayer[crossing + (to.hangs() ? 1 : 2)];
@@ -84,6 +84,10 @@ final class StepMend {
         }
         if (to.hangs()) {
             moves(movement, out[crossing], to);
+        }
+        if (to.swims()) {
+            out[crossing + 1].motionY = goal.rises;
+            out[crossing + 1].collidedHorizontally = true;
         }
         return out;
     }
