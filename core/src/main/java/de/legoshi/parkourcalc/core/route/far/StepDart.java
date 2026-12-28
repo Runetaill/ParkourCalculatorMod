@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
@@ -24,10 +25,14 @@ final class StepDart {
     private static final int LONGEST_BEND = 9;
     private static final double RUN_UP = 3.5;
     private static final int LONGEST_CLIMB = 24;
+    private static final int LONGEST_BACK = 6;
+    private static final int LONGEST_RUN = 20;
+    private static final double EDGES = 0.25;
     private static final double SPRINGS = 0.1;
     private static final double RESTS = 0.8;
     private static final double MOST_CURVE = 1.1;
     private static final double AGAIN = 0.75;
+    private static final double OWN = 0.6;
     private static final int STAYS = 3;
     private static final double CHANGE = 30.0;
     private static final double SLANTED = 45.0;
@@ -59,22 +64,30 @@ final class StepDart {
     private Throw one;
     private int crossing;
     private double miss;
+    private int flown;
 
     static final class Throw implements Cloneable {
         private double toX;
         private double toZ;
         private double runs;
+        private double backs;
         private double jumps;
         private double bends;
         private double curve;
         private int run;
+        private int back;
         private int bent;
         private int stops;
+        private double ahead;
         private boolean walks;
         private boolean rests;
         private boolean sneaks;
         private boolean swims;
         private int strafes;
+
+        int kind() {
+            return run;
+        }
 
         private Throw copy() {
             try {
@@ -100,14 +113,19 @@ final class StepDart {
     }
 
     void flies(StepDarts.Held from, StepDarts.Aim aim) {
-        StepDarts.Near near = random.nextDouble() < AGAIN ? aim.near(random) : null;
-        StepDarts.Held start = near == null || random.nextInt(4) < (darts.best() < Integer.MAX_VALUE ? STAYS : 1) ? from : near.from;
+        StepDarts.Near own = random.nextDouble() < OWN ? from.near(aim, random) : null;
+        StepDarts.Near near = own != null ? own : random.nextDouble() < AGAIN ? aim.near(random) : null;
+        StepDarts.Held start = near == null || own != null || random.nextInt(4) < (darts.best() < Integer.MAX_VALUE ? STAYS : 1) ? from : near.from;
         p.copyFrom(start.at.player);
         one = near == null ? fresh(start, aim.to) : changed(near.how, aim.to);
         crossing = aim.crossing(random);
         miss = Double.POSITIVE_INFINITY;
         boolean lands = plays(start, aim);
-        aim.nears(start, one, lands ? 0.0 : Math.min(miss, off(aim.to) + HIGHER * Math.abs(p.posY - aim.to.height)), random);
+        if (lands) {
+            aim.lands(start, one, p, start.at.tick + flown);
+        } else {
+            aim.nears(start, one, Math.min(miss, off(aim.to) + HIGHER * Math.abs(p.posY - aim.to.height)), random);
+        }
     }
 
     private Throw fresh(StepDarts.Held from, StepLand.Node to) {
@@ -128,12 +146,25 @@ final class StepDart {
         } else if (!p.onGround || p.motionY > SPRINGS) {
             out.bent = random.nextInt(2) * random.nextInt(LONGEST_BEND);
         }
+        if (!hangs && p.onGround && random.nextInt(4) == 0) {
+            out.back = 1 + random.nextInt(LONGEST_BACK);
+            out.backs = random.nextInt(360);
+            out.runs = way + off();
+            out.run += out.back + 1;
+        }
+        if (!hangs && !out.walks && random.nextDouble() < EDGES) {
+            out.run = LONGEST;
+            out.ahead = 0.5 + 1.5 * random.nextDouble();
+        }
         out.stops = out.walks && random.nextInt(3) == 0 ? out.run + 1 : hangs && out.run > 0 && random.nextBoolean() ? out.run : LONGEST;
         out.sneaks = hangs && random.nextInt(6) == 0;
         out.swims = (p.medium & SOAKED) != 0 && random.nextInt(4) != 0;
         out.curve = random.nextInt(3) == 0 ? 0.0 : MOST_CURVE * (2.0 * random.nextDouble() - 1.0);
         out.rests = random.nextInt(4) == 0;
         out.strafes = strafe();
+        if (random.nextInt(6) == 0) {
+            straight(out);
+        }
         return out;
     }
 
@@ -141,9 +172,11 @@ final class StepDart {
         Throw out = of.copy();
         spread = CHANGE * Math.exp(-NARROWER * random.nextDouble());
         for (int n = 1 + random.nextInt(3); n > 0; n--) {
-            switch (random.nextInt(10)) {
+            switch (random.nextInt(11)) {
                 case 0:
                     out.runs += off();
+                    out.backs += 2.0 * off();
+                    out.back = Math.max(0, out.back + (out.back == 0 ? 0 : random.nextInt(3) - 1));
                     break;
                 case 1:
                 case 2:
@@ -166,6 +199,9 @@ final class StepDart {
                 case 7:
                     aims(out, to);
                     break;
+                case 9:
+                    straight(out);
+                    break;
                 case 8:
                     out.strafes = strafe();
                     break;
@@ -180,11 +216,16 @@ final class StepDart {
         boolean hangs = !p.onGround && p.medium != 0;
         boolean leaves = !hangs && (!p.onGround || p.motionY > SPRINGS);
         double height = aim.to.height;
+        boolean stands = aim.to.stands() || aim.to.hangs();
         boolean dry = false;
         boolean crosses = true;
         int air = 0;
         int start = from.at.tick;
         for (int t = 0; t < LONGEST; t++) {
+            if (one.ahead > 0.0 && !leaves && !hangs && (t > LONGEST_RUN || p.onGround && isEdge(from.at.node))) {
+                one.run = t;
+                one.ahead = 0.0;
+            }
             if (t >= one.stops && (p.onGround || hangs && p.medium != 0)) {
                 return darts.lands(from, aim, this, p, t) == aim.to;
             }
@@ -199,14 +240,15 @@ final class StepDart {
                     if (fall == 0 && p.posY < height - BELOW && !aim.to.stands() && !aim.to.hangs()) {
                         return false;
                     }
-                    yaw = steers(crossing > air && fall > 0 ? Math.min(fall, crossing - air) : fall);
+                    fall = crossing > air && fall > 0 ? Math.min(fall, crossing - air) : fall;
+                    yaw = steers(stands && fall > 1 ? fall - 1 : fall);
                     if (one.rests && yaw != yaw) {
                         k = 0;
                         yaw = p.yaw;
                     }
                 }
             } else if (hangs || p.onGround) {
-                yaw = t < one.run ? one.runs : one.jumps;
+                yaw = t < one.back ? one.backs : t < one.run ? one.runs : one.jumps;
                 k |= t < one.run && one.sneaks ? FastMovement.SNEAK : 0;
                 k |= t >= one.run && !one.walks && !hangs ? FastMovement.JUMP : 0;
                 leaves = t >= one.run && (hangs || !one.walks);
@@ -223,16 +265,18 @@ final class StepDart {
             }
             boolean aloft = !p.onGround;
             double before = p.posY;
+            double beside = stands && t > 0 && before > height + EDGE && before + p.motionY < height + EDGE ? off(aim.to) : Double.NaN;
             keys[t] = k;
             yaws[t] = wrapped(yaw);
             p.yaw = yaws[t];
-            movement.world(darts.world(start + t));
+            movement.world(from.world(darts, t));
             movement.tick(p, k);
+            flown = t + 1;
             dry |= p.medium == 0;
             air += flies ? 1 : 0;
             if (crosses && air > 0 && before > height + EDGE && p.posY < height + EDGE) {
                 aim.crosses(air);
-                miss = off(aim.to);
+                miss = stands ? beside : off(aim.to);
                 crosses = false;
                 crossing = 0;
             }
@@ -243,12 +287,33 @@ final class StepDart {
             if (start + t + 1 >= darts.best() || darts.isBelow(p) || leaves && !p.onGround && p.motionY < 0.0 && p.posY < height - MISSED) {
                 return false;
             }
+            if (leaves && !p.onGround && aim.to.hangs() && catches(aim.to, from.world(darts, t + 1))) {
+                return darts.lands(from, aim, this, p, t + 1) == aim.to;
+            }
             boolean later = t > one.run + 1;
             if (leaves && (p.onGround ? aloft || later : p.medium != 0 && later && (dry || !hangs))) {
                 return darts.lands(from, aim, this, p, t + 1) == aim.to;
             }
         }
         return false;
+    }
+
+    private void straight(Throw out) {
+        int which = random.nextInt(4);
+        out.runs = which == 1 || which == 2 ? out.runs : SLANTED * Math.rint(out.runs / SLANTED);
+        out.jumps = which == 0 || which == 2 ? out.jumps : SLANTED * Math.rint(out.jumps / SLANTED);
+        out.bends = which < 2 ? out.bends : SLANTED * Math.rint(out.bends / SLANTED);
+    }
+
+    private boolean isEdge(StepLand.Node node) {
+        double x = p.posX + one.ahead * p.motionX;
+        double z = p.posZ + one.ahead * p.motionZ;
+        return x < node.region[0] || x > node.region[1] || z < node.region[2] || z > node.region[3];
+    }
+
+    private boolean catches(StepLand.Node rung, FastWorld world) {
+        return p.posY >= rung.height && p.posY < rung.height + 1.0 && Math.floor(p.posX) == Math.floor(rung.x) && Math.floor(p.posZ) == Math.floor(rung.z)
+                && StepWorlds.climbs(p, world);
     }
 
     private void aims(Throw out, StepLand.Node to) {
