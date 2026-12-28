@@ -326,7 +326,7 @@ final class StepFlight {
             return;
         }
         double over = leg.y + MovementRules.STEP_HEIGHT;
-        Leg up = leg.with(leg.cells.copy().keep(to.cells));
+        Leg up = leg.with(leg.cells.both(to.cells));
         StepPatch beside = up.cells.around(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         up.cells.keep(beside);
@@ -369,7 +369,7 @@ final class StepFlight {
             leg.cells.widen(leg.steps % 2 == 0, walls);
         }
         for (StepLand.Node rung : land.hanging((int) Math.floor(leg.y))) {
-            int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
+            int ticks = leg.cells.meets(blocks.box(rung)) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
                     launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed);
@@ -392,7 +392,7 @@ final class StepFlight {
                 leg.tick = LONGEST + 1;
             }
         } else if (water != null && leg.cells.meets(water)) {
-            Leg in = leg.with(leg.cells.copy().keep(water));
+            Leg in = leg.with(leg.cells.both(water));
             leg.cells.drop(water);
             in.wet = true;
             in.soaked = leg.swims ? leg.soaked : leg.y - StepBlocks.SOAKED - 1.0 + StepBlocks.WET;
