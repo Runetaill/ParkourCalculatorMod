@@ -19,8 +19,10 @@ import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -41,6 +43,7 @@ final class RouteHelper {
     private static final int MOST_STARTS = 3;
     private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final File NICE = new File("/usr/bin/nice");
+    private static final String[] CARD_CLASSES = {"de/legoshi/parkourcalc/gpu/RouteCard.class", "org/jocl/CL.class"};
     private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
     private static RouteHelper current;
@@ -48,6 +51,7 @@ final class RouteHelper {
     private static int starts;
     private static volatile long wantedAt;
     private static volatile boolean starting;
+    private static volatile boolean fell;
 
     private final Process process;
     private final long memory;
@@ -150,8 +154,23 @@ final class RouteHelper {
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.")) all.add("-D" + name + "=" + System.getProperty(name));
         }
-        Collections.addAll(all, "-cp", place(RouteHelper.class) + File.pathSeparator + place(Gson.class), RouteHelper.class.getName() + "Main", version);
+        if (fell) all.add("-Dpkc.route.card=false");
+        Collections.addAll(all, "-cp", classPath(RouteHelper.class.getClassLoader()), RouteHelper.class.getName() + "Main", version);
         return all;
+    }
+
+    static String classPath(ClassLoader loader) throws IOException {
+        Set<String> all = new LinkedHashSet<String>(Arrays.asList(place(RouteHelper.class), place(Gson.class)));
+        for (String name : CARD_CLASSES) {
+            URL url = loader.getResource(name);
+            if (url == null) continue;
+            try {
+                all.add(place(url, name));
+            } catch (IOException e) {
+                System.out.println("[PKC-ROUTE] graphics card not for the own process: " + e.getMessage());
+            }
+        }
+        return String.join(File.pathSeparator, all);
     }
 
     private static long megabytes(String method) {
@@ -165,7 +184,10 @@ final class RouteHelper {
 
     private static String place(Class<?> c) throws IOException {
         String entry = c.getName().replace('.', '/') + ".class";
-        URL url = c.getClassLoader().getResource(entry);
+        return place(c.getClassLoader().getResource(entry), entry);
+    }
+
+    private static String place(URL url, String entry) throws IOException {
         String at = String.valueOf(url);
         if (at.startsWith("jar:")) at = at.substring(4, at.lastIndexOf("!/"));
         else if (at.endsWith(entry)) at = at.substring(0, at.length() - entry.length());
@@ -235,6 +257,7 @@ final class RouteHelper {
                 }
             }
         } catch (IOException | RuntimeException gone) {
+            fell |= !over;
             close();
         }
     }
@@ -268,6 +291,7 @@ final class RouteHelper {
                 close();
             } else if (silent > MOST_SILENT) {
                 System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed");
+                fell = true;
                 close();
             }
         }

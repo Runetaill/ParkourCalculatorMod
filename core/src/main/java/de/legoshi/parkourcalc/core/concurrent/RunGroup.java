@@ -9,11 +9,22 @@ public final class RunGroup {
     private final Members members;
 
     public RunGroup(String name) {
+        members = new Members(outside(), name);
+    }
+
+    private static ThreadGroup outside() {
         ThreadGroup outside = Thread.currentThread().getThreadGroup();
         while (outside instanceof Members) {
             outside = outside.getParent();
         }
-        members = new Members(outside, name);
+        return outside;
+    }
+
+    public static Thread apart(String name, Runnable body) {
+        Thread t = new Thread(outside(), body, name);
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
     }
 
     private static final class Members extends ThreadGroup {
