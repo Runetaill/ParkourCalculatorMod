@@ -479,6 +479,9 @@ final class StepBoard {
                 continue;
             }
             for (StepMap.Step step : steps.untried(node)) {
+                if (out != null && step.springs.isEmpty() && !StepBounces.springs(step.to) && step.ticks + steps.left(step.to) >= out.worth) {
+                    continue;
+                }
                 if (touched.contains(step) || !StepLeaps.asks(step) || !(scout.nears(step) < left)) {
                     continue;
                 }
