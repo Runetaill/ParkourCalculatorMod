@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.lang.ref.SoftReference;
 
@@ -19,6 +20,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -63,6 +65,7 @@ final class StepSearch {
 
     void search(StepArrival via, StepMap.Step step) {
         long began = StepClock.nanos();
+        long since = System.nanoTime();
         int slot = board.slot(step);
         int level;
         synchronized (board) {
@@ -81,6 +84,9 @@ final class StepSearch {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
+                if (board.why != null) {
+                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), String.format(Locale.ROOT, " depth %d from %.2f up out of %s, strongest there %.2f up of %.2f", level, via.player.motionY, via.before == null ? "start" : String.format(Locale.ROOT, "%.1f %.0f", via.before.node.x, via.before.node.height), board.there(step.to).stream().mapToDouble(at -> at.player.motionY).max().orElse(Double.NaN), step.bounce));
+                }
                 board.notifyAll();
             }
             board.steps.respread();
@@ -112,10 +118,11 @@ final class StepSearch {
     }
 
     private int presses(StepArrival via, StepMap.Step step, int level) {
-        StepArrival next = board.presses.lands(via, step, level);
-        told(via, step, next == null ? 0 : next.tick - via.tick, 0, Math.min(level, MOST_LEVELS - 1));
+        StepArrival next = board.presses.lands(this, via, via, step, level);
+        told(via, step, next == null ? 0 : next.keys.length, 0, Math.min(level, MOST_LEVELS - 1));
         if (next != null) {
-            takes(via, step, next);
+            between(via, next);
+            takes(next.before, step, next);
         }
         return next != null || level + 1 >= StepPresses.ROUNDS ? StepBoard.DONE : level + 1;
     }
@@ -133,11 +140,7 @@ final class StepSearch {
             if (!quick.isEmpty()) {
                 StepArrival landing = quick.get(0);
                 told(via, step, landing.keys.length, 0, level);
-                Deque<StepArrival> between = new ArrayDeque<StepArrival>();
-                for (StepArrival leg = landing.before; !isBefore(leg, via); leg = leg.before) {
-                    between.push(leg);
-                }
-                between.forEach(board::takes);
+                between(via, landing);
                 takes(landing.before, step, landing);
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
@@ -297,6 +300,14 @@ final class StepSearch {
         return true;
     }
 
+    private void between(StepArrival via, StepArrival landing) {
+        Deque<StepArrival> between = new ArrayDeque<StepArrival>();
+        for (StepArrival leg = landing.before; !isBefore(leg, via); leg = leg.before) {
+            between.push(leg);
+        }
+        between.forEach(board::takes);
+    }
+
     private static boolean isBefore(StepArrival at, StepArrival via) {
         for (StepArrival before = via; before != null; before = before.before) {
             if (before == at) {
@@ -346,7 +357,8 @@ final class StepSearch {
         if (carry != null) {
             StepTrial trial = new StepTrial(board, landed.before, into, StepTrial.on(goal(into), into.to).rising(rising).carrying(carry));
             trial.run(nanos / CARRIES, Integer.MAX_VALUE);
-            for (int i = 0; i < trial.landings.size() && landings.isEmpty(); i++) {
+            StepClock until = StepClock.after(nanos);
+            for (int i = 0; i < trial.landings.size() && landings.isEmpty() && !until.over(); i++) {
                 tries(trial.landings.get(i), step, goal(step), Integer.MAX_VALUE, nanos / CARRIES, Double.NEGATIVE_INFINITY, landings);
             }
         }
@@ -375,7 +387,8 @@ final class StepSearch {
             return false;
         }
         trial.run(Math.max(nanos, FASTER_NANOS), Integer.MAX_VALUE);
-        for (int i = 0; i < trial.landings.size() && landings.isEmpty(); i++) {
+        StepClock until = StepClock.after(nanos);
+        for (int i = 0; i < trial.landings.size() && landings.isEmpty() && !until.over(); i++) {
             tries(trial.landings.get(i), step, goal(step), Integer.MAX_VALUE, nanos / CARRIES, Double.NEGATIVE_INFINITY, landings);
         }
         trial.landings.clear();

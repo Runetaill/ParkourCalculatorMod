@@ -6,6 +6,9 @@ import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedList;
+import java.util.List;
 
 final class StepStill {
 
@@ -22,7 +25,7 @@ final class StepStill {
     private final StepBoard board;
     private final StepArrival from;
     private final FastPlayer start;
-    private final StepArrival landed;
+    private final List<StepArrival> legs;
     private final StepMap.Step step;
     private final StepWorlds worlds;
     private final Movement189 movement;
@@ -33,22 +36,38 @@ final class StepStill {
     private StepArrival rest;
 
     StepStill(StepBoard board, StepArrival from, StepArrival landed, StepMap.Step step) {
-        this(board, from, landed.before.player, landed, step);
+        this(board, from, root(landed).player, legs(landed), step);
     }
 
     StepStill(StepBoard board, StepArrival from, FastPlayer start) {
-        this(board, from, start, null, null);
+        this(board, from, start, Collections.<StepArrival>emptyList(), null);
     }
 
-    private StepStill(StepBoard board, StepArrival from, FastPlayer start, StepArrival landed, StepMap.Step step) {
+    private StepStill(StepBoard board, StepArrival from, FastPlayer start, List<StepArrival> legs, StepMap.Step step) {
         this.board = board;
         this.from = from;
         this.start = start;
-        this.landed = landed;
+        this.legs = legs;
         this.step = step;
         this.worlds = board.worlds(from);
         this.movement = Movement189.on(worlds.at(from.tick));
         this.p = from.player.copy();
+    }
+
+    static StepArrival root(StepArrival landed) {
+        StepArrival out = landed;
+        while (out.before != null) {
+            out = out.before;
+        }
+        return out;
+    }
+
+    private static List<StepArrival> legs(StepArrival landed) {
+        LinkedList<StepArrival> out = new LinkedList<StepArrival>();
+        for (StepArrival at = landed; at.before != null; at = at.before) {
+            out.addFirst(at);
+        }
+        return out;
     }
 
     StepArrival rest() {
@@ -63,8 +82,8 @@ final class StepStill {
             boolean rests = Far.of(p.motionX, p.motionZ) < RESTS;
             if (rests && off < NEAR) {
                 rest = new StepArrival(from, from.node, p.copy(), Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
-                StepArrival out = landed != null && step.doors.isEmpty() ? again(springs) : null;
-                if (out != null || landed == null || off < SAME) {
+                StepArrival out = legs.isEmpty() ? null : again(springs);
+                if (out != null || legs.isEmpty() || off < SAME) {
                     return out;
                 }
             }
@@ -94,15 +113,25 @@ final class StepStill {
     }
 
     private StepArrival again(double springs) {
-        FastPlayer q = p.copy();
-        for (int i = 0; i < landed.keys.length; i++) {
-            worlds.tick(movement, q, rest.tick + i, landed.keys[i], landed.yaws[i]);
+        StepArrival via = rest;
+        for (StepArrival leg : legs) {
+            boolean last = leg == legs.get(legs.size() - 1);
+            StepMap.Step into = last ? step : board.step(leg.before.node, leg.node);
+            if (into == null || !into.doors.isEmpty()) {
+                return null;
+            }
+            FastPlayer q = via.player.copy();
+            for (int i = 0; i < leg.keys.length; i++) {
+                worlds.tick(movement, q, via.tick + i, leg.keys[i], leg.yaws[i]);
+            }
+            if (!board.leaps.lands(worlds, via, into, q, leg.keys.length, last ? springs : Double.NEGATIVE_INFINITY, last && board.ends(step))) {
+                return null;
+            }
+            StepArrival out = new StepArrival(via, leg.node, q, leg.keys, leg.yaws);
+            out.asks(via, into);
+            out.further = !last;
+            via = out;
         }
-        if (!board.leaps.lands(worlds, rest, step, q, landed.keys.length, springs, board.ends(step))) {
-            return null;
-        }
-        StepArrival out = new StepArrival(rest, step.to, q, landed.keys, landed.yaws);
-        out.asks(rest, step);
-        return out;
+        return via;
     }
 }
