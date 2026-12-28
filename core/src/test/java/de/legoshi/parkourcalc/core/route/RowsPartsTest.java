@@ -88,6 +88,25 @@ public class RowsPartsTest {
         assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
     }
 
+    @Test
+    public void rowsBehindAClickGetShorterWhenTheViewOfTheClickHasToStay() {
+        FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 80)};
+        ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 78);
+        FastPlayer start = standing(worlds[0]);
+        List<InputRow> rows = zigzag();
+        Played way = RouteRows.play(rows, start, worlds);
+        FastPlayer end = way.end();
+        int[][] now = {{rows.size(), CLICK}};
+        long until = System.nanoTime() + 20_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 2, () -> now[0][0], () -> now[0][0] - now[0][1] < rows.size() - CLICK || System.nanoTime() > until, Thread::new);
+        new RowsParts(new RowsParts.Whole(rows, start, new int[]{CLICK}, worlds), task.goal, Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> {
+            if (Math.abs(Math.IEEEremainder(yaws[clicks[0]] - way.yaws[CLICK], 360.0)) > NEAR) return null;
+            now[0] = new int[]{keys.length, clicks[0]};
+            return whole(keys, yaws, start, worlds, clicks);
+        }).shorten(task);
+        assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
+    }
+
     private static List<InputRow> zigzag() {
         List<InputRow> rows = new ArrayList<InputRow>();
         for (int i = 0; i < 4 * LEG; i++) {
@@ -97,7 +116,7 @@ public class RowsPartsTest {
         return rows;
     }
 
-    private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, FastWorld[] worlds) {
+    private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, FastWorld[] worlds, int... clicks) {
         List<InputRow> out = new ArrayList<InputRow>();
         for (int i = 0; i < keys.length; i++) {
             InputRow one = new InputRow();
@@ -105,7 +124,7 @@ public class RowsPartsTest {
             one.setYaw(yaws[i] - (i == 0 ? start.yaw : yaws[i - 1]));
             out.add(one);
         }
-        return new RowsParts.Whole(out, start, new int[0], worlds);
+        return new RowsParts.Whole(out, start, clicks, worlds);
     }
 
     @Test
