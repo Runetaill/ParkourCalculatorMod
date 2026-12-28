@@ -486,7 +486,8 @@ final class RouteJob {
     }
 
     private void shorten(RoutePresser.Pressed way) {
-        shorten(way, ask.threads, found -> {
+        if (way.clicks.length == 0) shorten(laid(way.keys, way.yaws, null), this::over);
+        else shorten(way, ask.threads, found -> {
         });
     }
 

@@ -26,20 +26,25 @@ public class JoinedCutTest {
 
     @Test
     public void aLongRunBetweenTwoLandingsStillGetsShorter() {
-        getsShorter(180, 0);
+        getsShorter(180, 0, false);
     }
 
     @Test
     public void aRunLongerThanTheSearchCanHoldStillGetsShorter() {
-        getsShorter(300, 0);
+        getsShorter(300, 0, false);
     }
 
     @Test
     public void aBlockThatChangesOnTheWayDoesNotEndTheSearch() {
-        getsShorter(180, 50);
+        getsShorter(180, 50, false);
     }
 
-    private static void getsShorter(int run, int change) {
+    @Test
+    public void aStretchThatEndsBeforeTheGoalComesBackOntoTheOldRows() {
+        getsShorter(60, 0, true);
+    }
+
+    private static void getsShorter(int run, int change, boolean keepsEnd) {
         FastWorld world = new FastWorld(-5, -5, -5, 140, 10, 5);
         for (int x = -3; x <= 138; x++) {
             for (int z = -3; z <= 3; z++) {
@@ -55,6 +60,7 @@ public class JoinedCutTest {
         for (int i = 0; i < 2 * HOPS + run; i++) {
             InputRow row = new InputRow();
             row.setKeyActive(InputRow.Key.W, true);
+            row.setKeyActive(InputRow.Key.SPRINT, keepsEnd);
             row.setKeyActive(InputRow.Key.JUMP, i < HOPS || i >= HOPS + run);
             rows.add(row);
         }
@@ -70,7 +76,7 @@ public class JoinedCutTest {
         int[] best = {rows.size()};
         long until = System.nanoTime() + MOST_NANOS;
         RouteEngine.Task task = new RouteEngine.Task(worlds[0], worlds, start, goal, 1, () -> best[0], () -> System.nanoTime() > until, Thread::new);
-        JoinedCut cut = new JoinedCut(new HopScenes(), worlds, goal, false);
+        JoinedCut cut = new JoinedCut(new HopScenes(), worlds, goal, keepsEnd);
         for (int i = 0; i < TURNS && best[0] == rows.size(); i++) {
             cut.next(() -> old, task, (keys, yaws) -> {
                 best[0] = Math.min(best[0], keys.length);
