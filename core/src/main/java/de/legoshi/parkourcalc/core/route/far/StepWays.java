@@ -34,7 +34,10 @@ public final class StepWays {
     private static final double[] SURER = {0.6, 0.5, 0.5, 0.5, 0.4, 0.3, 0.05, 0.2, 0.05};
     private static final double LONGER = 1.5;
     private static final double MOST_SECONDS = 0.5;
-    private static final double HOPE = 0.3;
+    private static final double HOPE = 0.4;
+    private static final int UNTRIED = 4;
+    private static final int PART = 60;
+    private static final double LIKELY = 20.0;
     private static final double SPREAD = 3.0;
     private static final double LEAST_GAIN = 0.05;
     private static final double AGAIN = 0.2;
@@ -64,6 +67,10 @@ public final class StepWays {
             this.keys = keys;
             this.yaws = yaws;
             this.states = states;
+        }
+
+        public int ticks() {
+            return keys.length;
         }
     }
 
@@ -104,8 +111,9 @@ public final class StepWays {
     private final Map<List<Object>, WayAsk> open = new LinkedHashMap<List<Object>, WayAsk>();
     private final Set<List<Object>> tightened = new HashSet<List<Object>>();
     private final ArrayDeque<Job> waiting = new ArrayDeque<Job>();
+    private final Map<Integer, Double> spent = new HashMap<Integer, Double>();
     private double[] left;
-    private double[] sure;
+    private double[][] near;
     private boolean stale;
     private Way way;
     private WayEnds ends;
@@ -157,10 +165,11 @@ public final class StepWays {
             return;
         }
         for (Job job = begins(over); job != null; job = begins(over)) {
+            long began = System.nanoTime();
             try {
                 asks(job);
             } finally {
-                ends(job);
+                ends(job, (System.nanoTime() - began) / 1.0e9);
             }
         }
     }
@@ -188,8 +197,9 @@ public final class StepWays {
         return null;
     }
 
-    private synchronized void ends(Job job) {
+    private synchronized void ends(Job job, double seconds) {
         busy--;
+        spent.merge(job.from.tick / PART, seconds, Double::sum);
         job.from.busy.remove(job.edge.to.id);
         job.from.levels.merge(job.edge.to.id, job.level + 1, Math::max);
         notifyAll();
@@ -260,6 +270,24 @@ public final class StepWays {
         return edges.get(node);
     }
 
+    private double[][] nears() {
+        double[][] out = new double[UNTRIED + 1][];
+        out[0] = spreads(true);
+        for (int i = 1; i < out.length; i++) {
+            out[i] = out[i - 1].clone();
+            PriorityQueue<double[]> next = new PriorityQueue<double[]>(Comparator.comparingDouble((double[] one) -> one[0]));
+            for (List<WayEdge> all : edges.values()) {
+                for (WayEdge edge : all) {
+                    if (!edge.isKnown() && !edge.isUnlikely() && out[i - 1][edge.to.id] < NEVER) {
+                        spreads(out[i], next, edge.from, out[i - 1][edge.to.id] + edge.cost());
+                    }
+                }
+            }
+            spreads(out[i], next, true);
+        }
+        return out;
+    }
+
     private double[] spreads(boolean known) {
         double[] out = new double[land.nodes.size()];
         Arrays.fill(out, NEVER);
@@ -270,6 +298,11 @@ public final class StepWays {
         for (Map.Entry<StepLand.Node, Integer> there : line.entrySet()) {
             spreads(out, next, there.getKey(), way.keys.length - there.getValue());
         }
+        spreads(out, next, known);
+        return out;
+    }
+
+    private void spreads(double[] out, PriorityQueue<double[]> next, boolean known) {
         while (!next.isEmpty()) {
             double[] one = next.poll();
             StepLand.Node node = land.nodes.get((int) one[1]);
@@ -277,7 +310,6 @@ public final class StepWays {
                 spreads(out, next, edge.from, one[0] + (known ? edge.real : edge.cost()));
             }
         }
-        return out;
     }
 
     private static void spreads(double[] out, PriorityQueue<double[]> next, StepLand.Node node, double ticks) {
@@ -307,7 +339,7 @@ public final class StepWays {
     private void plans() {
         if (stale) {
             left = spreads(false);
-            sure = spreads(true);
+            near = nears();
             stale = false;
         }
     }
@@ -331,7 +363,24 @@ public final class StepWays {
             }
         }
         out.sort(Comparator.comparingDouble((Job one) -> -one.worth));
-        return out.subList(0, Math.min(out.size(), MOST_WAITING));
+        return shared(out);
+    }
+
+    private List<Job> shared(List<Job> jobs) {
+        Map<Integer, ArrayDeque<Job>> parts = new HashMap<Integer, ArrayDeque<Job>>();
+        jobs.forEach(job -> parts.computeIfAbsent(job.from.tick / PART, part -> new ArrayDeque<Job>()).add(job));
+        Map<Integer, Double> planned = new HashMap<Integer, Double>(spent);
+        List<Job> out = new ArrayList<Job>();
+        while (!parts.isEmpty() && out.size() < MOST_WAITING) {
+            int part = Collections.min(parts.keySet(), Comparator.comparingDouble((Integer one) -> planned.getOrDefault(one, 0.0)));
+            Job job = parts.get(part).poll();
+            out.add(job);
+            planned.merge(part, job.seconds, Double::sum);
+            if (parts.get(part).isEmpty()) {
+                parts.remove(part);
+            }
+        }
+        return out;
     }
 
     private Job job(StepArrival from, WayEdge edge, StepArrival soonest) {
@@ -342,8 +391,7 @@ public final class StepWays {
             return null;
         }
         int possible = from.possible.getOrDefault(to, 0);
-        double gain = HOPE * gain(room - Math.max(edge.cost(), possible) - left[to]);
-        gain = edge.isKnown() ? Math.max(gain, gain(room - Math.max(edge.real, possible) - sure[to])) : gain;
+        double gain = gain(room - Math.max(edge.cost(), possible), to);
         int most = (int) (room - left[to]) + (edge.to.aim ? -1 : LATER);
         if (gain <= LEAST_GAIN || possible > most) {
             return null;
@@ -355,8 +403,18 @@ public final class StepWays {
         return new Job(from, edge, level, Math.min(most, edge.most(possible)), seconds, gain * chance / seconds);
     }
 
+    private double gain(double room, int to) {
+        double hope = 1.0;
+        double gain = 0.0;
+        for (double[] ticks : near) {
+            gain = Math.max(gain, hope * gain(room - ticks[to]));
+            hope *= HOPE;
+        }
+        return Math.max(gain, hope * gain(room - left[to]));
+    }
+
     private static double gain(double ticks) {
-        return SPREAD * Math.log1p(Math.exp(ticks / SPREAD));
+        return LIKELY * Math.log1p(SPREAD * Math.log1p(Math.exp(ticks / SPREAD)) / LIKELY);
     }
 
     private static boolean visits(StepArrival from, StepLand.Node node) {
@@ -376,6 +434,7 @@ public final class StepWays {
         if (job.level >= GUESSES || job.edge.isMissed()) {
             chains.guesses(job.edge, job.from.player);
         }
+        chains.falls(job.edge, job.from.player);
         if (isFresh(job.from, job.edge)) {
             StepArrival like = chains.like(job.from, job.edge, job.most);
             List<StepArrival> chain = like != null ? Collections.singletonList(like) : chains.joins(job.from, job.edge, job.most);

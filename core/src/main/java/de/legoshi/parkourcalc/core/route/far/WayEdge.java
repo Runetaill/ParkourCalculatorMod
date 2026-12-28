@@ -22,13 +22,15 @@ final class WayEdge {
     private static final double AIR = 0.91;
     private static final int MORE = 6;
     private static final int LEAST_MORE = 8;
+    private static final int UNLIKELY = 10;
+    private static final double DROP = 1.5;
+    private static final double AROUND = 1.5;
 
     final StepLand.Node from;
     final StepLand.Node to;
     final int ticks;
     final List<HopLine> lines = new ArrayList<HopLine>();
     final List<StepArrival> shown = new ArrayList<StepArrival>();
-    boolean isGuessed;
     volatile int guess;
     double real = Double.POSITIVE_INFINITY;
     double took;
@@ -36,6 +38,8 @@ final class WayEdge {
     private final Map<Integer, Double> failed = new HashMap<Integer, Double>();
     private final List<Integer> asked = new ArrayList<Integer>();
     private int missed;
+    private int guesses;
+    private boolean fell;
     private int floor;
     private double far;
     private double landed;
@@ -50,8 +54,30 @@ final class WayEdge {
         return real < Double.POSITIVE_INFINITY;
     }
 
+    boolean isUnlikely() {
+        return missed > UNLIKELY && guess <= 0;
+    }
+
     boolean isMissed() {
         return missed > 0;
+    }
+
+    boolean drops() {
+        return from.stands() && to.height < from.height - DROP;
+    }
+
+    synchronized boolean falls() {
+        boolean out = !fell && real > AROUND * ticks && isKnown() && drops();
+        fell |= out;
+        return out;
+    }
+
+    synchronized int guesses() {
+        return lines.isEmpty() && shown.isEmpty() && from.stands() ? guesses++ : Integer.MAX_VALUE;
+    }
+
+    synchronized void wastes(double seconds) {
+        wasted += seconds;
     }
 
     void asks(int tick) {

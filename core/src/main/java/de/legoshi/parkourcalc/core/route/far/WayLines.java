@@ -30,14 +30,17 @@ final class WayLines {
     private static final int TIGHTENED = 4;
     private static final int TIGHTENED_TRIES = 14;
     private static final long TIGHTENED_NANOS = 60_000_000L;
-    private static final double GUESS_SECONDS = 0.04;
+    private static final double[] GUESS_SECONDS = {0.04, 0.12, 0.36};
+    private static final int[] GUESSES = {0, 4, 8, 9, 3, 7, 1, 2, 5, 6};
     private static final int MOST_GUESSES = 3;
     private static final double[] FASTER = {0.02, 0.04, 0.06, 0.09, 0.13};
     private static final double SLOWEST = 0.05;
     private static final double EDGE = 0.01;
     private static final double SLIME_EDGE = 0.31;
     private static final double BACK = 2.0;
-    private static final double[] SPEEDS = {0.25, 0.25, 0.25, 0.15};
+    private static final double[] SPEEDS = {0.25, 0.25, 0.25, 0.15, 0.31};
+    private static final int OVER = FASTER.length + 4;
+    private static final double PAST = 0.31;
 
     private final FastWorld world;
     private final HopScenes scenes;
@@ -194,36 +197,50 @@ final class WayLines {
         return new StepArrival(from, node, states[to], Arrays.copyOfRange(whole.keys, since, to), Arrays.copyOfRange(whole.yaws, since, to));
     }
 
+    void falls(WayEdge edge, FastPlayer like) {
+        if (edge.falls()) {
+            guesses(edge, like, OVER, GUESS_SECONDS[0]);
+        }
+    }
+
     void guesses(WayEdge edge, FastPlayer like) {
-        synchronized (edge) {
-            if (edge.isGuessed || !edge.lines.isEmpty() || !edge.shown.isEmpty() || !edge.from.stands()) {
-                return;
-            }
-            edge.isGuessed = true;
+        int turn = edge.guesses();
+        if (turn >= GUESSES.length * GUESS_SECONDS.length) {
+            return;
+        }
+        long began = System.nanoTime();
+        if (guesses(edge, like, GUESSES[turn % GUESSES.length], GUESS_SECONDS[turn / GUESSES.length])) {
+            return;
+        }
+        edge.guess = turn + 1 < GUESSES.length ? 0 : -1;
+        edge.wastes((System.nanoTime() - began) / 1.0e9);
+    }
+
+    private boolean guesses(WayEdge edge, FastPlayer like, int kind, double seconds) {
+        if (kind == OVER && !edge.drops()) {
+            return false;
         }
         List<StepArrival> found = new ArrayList<StepArrival>();
-        for (int i = 0; i < FASTER.length; i++) {
-            guess(edge, faster(edge, like, FASTER[i]), found);
-        }
-        for (int i = 0; i < SPEEDS.length && found.isEmpty(); i++) {
-            guess(edge, invented(edge, like, i), found);
+        guess(edge, kind < FASTER.length ? faster(edge, like, FASTER[kind]) : invented(edge, like, kind - FASTER.length), seconds, found);
+        for (int i = kind + 1; i < FASTER.length && !found.isEmpty(); i++) {
+            guess(edge, faster(edge, like, FASTER[i]), seconds, found);
         }
         if (found.isEmpty()) {
-            edge.guess = -1;
-            return;
+            return false;
         }
         synchronized (edge) {
             edge.guess = found.get(found.size() - 1).keys.length;
             edge.shown.addAll(found.subList(Math.max(0, found.size() - MOST_GUESSES), found.size()));
         }
+        return true;
     }
 
-    private void guess(WayEdge edge, FastPlayer from, List<StepArrival> found) {
+    private void guess(WayEdge edge, FastPlayer from, double seconds, List<StepArrival> found) {
         if (over.getAsBoolean()) {
             return;
         }
         WayAsk ask = new WayAsk(world, scenes, new StepArrival(edge.from, from), edge.to, goals.apply(edge.to), found.isEmpty() ? LONGEST : found.get(found.size() - 1).keys.length - 1, over);
-        ask.run(GUESS_SECONDS);
+        ask.run(seconds);
         ask.all.stream().min(Comparator.comparingInt((StepArrival one) -> one.keys.length)).ifPresent(found::add);
     }
 
@@ -247,7 +264,7 @@ final class WayLines {
         } else if (kind == 1) {
             turn = Math.abs(dx) > Math.abs(dz) ? new double[]{Math.signum(dx), 0.0} : new double[]{0.0, Math.signum(dz)};
         }
-        double[] near = kind < 2 ? new double[]{like.posX, like.posZ} : kind == 2 ? new double[]{edge.to.x, edge.to.z} : new double[]{edge.from.x - BACK * turn[0], edge.from.z - BACK * turn[1]};
+        double[] near = kind < 2 ? new double[]{like.posX, like.posZ} : kind == 2 || kind == 4 ? new double[]{edge.to.x, edge.to.z} : new double[]{edge.from.x - BACK * turn[0], edge.from.z - BACK * turn[1]};
         double[] spot = near;
         double least = Double.POSITIVE_INFINITY;
         double in = edge.from.slime ? SLIME_EDGE : EDGE;
@@ -259,8 +276,9 @@ final class WayLines {
                 spot = new double[]{x, z};
             }
         }
+        double past = kind == 4 ? PAST : 0.0;
         FastPlayer out = like.copy();
-        Movement189.on(world).setPosition(out, spot[0], edge.from.height, spot[1]);
+        Movement189.on(world).setPosition(out, spot[0] + past * turn[0], edge.from.height, spot[1] + past * turn[1]);
         out.motionX = SPEEDS[kind] * turn[0];
         out.motionZ = SPEEDS[kind] * turn[1];
         return fresh(out);
