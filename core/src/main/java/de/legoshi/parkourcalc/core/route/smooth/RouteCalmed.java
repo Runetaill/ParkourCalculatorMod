@@ -23,6 +23,10 @@ public final class RouteCalmed implements RouteCalmer {
 
     @Override
     public void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer) {
+        if (path.keys.length > RouteStretches.LONG) {
+            if (!quick) new RouteStretches(task, path, calmer, round).calm();
+            return;
+        }
         if (quick) {
             keep(0, path);
             Path[] now = {path};
@@ -72,7 +76,7 @@ public final class RouteCalmed implements RouteCalmer {
         }
     }
 
-    private static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
+    static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
         new RouteShake(seed).smooth(on(task, path, SHAKE_NANOS), better);
     }
 
@@ -101,7 +105,7 @@ public final class RouteCalmed implements RouteCalmer {
         return on(task, path, 0L).worth(path.keys, path.yaws);
     }
 
-    private static RouteSmoother.Task on(RouteEngine.Task task, Path path, long nanos) {
+    static RouteSmoother.Task on(RouteEngine.Task task, Path path, long nanos) {
         int[] keys = path.keys.clone();
         FastPlayer origin = task.origin();
         origin.turnRate = path.turnBefore;
