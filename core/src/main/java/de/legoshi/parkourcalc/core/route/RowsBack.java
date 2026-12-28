@@ -76,7 +76,12 @@ final class RowsBack {
         return after;
     }
 
+    private boolean isNothing() {
+        return ask.later.size() == 1 && ask.held.stream().allMatch(List::isEmpty);
+    }
+
     boolean lands(Played route, FastWorld[] later) {
+        if (isNothing()) return true;
         List<InputRow> rows = RouteRows.copies(ask.later);
         rows.set(0, turned(route).get(0));
         FastPlayer from = route.end().copy();
@@ -89,6 +94,7 @@ final class RowsBack {
     }
 
     Fit fit(List<InputRow> rows, Played route, FastWorld[] before, FastWorld[] later, boolean patient, BooleanSupplier stopped) {
+        if (isNothing() && !ask.smooths) return null;
         long began = System.nanoTime();
         BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() - began > (patient ? PATIENT_NANOS : 2L * LOOK_NANOS);
         Fit best = null;
