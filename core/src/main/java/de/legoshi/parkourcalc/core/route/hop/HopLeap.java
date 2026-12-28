@@ -84,12 +84,11 @@ final class HopLeap {
         this.tree = new HopTree(goal, start);
     }
 
-    int stand(boolean calm, double scale) {
+    int stand(double scale) {
         if (effort != Effort.SURE) {
-            return stand(scale * (calm ? CALM : LANDED), slips && !calm ? MovementRules.AIR_DRAG : 1.0);
+            return stand(scale * LANDED, slips ? MovementRules.AIR_DRAG : 1.0);
         }
-        int ran = stand(scale * (calm ? CALM : RUNS), SLIPS);
-        return calm ? ran : Math.min(ran, stand(scale * LANDED, MovementRules.AIR_DRAG));
+        return Math.min(stand(scale * RUNS, SLIPS), stand(scale * LANDED, MovementRules.AIR_DRAG));
     }
 
     private int stand(double fastest, double keeps) {
