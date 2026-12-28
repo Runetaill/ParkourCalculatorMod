@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -29,9 +30,19 @@ final class StepGround {
         }
     }
 
+    private static final class Pool {
+        private final StepLand.Node node;
+        private final HopGoal goal;
+
+        private Pool(StepLand.Node node, HopGoal goal) {
+            this.node = node;
+            this.goal = goal;
+        }
+    }
+
     private final Map<Long, List<Top>> tops = new HashMap<Long, List<Top>>();
     private final Map<Long, StepLand.Node> rungs = new HashMap<Long, StepLand.Node>();
-    private final List<StepLand.Node> pools = new ArrayList<StepLand.Node>();
+    private final Map<Long, List<Pool>> pools = new HashMap<Long, List<Pool>>();
     private final RouteGoal[] goals;
 
     StepGround(StepLand map, boolean all) {
@@ -46,7 +57,7 @@ final class StepGround {
             if (node.stands()) {
                 add(node, goals[node.id].region());
             } else if (node.boosts() || node.dips()) {
-                pools.add(node);
+                add(new Pool(node, node.dips() ? StepTrial.dip(goals[node.id], node) : StepTrial.boost(node)));
             } else if (node.hangs()) {
                 rungs.put(cell((int) Math.floor(node.x), (int) node.height, (int) Math.floor(node.z)), node);
             }
@@ -61,6 +72,15 @@ final class StepGround {
         for (int x = (int) Math.floor(pad.min.x); x <= pad.max.x; x++) {
             for (int z = (int) Math.floor(pad.min.z); z <= pad.max.z; z++) {
                 tops.computeIfAbsent(cell(x, 0, z), k -> new ArrayList<Top>()).add(new Top(node, pad));
+            }
+        }
+    }
+
+    private void add(Pool pool) {
+        double[] box = pool.goal.box();
+        for (int x = (int) Math.floor(box[0]); x <= box[1]; x++) {
+            for (int z = (int) Math.floor(box[2]); z <= box[3]; z++) {
+                pools.computeIfAbsent(cell(x, 0, z), k -> new ArrayList<Pool>()).add(pool);
             }
         }
     }
@@ -109,11 +129,16 @@ final class StepGround {
     }
 
     private StepLand.Node pool(FastPlayer p) {
+        List<Pool> near = pools.get(cell((int) Math.floor(p.posX), 0, (int) Math.floor(p.posZ)));
+        if (near == null) {
+            return null;
+        }
         StepLand.Node out = null;
         double least = Double.MAX_VALUE;
-        for (StepLand.Node pool : pools) {
+        for (int i = 0; i < near.size(); i++) {
+            StepLand.Node pool = near.get(i).node;
             double off = Math.abs(pool.x - p.posX) + Math.abs(pool.z - p.posZ);
-            if (off < least && (pool.dips() ? out == null && StepTrial.dip(goals[pool.id], pool).holds(p) : StepTrial.boost(pool).holds(p))) {
+            if (off < least && (!pool.dips() || out == null) && near.get(i).goal.holds(p)) {
                 least = off;
                 out = pool;
             }
