@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -22,6 +23,8 @@ public class StepLeapsTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final long NANOS = 3_000_000_000L;
+    private static final long SHORT_NANOS = 30_000_000L;
+    private static final int ROUNDS = 100;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 20, 20);
 
@@ -85,5 +88,21 @@ public class StepLeapsTest {
         assertSame(board.start, landings.get(0).before);
         replays(board.start, landings.get(0));
         assertTrue(landings.get(0).player.onGround);
+    }
+
+    @Test
+    public void aCloseMissIsSolvedExactlyAfterAHopOnTheOwnBlock() {
+        world.set(0, 0, 0, STONE);
+        world.set(4, 0, 0, STONE);
+        world.set(4, 1, 3, STONE);
+        StepBoard board = board(0.5, 4.0);
+        StepMap.Step up = board.steps.known(board.start.node).stream().filter(step -> step.to.height == 2.0).findFirst().get();
+        List<StepArrival> landings = new ArrayList<StepArrival>();
+        for (int round = 0; round < ROUNDS && landings.isEmpty(); round++) {
+            landings = board.leaps.solves(board.start, up, Double.NEGATIVE_INFINITY, SHORT_NANOS);
+        }
+        assertFalse(landings.isEmpty());
+        replays(board.start, landings.get(0));
+        assertEquals(2.0, landings.get(0).player.posY, 0.0);
     }
 }
