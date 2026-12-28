@@ -250,7 +250,8 @@ final class StepLeaps {
         if (ends && StepWorlds.on(p, board.task.goal)) {
             return true;
         }
-        if (ends || p.motionY < springs || board.ground.under(p, worlds.at(from.tick + ticks - 1)) != step.to) {
+        StepLand.Node on = ends || p.motionY < springs ? null : board.ground.under(p, worlds.at(from.tick + ticks - 1));
+        if (on == null || on != step.to && (!step.to.dips() || on.dip != step.to)) {
             return false;
         }
         return step.to.hangs() ? worlds.holds(p, from.tick + ticks) : !StepBounces.springs(step.to) || board.leadsOn(step.to, p.motionY);

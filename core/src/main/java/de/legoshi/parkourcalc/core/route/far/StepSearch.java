@@ -313,6 +313,11 @@ final class StepSearch {
             if (into == null || !StepLeaps.asks(into)) {
                 break;
             }
+            StepMap.Step kick = at.node.dips() && steps.size() > 1 && steps.peek().to.dip == at.node ? board.step(at.before.node, steps.peek().to) : null;
+            if (kick != null) {
+                steps.pop();
+                into = kick;
+            }
             steps.push(into);
             List<StepArrival> quick = board.leaps.together(at.before, steps.toArray(new StepMap.Step[0]), springs, nanos);
             closest = Math.min(closest, board.leaps.closest());
