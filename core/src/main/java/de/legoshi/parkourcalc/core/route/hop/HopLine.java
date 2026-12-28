@@ -91,7 +91,8 @@ public final class HopLine {
     public int shifted(int tick, int[] chosen) {
         int out = tick;
         for (int i = 0; i < runs.length && from[i] < tick; i++) {
-            out += chosen[i] - runs[i];
+            int done = tick - from[i];
+            out += done >= runs[i] ? chosen[i] - runs[i] : Math.min(done, chosen[i]) - done;
         }
         return out;
     }

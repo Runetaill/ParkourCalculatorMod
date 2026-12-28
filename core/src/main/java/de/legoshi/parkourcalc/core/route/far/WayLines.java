@@ -162,9 +162,11 @@ final class WayLines {
         int since = 0;
         for (StepArrival hop : hops) {
             int to = line.shifted(hop.tick - from.tick, runs);
-            at = part(at, hop.node, states, whole[0], since, to);
-            out.add(at);
-            since = to;
+            if (to > since) {
+                at = part(at, hop.node, states, whole[0], since, to);
+                out.add(at);
+                since = to;
+            }
         }
         if (next != null) {
             out.add(part(at, next, states, whole[0], since, ticks));
