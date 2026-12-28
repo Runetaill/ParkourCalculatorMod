@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.gpu;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.wild.WildCard;
 import de.legoshi.parkourcalc.core.route.wild.WildCourse;
+import de.legoshi.parkourcalc.core.route.wild.WildMap;
 
 public final class RouteRuns implements WildCard {
 
@@ -13,7 +14,7 @@ public final class RouteRuns implements WildCard {
     private volatile boolean waves = WAVES;
 
     public RouteRuns(MovementRules rules) {
-        this(WAVES ? RouteCard.start(rules, CardChains.TEXT, CardWave.TEXT) : RouteCard.start(rules, CardChains.TEXT));
+        this(WAVES ? RouteCard.start(rules, CardFlights.TEXT, CardChains.TEXT, CardWave.TEXT) : RouteCard.start(rules, CardFlights.TEXT, CardChains.TEXT));
     }
 
     RouteRuns(RouteCard card) {
@@ -28,6 +29,11 @@ public final class RouteRuns implements WildCard {
     @Override
     public boolean searches(Grounds grounds) {
         return false;
+    }
+
+    @Override
+    public boolean flies(WildMap map) {
+        return card.offer(new CardMap(map));
     }
 
     @Override

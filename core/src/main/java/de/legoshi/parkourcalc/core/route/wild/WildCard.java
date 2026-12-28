@@ -36,6 +36,8 @@ public interface WildCard {
 
     boolean searches(Grounds grounds);
 
+    boolean flies(WildMap map);
+
     String tells();
 
     static WildCard of(MovementRules rules) {

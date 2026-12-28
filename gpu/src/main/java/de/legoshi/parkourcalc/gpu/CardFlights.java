@@ -81,6 +81,9 @@ final class CardFlights {
         final Arrival from;
         final float x, y, z, motionX, motionY, motionZ;
         final float worth;
+        double left;
+        double rank;
+        int tries;
 
         private Arrival(int place, int top, FastPlayer p, int tick) {
             this.place = place;
@@ -262,14 +265,19 @@ final class CardFlights {
         return kept.getOrDefault(top, Collections.<Arrival>emptyList());
     }
 
+    boolean isFull() {
+        return frees < free.length / 8;
+    }
+
     Map<Integer, List<Arrival>> kept() {
         return kept;
     }
 
     List<Arrival> round(Arrival[] froms, int best) {
-        int[] from = new int[groups];
-        for (int i = 0; i < groups; i++) from[i] = froms[i % froms.length].place;
-        card.write(starts, 4L * groups, Pointer.to(from));
+        int asked = Math.min(groups, froms.length);
+        int[] from = new int[asked];
+        for (int i = 0; i < asked; i++) from[i] = froms[i].place;
+        card.write(starts, 4L * asked, Pointer.to(from));
         card.write(counts, 8L, Pointer.to(new int[2]));
         card.arg(card.again(flies), blocks.parts);
         states.arg(flies);
@@ -278,8 +286,8 @@ final class CardFlights {
         card.arg(flies, counts, landings);
         card.arg(flies, ++seed);
         card.arg(flies, best);
-        card.launch(flies, (long) groups * LANES, LANES);
-        flights += (long) groups * LANES;
+        card.launch(flies, (long) asked * LANES, LANES);
+        flights += (long) asked * LANES;
 
         card.arg(card.again(gathers), known, wins, counts, news);
         card.arg(gathers, MOST_NEW);
