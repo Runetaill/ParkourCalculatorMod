@@ -240,7 +240,8 @@ final class StepBlocks {
         }
 
         private List<T> at(int x, int z) {
-            return all.get(place(x, z));
+            boolean inside = x >= low[0] - 1 && x <= high[0] + 1 && z >= low[2] - 1 && z <= high[2] + 1;
+            return inside ? all.get(place(x, z)) : Collections.<T>emptyList();
         }
 
         private void add(int x, int z, T one) {
