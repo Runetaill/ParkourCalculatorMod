@@ -25,6 +25,7 @@ final class StepScout {
     private static final double LOST = 30000.0;
     private static final double DOUBTFUL = 1000.0;
     private static final int LEVELS = 9;
+    private static final double SURELY_SPENT = 3.0e9;
     private static final int FAR_TICKS = 20;
     private static final int CREW = 2;
     private static final int RISK_TICKS = 4;
@@ -60,7 +61,8 @@ final class StepScout {
         private boolean busy;
         private int won;
         private int more;
-        private int doubted;
+        private double doubted;
+        private long spent;
         private final Map<StepArrival, Integer> asked = new IdentityHashMap<StepArrival, Integer>();
         private StepMap.Step nearer;
         private int[] vain;
@@ -233,7 +235,7 @@ final class StepScout {
     }
 
     private static double doubts(Look look, int level) {
-        return (look.closest < CLOSE ? CLOSER : 1.0) * DOUBTS[Math.min(level, DOUBTS.length - 1)] * Math.max(1, level - DOUBTS.length + 2);
+        return (look.closest < CLOSE ? CLOSER : 1.0) * DOUBTS[Math.min(level, DOUBTS.length - 1)] * Math.max(1.0, level < DOUBTS.length ? 1.0 : look.spent / SURELY_SPENT);
     }
 
     private Ahead more() {
@@ -286,9 +288,9 @@ final class StepScout {
         }
         Look look = look(step);
         if (look.nearer != step) {
-            int level = look(look.nearer).level;
-            if (level != look.doubted) {
-                look.doubted = level;
+            double cost = look.nearer.cost();
+            if (cost != look.doubted) {
+                look.doubted = cost;
                 look.nearer = nearer(step);
             }
             return look.nearer == step ? risks(step) : look.nearer.cost() + risks(look.nearer) - look.nearer.ticks;
@@ -510,6 +512,7 @@ final class StepScout {
                 board.why.tried(ahead.step, !landings.isEmpty(), ahead.look.closest < OFF ? ahead.look.closest : Double.MAX_VALUE, System.nanoTime() - began, RouteWhy.note());
             }
             synchronized (board) {
+                ahead.look.spent += System.nanoTime() - began;
                 ends(ahead, landings);
             }
             board.steps.respread();
@@ -610,6 +613,9 @@ final class StepScout {
         if (ahead.more) {
             look.more--;
             if (landings.isEmpty()) {
+                if (look.lands.isEmpty()) {
+                    ahead.step.doubts(doubts(look, look.level), ahead.from.player.motionY);
+                }
                 return;
             }
             if (!look.lands.isEmpty()) {
