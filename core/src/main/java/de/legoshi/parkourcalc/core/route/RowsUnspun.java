@@ -11,7 +11,9 @@ import java.util.Random;
 
 final class RowsUnspun {
 
-    private static final int[] CELLS = {0, -1, 1, -2, 2, -4, 4, -9, 9};
+    private static final int[] CELLS = {0, -1, 1, -2, 2, -4, 4, -9, 9, -20, 20, -45, 45, -100, 100, -200, 200};
+    private static final int NEAR = 9;
+    private static final double NEAR_OFF = 1.0e-4;
     private static final double AHEAD = 6.0;
     private static final int LEAD = 30;
     private static final double LEAST = 3.0e-6;
@@ -37,22 +39,27 @@ final class RowsUnspun {
     private final float[] out;
     private final double[][] aim;
 
-    private RowsUnspun(FastPlayer origin, int[] keys, float[] yaws, FastWorld[] worlds) {
-        this.origin = origin.copy();
-        this.origin.follows = false;
+    private RowsUnspun(FastPlayer origin, int[] keys, float[] yaws, FastPlayer[] old, FastWorld[] worlds) {
+        this.origin = origin;
+        this.old = old;
         this.keys = keys;
         this.yaws = yaws;
         this.worlds = worlds;
         movement = Movement189.on(worlds[0]);
-        old = ModelReplay.states(worlds, 0, this.origin, keys, yaws);
         now = new FastPlayer[old.length];
         out = new float[yaws.length];
         aim = new double[2][old.length];
-        now[0] = this.origin;
+        now[0] = origin;
     }
 
     static float[] laid(FastPlayer origin, int[] keys, float[] yaws, FastWorld[] worlds) {
-        RowsUnspun way = new RowsUnspun(origin, keys, yaws, worlds);
+        FastPlayer from = origin.copy();
+        from.follows = false;
+        return beside(from, keys, yaws, ModelReplay.states(worlds, 0, from, keys, yaws), worlds);
+    }
+
+    static float[] beside(FastPlayer origin, int[] keys, float[] yaws, FastPlayer[] old, FastWorld[] worlds) {
+        RowsUnspun way = new RowsUnspun(origin, keys, yaws, old, worlds);
         return way.lays() ? way.out : null;
     }
 
@@ -203,7 +210,8 @@ final class RowsUnspun {
         movement.world(ModelReplay.at(worlds, i));
         float near = FacingTurn.follow(i == 0 ? origin.yaw : out[i - 1], yaws[i]);
         double least = Double.POSITIVE_INFINITY;
-        for (int cell : CELLS) {
+        for (int k = 0; k < CELLS.length && (k < NEAR || least > NEAR_OFF); k++) {
+            int cell = CELLS[k];
             float yaw = cell == 0 ? near : (float) (near + cell * FacingTurn.CELL);
             FastPlayer next = now[i].copy();
             next.yaw = yaw;
