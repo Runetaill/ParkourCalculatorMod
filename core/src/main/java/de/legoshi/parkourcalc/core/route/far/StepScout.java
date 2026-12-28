@@ -560,6 +560,9 @@ final class StepScout {
             return;
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
+        if (StepBounces.springs(step.from) && ahead.level > 0 && steps.faster(from, step, nanos, landings)) {
+            return;
+        }
         if (StepBounces.springs(step.from) && ahead.level > 0 && steps.bounces(from, step, nanos, (ahead.level - 1) % StepGoals.MOST_PARTS, landings) && !landings.isEmpty()) {
             return;
         }

@@ -38,6 +38,7 @@ final class StepSearch {
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     private static final long FIRST_NANOS = 8_000_000L;
+    private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
     private static final int CARRIES = 3;
@@ -350,6 +351,38 @@ final class StepSearch {
             }
         }
         return !landings.isEmpty() || together(landed, step, nanos / CARRIES, landings);
+    }
+
+    boolean faster(StepArrival landed, StepMap.Step step, long nanos, List<StepArrival> landings) {
+        StepMap.Step into = landed.before == null ? null : board.step(landed.before.node, landed.node);
+        if (into == null || !StepGoals.tooSlow(step, landed.player, board.map.pace)) {
+            return false;
+        }
+        StepTrial trial = null;
+        List<Object> place = null;
+        for (int part = 0; part < StepGoals.MOST_PARTS && trial == null; part++) {
+            place = Arrays.<Object>asList(System.identityHashCode(landed.before), board.slot(into), board.slot(step), part);
+            boolean begun;
+            synchronized (board) {
+                SoftReference<StepTrial> rested = rests.remove(place);
+                trial = rested == null ? null : rested.get();
+                begun = !before.add(place);
+            }
+            HopCarry carry = trial != null || begun ? null : StepGoals.carry(step, step.to.hangs() ? step.to.region : StepTrial.pad(goal(step), step.to), Collections.singletonList(landed.player), board.map.pace, part);
+            trial = carry == null ? trial : new StepTrial(board, landed.before, into, StepTrial.on(goal(into), into.to).rising(SPRINGS * into.bounce).carrying(carry));
+        }
+        if (trial == null) {
+            return false;
+        }
+        trial.run(Math.max(nanos, FASTER_NANOS), Integer.MAX_VALUE);
+        for (int i = 0; i < trial.landings.size() && landings.isEmpty(); i++) {
+            tries(trial.landings.get(i), step, goal(step), Integer.MAX_VALUE, nanos / CARRIES, Double.NEGATIVE_INFINITY, landings);
+        }
+        trial.landings.clear();
+        if (landings.isEmpty() && trial.paused()) {
+            rests(place, trial);
+        }
+        return true;
     }
 
     boolean together(StepArrival landed, StepMap.Step step, long nanos, List<StepArrival> landings) {

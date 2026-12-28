@@ -72,6 +72,8 @@ public class StepBounceTest {
         double[] pad = {5.7, 7.3, -0.3, 1.3};
         assertNotNull(StepGoals.carry(up, pad, Collections.singletonList(falls(2.8, 0.0)), 1.0, 0));
         assertNull(StepGoals.carry(up, pad, Arrays.asList(falls(2.8, 0.0), falls(3.8, 0.3)), 1.0, 0));
+        assertTrue(StepGoals.tooSlow(up, falls(2.8, -0.1), 1.0));
+        assertFalse(StepGoals.tooSlow(up, falls(3.8, 0.3), 1.0));
     }
 
     private static FastPlayer falls(double x, double speed) {
