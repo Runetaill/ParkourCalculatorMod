@@ -103,6 +103,10 @@ final class RowsParts {
             return yaws;
         }
 
+        private int at(FastPlayer p, int from) {
+            return IntStream.range(from, played.states.length).filter(i -> Part.isNear(played.states[i], p, SAME)).findFirst().orElse(-1);
+        }
+
         private int[] clicks(int from, int to, int[] between, int by) {
             IntStream before = Arrays.stream(clicks).filter(click -> click <= from);
             IntStream after = Arrays.stream(clicks).filter(click -> click >= to).map(click -> click + by);
@@ -155,10 +159,11 @@ final class RowsParts {
         private final RouteGoal goal;
         private final List<InputRow> rows;
         private final boolean last;
-        private final Whole old;
-        private final int end;
+        private Whole old;
+        private int end;
         private final int[] spins;
         private int from;
+        private int size;
         private volatile Piece now;
         private Piece taken;
         private volatile int refused;
@@ -170,6 +175,7 @@ final class RowsParts {
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
             FastWorld[] seen = IntStream.rangeClosed(from, to).mapToObj(i -> ModelReplay.at(whole.worlds, i)).toArray(FastWorld[]::new);
             this.from = from;
+            size = to - from;
             this.goal = goal;
             last = to == whole.rows.size();
             old = whole;
@@ -213,6 +219,19 @@ final class RowsParts {
         private synchronized void loses(Piece lost) {
             now = now == lost ? taken : now;
             refused++;
+        }
+
+        private synchronized void moves(Whole before, Whole after) {
+            int start = after.at(before.played.states[from], 0);
+            int stop = start < 0 ? -1 : last ? after.rows.size() : after.at(before.played.states[from + size], start + 1);
+            if (stop < 0) {
+                refused = REFUSALS;
+                return;
+            }
+            from = start;
+            size = stop - start;
+            old = after;
+            end = stop;
         }
 
         private boolean goesOn(FastPlayer from) {
@@ -376,19 +395,27 @@ final class RowsParts {
         return parts.get(next++);
     }
 
+    private void follows(Whole newer) {
+        if (newer == null || newer.rows.size() >= whole.rows.size()) return;
+        parts.stream().filter(part -> part.refused < REFUSALS).forEach(part -> part.moves(whole, newer));
+        whole = newer;
+    }
+
     private void joins() {
+        if (whole.clicks.length == 0) follows(newest.get());
         for (Part part : parts) {
             Piece now = part.now;
-            if (now == part.taken) continue;
-            int to = part.from + part.taken.way.keys.length;
+            if (now == part.taken || part.refused >= REFUSALS || now.way.keys.length >= part.size) continue;
+            int to = part.from + part.size;
             Whole joined = whole.with(taker, part.from, to, now);
             if (joined == null) {
                 part.loses(now);
                 continue;
             }
-            int saved = part.taken.way.keys.length - now.way.keys.length;
+            int saved = part.size - now.way.keys.length;
             whole = joined;
             part.taken = now;
+            part.size = now.way.keys.length;
             parts.stream().filter(other -> other.from > part.from).forEach(other -> other.from -= saved);
         }
     }

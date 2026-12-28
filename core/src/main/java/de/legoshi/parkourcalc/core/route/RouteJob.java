@@ -518,7 +518,17 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, way.keys.length + 1);
         RowsParts.Whole whole = whole(way, plain);
         if (whole == null) return;
-        new RowsParts(whole, goal, ask.hints, (keys, yaws, clicks) -> lands(keys, yaws) ? whole(laid(keys, yaws, null), plain) : null).shorten(task(ask.threads, over));
+        int[] size = {way.keys.length};
+        new RowsParts(whole, goal, ask.hints, (keys, yaws, clicks) -> {
+            if (!lands(keys, yaws)) return null;
+            size[0] = keys.length;
+            return whole(laid(keys, yaws, null), plain);
+        }, () -> {
+            Path best = best();
+            if (best.keys.length >= size[0]) return null;
+            size[0] = best.keys.length;
+            return whole(best, plain);
+        }).shorten(task(ask.threads, over));
     }
 
     private RowsParts.Whole whole(Path way, FastWorld[] plain) {
