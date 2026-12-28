@@ -156,7 +156,7 @@ final class Glide {
         boolean held = my != y;
         boolean lands = held && my < 0.0D;
         double lift = 0.0D;
-        if (stopped && (ground || lands)) {
+        if (stopped && (ground || lands) && !walled(room.boxes, minX, minY, minZ, maxX, maxY, maxZ, mx, mz, x, z)) {
             if (!steps(room, minX, minY, minZ, maxX, maxY, maxZ, mx, mz, x, z)) return false;
             lift = stepUp;
             if (lift != 0.0D) {
@@ -215,6 +215,18 @@ final class Glide {
         p.jumpMovementFactor = sprinting ? MovementRules.SPRINT_AIR_PUSH : MovementRules.AIR_PUSH;
         p.medium = climbs ? Movement189.MEDIUM_LADDER : 0;
         return true;
+    }
+
+    private static boolean walled(double[] b, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double mx, double mz, double x, double z) {
+        double feet = minY + Movement189.STEP_HEIGHT;
+        double fromX = x > 0.0D ? minX + x : minX, toX = x < 0.0D ? maxX + x : maxX;
+        boolean heldX = mx == x, heldZ = mz == z;
+        for (int o = 0; o < b.length; o += 6) {
+            if (!(b[o + 1] < maxY && b[o + 4] > feet)) continue;
+            if (!heldX && b[o + 2] < maxZ && b[o + 5] > minZ) heldX = (mx > 0.0D ? b[o] - maxX : b[o + 3] - minX) == x;
+            if (!heldZ && b[o] < toX && b[o + 3] > fromX) heldZ = (mz > 0.0D ? b[o + 2] - maxZ : b[o + 5] - minZ) == z;
+        }
+        return heldX && heldZ;
     }
 
     private boolean steps(Room room, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double mx, double mz, double x, double z) {
