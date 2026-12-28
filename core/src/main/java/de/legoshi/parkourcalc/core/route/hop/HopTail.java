@@ -31,9 +31,10 @@ public final class HopTail {
     final FastPlayer start;
     public final HopGoal goal;
     private int stuck;
+    private boolean pinned;
     private final Map<Long, Double> misses;
 
-    private HopTail(FastPlayer start, HopNode[] line, HopGoal goal, Map<Long, Double> misses) {
+    HopTail(FastPlayer start, HopNode[] line, HopGoal goal, Map<Long, Double> misses) {
         this.start = start;
         this.line = line;
         this.goal = goal;
@@ -41,16 +42,19 @@ public final class HopTail {
     }
 
     static HopScene scene(HopScenes scenes, FastWorld world, FastPlayer[] states) {
+        return scene(scenes, world, states[0], Arrays.stream(states).map(p -> new double[]{p.posX, p.posY, p.posZ}).toArray(double[][]::new));
+    }
+
+    static HopScene scene(HopScenes scenes, FastWorld world, FastPlayer first, double[][] places) {
         int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
         int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-        for (FastPlayer p : states) {
-            double[] at = {p.posX, p.posY, p.posZ};
+        for (double[] at : places) {
             for (int k = 0; k < 3; k++) {
                 low[k] = Math.min(low[k], (int) Math.floor(at[k]) - AROUND[k]);
                 high[k] = Math.max(high[k], (int) Math.ceil(at[k]) + AROUND[k]);
             }
         }
-        return scenes.around(world, low, high, states[0]);
+        return scenes.around(world, low, high, first);
     }
 
     public static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
@@ -241,7 +245,13 @@ public final class HopTail {
             }
         }
         HopGoal spot = HopGoal.stand(states[last].posX - wide, states[last].posX + wide, states[last].posZ - wide, states[last].posZ + wide, states[last].posY);
-        return new HopTail(start, cut, spot, new ConcurrentHashMap<Long, Double>());
+        HopTail out = new HopTail(start, cut, spot, new ConcurrentHashMap<Long, Double>());
+        out.pinned = true;
+        return out;
+    }
+
+    boolean isPinned() {
+        return pinned;
     }
 
     boolean touches(HopNode node, int from, int to) {

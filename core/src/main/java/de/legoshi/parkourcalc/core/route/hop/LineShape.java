@@ -10,7 +10,7 @@ final class LineShape {
 
     static final double NONE = 1.0e30;
     private static final double FAR = 1.0e8;
-    private static final double STILL = 0.005;
+    static final double STILL = 0.005;
 
     final int size;
     final int[] landing;
@@ -50,14 +50,32 @@ final class LineShape {
         speed = new double[]{Math.abs(start.motionX) < STILL ? 0.0 : start.motionX, Math.abs(start.motionZ) < STILL ? 0.0 : start.motionZ};
     }
 
-    static LineShape of(HopTail tail, List<Integer> landings) {
+    private static HopNode[] longer(HopTree tree, HopTail tail, List<Integer> landings, int extra, int[] added) {
+        HopTail out = tail;
+        for (int at = landings.size() - 1; at >= 0; at--) {
+            HopNode more = extra > 0 ? HopNear.more(tree, out, landings.get(at)) : null;
+            while (more != null) {
+                out = out.like(more);
+                added[at]++;
+                more = added[at] < extra ? HopNear.more(tree, out, landings.get(at)) : null;
+            }
+        }
+        return out.end().line();
+    }
+
+    static LineShape of(HopTail tail, List<Integer> landings, int extra) {
         HopNode[] line = tail.end().line();
         HopTree tree = new HopTree(tail.goal, tail.start);
         List<HopNode> nodes = new ArrayList<HopNode>();
         List<Integer> of = new ArrayList<Integer>();
+        List<HopNode> reach = new ArrayList<HopNode>();
+        int[] added = new int[landings.size()];
+        HopNode[] longest = longer(tree, tail, landings, extra, added);
+        int past = 0;
         int[] count = new int[landings.size()];
         for (int i = 0; i < line.length; i++) {
             nodes.add(line[i]);
+            reach.add(longest[i + past]);
             of.add(-1);
             int at = landings.indexOf(i);
             if (at < 0) {
@@ -75,11 +93,13 @@ final class LineShape {
             if (run != null) {
                 nodes.add(run);
                 of.add(at);
+                past += added[at];
+                reach.add(longest[Math.min(i + past, longest.length - 1)]);
             }
         }
         LineShape out = new LineShape(nodes.size(), of.stream().mapToInt(at -> at).toArray(), count, tail.start);
         for (int k = 0; k < out.size; k++) {
-            if (!out.sets(k, nodes.get(k), new double[]{tail.start.posX, tail.start.posZ})) {
+            if (!out.sets(k, nodes.get(k), reach.get(k), new double[]{tail.start.posX, tail.start.posZ})) {
                 return null;
             }
         }
@@ -94,7 +114,7 @@ final class LineShape {
         return out;
     }
 
-    private boolean sets(int k, HopNode node, double[] from) {
+    private boolean sets(int k, HopNode node, HopNode reach, double[] from) {
         pin[0][k] = pin[1][k] = Double.NaN;
         hull(over, k, null, from);
         hull(into, k, null, from);
@@ -115,7 +135,7 @@ final class LineShape {
         hull(into, k, node.into, from);
         overs[k] = moved(node.over, from);
         intos[k] = moved(node.into, from);
-        HopWalls all = HopWalls.of(node.before, node);
+        HopWalls all = HopWalls.of(reach.before, reach);
         walls[k] = moved(all.rects, from);
         kinds[k] = all.kinds;
         steps[k] = node.before.steps(node);
