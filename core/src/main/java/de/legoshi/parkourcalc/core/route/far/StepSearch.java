@@ -20,6 +20,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -84,7 +85,7 @@ final class StepSearch {
                 via.levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
                 if (board.why != null) {
-                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), "");
+                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), String.format(Locale.ROOT, " depth %d from %.2f up out of %s, strongest there %.2f up of %.2f", level, via.player.motionY, via.before == null ? "start" : String.format(Locale.ROOT, "%.1f %.0f", via.before.node.x, via.before.node.height), board.there(step.to).stream().mapToDouble(at -> at.player.motionY).max().orElse(Double.NaN), step.bounce));
                 }
                 board.notifyAll();
             }

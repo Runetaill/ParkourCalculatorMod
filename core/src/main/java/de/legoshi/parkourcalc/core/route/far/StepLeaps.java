@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -151,6 +152,7 @@ final class StepLeaps {
             List<StepArrival> out = joined(from, steps, hops, springs, nanos);
             if (board.why != null && steps.length == 1 && out.isEmpty()) {
                 board.why.nears(steps[0], closest());
+                RouteWhy.notes(leaps.get().stops());
             }
             return out;
         }
