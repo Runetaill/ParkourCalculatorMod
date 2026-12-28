@@ -38,6 +38,7 @@ final class StepScout {
     private static final double TALL = 1.8F;
     private static final double RESTS = -0.0784000015258789;
     private static final double SHARE = 0.02;
+    private static final double PLANNING = 0.1;
     static final double OFF = 1.0;
     private static final double CLOSE = 0.4;
     private static final double CLOSER = 0.3;
@@ -157,17 +158,33 @@ final class StepScout {
     }
 
     Ahead next() {
-        if (reach == null || changed && !idle || idle && System.nanoTime() - plannedAt > plannedTook / SHARE) {
-            long now = System.nanoTime();
-            plans();
-            plannedAt = System.nanoTime();
-            plannedTook = plannedAt - now;
-            changed = false;
-            idle = false;
+        long since = System.nanoTime() - plannedAt;
+        if (reach == null || (idle || changed) && since > plannedTook / (idle ? SHARE : PLANNING)) {
+            plansAgain();
         }
         if (idle) {
             return null;
         }
+        Ahead first = first();
+        if (first == null && changed) {
+            plansAgain();
+            first = first();
+        }
+        Ahead out = first == null ? more() : first;
+        idle = out == null;
+        return out;
+    }
+
+    private void plansAgain() {
+        long now = System.nanoTime();
+        plans();
+        plannedAt = System.nanoTime();
+        plannedTook = plannedAt - now;
+        changed = false;
+        idle = false;
+    }
+
+    private Ahead first() {
         Ahead real = plan.isEmpty() ? null : real(plan.get(0));
         if (real != null) {
             return real;
@@ -187,9 +204,7 @@ final class StepScout {
             tick += step.cost() < DOUBTS[0] ? step.cost() : step.ticks;
             before = look;
         }
-        Ahead more = more();
-        idle = more == null;
-        return more;
+        return null;
     }
 
     boolean asks(StepMap.Step step) {
