@@ -44,6 +44,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double HOPEFUL = 1.1;
     private static final double TIRES = 0.05;
     private static final double SWITCHING = 0.8;
+    private static final double SURVEYS = 16.0;
     private static final int TIDY_STEPS = 25;
     private static final int REACH = 16;
     private static final double RUN = 0.16;
@@ -62,6 +63,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double GROW = 1.5;
     private static final int GROWN = 9;
     private static final int FULL = 3;
+    private static final int ALIKE = 2;
     private static final int STRAINS = 40;
     private static final double STRAINED = 0.02;
     private static final double OFF = 0.25;
@@ -661,7 +663,7 @@ public final class RouteCalm implements RouteSmoother {
         double[] tried = new double[flights.size()];
         double[] reached = new double[flights.size()];
         Way from = start;
-        while (!over() && task.spentNanos() < task.coreNanos * (from == start ? SWITCHING : 0.5)) {
+        while (!over() && task.spentNanos() < (from == start ? SWITCHING * task.coreNanos : Math.min(0.5 * task.coreNanos, lasts() - SURVEYS * run))) {
             int next = 0;
             for (int k = 1; k < tried.length; k++) {
                 next = reached[k] * (1.0 + TIRES * tried[k]) < reached[next] * (1.0 + TIRES * tried[next]) ? k : next;
@@ -973,6 +975,16 @@ public final class RouteCalm implements RouteSmoother {
         return from.course.ease(out, from.place);
     }
 
+    private static List<Way> apart(List<Way> ways, int most) {
+        List<Way> out = new ArrayList<Way>();
+        List<Way> alike = new ArrayList<Way>();
+        for (Way way : ways) {
+            (out.stream().filter(other -> other.course == way.course).count() < ALIKE ? out : alike).add(way);
+        }
+        out.addAll(alike);
+        return new ArrayList<Way>(out.subList(0, Math.min(out.size(), most)));
+    }
+
     private Way caught(Way from, CalmLadder ladder) {
         Course other = new Course(ladder.trace, ladder.keys, from.course.yaws, true);
         if (!other.model.gap.isEmpty()) {
@@ -1058,7 +1070,7 @@ public final class RouteCalm implements RouteSmoother {
         }
         settle(ways);
         for (int kept = GROWN; kept > FULL && !over(); kept = (kept + 2) / 3) {
-            ways = new ArrayList<Way>(ways.subList(0, Math.min(ways.size(), kept)));
+            ways = apart(ways, kept);
             for (int k = 0; k < ways.size(); k++) {
                 ways.set(k, anneal(ways.get(k), HEAT, (long) (SURVEY * run), false));
             }
@@ -1106,7 +1118,11 @@ public final class RouteCalm implements RouteSmoother {
 
 
     private boolean over() {
-        return again || task.over() || !landed.isEmpty() && task.spentNanos() > Math.max(Math.max(LEAST_RUNS, ROUGH_RUNS * best / n) * run, PATIENCE * gained);
+        return again || task.over() || !landed.isEmpty() && task.spentNanos() > Math.max(lasts(), PATIENCE * gained);
+    }
+
+    private double lasts() {
+        return Math.max(LEAST_RUNS, ROUGH_RUNS * best / n) * run;
     }
 
     private boolean stands(Way way, int t) {
