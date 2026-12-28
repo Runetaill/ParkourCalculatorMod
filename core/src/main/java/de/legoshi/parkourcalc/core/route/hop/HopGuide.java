@@ -140,6 +140,7 @@ final class HopGuide {
         private double[] unders = {};
         private int id = -1;
         private final double[] sides;
+        private double[] halts;
         private int[] hops;
         private int via;
         private int spreads = -1;
@@ -164,6 +165,7 @@ final class HopGuide {
             this.id = known.id;
             System.arraycopy(known.walls, 0, walls, 0, walls.length);
             System.arraycopy(known.stops, 0, stops, 0, stops.length);
+            this.halts = known.halts;
         }
 
         private Spot(double low, double high, double[][] rects, boolean climbs, boolean slime) {
@@ -172,6 +174,7 @@ final class HopGuide {
             this.rects = rects;
             this.hull = HopRects.hull(rects);
             this.sides = HopCast.sides(hull);
+            this.halts = sides;
             this.stops = hull.clone();
             this.climbs = climbs;
             this.slime = slime;
@@ -349,6 +352,7 @@ final class HopGuide {
                     spot.last = first + parts - 1;
                     spot.tip = rung.top;
                     walls(scene, rung, spot.low, spot.walls);
+                    stops(scene, spot);
                 }
             }
             for (HopWater.Pool pool : scene.water.pools) {
@@ -830,6 +834,7 @@ final class HopGuide {
                 }
             }
         }
+        spot.halts = HopCast.sides(spot.stops);
     }
 
     private static void walls(HopScene scene, HopRung rung, double y, double[] out) {
@@ -1723,7 +1728,7 @@ final class HopGuide {
     private int ticks(HopNode node, Spot b, int flight) {
         int best = NEVER;
         for (int k = first(b, 0); k < flight && k < best && (heights[k] >= b.low || heights[k + 1] > heights[k]); k++) {
-            if (meets(b, k) && (node.before == null ? node.shade.reaches(b.stops, LEAD[k], PUSH[k]) : cast.reaches(node.shade, b.sides, k))) {
+            if (meets(b, k) && (node.before == null ? node.shade.reaches(b.stops, LEAD[k], PUSH[k]) : cast.reaches(node.shade, b.halts, k))) {
                 if (b.swims && goal.kicks() && b.left == 0) {
                     best = Math.min(best, k + rims(node, b, k));
                     continue;
