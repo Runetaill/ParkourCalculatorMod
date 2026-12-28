@@ -71,7 +71,7 @@ final class HopLines {
         }
     }
 
-    private final HopTail root;
+    final HopTail root;
     private final int change;
     private final int width;
     private final double[][] spots;
