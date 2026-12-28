@@ -87,6 +87,28 @@ final class StepPatch {
         return out;
     }
 
+    StepPatch both(StepPatch other) {
+        StepPatch out = new StepPatch(grid);
+        int north = Math.max(top, other.top);
+        int south = Math.min(bottom, other.bottom);
+        int low = Math.max(left, other.left);
+        int high = Math.min(right, other.right);
+        if (north > south || low > high) {
+            return out;
+        }
+        out.room(north, south, low, high);
+        out.bounds(north, south, low, high);
+        for (int row = north; row <= south; row++) {
+            int to = out.at(row, low);
+            int here = at(row, low);
+            int there = other.at(row, low);
+            for (int word = low; word <= high; word++) {
+                out.bits[to++] = bits[here++] & other.bits[there++];
+            }
+        }
+        return out;
+    }
+
     StepPatch around(StepWalls walls) {
         StepPatch out = new StepPatch(grid);
         if (top <= bottom) {

@@ -61,6 +61,8 @@ final class StepLand {
         private double launched = Double.NaN;
         private Gap gap;
         private Launch launch;
+        private volatile int[] beside;
+        volatile int[] box;
 
         private Node(Kind kind, double height, double[][] rects, double[] region) {
             this.kind = kind;
@@ -484,13 +486,29 @@ final class StepLand {
     }
 
     boolean within(Node node, double low, double high) {
-        for (Node to : standing(low, high)) {
-            if (HopRects.gap(node.region, to.region) < BLIP) {
-                return true;
-            }
+        if (beside(node, low, floor(high, false))) {
+            return true;
         }
         int y = (int) Math.floor(high);
         return y > Math.floor(low) && hanging(y).stream().anyMatch(rung -> HopRects.gap(node.region, rung.region) < BLIP);
+    }
+
+    private boolean beside(Node node, double low, int end) {
+        int[] seen = node.beside;
+        if (seen != null && (seen[1] == 1 || seen[0] >= end)) {
+            return seen[1] == 1 && seen[0] < end;
+        }
+        int from = seen == null ? floor(low, true) : seen[0];
+        for (int i = from; i < end; i++) {
+            for (Node to : levels.get(i).nodes) {
+                if (HopRects.gap(node.region, to.region) < BLIP) {
+                    node.beside = new int[]{i, 1};
+                    return true;
+                }
+            }
+        }
+        node.beside = new int[]{Math.max(from, end), 0};
+        return false;
     }
 
     synchronized Node pool(int[] at) {
