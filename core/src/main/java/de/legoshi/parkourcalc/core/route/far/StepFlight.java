@@ -406,8 +406,8 @@ final class StepFlight {
 
     private boolean bathes(Leg leg, StepPatch cells) {
         boolean out = false;
-        for (int[] at : blocks.pools(leg.y)) {
-            StepLand.Node pool = cells.meets(StepBlocks.around(at[0], at[2])) ? land.pool(at) : from;
+        for (int[] at : blocks.pools(leg.y, cells)) {
+            StepLand.Node pool = land.pool(at);
             int ticks = pool == from ? HopRunup.NEVER : runup(leg, pool);
             if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
                 out |= bathed.put(pool, leg.tick + ticks) == null;

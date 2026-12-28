@@ -92,6 +92,7 @@ final class StepBlocks {
     private final StepWalls[][] free;
     private final StepDoors doors;
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
+    private final Map<Integer, StepPools> levels = new HashMap<Integer, StepPools>();
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
@@ -136,6 +137,7 @@ final class StepBlocks {
             }
         }
         connect(tops);
+        pools.forEach((y, all) -> levels.put(y, new StepPools(grid, all)));
         List<StepWalls.Box> all = new ArrayList<StepWalls.Box>(boxes);
         all.addAll(shut);
         rising = all.stream().mapToDouble(box -> box.low).sorted().distinct().toArray();
@@ -376,10 +378,10 @@ final class StepBlocks {
         return low == null || low == high ? high : high == null ? low : low.copy().add(high);
     }
 
-    List<int[]> pools(double feet) {
+    List<int[]> pools(double feet, StepPatch cells) {
         List<int[]> out = new ArrayList<int[]>();
         for (int y = (int) Math.floor(feet + WET); y <= Math.floor(feet + SOAKED); y++) {
-            out.addAll(pools.getOrDefault(y, Collections.<int[]>emptyList()));
+            out.addAll(levels.getOrDefault(y, StepPools.DRY).met(cells));
         }
         return out;
     }
