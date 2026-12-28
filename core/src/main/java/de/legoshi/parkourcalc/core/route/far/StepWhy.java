@@ -247,7 +247,7 @@ final class StepWhy {
         }
         String doors = step.doors.isEmpty() ? "" : " through doors " + step.doors.stream().map(door -> "" + door.id).collect(Collectors.joining(","));
         String closest = at.closest == Double.MAX_VALUE ? "" : String.format(Locale.ROOT, " closest %.3f b", at.closest);
-        return String.format(Locale.ROOT, "%s to %s %d ticks%s: %d tries %d landed %.1f s%s%s", name(step.from), name(step.to), step.ticks, doors, at.tries, at.lands, at.nanos / 1.0e9, closest, reasons.isEmpty() ? "" : " " + reasons);
+        return String.format(Locale.ROOT, "%s to %s %d ticks%s costs %.0f: %d tries %d landed %.1f s%s%s", name(step.from), name(step.to), step.ticks, doors, step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, reasons.isEmpty() ? "" : " " + reasons);
     }
 
     private String name(StepLand.Node node) {
