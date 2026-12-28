@@ -13,7 +13,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 public final class HopNear {
@@ -49,7 +48,7 @@ public final class HopNear {
     private static final double SHIFTED = 0.25;
     private static final int PAIRS = 30;
     private static final long MOST_SOLVES = 20L;
-    private static final long MORE_SOLVES = 80L;
+    private static final long MORE_SOLVES = 40L;
     private static final int LONGEST = 64;
     private static final int TRIES = 3;
     private static final long EXACT_NANOS = 800_000_000L;
@@ -113,7 +112,7 @@ public final class HopNear {
     }
 
     private final FastWorld world;
-    private final HopScenes scenes = new HopScenes();
+    private final HopScenes scenes;
     private final Way old;
     private final List<Window> windows = new ArrayList<Window>();
     private final Set<Object> done = new HashSet<Object>();
@@ -123,9 +122,11 @@ public final class HopNear {
     private final double[] spent = new double[3];
     private volatile boolean won;
     private volatile int parts = 1;
-    private final AtomicBoolean dropped = new AtomicBoolean();
+    private final HopTail loose;
+    private int drop = 1;
 
-    public HopNear(FastWorld world, HopTail tail, FastPlayer[] states) {
+    public HopNear(HopScenes scenes, FastWorld world, HopTail tail, FastPlayer[] states) {
+        this.scenes = scenes;
         this.world = world;
         double[][][] spots = new double[2][2][states.length];
         for (int i = 0; i < states.length; i++) {
@@ -135,6 +136,7 @@ public final class HopNear {
             spots[1][1][i] = states[i].motionZ;
         }
         old = new Way(tail, 0.0, spots, null);
+        loose = tail.eased(FARTHEST);
         scenes.covers(world, states);
         List<Integer> joints = joints(old.line);
         for (int from : joints) {
@@ -165,8 +167,10 @@ public final class HopNear {
     public boolean next(BooleanSupplier over, HopSearch.Keys taken) {
         Window window = null;
         Climb climb = null;
-        if (dropped.compareAndSet(false, true)) {
-            drops(over);
+        HopNode less = less();
+        if (less != null) {
+            drops(less, () -> won || over.getAsBoolean(), taken);
+            return true;
         }
         int lane = -1;
         synchronized (this) {
@@ -219,9 +223,13 @@ public final class HopNear {
     }
 
     private synchronized void enters(Climb climb) {
-        if (done.add(HopTail.mark(climb.way.tail.end()))) {
+        if (isNew(climb)) {
             keeps(fresh, climb);
         }
+    }
+
+    private synchronized boolean isNew(Climb climb) {
+        return done.add(HopTail.mark(climb.way.tail.end()));
     }
 
     private synchronized void keeps(List<Climb> open, Climb climb) {
@@ -277,12 +285,25 @@ public final class HopNear {
         return lands(way, over, taken);
     }
 
-    private void drops(BooleanSupplier over) {
-        HopTail tail = old.tail.eased(FARTHEST);
-        for (int i = 1; tail != null && i < old.line.length && !over.getAsBoolean(); i++) {
-            Way way = measure(old.tail, less(tail, i), FARTHEST, TIGHTENED, over);
-            if (way != null) {
-                enters(new Climb(way, new double[1]));
+    private synchronized HopNode less() {
+        HopNode out = null;
+        while (out == null && loose != null && drop < old.line.length) {
+            out = less(loose, drop++);
+        }
+        return out;
+    }
+
+    private void drops(HopNode less, BooleanSupplier over, HopSearch.Keys taken) {
+        Way way = measure(old.tail, less, FARTHEST, TIGHTENED, over);
+        Climb climb = way == null ? null : new Climb(way, new double[1]);
+        if (climb == null || !isNew(climb)) {
+            return;
+        }
+        if (way.miss < DUE && climbs(climb, over, taken)) {
+            won = true;
+        } else if (way.miss >= DUE) {
+            synchronized (this) {
+                keeps(fresh, climb);
             }
         }
     }

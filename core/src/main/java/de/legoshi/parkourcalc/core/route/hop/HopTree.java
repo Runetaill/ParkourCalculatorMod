@@ -523,9 +523,9 @@ final class HopTree {
             double[] beside = axis == 0 ? over : into;
             beside[2 - axis * 2] = rect[2 - axis * 2];
             beside[3 - axis * 2] = rect[3 - axis * 2];
-            HopShade cut = after.within(axis == 0 ? NO_WALL : beside);
-            double[][] ends = like.into == null ? new double[][]{into} : HopRects.meet(like.into, into);
-            if (cut == null || ends == null || !HopRects.touch(here, over)) {
+            HopShade cut = HopRects.touch(here, over) ? after.within(axis == 0 ? NO_WALL : beside) : null;
+            double[][] ends = cut == null ? null : like.into == null ? new double[][]{into} : HopRects.meet(like.into, into);
+            if (ends == null) {
                 return;
             }
             if (pool == null) {

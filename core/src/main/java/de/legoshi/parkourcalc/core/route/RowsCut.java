@@ -61,6 +61,7 @@ final class RowsCut {
 
     private final Played old;
     private final RowsSpans spans;
+    private final HopScenes scenes;
     private final Supplier<RouteHops> engines;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
@@ -91,11 +92,12 @@ final class RowsCut {
     }
 
     private RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes) {
-        this(route, behind, from, before, later, () -> new RouteHops(scenes));
+        this(route, behind, from, before, later, scenes, () -> new RouteHops(scenes));
         scenes.covers(before[0], old.states);
     }
 
-    RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, Supplier<RouteHops> engines) {
+    RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes, Supplier<RouteHops> engines) {
+        this.scenes = scenes;
         this.engines = engines;
         this.before = before;
         this.later = later;
@@ -168,7 +170,7 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         goal = task.goal;
-        joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
+        joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         card = still ? new CardCut(before, task.goal, RowsCut::near, now, task::over) : null;

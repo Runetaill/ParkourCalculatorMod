@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -61,7 +62,7 @@ public class JoinedCutTest {
         int[] best = {rows.size()};
         long until = System.nanoTime() + MOST_NANOS;
         RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 1, () -> best[0], () -> System.nanoTime() > until, Thread::new);
-        JoinedCut cut = new JoinedCut(world, goal);
+        JoinedCut cut = new JoinedCut(new HopScenes(), world, goal);
         for (int i = 0; i < TURNS && best[0] == rows.size(); i++) {
             cut.next(() -> old, task, (keys, yaws) -> {
                 best[0] = Math.min(best[0], keys.length);

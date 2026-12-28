@@ -256,7 +256,7 @@ public final class HopSearch {
     private int turn;
     private final boolean whole;
     private boolean learning;
-    private final Map<List<Object>, List<HopNode>> states = new HashMap<List<Object>, List<HopNode>>();
+    private final Map<Object, List<HopNode>> states = new HashMap<Object, List<HopNode>>();
     private final List<HopNode> twins = new ArrayList<HopNode>();
     private HopTrail trail;
     private HopQueue open;
@@ -913,6 +913,7 @@ public final class HopSearch {
                 }
                 if (tail != null) {
                     path.eases(slack);
+                    path.rough = true;
                     path.base = before;
                 }
                 boolean opens = path.opens(node, null);
@@ -994,8 +995,9 @@ public final class HopSearch {
                 if (same && !tail.touches(to, free, joint)) {
                     return;
                 }
-                to.far = to.ends ? 0 : mine.left(to);
-                to.doubt = to.ends || orders == mine ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
+                int most = Math.max(0, bar() - to.tick);
+                to.far = to.ends ? 0 : mine.left(to, most);
+                to.doubt = to.ends || orders == mine || to.far >= most ? 0 : Math.max(0, Math.min(MOST_DOUBT, orders.left(to) - to.far));
                 next.add(to);
             });
         }
