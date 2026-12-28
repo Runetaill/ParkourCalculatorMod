@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.function.BooleanSupplier;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
 final class StepLeap {
@@ -130,6 +131,7 @@ final class StepLeap {
     static final class Leg {
         final StepLand.Node to;
         double[][] pads;
+        ToDoubleFunction<FastPlayer> lacks;
         double[][] presses;
         final double springs;
         double[] onward;
@@ -368,13 +370,9 @@ final class StepLeap {
             miss = Math.max(miss, WEAK);
             return MISSED;
         }
-        double slow = next.onward == null ? 0.0 : needs(next) - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
+        double slow = next.lacks != null ? next.lacks.applyAsDouble(p) : next.onward == null ? 0.0 : needs(next) - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
         if (slow > 0.0) {
-            this.slow = true;
-            miss = OUTSIDE + slow;
-            offX = 0.0;
-            offZ = 0.0;
-            return MISSED;
+            return tooSlow(slow);
         }
         if (ticks >= longest) {
             return MISSED;
@@ -382,6 +380,14 @@ final class StepLeap {
         bounced[leg] = p.copy();
         landed[leg] = ticks;
         return LANDED;
+    }
+
+    private int tooSlow(double lacks) {
+        slow = true;
+        miss = OUTSIDE + lacks;
+        offX = 0.0;
+        offZ = 0.0;
+        return MISSED;
     }
 
     private boolean walks() {
@@ -697,6 +703,10 @@ final class StepLeap {
                     return reaches(next, x, z, walked + n + 1);
                 }
                 boolean stands = p.onGround;
+                double lacks = stands && next.lacks != null && p.posY == height && inside(next.to, p.posX, p.posZ) ? next.lacks.applyAsDouble(p) : 0.0;
+                if (lacks > 0.0) {
+                    return tooSlow(lacks);
+                }
                 if (landing.takes(p, walked + n + 1) || stands && !hangs && !bounces && Math.abs(p.posY - height) < STEPS && strolls(next, n + 1)) {
                     return DONE;
                 }

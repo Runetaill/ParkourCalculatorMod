@@ -669,7 +669,13 @@ final class StepScout {
         return look.lands.isEmpty() ? (level == 0 ? STRONG : SPRINGS) * step.bounce : look.strongest() + (more ? -StepMap.STRONGER : StepMap.STRONGER);
     }
 
-    private static double bounces(StepMap.Step step, double vy) {
+    StepMap.Step onward(StepMap.Step step, double vy) {
+        List<StepMap.Step> way = plan;
+        int next = StepBounces.springs(step.to) ? way.indexOf(step) + 1 : 0;
+        return next > 0 && next < way.size() && way.get(next).weakest() <= bounces(step, vy) ? way.get(next) : null;
+    }
+
+    static double bounces(StepMap.Step step, double vy) {
         return StepBounces.springs(step.from) ? Math.min(step.bounce, StepBounces.strength(Math.max(vy, StepLand.JUMP), step.to.height - step.from.height)) : step.bounce;
     }
 
@@ -677,30 +683,46 @@ final class StepScout {
         return Math.min(LEAP_LEVELS, ahead.level) + (StepBounces.springs(ahead.step.from) ? SPRUNG : 0);
     }
 
+    private boolean goesOn(StepSearch steps, Ahead ahead, StepArrival from, StepMap.Step onward, List<StepArrival> landings) {
+        StepMap.Step step = ahead.step;
+        landings.addAll(board.leaps.solves(from, step, onward, PAIR_NANOS << level(ahead)));
+        landings.forEach(landing -> landing.asks(from, step));
+        if (landings.isEmpty()) {
+            steps.bouncesQuick(ahead.running == null ? from : ahead.running, step, onward, onward.weakest(), StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
+        }
+        return !landings.isEmpty();
+    }
+
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
+        StepMap.Step onward = onward(step, from.player.motionY);
+        if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
+            return;
+        }
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
         boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         double closest = 0.0;
         if (!hopeless && StepLeaps.asks(step)) {
             List<StepArrival> quick = board.leaps.solves(from, step, springs, (StepBounces.springs(step.from) ? PAIR_NANOS : LEAP_NANOS) << level(ahead));
             if (!quick.isEmpty()) {
-                quick.get(0).asks(from, step);
-                landings.add(quick.get(0));
+                List<StepArrival> all = StepBounces.springs(step.from) ? quick : quick.subList(0, 1);
+                all.forEach(landing -> landing.asks(from, step));
+                landings.addAll(all);
                 return;
             }
+            hopeless = from.vain.contains(step.to.id);
             closest = board.leaps.closest();
             ahead.look.closest = Math.min(ahead.look.closest, closest);
         } else if (!hopeless && ahead.level == 0 && step.ticks > FAR_TICKS) {
             return;
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
-        double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
+        double chased = steps.bouncesQuick(running, step, null, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
         if (hopeless) {
             return;
         }
         if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {
-            steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, PAIR_NANOS << LEAP_LEVELS, landings);
+            steps.bouncesQuick(running, step, null, springs, StepLeap.MOST_LEGS, PAIR_NANOS << LEAP_LEVELS, landings);
         }
         if (landings.isEmpty() && ahead.level >= STANDING && closest < StepLeaps.MOMENTUM && step.from.stands() && !StepBounces.springs(step.from) && StepLeaps.asks(step)) {
             List<StepArrival> quick = board.leaps.hops(from, step, springs, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level));
@@ -714,7 +736,7 @@ final class StepScout {
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
         if (step.from.boosts()) {
-            steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, nanos / PAIR, landings);
+            steps.bouncesQuick(running, step, null, springs, StepLeap.MOST_LEGS, nanos / PAIR, landings);
             return;
         }
         if (StepBounces.springs(step.from) && ahead.level > 0 && steps.faster(from, step, nanos, landings)) {
