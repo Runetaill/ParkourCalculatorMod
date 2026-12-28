@@ -10,7 +10,7 @@ final class LineShape {
 
     static final double NONE = 1.0e30;
     private static final double FAR = 1.0e8;
-    private static final double STILL = 0.005;
+    static final double STILL = 0.005;
 
     final int size;
     final int[] landing;
