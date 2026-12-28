@@ -86,31 +86,39 @@ final class Room {
     static Room of(FastWorld world, int x, int y, int z) {
         boolean later = world.rules().later;
         int bouncy = later ? BlockKind.SLIME | BlockKind.BED : BlockKind.SLIME;
-        double top = Double.NEGATIVE_INFINITY;
+        int near = world.near(x, y - BELOW - 1, z, x + WIDE - 1, y + ABOVE, z + WIDE - 1);
         long slows = 0L, climbs = 0L, bounces = 0L;
+        if ((near & (SLOWS | BlockKind.LADDER | FastWorld.NEAR_HATCH)) != 0) {
+            for (int cell = 0; cell < CELLS; cell++) {
+                int cx = x + cell % WIDE, cz = z + cell / WIDE % WIDE, cy = y - BELOW + cell / (WIDE * WIDE);
+                BlockKind kind = world.at(cx, cy, cz);
+                if (kind.has(SLOWS)) slows |= 1L << cell;
+                if (kind.has(BlockKind.LADDER) || later && kind.climbsFrom(world.at(cx, cy - 1, cz))) climbs |= 1L << cell;
+            }
+        }
+        if ((near & FastWorld.NEAR_BOXED) == 0) return new Room(x, y, z, Double.NEGATIVE_INFINITY, slows, climbs, bounces, NONE, NONE);
+        double top = Double.NEGATIVE_INFINITY;
         double[] out = new double[6 * 8];
         int size = 0;
-        for (int cy = y - BELOW; cy <= y + ABOVE; cy++) {
-            for (int cz = z; cz < z + WIDE; cz++) {
-                for (int cx = x; cx < x + WIDE; cx++) {
-                    BlockKind kind = world.at(cx, cy, cz);
-                    long bit = 1L << ((cy - y + BELOW) * WIDE + cz - z) * WIDE + cx - x;
-                    if (kind.has(SLOWS)) slows |= bit;
-                    if (kind.has(bouncy)) bounces |= bit;
-                    if (kind.has(BlockKind.LADDER) || later && kind.climbsFrom(world.at(cx, cy - 1, cz))) climbs |= bit;
-                    double[] b = kind.boxes;
-                    for (int q = 0; q < kind.boxCount * 6; q += 6) {
-                        if (!(cy + b[q + 4] > y)) continue;
-                        if (size == out.length) out = Arrays.copyOf(out, 2 * size);
-                        out[size] = cx + b[q];
-                        out[size + 1] = cy + b[q + 1];
-                        out[size + 2] = cz + b[q + 2];
-                        out[size + 3] = cx + b[q + 3];
-                        out[size + 4] = cy + b[q + 4];
-                        out[size + 5] = cz + b[q + 5];
-                        top = Math.max(top, cy + b[q + 4]);
-                        size += 6;
-                    }
+        int low = Math.max(y - BELOW, world.minY());
+        for (int column = 0; column < WIDE * WIDE; column++) {
+            int cx = x + column % WIDE, cz = z + column / WIDE;
+            for (long bits = world.boxedBits(cx, cz, low, y + ABOVE); bits != 0L; bits &= bits - 1L) {
+                int cy = low + Long.numberOfTrailingZeros(bits);
+                BlockKind kind = world.at(cx, cy, cz);
+                if (kind.has(bouncy)) bounces |= 1L << (cy - y + BELOW) * WIDE * WIDE + column;
+                double[] b = kind.boxes;
+                for (int q = 0; q < kind.boxCount * 6; q += 6) {
+                    if (!(cy + b[q + 4] > y)) continue;
+                    if (size == out.length) out = Arrays.copyOf(out, 2 * size);
+                    out[size] = cx + b[q];
+                    out[size + 1] = cy + b[q + 1];
+                    out[size + 2] = cz + b[q + 2];
+                    out[size + 3] = cx + b[q + 3];
+                    out[size + 4] = cy + b[q + 4];
+                    out[size + 5] = cz + b[q + 5];
+                    top = Math.max(top, cy + b[q + 4]);
+                    size += 6;
                 }
             }
         }
