@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -20,16 +21,18 @@ final class WayLines {
     private static final int MOST_LINES = 4;
     private static final int MORE_RUNS = 6;
     private static final int TRIES_PER_RUN = 6;
-    private static final int JOINED = 3;
-    private static final int JOINED_LINES = 2;
+    private static final int[] JOINED = {1, 3};
+    private static final int JOINED_LINES = 3;
     private static final int JOINED_TRIES = 3;
-    private static final int[] LATER = {0, 1, 3};
     private static final double MOST_MISS = 0.4;
+    private static final int MOST_LATER = 3;
     private static final long JOINED_NANOS = 25_000_000L;
     private static final int TIGHTENED = 4;
     private static final int TIGHTENED_TRIES = 14;
     private static final long TIGHTENED_NANOS = 60_000_000L;
     private static final double GUESS_SECONDS = 0.04;
+    private static final int MOST_GUESSES = 3;
+    private static final double[] FASTER = {0.02, 0.04, 0.06, 0.09, 0.13};
     private static final double SLOWEST = 0.05;
     private static final double EDGE = 0.01;
     private static final double SLIME_EDGE = 0.31;
@@ -64,17 +67,30 @@ final class WayLines {
     }
 
     List<StepArrival> joins(StepArrival via, WayEdge edge, int most) {
-        List<StepArrival> hops = hops(via, JOINED);
         List<HopLine> all = lines(edge);
-        HopLine line = all.isEmpty() || hops.isEmpty() ? null : joined(hops);
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        for (int i = 0; i < JOINED.length && out.isEmpty() && !all.isEmpty(); i++) {
+            List<StepArrival> hops = hops(via, JOINED[i]);
+            if (hops.isEmpty() || i > 0 && hops.size() <= JOINED[i - 1]) {
+                break;
+            }
+            out = joins(hops, all, edge, via.tick + most);
+        }
+        return out;
+    }
+
+    private List<StepArrival> joins(List<StepArrival> hops, List<HopLine> all, WayEdge edge, int latest) {
+        HopLine line = joined(hops);
+        int start = hops.get(0).before.tick;
         for (HopLine next : all.subList(0, line == null ? 0 : Math.min(JOINED_LINES, all.size()))) {
             HopLine whole = line.then(next);
-            int start = hops.get(0).before.tick;
-            for (int i = 0; whole != null && i < LATER.length && start + whole.ticks() + LATER[i] <= via.tick + most && (i == 0 || whole.miss() <= MOST_MISS); i++) {
-                List<StepArrival> out = solves(hops, whole, edge.to, whole.ticks() + LATER[i], JOINED_TRIES, JOINED_NANOS);
+            double miss = Double.POSITIVE_INFINITY;
+            for (int later = 0; whole != null && later <= MOST_LATER && start + whole.ticks() + later <= latest && (later < 2 || miss <= MOST_MISS); later++) {
+                List<StepArrival> out = solves(hops, whole, edge.to, whole.ticks() + later, JOINED_TRIES, JOINED_NANOS);
                 if (!out.isEmpty()) {
                     return out;
                 }
+                miss = Math.min(miss, whole.miss());
             }
         }
         return new ArrayList<StepArrival>();
@@ -185,18 +201,39 @@ final class WayLines {
             }
             edge.isGuessed = true;
         }
-        for (int i = 0; i < SPEEDS.length && !over.getAsBoolean(); i++) {
-            WayAsk ask = new WayAsk(world, scenes, new StepArrival(edge.from, invented(edge, like, i)), edge.to, goals.apply(edge.to), LONGEST, 1, over);
-            ask.run(GUESS_SECONDS);
-            if (!ask.all.isEmpty()) {
-                synchronized (edge) {
-                    edge.guess = ask.all.get(0).keys.length;
-                    edge.shown.add(ask.all.get(0));
-                }
-                return;
-            }
+        List<StepArrival> found = new ArrayList<StepArrival>();
+        for (int i = 0; i < FASTER.length; i++) {
+            guess(edge, faster(edge, like, FASTER[i]), found);
         }
-        edge.guess = -1;
+        for (int i = 0; i < SPEEDS.length && found.isEmpty(); i++) {
+            guess(edge, invented(edge, like, i), found);
+        }
+        if (found.isEmpty()) {
+            edge.guess = -1;
+            return;
+        }
+        synchronized (edge) {
+            edge.guess = found.get(found.size() - 1).keys.length;
+            edge.shown.addAll(found.subList(Math.max(0, found.size() - MOST_GUESSES), found.size()));
+        }
+    }
+
+    private void guess(WayEdge edge, FastPlayer from, List<StepArrival> found) {
+        if (over.getAsBoolean()) {
+            return;
+        }
+        WayAsk ask = new WayAsk(world, scenes, new StepArrival(edge.from, from), edge.to, goals.apply(edge.to), found.isEmpty() ? LONGEST : found.get(found.size() - 1).keys.length - 1, over);
+        ask.run(GUESS_SECONDS);
+        ask.all.stream().min(Comparator.comparingInt((StepArrival one) -> one.keys.length)).ifPresent(found::add);
+    }
+
+    private static FastPlayer faster(WayEdge edge, FastPlayer like, double by) {
+        double[] off = edge.off(like);
+        double far = Math.max(EDGE, Math.hypot(off[0], off[1]));
+        FastPlayer out = like.copy();
+        out.motionX += by * off[0] / far;
+        out.motionZ += by * off[1] / far;
+        return fresh(out);
     }
 
     private FastPlayer invented(WayEdge edge, FastPlayer like, int kind) {
@@ -226,13 +263,17 @@ final class WayLines {
         Movement189.on(world).setPosition(out, spot[0], edge.from.height, spot[1]);
         out.motionX = SPEEDS[kind] * turn[0];
         out.motionZ = SPEEDS[kind] * turn[1];
-        out.collidedHorizontally = false;
-        out.inWater = false;
-        out.inWeb = false;
-        out.sprinting = true;
-        out.jumpMovementFactor = 0.026F;
-        out.jumpTicks = 0;
-        out.yaw = (float) Math.toDegrees(Math.atan2(-turn[0], turn[1]));
-        return out;
+        return fresh(out);
+    }
+
+    private static FastPlayer fresh(FastPlayer p) {
+        p.collidedHorizontally = false;
+        p.inWater = false;
+        p.inWeb = false;
+        p.sprinting = true;
+        p.jumpMovementFactor = 0.026F;
+        p.jumpTicks = 0;
+        p.yaw = (float) Math.toDegrees(Math.atan2(-p.motionX, p.motionZ));
+        return p;
     }
 }

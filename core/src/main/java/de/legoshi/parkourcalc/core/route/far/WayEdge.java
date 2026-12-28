@@ -50,6 +50,10 @@ final class WayEdge {
         return real < Double.POSITIVE_INFINITY;
     }
 
+    boolean isMissed() {
+        return missed > 0;
+    }
+
     void asks(int tick) {
         asked.add(tick);
     }
@@ -80,11 +84,16 @@ final class WayEdge {
     }
 
     double gap(FastPlayer p) {
+        double[] off = off(p);
+        return Math.hypot(off[0], off[1]);
+    }
+
+    double[] off(FastPlayer p) {
         far = far == 0.0 ? far() : far;
         double[] pad = to.region;
         double x = p.posX + far * p.motionX;
         double z = p.posZ + far * p.motionZ;
-        return Math.hypot(Math.max(0.0, Math.max(pad[0] - x, x - pad[1])), Math.max(0.0, Math.max(pad[2] - z, z - pad[3])));
+        return new double[]{Math.max(0.0, pad[0] - x) - Math.max(0.0, x - pad[1]), Math.max(0.0, pad[2] - z) - Math.max(0.0, z - pad[3])};
     }
 
     private double far() {
