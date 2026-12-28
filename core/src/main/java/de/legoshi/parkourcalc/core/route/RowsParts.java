@@ -273,6 +273,7 @@ final class RowsParts {
             RoutePresser presser = new PressSearch(hands, hints);
             if (presser.pressed(pressing, 0.0F, false, known) == null) return;
             presser.search(pressing, 0.0F, false, known, pressed -> takes(pressed, plain));
+            presser.calm(pressing.until(() -> true));
         }
 
         private void swaps(RouteEngine.Task task) {
