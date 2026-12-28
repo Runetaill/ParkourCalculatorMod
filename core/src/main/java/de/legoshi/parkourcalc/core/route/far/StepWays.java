@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayDeque;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 public final class StepWays {
@@ -96,6 +98,7 @@ public final class StepWays {
     private final Map<StepLand.Node, List<WayEdge>> into = new HashMap<StepLand.Node, List<WayEdge>>();
     private final Map<StepLand.Node, List<StepArrival>> at = new HashMap<StepLand.Node, List<StepArrival>>();
     private final Map<StepLand.Node, Integer> line = new HashMap<StepLand.Node, Integer>();
+    private final Map<Integer, StepArrival> landings = new HashMap<Integer, StepArrival>();
     private final Map<List<Object>, WayAsk> open = new LinkedHashMap<List<Object>, WayAsk>();
     private final Set<List<Object>> tightened = new HashSet<List<Object>>();
     private final ArrayDeque<Job> waiting = new ArrayDeque<Job>();
@@ -144,10 +147,14 @@ public final class StepWays {
     }
 
     public void work() {
+        work(task::over);
+    }
+
+    public void work(BooleanSupplier over) {
         if (land.aims.isEmpty()) {
             return;
         }
-        for (Job job = begins(); job != null; job = begins()) {
+        for (Job job = begins(over); job != null; job = begins(over)) {
             try {
                 asks(job);
             } finally {
@@ -156,8 +163,8 @@ public final class StepWays {
         }
     }
 
-    private synchronized Job begins() {
-        while (!task.over()) {
+    private synchronized Job begins(BooleanSupplier over) {
+        while (!over.getAsBoolean()) {
             looks(now.get());
             Job job = next();
             if (job != null) {
@@ -193,6 +200,8 @@ public final class StepWays {
         way = next;
         ends = new WayEnds(scenes, world, task.goal, way);
         line.clear();
+        landings.clear();
+        landings.put(0, start);
         StepArrival from = start;
         int since = 0;
         boolean air = false;
@@ -206,6 +215,7 @@ public final class StepWays {
                 edge.real = Math.min(edge.real, t - since);
                 shows(edge, to);
                 line.put(node, t);
+                landings.put(t, to);
                 puts(to);
                 from = to;
                 since = t;
@@ -284,16 +294,20 @@ public final class StepWays {
             return next;
         }
         long began = System.nanoTime();
-        if (stale) {
-            left = spreads(false);
-            sure = spreads(true);
-            stale = false;
-        }
+        plans();
         waiting.clear();
         waiting.addAll(jobs());
         looked = System.nanoTime();
         looking = looked - began;
         return waiting.poll();
+    }
+
+    private void plans() {
+        if (stale) {
+            left = spreads(false);
+            sure = spreads(true);
+            stale = false;
+        }
     }
 
     private boolean isOpen(Job job) {
@@ -437,6 +451,39 @@ public final class StepWays {
             shows(edge, ask.fresh.get(0));
         }
         stale = true;
+    }
+
+    void offers(int tick, FastPlayer there, List<int[]> keys, List<float[]> yaws) {
+        StepArrival from;
+        synchronized (this) {
+            looks(now.get());
+            from = landings.get(tick);
+            if (left == null) {
+                plans();
+            }
+        }
+        if (from == null || !from.player.isAt(there)) {
+            return;
+        }
+        List<StepArrival> chain = new ArrayList<StepArrival>();
+        int[] hop = new int[0];
+        float[] facings = new float[0];
+        for (int i = 0; i < keys.size(); i++) {
+            hop = StepShortcuts.joined(hop, keys.get(i));
+            facings = StepShortcuts.joined(facings, yaws.get(i));
+            FastPlayer end = ModelReplay.states(new FastWorld[]{world}, 0, from.player, hop, facings)[hop.length];
+            StepLand.Node node = i == keys.size() - 1 && StepWorlds.on(end, task.goal) ? land.aims.get(0) : ground.under(end, world);
+            if (node == null || node == from.node) {
+                continue;
+            }
+            from = new StepArrival(from, node, end, hop, facings);
+            chain.add(from);
+            hop = new int[0];
+            facings = new float[0];
+        }
+        if (!chain.isEmpty()) {
+            lands(chain);
+        }
     }
 
     private void lands(List<StepArrival> chain) {

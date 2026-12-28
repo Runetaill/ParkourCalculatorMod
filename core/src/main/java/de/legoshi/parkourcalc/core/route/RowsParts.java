@@ -34,6 +34,7 @@ final class RowsParts {
     private static final double LONGER = 2.0;
     private static final long LEAST_MILLIS = 1500L;
     private static final long SWAP_MILLIS = 2500L;
+    private static final long SHORTCUT_MILLIS = 3000L;
     private static final long LOOK_MILLIS = 300L;
 
     interface Taker {
@@ -141,7 +142,9 @@ final class RowsParts {
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
             cut.spans(() -> now, during(task, hands, millis, () -> cut.isThrough(now, nanos)), this::takes, () -> {
             });
-            cut.ways(() -> now, during(task, hands, millis, () -> false), this::takes);
+            RouteEngine.Task others = during(task, hands, millis, () -> false);
+            if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now, others, this::takes);
+            else cut.ways(() -> now, others, this::takes);
         }
 
         private RouteEngine.Task during(RouteEngine.Task task, int hands, long millis, BooleanSupplier over) {
