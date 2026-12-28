@@ -48,6 +48,7 @@ final class StepScout {
     private static final double CLOSE = 0.4;
     private static final double CLOSER = 0.3;
     private static final double VAIN = 50.0;
+    private static final double RUSHED = 100.0;
     private static final int[] NONE = new int[1];
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
@@ -372,7 +373,7 @@ final class StepScout {
 
     private static double jumps(StepMap.Step step) {
         int ticks = step.ticks - step.legs.stream().mapToInt(leg -> leg.ticks).sum();
-        return RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))];
+        return RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))] + (step.rushed ? RUSHED : 0.0);
     }
 
     private Look look(StepMap.Step step) {

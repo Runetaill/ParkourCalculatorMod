@@ -133,11 +133,11 @@ final class StepLand {
         }
 
         void hop(Node to, int ticks, boolean swims, double bounce) {
-            hop(to, ticks, swims, bounce, Double.NEGATIVE_INFINITY);
+            hop(to, ticks, swims, bounce, Double.NEGATIVE_INFINITY, false);
         }
 
-        void hop(Node to, int ticks, boolean swims, double bounce, double soaked) {
-            seen.add(new Seen(to, ticks, swims, bounce, soaked));
+        void hop(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
+            seen.add(new Seen(to, ticks, swims, bounce, soaked, rushed));
         }
     }
 
@@ -147,13 +147,15 @@ final class StepLand {
         private final boolean swims;
         private final double bounce;
         private final double soaked;
+        private final boolean rushed;
 
-        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked) {
+        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
             this.to = to;
             this.ticks = ticks;
             this.swims = swims;
             this.bounce = bounce;
             this.soaked = soaked;
+            this.rushed = rushed;
         }
     }
 
@@ -165,6 +167,7 @@ final class StepLand {
         double bounce;
         final int needs;
         double soaked = Double.POSITIVE_INFINITY;
+        boolean rushed = true;
         List<StepDoors.Door> doors = Collections.emptyList();
 
         private Hop(Node from, Node to, int needs) {
@@ -517,14 +520,14 @@ final class StepLand {
     }
 
     private void hop(Node from, Node to, int ticks, boolean swims, double bounce) {
-        hop(from, to, ticks, swims, bounce, Double.NEGATIVE_INFINITY);
+        hop(from, to, ticks, swims, bounce, Double.NEGATIVE_INFINITY, false);
     }
 
-    private void hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked) {
+    private void hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
         known(to);
         if (dives(from, to)) {
             known(to.dip);
-            hop(from, to.dip, ticks, swims, bounce, soaked);
+            hop(from, to.dip, ticks, swims, bounce, soaked, rushed);
             hop(to.dip, to, 1, true, 0.0);
             if ((from != start || ticks > 1) && !to.boosts()) {
                 return;
@@ -541,6 +544,7 @@ final class StepLand {
             hop.ticks = ticks;
             hop.swims = swims;
         }
+        hop.rushed &= rushed;
         hop.soaked = swims ? Math.min(hop.soaked, soaked) : hop.soaked;
         if (from.bounce > JUMP && !swims) {
             hop.ticks = Math.min(hop.ticks, soonest(hop));
@@ -670,7 +674,7 @@ final class StepLand {
 
     private void takes(Launch launch) {
         for (Seen seen : launch.seen) {
-            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked);
+            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked, seen.rushed);
         }
     }
 

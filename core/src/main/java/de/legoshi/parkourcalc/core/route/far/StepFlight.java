@@ -16,6 +16,8 @@ final class StepFlight {
     static final double RISE = falling(MovementRules.LADDER_CLIMB);
     static final double DROP = falling(0.0);
     private static final double RUN = 0.36;
+    private static final double HOPS = 0.29;
+    private static final double EASY = 0.5;
     private static final double QUICKER = 0.11;
     private static final double RUN_PUSH = 0.13;
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
@@ -95,6 +97,7 @@ final class StepFlight {
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
     private final int shut;
+    private boolean rushed;
 
     StepFlight(StepLand land, StepLand.Launch launch, double[][] rects) {
         this.launch = launch;
@@ -306,7 +309,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, leg.soaked);
+                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, leg.soaked, rushed);
                 }
             }
             blips(leg, to);
@@ -338,6 +341,7 @@ final class StepFlight {
     }
 
     private int runup(Leg leg, StepLand.Node to) {
+        rushed = false;
         if (!leg.runs || leg.wet) {
             return 0;
         }
@@ -345,6 +349,7 @@ final class StepFlight {
         double reach = leg.far + SPARE - run * leg.lead;
         int calm = HopShade.runup(from.floor, to.floor, lead, reach, STEADY, push);
         int fast = calm < HopRunup.NEVER ? calm : HopShade.runup(from.floor, to.floor, lead, reach, run, push);
+        rushed = fast < HopRunup.NEVER && HopShade.runup(from.floor, to.floor, lead, reach - EASY, HOPS + run - RUN, push) >= HopRunup.NEVER;
         return calm < HopRunup.NEVER ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
     }
 
@@ -367,7 +372,7 @@ final class StepFlight {
             int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked);
+                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed);
                 }
                 if (from.bounce <= 0.0 || leg.vy <= 0.0) {
                     leg.cells.drop(rung.rects[0]);
@@ -407,7 +412,7 @@ final class StepFlight {
             if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
                 out |= bathed.put(pool, leg.tick + ticks) == null;
                 if (!from.swims() || Math.abs(from.height - pool.height) > 1.0 || !blocks.connected(new int[]{(int) Math.floor(from.x), (int) from.height, (int) Math.floor(from.z)}, at)) {
-                    launch.hop(pool, leg.tick + ticks, true, 0.0, leg.swims ? leg.soaked : pool.height - StepBlocks.SOAKED);
+                    launch.hop(pool, leg.tick + ticks, true, 0.0, leg.swims ? leg.soaked : pool.height - StepBlocks.SOAKED, rushed);
                 }
             }
         }

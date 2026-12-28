@@ -62,6 +62,7 @@ final class StepMap {
         final double bounce;
         final List<StepLand.Hop> springs;
         private final double rises;
+        final boolean rushed;
         final Alike alike;
         private final Alike rung;
         final List<StepDoors.Door> doors;
@@ -99,6 +100,7 @@ final class StepMap {
             this.bounce = to.bounce > 0.0 ? strongest(from, to, swims) : 0.0;
             this.springs = way.springs;
             this.rises = way.rises;
+            this.rushed = way.rushed;
             this.alike = alike;
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
@@ -367,6 +369,7 @@ final class StepMap {
         private final boolean swims;
         private final List<StepLand.Hop> springs;
         private final double rises;
+        private final boolean rushed;
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
         private final boolean left;
@@ -382,6 +385,7 @@ final class StepMap {
             this.swims = false;
             this.springs = Collections.emptyList();
             this.rises = 0.0;
+            this.rushed = false;
             this.edge = null;
             this.left = false;
         }
@@ -393,6 +397,7 @@ final class StepMap {
             this.swims = shut.swims;
             this.springs = shut.springs;
             this.rises = shut.rises;
+            this.rushed = shut.rushed;
             this.edge = shut.edge;
             this.left = shut.left;
         }
@@ -405,6 +410,7 @@ final class StepMap {
             this.edge = before.left ? before.edge : hop.from;
             this.left = before.left || !alongside(hop.from, hop.to);
             this.rises = before.at.bounce > 0.0 && hop.swims ? Math.max(before.rises, hop.soaked - hop.from.height) : before.rises;
+            this.rushed = before.rushed || hop.rushed;
             if (before.at.bounce > 0.0 && !hop.swims) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
