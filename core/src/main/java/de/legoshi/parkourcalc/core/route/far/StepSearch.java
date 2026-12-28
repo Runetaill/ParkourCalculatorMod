@@ -217,7 +217,7 @@ final class StepSearch {
         if (!StepBack.asks(via, step.to)) {
             return false;
         }
-        StepBack.Answer got = board.back.lands(board, via, step, nanos);
+        StepBack.Answer got = board.back.follows(board, via, step, nanos);
         if (!got.lands()) {
             return false;
         }
