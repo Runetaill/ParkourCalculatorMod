@@ -273,6 +273,10 @@ final class StepDart {
                 k |= one.strafes > 0 ? FastMovement.A : FastMovement.D;
                 yaw += SLANTED * one.strafes;
             }
+            if (p.inWeb && t > 0) {
+                k = keys[t - 1];
+                yaw = yaws[t - 1];
+            }
             boolean aloft = !p.onGround;
             double before = p.posY;
             double beside = stands && t > 0 && before > height + EDGE && before + p.motionY < height + EDGE ? off(aim.to) : Double.NaN;
