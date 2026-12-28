@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
@@ -19,9 +20,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -33,18 +40,16 @@ final class RowsParts {
     private static final int REFUSALS = 3;
     private static final double SAME = 2.0e-3;
     private static final double NEAR = 2.0e-2;
-    private static final double FIRST_NANOS = 3.0e7;
     private static final double ON = 1.0e-5;
     private static final int STEERS = 60;
     private static final int LOST = 10;
-    private static final int AGAIN = 4;
     private static final long STEER_NANOS = 50_000_000L;
     private static final int ROUNDS = 10;
-    private static final double LONGER = 2.0;
-    private static final long LEAST_MILLIS = 1500L;
+    private static final long TURN_MILLIS = 1200L;
+    private static final int EASY_TURNS = 2;
+    private static final long IDLE_NANOS = 5_000_000L;
+    private static final long WAYS_SHARE = 4L;
     private static final long SWAP_MILLIS = 2500L;
-    private static final long WAYS_SHARE = 3L;
-    private static final long SHORTCUT_MILLIS = 3000L;
     private static final long LOOK_MILLIS = 100L;
     private static final int AROUND = 60;
     private static final long PRESS_MILLIS = 6000L;
@@ -142,6 +147,7 @@ final class RowsParts {
         private final List<InputRow> rows;
         private final boolean last;
         private final Whole old;
+        private final Map<List<Object>, Known> asked;
         private final int end;
         private final int[] spins;
         private int from;
@@ -149,10 +155,14 @@ final class RowsParts {
         private Piece taken;
         private volatile int refused;
         private final Set<Long> swapped = new HashSet<Long>();
-        private int times;
-        private boolean busy;
+        private RowsCut cut;
+        private RouteEngine.Task turn;
+        private int turns;
+        private volatile long until;
+        private volatile boolean busy;
 
-        private Part(Whole whole, int from, int to, RouteGoal goal) {
+        private Part(Whole whole, int from, int to, RouteGoal goal, Map<FastWorld, Map<List<Object>, Known>> known) {
+            asked = known.computeIfAbsent(ModelReplay.at(whole.worlds, from), world -> new ConcurrentHashMap<List<Object>, Known>());
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
             FastWorld[] seen = IntStream.rangeClosed(from, to).mapToObj(i -> ModelReplay.at(whole.worlds, i)).toArray(FastWorld[]::new);
             this.from = from;
@@ -243,23 +253,30 @@ final class RowsParts {
             }
         }
 
-        private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
+        private void shorten(RouteEngine.Task task, int hands, int sharers) {
             swaps(task);
-            FastPlayer from = now.way.states[0];
-            RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
-            if (!last) cut.keepsEnd();
-            cut.shares(sharers);
-            long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
-            cut.spans(() -> now.way, during(task, hands, millis, () -> cut.isThrough(now.way, nanos)), this::takes, () -> {
+            if (cut == null) {
+                cut = new RowsCut(rows, Collections.<InputRow>emptyList(), now.way.states[0], worlds, worlds);
+                if (!last) cut.keepsEnd();
+                cut.shares(sharers);
+                cut.remembers(asked);
+                turn = task.to(goal, worlds, now.way.states[0], () -> now.way.keys.length, () -> refused >= REFUSALS || System.currentTimeMillis() > until).on(hands);
+            }
+            until = System.currentTimeMillis() + TURN_MILLIS;
+            cut.spans(() -> now.way, turn, this::takes, () -> {
             });
-            RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
-            if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
-            else cut.ways(() -> now.way, others, this::takes);
+            until = System.currentTimeMillis() + TURN_MILLIS / WAYS_SHARE;
+            if (++turns > EASY_TURNS) cut.shortcuts(() -> now.way, turn, this::takes);
+            else cut.ways(() -> now.way, turn, this::takes);
         }
 
-        private RouteEngine.Task during(RouteEngine.Task task, int hands, long millis, BooleanSupplier over) {
-            long until = System.currentTimeMillis() + millis;
-            return task.to(goal, worlds, now.way.states[0], () -> now.way.keys.length, () -> refused >= REFUSALS || System.currentTimeMillis() > until || over.getAsBoolean()).on(hands);
+        private double rank() {
+            return cut == null ? 0.0 : cut.rank();
+        }
+
+        private void rests() {
+            if (cut != null) cut.rests();
+            cut = null;
         }
     }
 
@@ -270,7 +287,9 @@ final class RowsParts {
     private Whole whole;
     private List<Part> parts;
     private int next;
-    private volatile int open;
+    private final AtomicInteger open = new AtomicInteger();
+    private final AtomicLong turns = new AtomicLong();
+    private final Map<FastWorld, Map<List<Object>, Known>> asked = new IdentityHashMap<FastWorld, Map<List<Object>, Known>>();
 
     RowsParts(Whole whole, RouteGoal goal, List<ButtonHint> hints, Taker taker) {
         this(whole, goal, hints, taker, () -> null);
@@ -285,7 +304,6 @@ final class RowsParts {
     }
 
     void shorten(RouteEngine.Task task) {
-        boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
         begins(parts(SIZE));
         crew(task, task.threads, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
@@ -293,19 +311,21 @@ final class RowsParts {
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
             Whole other = newest.get();
             whole = other == null ? whole : other;
-            double nanos = FIRST_NANOS * Math.pow(LONGER, round);
+            boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
             long millis = PRESS_MILLIS << round / 2;
             begins(isLong && round % 2 == 0 ? around() : parts(isLong || round % 2 == 0 ? SIZE : SIZE / 2));
-            int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
-            int sharers = Math.max(1, task.threads / hands);
-            crew(task, sharers, () -> work(task, hands, sharers, nanos, millis));
+            int plain = (int) parts.stream().filter(part -> !part.presses()).count();
+            int hands = Math.max(1, (task.threads + parts.size() - 1) / Math.max(1, parts.size()));
+            turns.set((long) plain << round);
+            crew(task, Math.max(1, task.threads / hands), () -> work(task, hands, millis));
+            parts.forEach(Part::rests);
         }
     }
 
     private void begins(List<Part> parts) {
         this.parts = parts;
         next = 0;
-        open = parts.size();
+        open.set((int) parts.stream().filter(Part::presses).count());
     }
 
     private void crew(RouteEngine.Task task, int hands, Runnable work) {
@@ -326,40 +346,37 @@ final class RowsParts {
         }
     }
 
-    private void work(RouteEngine.Task task, int hands, int sharers, double nanos, long millis) {
+    private void work(RouteEngine.Task task, int hands, long millis) {
         for (Part part = next(); part != null && !task.over(); part = next()) {
-            if (part.presses()) part.presses(task, hands, hints, millis);
-            else part.shorten(task, hands, sharers, nanos);
-            leaves(part, true);
+            if (part.presses()) {
+                part.presses(task, hands, hints, millis);
+                open.decrementAndGet();
+            }
         }
-        RouteEngine.Task waiting = task.until(() -> open == 0);
-        for (Part part = again(); part != null && !waiting.over(); part = again()) {
-            if (part.presses()) part.presses(waiting, 1, hints, millis << part.times);
-            else part.shorten(waiting, 1, sharers, nanos * Math.pow(LONGER, part.times));
-            leaves(part, false);
+        while (!task.over() && (turns.getAndDecrement() > 0L || open.get() > 0)) {
+            Part part = least();
+            if (part == null) {
+                if (open.get() == 0 && parts.stream().noneMatch(other -> other.busy)) return;
+                LockSupport.parkNanos(IDLE_NANOS);
+                continue;
+            }
+            part.shorten(task, hands, parts.size());
+            part.busy = false;
         }
     }
 
-    private synchronized void leaves(Part part, boolean first) {
-        part.busy = false;
-        part.times++;
-        open -= first ? 1 : 0;
-    }
-
-    private synchronized Part again() {
-        Part least = null;
+    private synchronized Part least() {
+        Part out = null;
         for (Part part : parts) {
-            if (part.busy || part.times == 0 || part.times > AGAIN || part.refused >= REFUSALS) continue;
-            least = least == null || part.times < least.times ? part : least;
+            if (part.busy || part.presses() || part.refused >= REFUSALS || part.rank() == Double.POSITIVE_INFINITY) continue;
+            out = out == null || part.rank() < out.rank() ? part : out;
         }
-        if (least != null) least.busy = true;
-        return least;
+        if (out != null) out.busy = true;
+        return out;
     }
 
     private synchronized Part next() {
-        if (next == parts.size()) return null;
-        parts.get(next).busy = true;
-        return parts.get(next++);
+        return next == parts.size() ? null : parts.get(next++);
     }
 
     private void joins() {
@@ -422,7 +439,7 @@ final class RowsParts {
 
     private void add(int from, int to, List<Part> out) {
         FastPlayer p = whole.played.states[to];
-        out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME)));
+        out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME), asked));
     }
 
     private List<Part> parts(int first) {
