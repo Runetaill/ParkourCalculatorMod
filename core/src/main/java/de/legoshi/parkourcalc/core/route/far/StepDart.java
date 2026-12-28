@@ -276,7 +276,8 @@ final class StepDart {
     private boolean plays(StepDarts.Held from, StepDarts.Aim aim) {
         boolean hangs = hangs(from);
         boolean leaves = !hangs && (!p.onGround || p.motionY > SPRINGS);
-        double height = aim.to.height;
+        boolean wet = aim.to.swims() || aim.to.dips();
+        double height = aim.to.height + (wet ? 1.0 - StepBlocks.WET : 0.0);
         boolean stands = aim.to.stands() || aim.to.hangs();
         boolean dry = false;
         boolean crosses = true;
@@ -338,7 +339,7 @@ final class StepDart {
             air += flies ? 1 : 0;
             if (crosses && air > 0 && before > height + EDGE && p.posY < height + EDGE) {
                 aim.crosses(air);
-                crossed = t + 1;
+                crossed = t + (wet ? 2 : 1);
                 miss = stands ? beside : off(aim.to);
                 crosses = false;
                 crossing = 0;

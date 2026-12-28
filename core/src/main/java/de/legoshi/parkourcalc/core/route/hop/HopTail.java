@@ -23,6 +23,7 @@ public final class HopTail {
     private static final double NEAR = 0.02;
     private static final double WIDER = 0.02;
     private static final double WIDE = 1.0;
+    private static final double POOL = 2.0;
     private static final double PINNED = 1.0e-5;
     private static final int MOST = 24;
     private static final int[] AROUND = {4, 3, 4};
@@ -83,7 +84,8 @@ public final class HopTail {
         for (int i = 0; i < n; i++) {
             FastPlayer to = states[i + 1];
             boolean last = i == n - 1;
-            double beside = misses ? near : last && goal.climbs ? CATCH : BESIDE;
+            double wide = last && goal.swims ? Math.max(near, POOL) : near;
+            double beside = misses ? wide : last && goal.climbs ? CATCH : BESIDE;
             boolean enters = goal.climbs && !goal.swims;
             double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
             double[] was = {states[i].posX, states[i].posX, states[i].posZ, states[i].posZ};
@@ -93,7 +95,7 @@ public final class HopTail {
                 tree.slips = pass >= now.size();
                 tree.grow(node, scene, child -> {
                     if (child.ends != last && !(last && enters) || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
-                            || child.hits != (to.collidedHorizontally && !misses) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? near : BESIDE) || isOff(child.into, spot, beside)) {
+                            || (misses ? child.hits && !to.collidedHorizontally : child.hits != to.collidedHorizontally) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? wide : BESIDE) || isOff(child.into, spot, beside)) {
                         return;
                     }
                     child.bumps = 0;

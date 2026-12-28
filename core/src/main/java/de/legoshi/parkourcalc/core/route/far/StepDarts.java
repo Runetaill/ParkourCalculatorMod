@@ -555,6 +555,12 @@ final class StepDarts {
     }
 
     private HopGoal pad(StepLand.Node to) {
+        if (to.swims()) {
+            return StepTrial.boost(to);
+        }
+        if (to.dips()) {
+            return StepTrial.dip(ground.goal(to), to);
+        }
         RouteGoal land = to.aim ? wanted : ground.goal(to);
         return to.hangs() ? StepTrial.holding(to).inside(-RIM) : land == null || !to.stands() ? null : StepTrial.on(land, to);
     }
