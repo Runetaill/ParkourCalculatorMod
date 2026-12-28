@@ -305,6 +305,11 @@ public final class RouteCard {
         return k;
     }
 
+    public Kernel local(Kernel k, long size) {
+        clSetKernelArg(k.kernel, k.next++, size, null);
+        return k;
+    }
+
     public Kernel again(Kernel k) {
         k.next = 0;
         return k;
@@ -333,6 +338,10 @@ public final class RouteCard {
 
     public void write(cl_mem to, long size, Pointer from) {
         calls(() -> clEnqueueWriteBuffer(queue, to, true, 0, size, from, 0, null, null));
+    }
+
+    public void fill(cl_mem to, int value, long size) {
+        calls(() -> clEnqueueFillBuffer(queue, to, Pointer.to(new int[]{value}), 4L, 0L, size, 0, null, null));
     }
 
     public void launch(Kernel k, long items, int local) {

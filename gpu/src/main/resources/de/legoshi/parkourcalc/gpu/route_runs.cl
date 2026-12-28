@@ -1,4 +1,3 @@
-/* free random runs: one work item = one chain on one window. Behind tick.cl, follow.cl, way.cl */
 #define RUN_ (W_ | SPRINT_)
 #define LANDS 24
 #ifndef FREE
@@ -15,6 +14,9 @@
 #endif
 #ifndef CAP
 #define CAP 24
+#endif
+#ifndef BENDS
+#define BENDS 2
 #endif
 #ifndef STUCK
 #define STUCK 120
@@ -50,7 +52,7 @@ FN Change changeAt(ulong* s, int at, int size) {
     else { c.kind = 7; c.end = least(size, at + 2 + rndInt(s, 10)); c.held = rndInt(s, 3) > 0; }
     return c;
 }
-/* index shift of a change: 4 = the tick is played twice, 5 = the tick is left out */
+
 FN int from_(const Change* c, int i, int size) {
     if (c->kind == 4) return i > c->at ? i - 1 : i;
     if (c->kind == 5) return i >= c->at && i + 1 < size ? i + 1 : i;
@@ -72,7 +74,6 @@ FN void changes_(const Change* c, int i, int* key, float* yaw) {
 
 FN float fabs_(float v) { return v < 0.0f ? -v : v; }
 
-/* how far the player is from the known landing: place and coasting distance; ended = the goal of the window is reached; o = the parts, along = the free direction */
 FN float landsOff(const P* p, __global const double* st, long states, int s, int ended, int own, __global const double* g, float* o, float* along) {
     float high = ended ? 0.0f : fabs_((float) (p->ay - st[3 * states + s])) + (p->ground ? 0.0f : 0.3f);
     along[0] = 0.0f; along[1] = 0.0f;
@@ -98,7 +99,6 @@ FN float landsOff(const P* p, __global const double* st, long states, int s, int
     return off < 3.9f ? off : 3.9f;
 }
 
-/* turns of all facings that take the four parts of the distance to zero, smallest turns first */
 FN void bends(const World* w, const uchar* key, const float* yaw, const float* dx, const float* dz, const float* mx, const float* mz, float startX, float startZ, int end,
         const float* off, const float* along, int own, float* by) {
     const float degree = 0.017453292f;
@@ -172,8 +172,8 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
     int most = best[win] - 1;
     if (most > WAY) most = WAY;
     if (most < 1 || n > WAY + 8) return;
-    uchar key[WAY], tryKey[WAY];
-    float yaw[WAY], tryYaw[WAY];
+    uchar key[WAY];
+    float yaw[WAY];
     uchar land[LANDS];
     int lands = 0;
     for (int t = 1; t <= n; t++) {
@@ -182,7 +182,6 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
     }
     double lowY = st[3 * ns + first];
     for (int t = 1; t <= n; t++) if (st[3 * ns + first + t] < lowY) lowY = st[3 * ns + first + t];
-    float passed = 1.0e9f;
     uint spare[3];
     spare[0] = 0; spare[1] = 0; spare[2] = 0;
     for (int t = 0; t < n; t++) {
@@ -195,31 +194,35 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
         double toY = st[3 * ns + first + land[l]] - 0.01;
         for (; t <= land[l]; t++) if (st[3 * ns + first + t - 1] >= toY && st[3 * ns + first + t] < toY && !(stBits[first + t - 1] & F_GROUND)) dips |= 1u << l;
     }
+    ulong team = rndSeed((ulong) (item / 32), seed + 77UL);
     float started = 1.0e9f, now = 1.0e9f, asked = 1.0e9f, lowest = 1.0e9f;
-    int size = 0, since = 0, stageAt = 0, stage = 0, i = 0, done = 0, mode = 0, two = 0, freed = 0, stale = 0;
+    int size = 0, since = 0, stageAt = 0, freed = 0, stale = 0, dirty = 0, until = 0, fresh = 1, bent = 0;
+
+    int step = 0, turn = 0;
     Change a, b;
-    float dx[WAY], dz[WAY], mx[WAY], mz[WAY], by_[WAY], parts[4], along[2], factor = 1.0f;
-    int steps = 0, dirty = 0;
+    float dx[WAY], dz[WAY], mx[WAY], mz[WAY], by_[WAY], parts[4], along[2];
     P p, at;
     a.kind = -1; a.at = 0; a.end = 0; a.held = 0; a.turn = 0.0f; a.last = 0.0f; b = a;
     FILE_STATE(&at, first);
     p = at;
-    mode = 3;
-    int until = 0;
     __global int* own_ = rest + item;
     long m_ = items;
     if (own_[0] > 0 && own_[0] <= most) {
-        size = own_[0]; freed = own_[m_] & 1; dirty = own_[m_] >> 1; now = as_float(own_[2 * m_]); asked = as_float(own_[3 * m_]); started = as_float(own_[4 * m_]); stale = own_[5 * m_]; until = own_[6 * m_];
+        size = own_[0]; freed = own_[m_] & 1; dirty = own_[m_] >> 1 & 1; now = as_float(own_[2 * m_]); asked = as_float(own_[3 * m_]); started = as_float(own_[4 * m_]); stale = own_[5 * m_]; until = own_[6 * m_];
         for (int t = 0; t < size; t++) { yaw[t] = as_float(own_[(8 + t) * m_]); key[t] = (uchar) (own_[(8 + WAY + (t >> 2)) * m_] >> ((t & 3) << 3)); }
         stageAt = freed ? lands - 1 : 0;
-        mode = 0;
+        fresh = 0;
+        step = until > 0 ? 0 : 1;
+        if (own_[m_] & 4) { step = 4; until = 0; now = 1.0e9f; asked = 1.0e9f; started = 1.0e9f; stale = 0; }
     }
-    for (int used = 0; used < budget; used++) {
-        if (mode == 3) {
-            /* a new chain: the known way with ticks left out, or a known beginning with a free end */
+    for (int used = 0; used < budget;) {
+        float factor = 1.0f;
+        int i, limit, stage, over = 0, in = 0, to = first, idle = 0;
+        if (fresh) {
+
             size = most;
-            if (size > 1 && rndInt(&s, 6) == 0) size--;
-            freed = rndFloat(&s) < FREE;
+            if (size > 1 && rndInt(&team, 6) == 0) size--;
+            freed = rndFloat(&team) < FREE;
             if (freed) {
                 int cut = rndInt(&s, 4) == 0 ? 0 : rndInt(&s, least(n, size));
                 float y = oldYaws[first + cut];
@@ -246,79 +249,80 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
                 size = to;
             }
             FILE_STATE(&at, first);
-            since = 0; until = 0; stageAt = freed ? lands - 1 : 0; now = 1.0e9f; asked = 1.0e9f; started = 1.0e9f; stale = 0; done = 0;
-            a.kind = -1; b.kind = -1;
-            p = at; stage = stageAt; i = 0; mode = 1; dirty = 1; steps = 0;
-        } else if (mode == 0) {
-            if (since < until) { mode = 2; done = 0; }
-            else if (done >= PER) {
-                until = 0;
-                done = 0;
-                if (since + 1 >= size) { FILE_STATE(&at, first); since = 0; stageAt = freed ? lands - 1 : 0; if (dirty) { mode = 4; steps = 0; } }
-                else mode = 2;
-            }
-            p = at; stage = stageAt; i = since;
-            if (mode == 0) {
+            since = 0; until = 0; stageAt = freed ? lands - 1 : 0; now = 1.0e9f; asked = 1.0e9f; started = 1.0e9f; stale = 0;
+            fresh = 0; dirty = 1; step = 4;
+        }
+        p = at; stage = stageAt; i = since; limit = size;
+        a.kind = -1; b.kind = -1;
+        if (step == 0) { limit = i + (until > since ? until - since : 1); used += limit - i; }
+        else {
+            used += size - since;
+            if (step == 1) {
                 a = changeAt(&s, since, size);
-                two = rnd(&s) & 1u;
-                if (two) b = changeAt(&s, since + rndInt(&s, size - since), size); else b.kind = -1;
+                if (rnd(&s) & 1u) b = changeAt(&s, since + rndInt(&s, size - since), size);
+                if ((a.kind == 4 || a.kind == 5) && (b.kind == 4 || b.kind == 5)) b.kind = 0;
                 if (a.kind == 6) { a.turn = yaw[a.at]; a.last = yaw[a.end - 1]; }
                 if (b.kind == 6) { b.turn = yaw[b.at]; b.last = yaw[b.end - 1]; }
-                mode = 1; done++;
-            }
+            } else if (step == 2) idle = !dirty;
+            else if (step == 3) { idle = bent >= 2; factor = bent == 1 ? 0.3f : 1.0f; }
         }
-        if (i == since || i == 0) passed = 1.0e9f;
-        int k, by = i;
-        float y;
-        if (mode == 1) {
-            if (b.kind >= 0) by = from_(&b, by, size);
-            if (a.kind >= 0) by = from_(&a, by, size);
-        }
-        k = key[by]; y = yaw[by];
-        if (mode == 5) { float t = by_[i] * factor; y -= t > 30.0f ? 30.0f : (t < -30.0f ? -30.0f : t); tryKey[i] = (uchar) k; tryYaw[i] = y; }
-        if (mode == 1) {
+        float passed = 1.0e9f;
+        if (!idle) while (!over && i < limit) {
+            int from = i;
+            if (b.kind >= 0) from = from_(&b, from, size);
+            if (a.kind >= 0) from = from_(&a, from, size);
+            int k = key[from];
+            float y = yaw[from];
             if (a.kind >= 0) changes_(&a, i, &k, &y);
             if (b.kind >= 0) changes_(&b, i, &k, &y);
-            tryKey[i] = (uchar) k; tryYaw[i] = y;
+            if (step == 3) { float t = by_[i] * factor; y -= t > 30.0f ? 30.0f : (t < -30.0f ? -30.0f : t); }
+            int stood = p.ground;
+            double high = p.ay, wasX = p.x, wasZ = p.z;
+            p.yaw = followYaw(p.yaw, y);
+            tick(&w, &p, k);
+            if (step == 2) { dx[i] = (float) (p.x - wasX); dz[i] = (float) (p.z - wasZ); mx[i] = (float) p.mx; mz[i] = (float) p.mz; }
+            i++;
+            to = first + land[stage];
+            double toY = st[3 * ns + to];
+            in = p.ground && p.x >= g[0] && p.x <= g[1] && p.z >= g[2] && p.z <= g[3] && p.ay >= g[4] && p.ay <= g[5];
+            if (in) { over = 1; stage = lands - 1; to = first + n; }
+            else if (p.ground && !stood && dabs(p.ay - toY) < 1.0e-4 && stage + 1 < lands) { stage++; over = i == size; }
+            else if (freed) {
+                over = i == size || p.ay < lowY - 2.0;
+                if (p.ay < toY - 0.01 && high >= toY - 0.01 && !stood) { float o = landsOff(&p, st, ns, to, 0, own, g, parts, along); if (o < passed) passed = o; }
+            }
+            else if ((p.ay < toY - 0.01 && high >= toY - 0.01 && !stood && !(dips >> stage & 1u)) || i == size) over = 1;
+            if (p.over) over = 2;
         }
-        int stood = p.ground;
-        double high = p.ay, wasX = p.x, wasZ = p.z;
-        p.yaw = followYaw(p.yaw, y);
-        tick(&w, &p, k);
-        if (mode == 4) { dx[i] = (float) (p.x - wasX); dz[i] = (float) (p.z - wasZ); mx[i] = (float) p.mx; mz[i] = (float) p.mz; }
-        i++;
-        int to = first + land[stage];
-        double toY = st[3 * ns + to];
-        int in = p.ground && p.x >= g[0] && p.x <= g[1] && p.z >= g[2] && p.z <= g[3] && p.ay >= g[4] && p.ay <= g[5];
-        int over = 0;
-        if (in) { over = 1; stage = lands - 1; to = first + n; }
-        else if (p.ground && !stood && dabs(p.ay - toY) < 1.0e-4 && stage + 1 < lands) { stage++; over = i == size; }
-        else if (freed) {
-            over = i == size || p.ay < lowY - 2.0;
-            if (p.ay < toY - 0.01 && high >= toY - 0.01 && !stood) { float o = landsOff(&p, st, ns, to, 0, own, g, parts, along); if (o < passed) passed = o; }
-        }
-        else if ((p.ay < toY - 0.01 && high >= toY - 0.01 && !stood && !(dips >> stage & 1u)) || i == size) over = 1;
-        if (p.over) { mode = mode == 2 ? 3 : 0; continue; }
-        if (mode == 2) {
+        int was = step;
+
+        if (step == 0) {
+            turn = 0;
+            step = 1;
             if (over) { FILE_STATE(&at, first); since = 0; until = 0; stageAt = freed ? lands - 1 : 0; }
-            else { at = p; stageAt = stage; since = i; }
-            mode = 0;
+            else { at = p; stageAt = stage; since = i; until = 0; }
+            if (over || since + 1 >= size) { FILE_STATE(&at, first); since = 0; stageAt = freed ? lands - 1 : 0; step = 2; turn = 0; }
             continue;
         }
-        if (!over) continue;
+        if (step == 1) { if (++turn >= PER) { step = 0; turn = 0; if (since + 2 >= size) { FILE_STATE(&at, first); since = 0; stageAt = freed ? lands - 1 : 0; step = 2; } } }
+        else if (step == 4) { step = 2; turn = 0; }
+        else if (step == 2) step = 3;
+        else if (++turn & 1) step = 3;
+        else if (turn < 2 * BENDS) step = 2;
+        else { step = 1; turn = 0; fresh = stale > STUCK; }
+        if (idle) { if (was == 2) bent = 9; continue; }
+        if (over != 1) { if (was == 2) bent = 9; continue; }
         float off = 4.0f * (float) (lands - 1 - stage) + landsOff(&p, st, ns, to, in, own && stage == lands - 1, g, parts, along);
-        if (mode == 4) {
+        if (was == 2) {
             dirty = 0;
-            if (parts[0] * parts[0] + parts[1] * parts[1] + parts[2] * parts[2] + parts[3] * parts[3] < 1.0e-12f) { mode = 0; continue; }
+            bent = 0;
+            if (parts[0] * parts[0] + parts[1] * parts[1] + parts[2] * parts[2] + parts[3] * parts[3] < 1.0e-12f) { bent = 9; continue; }
             bends(&w, key, yaw, dx, dz, mx, mz, (float) at.mx, (float) at.mz, i, parts, along, own && stage == lands - 1, by_);
             for (int t = i; t < size; t++) by_[t] = 0.0f;
-            factor = 1.0f; mode = 5; p = at; stage = stageAt; i = 0;
             continue;
         }
-        if (freed && !in && mode == 1 && passed < off) off = passed;
+        if (freed && !in && was == 1 && passed < off) off = passed;
         if (in && !own && p.sprint != ((stBits[to] & F_SPRINT) != 0)) { off += 0.2f; in = 0; }
-        int bent = mode == 5;
-        mode = 0;
         if (off < lowest) lowest = off;
         if (in && i < best[win] && off < asked * 0.8f && (own || off < ASK)) {
             asked = off;
@@ -329,42 +333,47 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
             if (f < mostFinds) {
                 __global int* o = finds + (long) f * FIND_INTS;
                 o[0] = win; o[1] = i; o[2] = as_int(off); o[3] = item;
-                for (int t = 0; t < i; t++) { o[4 + t] = t < since ? key[t] : tryKey[t]; o[4 + WAY + t] = as_int(t < since ? yaw[t] : tryYaw[t]); }
+                for (int t = 0; t < i; t++) {
+                    int src = t;
+                    if (b.kind >= 0) src = from_(&b, src, size);
+                    if (a.kind >= 0) src = from_(&a, src, size);
+                    int k = key[src]; float y = yaw[src];
+                    if (a.kind >= 0) changes_(&a, t, &k, &y);
+                    if (b.kind >= 0) changes_(&b, t, &k, &y);
+                    if (was == 3) { float u = by_[t] * factor; y -= u > 30.0f ? 30.0f : (u < -30.0f ? -30.0f : u); }
+                    o[4 + t] = k; o[4 + WAY + t] = as_int(y);
+                }
             }
-            if (own) { most = i - 1; if (most < 1) { own_[0] = 0; return; } mode = 3; until = 0; continue; }
-        }
-        if (bent) {
-            if (off < now - 1.0e-4f) {
-                now = off;
-                if (off < started) { started = off; stale = 0; }
-                for (int t = 0; t < size; t++) { if (t >= i) { tryKey[t] = key[t]; tryYaw[t] = yaw[t]; } key[t] = tryKey[t]; yaw[t] = tryYaw[t]; }
-                if (++steps < 5) { mode = 4; p = at; stage = stageAt; i = 0; }
-            } else if (factor > 0.1f) { factor *= 0.4f; mode = 5; p = at; stage = stageAt; i = 0; }
-            continue;
+            if (own) stale = 1 << 20;
         }
         float u = rndFloat(&s);
         stale++;
+        if (was == 3) {
+            if (off < now - 1.0e-4f) {
+                now = off; dirty = 1; bent = 9;
+                if (off < started) { started = off; stale = 0; }
+                for (int t = 0; t < i; t++) { float z = by_[t] * factor; yaw[t] -= z > 30.0f ? 30.0f : (z < -30.0f ? -30.0f : z); }
+            } else bent++;
+            continue;
+        }
         if (off <= now * (1.0f + WARM * u * (1.0f + 2.0f * u * u))) {
             if (off < started) { started = off; stale = 0; }
             now = off; dirty = 1;
-            for (int t = i; t < size; t++) {
-                int src = t;
+            int back = a.kind == 4 || b.kind == 4;
+            if (a.kind >= 0) for (int q = since; q < size; q++) {
+                int t = back ? size - 1 - (q - since) : q, src = t;
                 if (b.kind >= 0) src = from_(&b, src, size);
-                if (a.kind >= 0) src = from_(&a, src, size);
-                int k2 = key[src]; float y2 = yaw[src];
-                if (a.kind >= 0) changes_(&a, t, &k2, &y2);
-                if (b.kind >= 0) changes_(&b, t, &k2, &y2);
-                tryKey[t] = (uchar) k2; tryYaw[t] = y2;
+                src = from_(&a, src, size);
+                int k = key[src]; float y = yaw[src];
+                changes_(&a, t, &k, &y);
+                if (b.kind >= 0) changes_(&b, t, &k, &y);
+                key[t] = (uchar) k; yaw[t] = y;
             }
-            for (int t = since; t < size; t++) { key[t] = tryKey[t]; yaw[t] = tryYaw[t]; }
-            if (a.kind < 0) mode = 4;
         }
-        if (mode == 4) { p = at; stage = stageAt; i = 0; }
-        if (stale > STUCK) mode = 3;
     }
     ends[item] = lowest;
-    own_[0] = mode == 3 ? 0 : size;
-    if (mode != 3) {
+    own_[0] = fresh ? 0 : size;
+    if (!fresh) {
         own_[m_] = freed | dirty << 1; own_[2 * m_] = as_int(now); own_[3 * m_] = as_int(asked); own_[4 * m_] = as_int(started); own_[5 * m_] = stale; own_[6 * m_] = since < until ? until : since;
         for (int t = 0; t < size; t++) own_[(8 + t) * m_] = as_int(yaw[t]);
         for (int t = 0; t < size; t += 4) own_[(8 + WAY + (t >> 2)) * m_] = (int) ((uint) key[t] | (uint) (t + 1 < size ? key[t + 1] : 0) << 8 | (uint) (t + 2 < size ? key[t + 2] : 0) << 16 | (uint) (t + 3 < size ? key[t + 3] : 0) << 24);
