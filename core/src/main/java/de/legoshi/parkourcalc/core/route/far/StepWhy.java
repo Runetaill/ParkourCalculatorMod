@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
@@ -156,6 +157,8 @@ final class StepWhy {
         at.lands += lands ? 1 : 0;
         at.closest = Math.min(at.closest, closest);
         at.nanos += nanos;
+        RouteWhy.says("TRY %d %s to %s %d ticks doors %d swims %b gap %.2f up %.2f wide %.2f landed %b in %.3f s closest %s", at.tries, name(step.from), name(step.to), step.ticks, step.doors.size(), step.swims, HopRects.gap(step.from.rects, step.to.rects),
+                step.to.height - step.from.height, wide(step.from.rects), lands, nanos / 1.0e9, closest == Double.MAX_VALUE ? "none" : String.format(Locale.ROOT, "%.3f", closest));
         if (reason != null && !lands) {
             at.reasons.merge(reason, 1, Integer::sum);
         }
@@ -266,5 +269,15 @@ final class StepWhy {
         String on = world.at(at, height, beside).id;
         String below = world.at(at, height - 1, beside).id;
         return (on.endsWith(":air") ? below : on).replace("minecraft:", "");
+    }
+
+    private static double wide(double[][] rects) {
+        double[] out = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
+        for (double[] rect : rects) {
+            for (int i = 0; i < 4; i++) {
+                out[i] = i % 2 == 0 ? Math.min(out[i], rect[i]) : Math.max(out[i], rect[i]);
+            }
+        }
+        return Math.max(out[1] - out[0], out[3] - out[2]);
     }
 }
