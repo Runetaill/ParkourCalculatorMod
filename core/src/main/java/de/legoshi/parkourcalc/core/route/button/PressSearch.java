@@ -252,7 +252,7 @@ public final class PressSearch implements RoutePresser {
     private Job lead;
     private long others;
     private PressWay start;
-    private PressWay best;
+    private volatile PressWay best;
     private volatile long gainedAt;
     private volatile PressShorten shorter;
     private volatile boolean climbed;
@@ -421,12 +421,13 @@ public final class PressSearch implements RoutePresser {
         }
     }
 
-    private synchronized PressWay shortest() {
+    private PressWay shortest() {
         return best;
     }
 
-    private synchronized PressWay shortest(PressWay old) {
-        return best == null || best.keys.length >= old.keys.length ? old : best;
+    private PressWay shortest(PressWay old) {
+        PressWay now = best;
+        return now == null || now.keys.length >= old.keys.length ? old : now;
     }
 
     private PressWay way(Known known) {
@@ -518,9 +519,10 @@ public final class PressSearch implements RoutePresser {
         return ticks == rows ? 0 : ticks;
     }
 
-    private synchronized int limit() {
+    private int limit() {
         int other = others();
-        int own = best == null ? MOST_TICKS : best.keys.length;
+        PressWay now = best;
+        int own = now == null ? MOST_TICKS : now.keys.length;
         return other > 0 ? Math.min(own, other) : own;
     }
 

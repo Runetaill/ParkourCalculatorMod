@@ -170,8 +170,9 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
             search = search != null ? search : new HopSearch(scenes, new HopTimes(boxes, lasts, delays, late, this::moved, this, only, held, bySince, from.vain), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.counts(sight == null ? null : sight.tries);
-            search.shorterThan(Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past)));
-            spent = search.run(() -> over.getAsBoolean() || found != null, hands, threads, crew);
+            HopSearch now = search;
+            now.shorterThan(most());
+            spent = now.run(() -> shorter(now) || over.getAsBoolean() || found != null, hands, threads, crew);
             if (found == null) {
                 return spent;
             }
@@ -184,6 +185,18 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
             spent = false;
         }
         return spent;
+    }
+
+    private int most() {
+        return Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past));
+    }
+
+    private boolean shorter(HopSearch now) {
+        int most = most();
+        if (most < now.shorterThan()) {
+            now.shorterThan(most);
+        }
+        return false;
     }
 
     private boolean finishes(HopSearch.Way way, PressWay at, List<Click> plan, int next, int[] keys, float[] yaws, long until) {

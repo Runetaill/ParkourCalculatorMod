@@ -475,6 +475,10 @@ public final class HopSearch {
         return size;
     }
 
+    public int shorterThan() {
+        return limit;
+    }
+
     public synchronized void shorterThan(int ticks) {
         limit = Math.min(limit, ticks);
     }
