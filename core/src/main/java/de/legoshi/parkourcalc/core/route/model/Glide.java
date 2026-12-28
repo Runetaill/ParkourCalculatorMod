@@ -112,6 +112,7 @@ final class Glide {
         double lowX, lowY, lowZ, highX, highY, highZ;
         boolean climbs = false;
         Room room;
+        long swept;
         while (true) {
             lowX = mx < 0.0D ? minX + mx : minX;
             lowY = my < 0.0D ? minY + my : minY;
@@ -120,9 +121,12 @@ final class Glide {
             highY = my > 0.0D ? maxY + my : maxY;
             highZ = mz > 0.0D ? maxZ + mz : maxZ;
             room = w.room(floor(lowX), floor(lowY), floor(lowZ));
-            if (room == null || !room.holds(highX, highY, highZ)) return false;
+            if (room == null) return false;
+            int alongX = (int) (highX - room.x), up = (int) (highY - room.y), alongZ = (int) (highZ - room.z);
+            if (alongX >= Room.WIDE || alongZ >= Room.WIDE || up > Room.ABOVE) return false;
+            swept = Room.hull(alongX, up, alongZ);
             if (room.plain) break;
-            if (room.slows(lowX, lowY, lowZ, highX, highY, highZ)) return false;
+            if ((room.slows & swept) != 0L) return false;
             if (climbs || !room.climbs(posX, minY, posZ)) break;
             climbs = true;
             mx = Movement189.clamp(mx);
@@ -130,7 +134,7 @@ final class Glide {
             my = Math.max(my, sneak ? 0.0D : -MovementRules.LADDER_FALL);
         }
         double x = mx, y = my, z = mz;
-        if (lowY < room.top) {
+        if ((room.solids & swept) != 0L) {
             double[] b = room.boxes;
             int first = -1, second = -1;
             for (int o = 0; o < b.length; o += 6) {
@@ -151,11 +155,11 @@ final class Glide {
         boolean stopped = mx != x || mz != z;
         boolean held = my != y;
         boolean lands = held && my < 0.0D;
-        double up = 0.0D;
+        double lift = 0.0D;
         if (stopped && (ground || lands)) {
             if (!steps(room, minX, minY, minZ, maxX, maxY, maxZ, mx, mz, x, z)) return false;
-            up = stepUp;
-            if (up != 0.0D) {
+            lift = stepUp;
+            if (lift != 0.0D) {
                 x = stepX;
                 y = stepY;
                 z = stepZ;
@@ -175,7 +179,7 @@ final class Glide {
         p.moveStrafe = INPUTS[input];
         p.jumpTicks = wait;
         minX += x;
-        minY = minY + up + y;
+        minY = minY + lift + y;
         minZ += z;
         maxX += x;
         maxZ += z;
@@ -185,7 +189,7 @@ final class Glide {
         p.minY = minY;
         p.minZ = minZ;
         p.maxX = maxX;
-        p.maxY = maxY + up + y;
+        p.maxY = maxY + lift + y;
         p.maxZ = maxZ;
         p.posX = posX;
         p.posY = minY;
