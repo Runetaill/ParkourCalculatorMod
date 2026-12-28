@@ -295,8 +295,16 @@ final class StepScout {
             }
             return look.nearer == step ? risks(step) : look.nearer.cost() + risks(look.nearer) - look.nearer.ticks;
         }
-        double risk = VAIN * look.vain[0] + (look.level > 0 ? 0.0 : RISKS[Math.min(RISKS.length - 1, step.ticks / RISK_TICKS)]);
+        double risk = VAIN * look.vain[0] + (look.level > 0 ? 0.0 : jumps(step));
+        for (StepMap.Step leg : step.legs) {
+            risk += leg.landed() ? 0.0 : risks(leg);
+        }
         return look.busy && look.level < LEVELS ? doubts(look, look.level) : risk;
+    }
+
+    private static double jumps(StepMap.Step step) {
+        int ticks = step.ticks - step.legs.stream().mapToInt(leg -> leg.ticks).sum();
+        return RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))];
     }
 
     private Look look(StepMap.Step step) {

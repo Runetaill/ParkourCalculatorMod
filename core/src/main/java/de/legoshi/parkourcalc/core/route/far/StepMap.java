@@ -64,6 +64,7 @@ final class StepMap {
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
         final StepLand.Node through;
+        List<Step> legs = Collections.emptyList();
         private int[] first = NOTHING;
         StepScout.Look look;
         private volatile double carrying = Double.MAX_VALUE;
@@ -133,6 +134,9 @@ final class StepMap {
         private double price() {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
             double failed = FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures));
+            for (Step leg : legs) {
+                failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
+            }
             return failed + (seconds <= 0.0 ? doubts : Math.max(doubts, Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0))));
         }
 
@@ -452,6 +456,7 @@ final class StepMap {
         PriorityQueue<Way> open = new PriorityQueue<Way>((a, b) -> Double.compare(a.ticks, b.ticks));
         open.add(new Way(step.from, 0.0));
         known.put(step.from, 0.0);
+        Map<StepLand.Node, Step> next = new HashMap<StepLand.Node, Step>();
         while (!open.isEmpty()) {
             Way way = open.poll();
             if (way.ticks > known.get(way.at)) {
@@ -459,6 +464,10 @@ final class StepMap {
             }
             if (!springs(way.at) && step.doors.stream().allMatch(door -> map.doors.seen(way.at).get(door.id))) {
                 Step press = new Step(way.at, step.to, new Way(step.to, way.ticks + step.ticks, step.doors), new Alike(), step.beside);
+                press.legs = new ArrayList<Step>();
+                for (StepLand.Node at = way.at; at != step.from; at = next.get(at).to) {
+                    press.legs.add(next.get(at));
+                }
                 steps.computeIfAbsent(way.at, k -> new ArrayList<Step>()).add(press);
                 counts(press);
                 continue;
@@ -467,6 +476,7 @@ final class StepMap {
                 double ticks = way.ticks + before.ticks;
                 if (before.doors.isEmpty() && ticks <= most && ticks < known.getOrDefault(before.from, Double.MAX_VALUE)) {
                     known.put(before.from, ticks);
+                    next.put(before.from, before);
                     open.add(new Way(before.from, ticks));
                 }
             }
