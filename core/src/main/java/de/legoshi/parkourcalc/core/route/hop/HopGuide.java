@@ -1557,7 +1557,7 @@ final class HopGuide {
     private int ticks(HopShade from, int gone, Leap leap, Spot b, int most) {
         int best = NEVER;
         for (int i = 0; i < leap.ticks.length && leap.ticks[i] + b.left < most && leap.ticks[i] < best; i++) {
-            int ticks = NEVER;
+            int ticks = Math.min(best, most - b.left) - leap.more[i];
             for (HopEdge edge : leap.edges[i]) {
                 ticks = Math.min(ticks, cast.runup(from, gone, edge, ticks));
             }

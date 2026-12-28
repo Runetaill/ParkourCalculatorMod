@@ -102,6 +102,12 @@ public final class HopRunup {
         return (int) Math.max(0, Math.min(speeds - 1, Math.round(w / SPEED) + fast));
     }
 
+    private static int round(double value) {
+        double up = value + 0.5;
+        int out = (int) up;
+        return up < out ? out - 1 : out;
+    }
+
     private static int fast(double run) {
         return (int) Math.ceil(FAST * HopTree.scale(run));
     }
@@ -167,7 +173,7 @@ public final class HopRunup {
         }
 
         int speed(double w) {
-            return (int) Math.max(0, Math.min(2 * fast, Math.round(w / SPEED) + fast));
+            return Math.max(0, Math.min(2 * fast, round(w / SPEED) + fast));
         }
 
         HopRunup on(double length, int low) {
@@ -271,8 +277,7 @@ public final class HopRunup {
     }
 
     int at(byte[] ticks, double q, int speed) {
-        int place = (int) Math.max(0L, Math.round(-q / PLACE) + OVER);
-        int more = Math.max(0, place - places + 1);
-        return ticks[Math.min(place, places - 1) * speeds + speed] + (more == 0 ? 0 : (int) (more * PLACE / 0.35));
+        int place = Math.max(0, round(-q / PLACE) + OVER);
+        return place < places ? ticks[place * speeds + speed] : ticks[(places - 1) * speeds + speed] + (int) ((place - places + 1) * PLACE / 0.35);
     }
 }
