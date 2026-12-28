@@ -864,8 +864,8 @@ final class HopGuide {
             spot.slow = spot.left;
             spot.below = spot.left;
             spot.above = NEVER;
-            spot.up = NEVER;
-            spot.down = ends && spot.climbs ? 0 : NEVER;
+            spot.up = ends && spot.climbs ? 0 : NEVER;
+            spot.down = spot.up;
             if (ends) {
                 leads[i] = true;
                 open.add(i);
@@ -902,6 +902,9 @@ final class HopGuide {
 
     private boolean leads(Spot spot) {
         for (int i = spot.id + 1; i <= spot.last; i++) {
+            if (spots.get(i).down == 0) {
+                return false;
+            }
             for (int to : spots.get(i).next) {
                 if (!same(spot, spots.get(to)) && Arrays.binarySearch(spot.next, to) < 0) {
                     return false;
