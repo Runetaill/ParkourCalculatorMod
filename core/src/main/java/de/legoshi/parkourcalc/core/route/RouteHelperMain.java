@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
+import de.legoshi.parkourcalc.core.route.wild.WildCard;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -47,6 +48,7 @@ public final class RouteHelperMain {
         if (rules == null) return;
         warmup = new RouteWarmup(rules);
         new Thread(warmup::run, "pkc-route-warm").start();
+        WildCard.of(rules);
     }
 
     private void beat() {

@@ -22,6 +22,7 @@ final class CardWave {
     private static final int BINS = 64;
     private static final int LONGEST = CardFinds.WAY;
     private static final int EMPTY = -1;
+    static final String TEXT = "#define W " + WIDTH + "\n#define K " + EACH + "\n" + RouteCard.resource("route_way.cl") + RouteCard.resource("route_wave.cl");
 
     private final RouteCard card;
     private final CardCourse course;
@@ -65,11 +66,10 @@ final class CardWave {
         finds = new CardFinds(card, ENDS * most);
         misses = new CardFinds(card, ENDS * most);
         card.fill(table, EMPTY, 32L * states);
-        String text = "#define W " + WIDTH + "\n#define K " + EACH + "\n" + RouteCard.resource("route_way.cl") + RouteCard.resource("route_wave.cl");
-        starts = card.kernel(text, "w12_start");
-        expands = card.kernel(text, "w12_expand");
-        keeps = card.kernel(text, "w12_keep");
-        ways = card.kernel(text, "w12_ways");
+        starts = card.kernel(TEXT, "w12_start");
+        expands = card.kernel(TEXT, "w12_expand");
+        keeps = card.kernel(TEXT, "w12_keep");
+        ways = card.kernel(TEXT, "w12_ways");
     }
 
     void plays() {
