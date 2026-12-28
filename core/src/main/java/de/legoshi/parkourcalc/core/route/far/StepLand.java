@@ -139,6 +139,7 @@ final class StepLand {
     private static final int SWIM_GAIN = 12;
     private static final int UP = 9;
     private static final int DOWN = 7;
+    private static final int REST = 5;
     private static final int STROKE = 10;
     private static final int STEPS_OFF = 3;
     private static final double OUT = 0.3;
@@ -470,7 +471,7 @@ final class StepLand {
             flight.jumps(cells.copy(), p.posY, jump);
         }
         if (!p.onGround || p.motionY > 0.0) {
-            flight.leaps(cells, p.posY, p.motionY, Math.max(BESIDE, Far.of(p.motionX, p.motionZ)), false);
+            flight.leaps(cells, p.posY, p.motionY, Math.max(BESIDE, Far.of(p.motionX, p.motionZ)), false, 0);
         }
         reach(start);
     }
@@ -515,7 +516,7 @@ final class StepLand {
         StepFlight flight = new StepFlight(this, node, node.rects);
         if (node.stands()) {
             if (node.bounce > 0.0) {
-                flight.leaps(node.cells.copy(), node.height, node.bounce, StepFlight.running(pace), false);
+                flight.leaps(node.cells.copy(), node.height, node.bounce, StepFlight.running(pace), false, 0);
             }
             if (node.bounce == 0.0 || !node.slime) {
                 StepPatch beside = node.cells.copy();
@@ -565,8 +566,10 @@ final class StepLand {
             for (double y : heights) {
                 StepPatch free = new StepPatch(blocks.grid).add(from, false).drop(blocks.walls(y, y + StepBlocks.TALL));
                 if (!free.empty()) {
-                    flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims());
-                    return;
+                    flight.leaps(free, y, vy, node.swims() ? CARRIED : BESIDE, node.swims(), node.hangs() && y > node.height ? REST : 0);
+                    if (!node.hangs()) {
+                        return;
+                    }
                 }
             }
         }

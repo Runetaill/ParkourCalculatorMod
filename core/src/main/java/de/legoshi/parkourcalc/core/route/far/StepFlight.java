@@ -192,8 +192,9 @@ final class StepFlight {
         rises(leg);
     }
 
-    void leaps(StepPatch cells, double y, double vy, double speed, boolean swims) {
+    void leaps(StepPatch cells, double y, double vy, double speed, boolean swims, int late) {
         Leg leg = new Leg(cells);
+        leg.tick = late;
         leg.y = y;
         leg.vy = vy;
         leg.speed = speed + MovementRules.SPRINT_AIR_PUSH;
