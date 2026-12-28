@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -34,6 +35,7 @@ public class RowsPartsTest {
     private static final double NEAR = 0.01;
     private static final int IDLE = 240;
     private static final int LONGEST = 400;
+    private static final int LEAST_SAVED = 10;
 
     private static FastPlayer standing(FastWorld world) {
         FastSimulator game = new FastSimulator(Movement189.on(world));
@@ -88,9 +90,42 @@ public class RowsPartsTest {
         assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
     }
 
+    @Test
+    public void aLongWayGetsShorterOnBothSidesOfAClickWhilePiecesAndStretchesWorkSideBySide() {
+        int click = 4 * LEG;
+        FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 150)};
+        ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 148);
+        FastPlayer start = standing(worlds[0]);
+        List<InputRow> rows = zigzag(8);
+        assertTrue(rows.size() > RouteJob.LONG_TICKS);
+        Played way = RouteRows.play(rows, start, worlds);
+        FastPlayer end = way.end();
+        FastPlayer pressing = way.states[click];
+        int[][] now = {{rows.size(), click}};
+        long until = System.nanoTime() + 40_000_000_000L;
+        BooleanSupplier shorter = () -> now[0][1] < click - LEAST_SAVED && now[0][0] - now[0][1] < rows.size() - click - LEAST_SAVED;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 4, () -> now[0][0], () -> shorter.getAsBoolean() || System.nanoTime() > until, Thread::new);
+        List<String> wrong = Collections.synchronizedList(new ArrayList<String>());
+        new RowsParts(new RowsParts.Whole(rows, start, new int[]{click}, worlds), task.goal, Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> {
+            Played next = new Played(keys, yaws, start, worlds[0]);
+            FastPlayer there = next.states[clicks[0]];
+            if (keys.length >= now[0][0]) wrong.add("not shorter than " + now[0][0]);
+            if (Math.hypot(there.posX - pressing.posX, there.posZ - pressing.posZ) > NEAR) wrong.add("click moved to " + there.posX + " " + there.posZ);
+            if (Math.hypot(next.end().posX - end.posX, next.end().posZ - end.posZ) > 0.5) wrong.add("ends at " + next.end().posX + " " + next.end().posZ);
+            now[0] = new int[]{keys.length, clicks[0]};
+            return whole(keys, yaws, start, clicks, worlds);
+        }).shorten(task);
+        assertEquals(Collections.emptyList(), wrong);
+        assertTrue("still " + now[0][0] + " with the click at " + now[0][1], shorter.getAsBoolean());
+    }
+
     private static List<InputRow> zigzag() {
+        return zigzag(4);
+    }
+
+    private static List<InputRow> zigzag(int legs) {
         List<InputRow> rows = new ArrayList<InputRow>();
-        for (int i = 0; i < 4 * LEG; i++) {
+        for (int i = 0; i < legs * LEG; i++) {
             int at = i % LEG;
             rows.add(row(at == 0 ? -60.0F : at == 12 ? 120.0F : at == 25 ? -60.0F : 0.0F, at % 13 == 0));
         }
@@ -98,6 +133,10 @@ public class RowsPartsTest {
     }
 
     private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, FastWorld[] worlds) {
+        return whole(keys, yaws, start, new int[0], worlds);
+    }
+
+    private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, int[] clicks, FastWorld[] worlds) {
         List<InputRow> out = new ArrayList<InputRow>();
         for (int i = 0; i < keys.length; i++) {
             InputRow one = new InputRow();
@@ -105,7 +144,7 @@ public class RowsPartsTest {
             one.setYaw(yaws[i] - (i == 0 ? start.yaw : yaws[i - 1]));
             out.add(one);
         }
-        return new RowsParts.Whole(out, start, new int[0], worlds);
+        return new RowsParts.Whole(out, start, clicks, worlds);
     }
 
     @Test

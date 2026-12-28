@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.button.PressSearch;
+import de.legoshi.parkourcalc.core.route.far.WayShapes;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
@@ -18,8 +19,11 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
@@ -48,6 +52,8 @@ final class RowsParts {
     private static final long SHORTCUT_MILLIS = 3000L;
     private static final long LOOK_MILLIS = 100L;
     private static final int AROUND = 60;
+    private static final int OTHERS = 2;
+    private static final long TURN_NANOS = 200_000_000L;
     private static final long PRESS_MILLIS = 6000L;
 
     interface Taker {
@@ -222,6 +228,13 @@ final class RowsParts {
             refused++;
         }
 
+        private void follows() {
+            Played next = new Played(Arrays.copyOfRange(old.played.keys, from, end), Arrays.copyOfRange(old.played.yaws, from, end), now.way.states[0], worlds);
+            if (now != taken || next.keys.length >= now.way.keys.length || !last && !isNear(next.end(), now.way.end(), SAME)) return;
+            now = new Piece(next, now.clicks, now.pitches, worlds);
+            taken = now;
+        }
+
         private synchronized void moves(Whole before, Whole after) {
             int start = after.at(before.played.states[from], 0);
             int stop = start < 0 ? -1 : last ? after.rows.size() : after.at(before.played.states[from + size], start + 1);
@@ -233,6 +246,7 @@ final class RowsParts {
             size = stop - start;
             old = after;
             end = stop;
+            if (!presses()) follows();
         }
 
         private boolean goesOn(FastPlayer from) {
@@ -277,11 +291,12 @@ final class RowsParts {
             }
         }
 
-        private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
+        private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos, boolean ways, WayShapes shapes) {
             swaps(task);
             FastPlayer from = now.way.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
             if (!last) cut.keepsEnd();
+            cut.knows(shapes);
             cut.shares(sharers);
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
             cut.waysUntil(during(task, hands, millis + millis / WAYS_SHARE, () -> false));
@@ -289,7 +304,7 @@ final class RowsParts {
             });
             RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
             if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
-            else cut.ways(() -> now.way, others, this::takes);
+            else if (ways) cut.ways(() -> now.way, others, this::takes);
         }
 
         private RouteEngine.Task during(RouteEngine.Task task, int hands, long millis, BooleanSupplier over) {
@@ -298,6 +313,24 @@ final class RowsParts {
         }
     }
 
+    private static final class Section {
+        private final Part part;
+        private final RowsCut cut;
+        private final RouteEngine.Task task;
+        private long spent;
+
+        private Section(Part part, RouteEngine.Task task, WayShapes shapes) {
+            this.part = part;
+            FastPlayer from = part.now.way.states[0];
+            cut = new RowsCut(part.rows, Collections.<InputRow>emptyList(), from, part.worlds, part.worlds);
+            if (!part.last) cut.keepsEnd();
+            cut.knows(shapes);
+            this.task = task.to(part.goal, part.worlds, from, () -> part.now.way.keys.length, () -> part.refused > 0);
+        }
+    }
+
+    private final List<Section> sections = new ArrayList<Section>();
+    private final Map<FastWorld, WayShapes> shapes = Collections.synchronizedMap(new IdentityHashMap<FastWorld, WayShapes>());
     private final Taker taker;
     private final Supplier<Whole> newest;
     private final RouteGoal goal;
@@ -325,16 +358,86 @@ final class RowsParts {
         crew(task, task.threads, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
         });
-        for (int round = 0; round < ROUNDS && !task.over(); round++) {
+        int others = isLong ? task.threads / OTHERS : 0;
+        boolean[] through = {others == 0};
+        BooleanSupplier over = () -> through[0] || task.over();
+        List<Thread> beside = new ArrayList<Thread>();
+        for (int i = 0; i < others; i++) beside.add(task.beside(() -> sections(task, over)));
+        for (int round = 0; round < ROUNDS && !task.over(); round++) round(task, round, task.threads - others, isLong);
+        through[0] = true;
+        beside.forEach(this::waits);
+    }
+
+    private void round(RouteEngine.Task task, int round, int threads, boolean isLong) {
+        double nanos = FIRST_NANOS * Math.pow(LONGER, round);
+        long millis = PRESS_MILLIS << round / 2;
+        synchronized (this) {
             Whole other = newest.get();
-            whole = other == null ? whole : other;
-            double nanos = FIRST_NANOS * Math.pow(LONGER, round);
-            long millis = PRESS_MILLIS << round / 2;
+            if (other != null) sees(other);
             begins(cuts(round, isLong));
-            int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
-            int sharers = Math.max(1, task.threads / hands);
-            crew(task, sharers, () -> work(task, hands, sharers, nanos, millis));
         }
+        int hands = Math.max(1, threads / Math.max(1, parts.size()));
+        int sharers = Math.max(1, threads / hands);
+        crew(task, sharers, () -> work(task, hands, sharers, nanos, millis, threads == task.threads));
+    }
+
+    private void sections(RouteEngine.Task task, BooleanSupplier over) {
+        while (!over.getAsBoolean()) {
+            Section next = section(task);
+            if (next == null) return;
+            long began = System.nanoTime();
+            next.cut.turn(() -> next.part.now.way, next.task, (keys, yaws) -> takes(next, keys, yaws), () -> over.getAsBoolean() || next.part.refused > 0);
+            synchronized (this) {
+                next.spent += Math.max(TURN_NANOS, System.nanoTime() - began);
+            }
+        }
+    }
+
+    private synchronized Section section(RouteEngine.Task task) {
+        sections.removeIf(section -> section.part.refused > 0);
+        for (int[] span : still()) {
+            if (sections.stream().noneMatch(section -> section.part.from == span[0])) {
+                Part part = part(span[0], span[1]);
+                sections.add(new Section(part, task, known(part)));
+            }
+        }
+        sections.forEach(section -> section.cut.shares(OTHERS * sections.size()));
+        return sections.stream().min(Comparator.comparingDouble(section -> (double) section.spent / section.part.size)).orElse(null);
+    }
+
+    private WayShapes known(Part part) {
+        return shapes.computeIfAbsent(part.worlds[0], world -> new WayShapes());
+    }
+
+    private synchronized boolean takes(Section section, int[] keys, float[] yaws) {
+        Part part = section.part;
+        if (part.refused > 0 || !part.takes(keys, yaws)) return false;
+        Whole joined = whole.with(taker, part.from, part.from + part.size, part.now);
+        if (joined == null) {
+            part.now = part.taken;
+            return false;
+        }
+        part.taken = part.now;
+        follows(joined);
+        return true;
+    }
+
+    private void sees(Whole next) {
+        sections.forEach(section -> section.part.moves(whole, next));
+        whole = next;
+    }
+
+    private List<int[]> still() {
+        List<int[]> out = new ArrayList<int[]>();
+        int n = whole.rows.size();
+        TreeSet<Integer> events = events();
+        events.add(n);
+        int from = 0;
+        for (int event : events) {
+            if ((event == n || Arrays.stream(whole.clicks).anyMatch(click -> click == event)) && event - from >= LEAST) out.add(new int[]{from, event});
+            from = event;
+        }
+        return out;
     }
 
     private List<Part> cuts(int round, boolean isLong) {
@@ -367,16 +470,16 @@ final class RowsParts {
         }
     }
 
-    private void work(RouteEngine.Task task, int hands, int sharers, double nanos, long millis) {
+    private void work(RouteEngine.Task task, int hands, int sharers, double nanos, long millis, boolean ways) {
         for (Part part = next(); part != null && !task.over(); part = next()) {
             if (part.presses()) part.presses(task, hands, hints, millis);
-            else part.shorten(task, hands, sharers, nanos);
+            else part.shorten(task, hands, sharers, nanos, ways, known(part));
             leaves(part, true);
         }
         RouteEngine.Task waiting = task.until(() -> open == 0);
         for (Part part = again(); part != null && !waiting.over(); part = again()) {
             if (part.presses()) part.presses(waiting, 1, hints, millis << part.times);
-            else part.shorten(waiting, 1, sharers, nanos * Math.pow(LONGER, part.times));
+            else part.shorten(waiting, 1, sharers, nanos * Math.pow(LONGER, part.times), ways, known(part));
             leaves(part, false);
         }
     }
@@ -406,10 +509,10 @@ final class RowsParts {
     private void follows(Whole newer) {
         if (newer == null || newer.rows.size() >= whole.rows.size()) return;
         parts.stream().filter(part -> part.refused < REFUSALS).forEach(part -> part.moves(whole, newer));
-        whole = newer;
+        sees(newer);
     }
 
-    private void joins() {
+    private synchronized void joins() {
         if (whole.clicks.length == 0) follows(newest.get());
         for (Part part : parts) {
             Piece now = part.now;
@@ -421,7 +524,7 @@ final class RowsParts {
                 continue;
             }
             int saved = part.size - now.way.keys.length;
-            whole = joined;
+            sees(joined);
             part.taken = now;
             part.size = now.way.keys.length;
             parts.stream().filter(other -> other.from > part.from).forEach(other -> other.from -= saved);
@@ -470,8 +573,12 @@ final class RowsParts {
     }
 
     private void add(int from, int to, List<Part> out) {
+        out.add(part(from, to));
+    }
+
+    private Part part(int from, int to) {
         FastPlayer p = whole.played.states[to];
-        out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME)));
+        return new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME));
     }
 
     private List<Part> parts(int first) {
