@@ -242,6 +242,11 @@ final class StepBoard {
         return workers;
     }
 
+    void leaves() {
+        leaps.leaves();
+        wild.leaves();
+    }
+
     int best() {
         return best;
     }

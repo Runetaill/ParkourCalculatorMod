@@ -44,6 +44,10 @@ final class StepWild implements WildSearch.Route {
         runs.get().run(NANOS);
     }
 
+    void leaves() {
+        runs.remove();
+    }
+
     private void begins() {
         synchronized (board) {
             if (search == null) {

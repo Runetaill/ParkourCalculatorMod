@@ -35,6 +35,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -365,8 +366,8 @@ final class RouteJob {
             } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
         }
         int taken = parts == null ? 0 : partsThreads();
-        RouteSteps.Doors[] near = new RouteSteps.Doors[1];
-        Thread maps = apart ? null : task(1, this::over).beside(() -> near[0] = doors());
+        AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
+        Thread maps = apart ? null : task(1, this::over).beside(() -> near.set(doors()));
         Thread press = ask.presses ? task(1, this::over).beside(() -> press(taken)) : null;
         if (ask.known != null) {
             Played known = RouteRows.play(ask.known, origin, worlds);
@@ -384,7 +385,7 @@ final class RouteJob {
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
         if (maps != null) {
             maps.join();
-            doors = near[0];
+            doors = near.getAndSet(null);
         }
         while (doors == null && alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
