@@ -51,6 +51,7 @@ public final class WildRuns {
     private final WildBlips blips;
     private final FastPlayer before = new FastPlayer();
     private final WildBend bend;
+    private WildArrival landed;
 
     public WildRuns(WildSearch search, long seed) {
         this.search = search;
@@ -106,7 +107,7 @@ public final class WildRuns {
     boolean offered() {
         WildSearch.Offer offer = search.offered();
         if (offer != null) {
-            replays(offer.from, offer.keys, offer.yaws);
+            hops(offer.from, offer.keys, offer.yaws);
         }
         return offer != null;
     }
@@ -130,6 +131,27 @@ public final class WildRuns {
         next.adds(keys, yaws, keys.length);
         for (int i = 0; i < next.size && plays(from, i); ) {
             i++;
+        }
+    }
+
+    private void hops(WildArrival from, int[] keys, float[] yaws) {
+        p.copyFrom(from.player);
+        for (int done = 0; done < keys.length; ) {
+            next.size = 0;
+            for (int i = done; i < keys.length; i++) {
+                next.put(next.size++, keys[i], yaws[i]);
+            }
+            landed = null;
+            int i = 0;
+            boolean goesOn = true;
+            while (goesOn && landed == null && i < next.size) {
+                goesOn = plays(from, i++);
+            }
+            if (!goesOn) {
+                return;
+            }
+            from = landed == null ? from : landed;
+            done += i;
         }
     }
 
@@ -192,7 +214,7 @@ public final class WildRuns {
             }
         }
         if (p.onGround || p.inWater || (p.medium & Movement189.MEDIUM_LADDER) != 0) {
-            search.lands(from, p, tick + 1, next, i + 1);
+            landed = search.lands(from, p, tick + 1, next, i + 1);
         }
         return !search.ends(p);
     }

@@ -22,6 +22,7 @@ import java.util.Queue;
 import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
@@ -53,6 +54,7 @@ public final class WildSearch implements WildCard.Grounds {
     private static final double CARD_REPAIRS = Double.parseDouble(System.getProperty("cardRepairs", "0.35"));
     private static final double CARD_EVOLVES = Double.parseDouble(System.getProperty("cardEvolves", "0.3"));
     private static final int CARD_LONGEST = 60;
+    private static final int MOST_WAITING = 4096;
     private static final int SHORTEST = 15;
 
     static final class Offer {
@@ -110,6 +112,7 @@ public final class WildSearch implements WildCard.Grounds {
     private final Queue<Offer> offered = new ConcurrentLinkedQueue<Offer>();
     private final List<WildClimb> climbs = new ArrayList<WildClimb>();
     private WildWay whole = new WildWay();
+    private final AtomicInteger waiting = new AtomicInteger();
     private int picks;
     private final SplittableRandom jobs = new SplittableRandom(1L);
     private double[] rects;
@@ -243,19 +246,19 @@ public final class WildSearch implements WildCard.Grounds {
         return out;
     }
 
-    void lands(WildArrival from, FastPlayer p, int tick, WildWay way, int size) {
+    WildArrival lands(WildArrival from, FastPlayer p, int tick, WildWay way, int size) {
         boolean ending = ends(p);
         long id = WildPlace.of(p);
         WildPlace place = places.get(id);
         if (tick >= best.getAsInt() || !ending && place != null && !place.wants(p, tick)) {
-            return;
+            return null;
         }
         WildArrival next = new WildArrival(from, p.copy(), tick, way.keys(size), way.yaws(size), null, route.left(p));
         if (!ending) {
             synchronized (this) {
                 place = places.computeIfAbsent(id, k -> new WildPlace());
                 if (!place.wants(p, tick)) {
-                    return;
+                    return null;
                 }
                 puts(next, place);
             }
@@ -268,6 +271,7 @@ public final class WildSearch implements WildCard.Grounds {
             ends(next);
         }
         route.takes(next, ending);
+        return next;
     }
 
     private void puts(WildArrival next, WildPlace place) {
@@ -295,7 +299,11 @@ public final class WildSearch implements WildCard.Grounds {
     }
 
     Offer offered() {
-        return offered.poll();
+        Offer next = offered.poll();
+        if (next != null) {
+            waiting.decrementAndGet();
+        }
+        return next;
     }
 
     @Override
@@ -304,7 +312,7 @@ public final class WildSearch implements WildCard.Grounds {
             return null;
         }
         List<WildGround.Job> jobs = new ArrayList<WildGround.Job>();
-        while (jobs.size() < most) {
+        while (waiting.get() < MOST_WAITING && jobs.size() < most) {
             WildGround.Job job = job();
             if (job == null) {
                 break;
@@ -336,6 +344,7 @@ public final class WildSearch implements WildCard.Grounds {
     @Override
     public void finds(WildGround ground, List<WildCard.Find> finds) {
         for (WildCard.Find find : finds) {
+            waiting.incrementAndGet();
             offered.add(new Offer(ground.jobs.get(find.window).from, find.keys, find.yaws));
         }
     }

@@ -503,7 +503,7 @@ public final class RouteCard {
         if (rate * SLOWER < k.best) rests(Math.min(MOST_REST_MILLIS, (long) millis + 1L));
     }
 
-    private void rests(long millis) {
+    void rests(long millis) {
         try {
             Thread.sleep(millis);
         } catch (InterruptedException e) {

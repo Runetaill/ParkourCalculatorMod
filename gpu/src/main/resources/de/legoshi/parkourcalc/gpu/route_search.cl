@@ -11,6 +11,9 @@
 #define TRIES 4
 #define LATER_TICKS 3
 #define MOST_BASE 64
+#ifndef ONWARD
+#define ONWARD 0
+#endif
 
 __constant float reachX[8] = {1.0f, 0.9238795f, 0.70710677f, 0.38268343f, 0.0f, -0.38268343f, -0.70710677f, -0.9238795f};
 __constant float reachZ[8] = {0.0f, 0.38268343f, 0.70710677f, 0.9238795f, 1.0f, 0.9238795f, 0.70710677f, 0.38268343f};
@@ -123,14 +126,20 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
     at = start;
     __global const double* aim = tops + 6 * (target < 0 ? 0 : target);
     float now = 1.0e9f;
-    int since = 0, turn = 0, bent = 9, used = 0, runs = 0;
+    int since = 0, turn = 0, bent = 9, used = 0, runs = 0, behind = 0, fresh = 0;
+    P last;
     parts[0] = 0.0f; parts[1] = 0.0f; along[0] = 0.0f; along[1] = 0.0f;
     Change a, b;
     while (used < budget) {
         a.kind = -1; a.at = 0; a.end = 0; a.held = 0; a.turn = 0.0f; a.last = 0.0f; b = a;
         int step = 1, i = 0, limit = base, idle = 0;
         float factor = 1.0f;
-        if (mode == EXPLORES) limit = 10 + rndInt(&team, 21);
+        if (mode == EXPLORES) {
+            if (!fresh || behind + 30 > WAY) { behind = 0; at = start; } else at = last;
+            fresh = 0;
+            i = behind;
+            limit = behind + 10 + rndInt(&team, 21);
+        }
         else if (mode == EVOLVES) { step = turn == 0 ? 0 : 1; turn = turn == TRIES ? 0 : turn + 1; }
         else {
             int part = turn < 7 ? turn : 7 + (turn - 7) % (TRIES + 3);
@@ -153,7 +162,7 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
                 if (b.kind == 6) { b.turn = yaw[b.at]; b.last = yaw[b.end - 1]; }
             }
         } else {
-            p = start;
+            p = mode == EXPLORES ? at : start;
             if (step == 3) idle = bent > 1;
         }
         used += limit - i > 0 ? limit - i : 0;
@@ -210,7 +219,10 @@ __kernel void searches(WORLD_ARGS, FIND_ARGS, __global const double* st, __globa
                 }
             }
             if (p.ground || p.water || (p.medium & 8)) {
-                if (isNews(&g, &w, &p, tickNow, p.ground ? 1 : (p.water ? 2 : 3))) wanted = i + (over == 3);
+                if (isNews(&g, &w, &p, tickNow, p.ground ? 1 : (p.water ? 2 : 3))) {
+                    wanted = i + (over == 3);
+                    if (ONWARD && mode == EXPLORES) { last = p; fresh = 1; behind = i; }
+                }
                 if (LE(edges[6], p.x) && LE(p.x, edges[7]) && LE(edges[8] - 0.01, p.ay) && LE(p.ay, edges[9] + 0.01) && LE(edges[10], p.z) && LE(p.z, edges[11])) {
                     if (raises(soonest, FIRST_TICK - tickNow, 0)) wanted = i + (over == 3);
                     over = over ? over : 1;
