@@ -39,6 +39,8 @@ public final class WildRuns {
     private static final float ASIDE = 45.0F;
     static final double FAR = 9.0;
 
+    private static final WildTops.Top[] NONE = {};
+
     private final WildSearch search;
     private final SplittableRandom random;
     private final Movement189 movement;
@@ -51,6 +53,8 @@ public final class WildRuns {
     private final WildBlips blips;
     private final FastPlayer before = new FastPlayer();
     private final WildBend bend;
+    private WildPlace place;
+    private long placed;
 
     public WildRuns(WildSearch search, long seed) {
         this.search = search;
@@ -166,12 +170,10 @@ public final class WildRuns {
         if (p.inWeb && !caught) {
             webs(from, i);
         }
-        WildTops.Cell cell = p.posY < y ? search.tops.cell(x, z) : null;
-        for (int at = 0; cell != null && at < cell.heights.length; at++) {
-            if (y < cell.heights[at] || p.posY > cell.heights[at]) {
+        for (WildTops.Top top : p.posY < y ? search.tops.between(x, z, p.posY, y) : NONE) {
+            if (y < top.height || p.posY > top.height) {
                 continue;
             }
-            WildTops.Top top = cell.tops[at];
             double off = top.reached ? top.worst : top.off(x, z, p);
             if (off < top.worst && !top.holds(p)) {
                 search.misses(top, from, next, i + 1, off);
@@ -181,9 +183,22 @@ public final class WildRuns {
             }
         }
         if (p.onGround || p.inWater || (p.medium & Movement189.MEDIUM_LADDER) != 0) {
-            search.lands(from, p, tick + 1, next, i + 1);
+            boolean ended = search.ends(p);
+            if (ended || wanted(tick + 1)) {
+                search.lands(from, p, tick + 1, next, i + 1);
+            }
+            return !ended;
         }
         return !search.ends(p);
+    }
+
+    private boolean wanted(int tick) {
+        long id = WildPlace.of(p);
+        if (place == null || id != placed) {
+            place = search.place(id);
+            placed = id;
+        }
+        return place == null || place.wants(p, tick);
     }
 
     private void webs(WildArrival from, int last) {

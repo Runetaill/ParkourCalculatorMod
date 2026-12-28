@@ -105,27 +105,43 @@ final class WildTops {
     }
 
     static final class Cell {
-        private static final Cell NONE = new Cell(new Top[0], new double[0]);
+        private static final Cell NONE = new Cell(new Top[0]);
 
         final Top[] tops;
-        final double[] heights;
+        private volatile Top[][] bands;
 
-        private Cell(Top[] tops, double[] heights) {
+        private Cell(Top[] tops) {
             this.tops = tops;
-            this.heights = heights;
         }
 
         private Cell with(Top top) {
-            Cell out = new Cell(Arrays.copyOf(tops, tops.length + 1), Arrays.copyOf(heights, heights.length + 1));
+            Cell out = new Cell(Arrays.copyOf(tops, tops.length + 1));
             out.tops[tops.length] = top;
-            out.heights[tops.length] = top.height;
             return out;
+        }
+
+        private Top[] between(double low, double high, int floor, int count) {
+            int band = WildPlace.floor(low) - floor;
+            if (tops.length == 0 || high - low > 1.0 || band < 0 || band >= count) {
+                return tops;
+            }
+            Top[][] all = bands;
+            if (all == null) {
+                all = new Top[count][];
+                for (int i = 0; i < count; i++) {
+                    double from = floor + i;
+                    all[i] = Arrays.stream(tops).filter(top -> top.height >= from && top.height <= from + 2.0).toArray(Top[]::new);
+                }
+                bands = all;
+            }
+            return all[band];
         }
     }
 
     private final int[] low;
     private final int wide;
     private final int deep;
+    private final int tall;
     private final Cell[] cells;
     private final List<Top> all = new ArrayList<Top>();
     volatile WildAim[] aims = {};
@@ -140,6 +156,7 @@ final class WildTops {
         this.low = low;
         this.wide = high[0] - low[0] + 1;
         this.deep = high[2] - low[2] + 1;
+        this.tall = high[1] - low[1] + 1;
         this.cells = new Cell[wide * deep];
         Arrays.fill(cells, Cell.NONE);
         boolean stands = false;
@@ -226,9 +243,13 @@ final class WildTops {
         return cell(x, z).tops;
     }
 
-    Cell cell(double x, double z) {
-        int i = (int) Math.floor(x) - low[0];
-        int k = (int) Math.floor(z) - low[2];
+    Top[] between(double x, double z, double from, double to) {
+        return cell(x, z).between(from, to, low[1], tall);
+    }
+
+    private Cell cell(double x, double z) {
+        int i = WildPlace.floor(x) - low[0];
+        int k = WildPlace.floor(z) - low[2];
         return i < 0 || k < 0 || i >= wide || k >= deep ? Cell.NONE : cells[i * deep + k];
     }
 

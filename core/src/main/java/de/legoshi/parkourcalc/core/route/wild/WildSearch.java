@@ -222,6 +222,10 @@ public final class WildSearch {
         return out;
     }
 
+    WildPlace place(long id) {
+        return places.get(id);
+    }
+
     void lands(WildArrival from, FastPlayer p, int tick, WildWay way, int size) {
         boolean ending = ends(p);
         long id = WildPlace.of(p);
