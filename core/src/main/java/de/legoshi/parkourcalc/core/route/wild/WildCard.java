@@ -28,8 +28,14 @@ public interface WildCard {
 
     boolean plays(Asks asks);
 
+    String tells();
+
     static WildCard of(MovementRules rules) {
         return Cards.of(rules);
+    }
+
+    static String status() {
+        return Cards.status();
     }
 
     final class Cards {
@@ -38,6 +44,10 @@ public interface WildCard {
         private static MovementRules knownFor;
 
         private Cards() {
+        }
+
+        private static synchronized String status() {
+            return known == null ? null : known.tells();
         }
 
         private static synchronized WildCard of(MovementRules rules) {

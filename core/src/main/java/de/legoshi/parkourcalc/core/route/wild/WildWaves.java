@@ -14,6 +14,7 @@ import java.util.SplittableRandom;
 public final class WildWaves {
 
     private static final double ROUND = 1.0e4;
+    private static final int MOST_TICKS = 60;
 
     private final WildCard.Asks asks;
     private final SplittableRandom random;
@@ -83,12 +84,14 @@ public final class WildWaves {
         stretches = new ArrayList<WildWave.Stretch>();
         for (int i = 0; i < now.windows.size(); i++) {
             WildCourse.Window window = now.windows.get(i);
-            if (window.to - window.from < 2 || window.to - window.from > WildWay.MOST) {
+            if (window.to - window.from < 2 || window.to - window.from > MOST_TICKS) {
                 continue;
             }
             List<Object> name = name(now, window);
-            WildWave.Stretch stretch = known.containsKey(name) ? known.get(name) : new WildWave.Stretch(now, i);
-            stretch.index = i;
+            WildWave.Stretch stretch = new WildWave.Stretch(now, i);
+            if (known.containsKey(name)) {
+                stretch.rounds = known.get(name).rounds;
+            }
             next.put(name, stretch);
             stretches.add(stretch);
         }

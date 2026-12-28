@@ -20,10 +20,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -55,6 +58,72 @@ public final class RouteCard {
         }
     }
 
+    private final class Build implements Runnable {
+        private final String more;
+        private final CountDownLatch done = new CountDownLatch(1);
+        private cl_program program;
+        private RuntimeException fault;
+        private boolean unwanted;
+
+        private Build(String more) {
+            this.more = more;
+        }
+
+        @Override
+        public void run() {
+            cl_program made = null;
+            try {
+                made = build(more);
+            } catch (RuntimeException e) {
+                fault = e;
+            } catch (LinkageError e) {
+                fault = new IllegalStateException(e);
+            }
+            keeps(made);
+            done.countDown();
+        }
+
+        private synchronized void keeps(cl_program made) {
+            if (unwanted && made != null) quietly(() -> clReleaseProgram(made));
+            else program = made;
+        }
+
+        private synchronized void drops() {
+            unwanted = true;
+            if (program != null) quietly(() -> clReleaseProgram(program));
+            program = null;
+        }
+
+        private void ends() {
+            boolean interrupted = false;
+            while (!isDone()) {
+                try {
+                    done.await();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+
+        private boolean isDone() {
+            return done.getCount() == 0L;
+        }
+
+        private cl_program get() {
+            try {
+                while (!done.await(LOOK_MILLIS, TimeUnit.MILLISECONDS)) {
+                    if (over) throw new IllegalStateException(status);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("closed");
+            }
+            if (fault != null) throw fault;
+            return program;
+        }
+    }
+
     static class Setup {
         String device = System.getProperty(OpenClContext.DEVICE_PROPERTY, "");
         boolean anyDevice = Boolean.getBoolean("pkc.route.cardAny");
@@ -81,6 +150,7 @@ public final class RouteCard {
     private static final int GLOBAL_PART = 4;
     private static final int TRIES = 3;
     private static final long IDLE_SECONDS = 30L;
+    private static final long LOOK_MILLIS = 100L;
 
     private final MovementRules rules;
     private final Setup setup;
@@ -88,7 +158,10 @@ public final class RouteCard {
     private final Map<cl_mem, Long> buffers = new IdentityHashMap<>();
     private final Map<cl_kernel, Boolean> kernels = new IdentityHashMap<>();
 
-    private final Map<String, cl_program> programs = new HashMap<>();
+    private final Map<String, Build> programs = new HashMap<>();
+    private final List<Build> begun = new ArrayList<>();
+    private final String[] soon;
+    private final long began = System.nanoTime();
 
     private volatile String status = "starts";
     private volatile boolean ready;
@@ -103,17 +176,18 @@ public final class RouteCard {
     private long mostBytes;
     private long bytes;
 
-    RouteCard(MovementRules rules, Setup setup) {
+    RouteCard(MovementRules rules, Setup setup, String... soon) {
         this.rules = rules;
         this.setup = setup;
+        this.soon = soon;
     }
 
-    public static RouteCard start(MovementRules rules) {
-        return start(rules, new Setup());
+    public static RouteCard start(MovementRules rules, String... soon) {
+        return start(rules, new Setup(), soon);
     }
 
-    static RouteCard start(MovementRules rules, Setup setup) {
-        RouteCard card = new RouteCard(rules, setup);
+    static RouteCard start(MovementRules rules, Setup setup, String... soon) {
+        RouteCard card = new RouteCard(rules, setup, soon);
         if ("false".equals(System.getProperty(ON))) card.end("off");
         else if (!knows(rules)) card.end("off, the card does not know the rules of " + rules.version);
         else {
@@ -196,11 +270,13 @@ public final class RouteCard {
         int wrong = 0;
         for (int i = rounds ? 0 : 1; i < VARIANTS.length && !over; i++) {
             options = "-cl-std=CL1.2" + (rounds ? EXACT : "") + VARIANTS[i] + (rules == MovementRules.V1_8_9 ? "" : " -DLATER");
+            for (String more : soon) builds(more);
             wrong = CardCheck.wrong(this, rules);
             clears();
             if (wrong == 0) {
                 status = OpenClContext.deviceString(device, CL_DEVICE_NAME);
                 ready = true;
+                System.out.println("[PKC-ROUTE] graphics card: " + status + " ready after " + (System.nanoTime() - began) / 1_000_000L + " ms");
                 return;
             }
             forgets();
@@ -273,11 +349,32 @@ public final class RouteCard {
     }
 
     public Kernel kernel(String more, String name) {
-        cl_program from = programs.get(more);
-        if (from == null) programs.put(more, from = build(more));
-        cl_kernel k = clCreateKernel(from, name, null);
+        cl_kernel k = clCreateKernel(builds(more).get(), name, null);
         kernels.put(k, true);
         return new Kernel(k);
+    }
+
+    public boolean isBuilt(String more) {
+        Build build = builds(more);
+        return build.isDone() && build.fault == null;
+    }
+
+    public String fault(String more) {
+        Build build = builds(more);
+        return build.isDone() && build.fault != null ? reason(build.fault) : null;
+    }
+
+    private Build builds(String more) {
+        Build build = programs.get(more);
+        if (build != null) return build;
+        build = new Build(more);
+        programs.put(more, build);
+        begun.add(build);
+        Thread t = new Thread(build, "pkc-route-card-build");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+        return build;
     }
 
     private cl_program build(String more) {
@@ -430,13 +527,14 @@ public final class RouteCard {
     }
 
     private void forgets() {
-        for (cl_program p : programs.values()) quietly(() -> clReleaseProgram(p));
+        for (Build build : programs.values()) build.drops();
         programs.clear();
     }
 
     private void leaves() {
         clears();
         forgets();
+        for (Build build : begun) build.ends();
         if (queue != null) quietly(() -> clReleaseCommandQueue(queue));
         if (context != null) quietly(() -> clReleaseContext(context));
     }

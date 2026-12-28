@@ -1,4 +1,12 @@
 #define RUN_ (W_ | SPRINT_)
+#ifndef CAP
+#define CAP 8
+#endif
+
+FN float turnsTo(float facing, float target) {
+    float turn = target - facing;
+    return turn >= -180.0f && turn <= 180.0f ? facing + turn : followYaw(facing, target);
+}
 #define LANDS 24
 #ifndef FREE
 #define FREE 0.3f
@@ -17,6 +25,12 @@
 #endif
 #ifndef BENDS
 #define BENDS 2
+#endif
+#ifndef MATES
+#define MATES 0.5f
+#endif
+#ifndef BETTER
+#define BETTER 0.7f
 #endif
 #ifndef STUCK
 #define STUCK 120
@@ -158,7 +172,7 @@ FN void bends(const World* w, const uchar* key, const float* yaw, const float* d
     }
 }
 
-__kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global const int* best, __global volatile int* seen, __global float* ends, __global int* rest, int items, int nw, ulong seed, int budget) {
+__kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global const int* best, __global volatile int* seen, __global float* ends, __global const int* rest, __global int* next, int items, int nw, ulong seed, int budget) {
     int item = (int) get_global_id(0);
     int win = who[item];
     ulong s = rndSeed((ulong) item, seed);
@@ -171,7 +185,7 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
     ends[item] = 1.0e9f;
     int most = best[win] - 1;
     if (most > WAY) most = WAY;
-    if (most < 1 || n > WAY + 8) return;
+    if (most < 1 || n > WAY + 8) { next[item] = 0; return; }
     uchar key[WAY];
     float yaw[WAY];
     uchar land[LANDS];
@@ -182,8 +196,11 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
     }
     double lowY = st[3 * ns + first];
     for (int t = 1; t <= n; t++) if (st[3 * ns + first + t] < lowY) lowY = st[3 * ns + first + t];
-    uint spare[3];
-    spare[0] = 0; spare[1] = 0; spare[2] = 0;
+    lowY -= 2.0;
+    double toLow = 0.0, toHigh = 0.0, toEdge = 0.0;
+    int toStage = -1;
+    uint spare[WAY / 32 + 2];
+    for (int q = 0; q < WAY / 32 + 2; q++) spare[q] = 0;
     for (int t = 0; t < n; t++) {
         long q = first + t + 1;
         int wet = stBits[q] & (F_WATER | F_WEB), up = flagsAt(&w, ifloor(st[q]), ifloor(st[3 * ns + q]), ifloor(st[ns + q])) & K_LADDER;
@@ -205,8 +222,16 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
     a.kind = -1; a.at = 0; a.end = 0; a.held = 0; a.turn = 0.0f; a.last = 0.0f; b = a;
     FILE_STATE(&at, first);
     p = at;
-    __global int* own_ = rest + item;
+    __global const int* own_ = rest + item;
+    __global int* out_ = next + item;
     long m_ = items;
+    if (MATES > 0.0f && rndFloat(&s) < MATES && !(own_[m_] & 4)) {
+        int mate = item ^ (1 + rndInt(&s, 31));
+        if (mate < items && who[mate] == win) {
+            __global const int* one = rest + mate;
+            if (one[0] > 0 && one[0] <= most && !(one[m_] & 4) && (own_[0] <= 0 || (one[0] <= own_[0] && as_float(one[2 * m_]) < as_float(own_[2 * m_]) * BETTER))) own_ = one;
+        }
+    }
     if (own_[0] > 0 && own_[0] <= most) {
         size = own_[0]; freed = own_[m_] & 1; dirty = own_[m_] >> 1 & 1; now = as_float(own_[2 * m_]); asked = as_float(own_[3 * m_]); started = as_float(own_[4 * m_]); stale = own_[5 * m_]; until = own_[6 * m_];
         for (int t = 0; t < size; t++) { yaw[t] = as_float(own_[(8 + t) * m_]); key[t] = (uchar) (own_[(8 + WAY + (t >> 2)) * m_] >> ((t & 3) << 3)); }
@@ -235,8 +260,8 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
                 }
             } else {
                 int left = n;
-                uint drops[3];
-                drops[0] = 0; drops[1] = 0; drops[2] = 0;
+                uint drops[WAY / 32 + 2];
+                for (int q = 0; q < WAY / 32 + 2; q++) drops[q] = 0;
                 while (left > size) {
                     int d = rndInt(&s, n);
                     for (int q = 0; q < 12 && ((drops[d >> 5] >> (d & 31) & 1u) || (q < 9 && !(spare[d >> 5] >> (d & 31) & 1u))); q++) d = rndInt(&s, n);
@@ -278,20 +303,20 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
             if (step == 3) { float t = by_[i] * factor; y -= t > 30.0f ? 30.0f : (t < -30.0f ? -30.0f : t); }
             int stood = p.ground;
             double high = p.ay, wasX = p.x, wasZ = p.z;
-            p.yaw = followYaw(p.yaw, y);
+            p.yaw = turnsTo(p.yaw, y);
             tick(&w, &p, k);
             if (step == 2) { dx[i] = (float) (p.x - wasX); dz[i] = (float) (p.z - wasZ); mx[i] = (float) p.mx; mz[i] = (float) p.mz; }
             i++;
             to = first + land[stage];
-            double toY = st[3 * ns + to];
-            in = p.ground && p.x >= g[0] && p.x <= g[1] && p.z >= g[2] && p.z <= g[3] && p.ay >= g[4] && p.ay <= g[5];
+            if (stage != toStage) { toStage = stage; double toY = st[3 * ns + to]; toLow = toY - 1.0e-4; toHigh = toY + 1.0e-4; toEdge = toY - 0.01; }
+            in = p.ground && LE(g[4], p.ay) && LE(p.ay, g[5]) && LE(g[0], p.x) && LE(p.x, g[1]) && LE(g[2], p.z) && LE(p.z, g[3]);
             if (in) { over = 1; stage = lands - 1; to = first + n; }
-            else if (p.ground && !stood && dabs(p.ay - toY) < 1.0e-4 && stage + 1 < lands) { stage++; over = i == size; }
+            else if (p.ground && !stood && stage + 1 < lands && LT(toLow, p.ay) && LT(p.ay, toHigh)) { stage++; over = i == size; }
             else if (freed) {
-                over = i == size || p.ay < lowY - 2.0;
-                if (p.ay < toY - 0.01 && high >= toY - 0.01 && !stood) { float o = landsOff(&p, st, ns, to, 0, own, g, parts, along); if (o < passed) passed = o; }
+                over = i == size || LT(p.ay, lowY);
+                if (!stood && LT(p.ay, toEdge) && LE(toEdge, high)) { float o = landsOff(&p, st, ns, to, 0, own, g, parts, along); if (o < passed) passed = o; }
             }
-            else if ((p.ay < toY - 0.01 && high >= toY - 0.01 && !stood && !(dips >> stage & 1u)) || i == size) over = 1;
+            else if ((!stood && !(dips >> stage & 1u) && LT(p.ay, toEdge) && LE(toEdge, high)) || i == size) over = 1;
             if (p.over) over = 2;
         }
         int was = step;
@@ -372,11 +397,11 @@ __kernel void runs10(FILE_ARGS, FIND_ARGS, __global const int* who, __global con
         }
     }
     ends[item] = lowest;
-    own_[0] = fresh ? 0 : size;
+    out_[0] = fresh ? 0 : size;
     if (!fresh) {
-        own_[m_] = freed | dirty << 1; own_[2 * m_] = as_int(now); own_[3 * m_] = as_int(asked); own_[4 * m_] = as_int(started); own_[5 * m_] = stale; own_[6 * m_] = since < until ? until : since;
-        for (int t = 0; t < size; t++) own_[(8 + t) * m_] = as_int(yaw[t]);
-        for (int t = 0; t < size; t += 4) own_[(8 + WAY + (t >> 2)) * m_] = (int) ((uint) key[t] | (uint) (t + 1 < size ? key[t + 1] : 0) << 8 | (uint) (t + 2 < size ? key[t + 2] : 0) << 16 | (uint) (t + 3 < size ? key[t + 3] : 0) << 24);
+        out_[m_] = freed | dirty << 1; out_[2 * m_] = as_int(now); out_[3 * m_] = as_int(asked); out_[4 * m_] = as_int(started); out_[5 * m_] = stale; out_[6 * m_] = since < until ? until : since;
+        for (int t = 0; t < size; t++) out_[(8 + t) * m_] = as_int(yaw[t]);
+        for (int t = 0; t < size; t += 4) out_[(8 + WAY + (t >> 2)) * m_] = (int) ((uint) key[t] | (uint) (t + 1 < size ? key[t + 1] : 0) << 8 | (uint) (t + 2 < size ? key[t + 2] : 0) << 16 | (uint) (t + 3 < size ? key[t + 3] : 0) << 24);
     }
 }
 #define REST_INTS (8 + WAY + WAY / 4 + 1)

@@ -98,11 +98,12 @@ public final class RouteWindow implements RenderInterface {
     private static final String TICKS = "Ticks";
     private static final String GOAL = "Goal";
     private static final String CLICKS = "Clicks";
+    private static final String GPU = "GPU";
     private static final String BUDGET = "Budget";
     private static final String WIDEST = "After End";
     private static final String WIDEST_VALUE = "At ticks 11118, 11130 and 11142";
     private static final String STOP = "Stop";
-    private static final String[] LABELS = {TICKS, GOAL, CLICKS, BUDGET};
+    private static final String[] LABELS = {TICKS, GOAL, CLICKS, GPU, BUDGET};
     private static final Run[] RUNS = Run.values();
     private static final String[] BUTTONS = {"Search", "Improve", "Smooth"};
     private static final String[] BUTTON_TIPS = {
@@ -120,6 +121,11 @@ public final class RouteWindow implements RenderInterface {
             "Route may click a button, a lever or a wooden trapdoor on the way when that moves a trapdoor or piston it needs."
                     + " It turns the camera there, clicks and goes on over the moved block."
                     + " The shorter path wins, with or without a click."};
+    private static final String[] GPU_CHOICES = {"Off", "On"};
+    private static final String[] GPU_TIPS = {
+            "Route searches on the processor only.",
+            "The graphics card looks for shorter paths beside the processor. Every path is checked on the processor before it counts."
+                    + " Where the graphics card can't be used, Route searches on the processor only."};
     private static final String START_TIP = "The search begins where your path stands at this tick, with its speed and facing."
             + " Rows before it are never changed.";
     private static final String END_TIP = "The tick where the path has to arrive.";
@@ -200,6 +206,7 @@ public final class RouteWindow implements RenderInterface {
         SolverWidgets.rowLabel(CLICKS, labelW);
         int clicks = SolverWidgets.segmented("routeClicks", CLICK_CHOICES, CLICK_TIPS, settings.routeButtons ? 1 : 0, ImGui.getContentRegionAvail().x);
         if (clicks >= 0 && !busy) host.setPressesButtons(clicks == 1);
+        gpu(labelW, busy);
         budget(labelW, scale);
         if (busy) ImGui.endDisabled();
         Controls.popInputFrameHeight();
@@ -253,6 +260,14 @@ public final class RouteWindow implements RenderInterface {
         } catch (NumberFormatException ignored) {
             endText.set("");
         }
+    }
+
+    private void gpu(float labelW, boolean busy) {
+        SolverWidgets.rowLabel(GPU, labelW);
+        String status = host.cardStatus();
+        String[] tips = {GPU_TIPS[0], status == null ? GPU_TIPS[1] : GPU_TIPS[1] + "\n" + "Last run: " + status};
+        int choice = SolverWidgets.segmented("routeGpu", GPU_CHOICES, tips, settings.routeGpu ? 1 : 0, ImGui.getContentRegionAvail().x);
+        if (choice >= 0 && !busy) host.setUsesCard(choice == 1);
     }
 
     private void budget(float labelW, float scale) {

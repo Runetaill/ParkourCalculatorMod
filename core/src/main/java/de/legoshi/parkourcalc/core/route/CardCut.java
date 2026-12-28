@@ -27,9 +27,8 @@ import java.util.stream.Collectors;
 
 final class CardCut implements WildCard.Asks {
 
-    private static final int MOST_LANDINGS = 3;
     private static final int LEAST_TICKS = 3;
-    private static final int MOST_TICKS = 60;
+    private static final int MOST_TICKS = 120;
     private static final int EACH = 6;
     private static final int ENOUGH = 2;
     private static final int MOST_REFUSED = 12;
@@ -174,11 +173,9 @@ final class CardCut implements WildCard.Asks {
         List<WildCourse.Window> out = new ArrayList<WildCourse.Window>();
         for (int a = 0; a < joints.size(); a++) {
             int from = joints.get(a);
-            int landings = 0;
-            for (int b = a + 1; b < joints.size() && landings < MOST_LANDINGS && joints.get(b) - from <= MOST_TICKS; b++) {
+            for (int b = a + 1; b < joints.size() && joints.get(b) - from <= MOST_TICKS; b++) {
                 int to = joints.get(b);
                 if (!RowsSpans.lands(way, to)) continue;
-                landings++;
                 if (to - from >= LEAST_TICKS) out.add(new WildCourse.Window(from, to, to == way.keys.length ? goal : near.apply(way.states[to])));
             }
         }

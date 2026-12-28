@@ -35,12 +35,14 @@ final class RouteWarmup {
     private static final int[][] BLOCKS = {{0, 0, 0}, {4, 0, 1}, {8, 1, -1}, {12, 0, 1}, {15, 1, 4}, {19, 1, 3}, {23, 3, 2}, {27, 2, 3}, {30, 1, 0}, {34, 0, 1}};
 
     private final MovementRules rules;
+    private final boolean card;
     private boolean over;
     volatile int routes;
     volatile RouteJob job;
 
-    RouteWarmup(MovementRules rules) {
+    RouteWarmup(MovementRules rules, boolean card) {
         this.rules = rules;
+        this.card = card;
     }
 
     void run() {
@@ -109,11 +111,12 @@ final class RouteWarmup {
         return job;
     }
 
-    private static RouteAsk ask() {
+    private RouteAsk ask() {
         int[] end = BLOCKS[BLOCKS.length - 1];
         RouteAsk ask = new RouteAsk();
         ask.threads = Math.max(1, Math.min(MOST_THREADS, Runtime.getRuntime().availableProcessors() / 2));
         ask.budget = BUDGET_NANOS;
+        ask.card = card;
         ask.template = new InputRow();
         ask.start = RouteAsk.State.stands(new Vec3dCore(0.5, 1.0, 0.5), -90.0F);
         ask.goal = Arrays.asList(Constraint.range(Constraint.Field.X, end[0] - 0.3, end[0] + 1.3, true, true),

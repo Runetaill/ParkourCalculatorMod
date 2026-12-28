@@ -71,6 +71,7 @@ final class RowsCut {
     private volatile WildWaves waves;
     private final AtomicLong waved = new AtomicLong();
     private final AtomicLong worked = new AtomicLong();
+    boolean usesCard = true;
     private Played joinedOn;
     private long joinedFor;
     private int joining;
@@ -172,7 +173,7 @@ final class RowsCut {
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         card = still ? new CardCut(before, task.goal, RowsCut::near, now, task::over) : null;
         waves = still ? new WildWaves(card, System.nanoTime()) : null;
-        WildCard runs = still ? WildCard.of(before[0].rules()) : null;
+        WildCard runs = still && usesCard ? WildCard.of(before[0].rules()) : null;
         if (runs != null) runs.plays(card);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
