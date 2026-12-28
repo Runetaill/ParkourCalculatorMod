@@ -30,6 +30,7 @@ final class RowsParts {
 
     private static final int LEAST = 24;
     private static final int SIZE = 240;
+    private static final int SHIFTS = 3;
     private static final int REFUSALS = 3;
     private static final double SAME = 2.0e-3;
     private static final double NEAR = 2.0e-2;
@@ -283,6 +284,7 @@ final class RowsParts {
             if (!last) cut.keepsEnd();
             cut.shares(sharers);
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
+            cut.waysUntil(during(task, hands, millis + millis / WAYS_SHARE, () -> false));
             cut.spans(() -> now.way, during(task, hands, millis, () -> cut.isThrough(now.way, nanos)), this::takes, () -> {
             });
             RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
@@ -328,11 +330,17 @@ final class RowsParts {
             whole = other == null ? whole : other;
             double nanos = FIRST_NANOS * Math.pow(LONGER, round);
             long millis = PRESS_MILLIS << round / 2;
-            begins(isLong && round % 3 == 2 ? around() : parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2));
+            begins(cuts(round, isLong));
             int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
             int sharers = Math.max(1, task.threads / hands);
             crew(task, sharers, () -> work(task, hands, sharers, nanos, millis));
         }
+    }
+
+    private List<Part> cuts(int round, boolean isLong) {
+        if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS);
+        if (isLong && round % 3 == 2) return around();
+        return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2);
     }
 
     private void begins(List<Part> parts) {

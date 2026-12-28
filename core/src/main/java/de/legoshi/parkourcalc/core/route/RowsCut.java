@@ -68,6 +68,7 @@ final class RowsCut {
     private final Supplier<RouteHops> engines;
     private final Object waysLock = new Object();
     private StepWays ways;
+    private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
@@ -153,6 +154,10 @@ final class RowsCut {
         spans.keepsEnd = true;
     }
 
+    void waysUntil(RouteEngine.Task task) {
+        waysTask = task;
+    }
+
     void shares(int sharers) {
         spans.sharers = sharers;
     }
@@ -225,7 +230,7 @@ final class RowsCut {
             }
             LockSupport.parkNanos(IDLE_NANOS);
         }
-        ways(task, now, found).work();
+        ways(task, now, found).work(task::over);
     }
 
     void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -251,7 +256,7 @@ final class RowsCut {
 
     private StepWays ways(RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
         synchronized (waysLock) {
-            ways = ways != null ? ways : new StepWays(task, scenes, () -> way(now), found, spans.sharers);
+            ways = ways != null ? ways : new StepWays(waysTask == null ? task : waysTask, scenes, () -> way(now), found, spans.sharers);
             return ways;
         }
     }

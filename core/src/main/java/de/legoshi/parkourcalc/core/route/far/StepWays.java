@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
@@ -51,6 +52,7 @@ public final class StepWays {
     private static final int MOST_WAITING = 40;
     private static final long MOST_OPEN = 300_000L;
     private static final double SHARE = 10.0;
+    private static final double LIKE = 1.0e-3;
     private static final long IDLE_MILLIS = 20L;
 
     public static final class Way {
@@ -534,6 +536,23 @@ public final class StepWays {
                 : StepTrial.on(node.aim ? task.goal : ground.goal(node), node);
     }
 
+    private static boolean isLike(StepArrival known, StepArrival next) {
+        FastPlayer p = known.player;
+        FastPlayer q = next.player;
+        return p.onGround == q.onGround && Math.abs(p.posY - q.posY) < LIKE && Far.of(p.posX - q.posX, p.posZ - q.posZ) < LIKE && Far.of(p.motionX - q.motionX, p.motionZ - q.motionZ) < LIKE;
+    }
+
+    private static void remembers(StepArrival known, StepArrival next) {
+        for (Map.Entry<Integer, Integer> level : known.levels.entrySet()) {
+            int to = level.getKey();
+            if (!known.caught.containsKey(to)) {
+                next.levels.put(to, level.getValue());
+                next.possible.put(to, known.possible.getOrDefault(to, 0));
+                next.liked.put(to, known.liked.getOrDefault(to, 0));
+            }
+        }
+    }
+
     private synchronized boolean puts(StepArrival next) {
         if (next.before != null) {
             WayEdge edge = edge(next.before.node, next.node, next.keys.length);
@@ -544,6 +563,7 @@ public final class StepWays {
         if (there.stream().anyMatch(known -> WayAsk.covers(known, next))) {
             return false;
         }
+        there.stream().filter(known -> isLike(known, next)).findFirst().ifPresent(known -> remembers(known, next));
         there.removeIf(known -> WayAsk.covers(next, known) && known.busy.isEmpty());
         if (there.size() >= MOST_THERE) {
             StepArrival last = there.stream().filter(known -> known.busy.isEmpty()).max(Comparator.comparingInt((StepArrival known) -> known.tick)).orElse(null);
