@@ -146,6 +146,7 @@ final class HopPath {
     private double nearly = NEARLY;
     private double almost = ALMOST;
     private boolean eased;
+    boolean rough;
     private boolean cutting;
     private HopProof why;
     long solves;
@@ -880,7 +881,7 @@ final class HopPath {
                 }
             }
         }
-        desk.fair = leans || eased || cutting ? Double.NaN : nearly;
+        desk.fair = leans || eased && !rough || cutting ? Double.NaN : nearly;
         boolean wide = desk.widest(MOST_ROOM, leans ? WIDE_ENOUGH : ENOUGH, least);
         desk.warm = wide ? ticks : 0;
         if (!wide) {

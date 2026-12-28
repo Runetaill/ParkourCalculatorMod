@@ -913,6 +913,7 @@ public final class HopSearch {
                 }
                 if (tail != null) {
                     path.eases(slack);
+                    path.rough = true;
                     path.base = before;
                 }
                 boolean opens = path.opens(node, null);
