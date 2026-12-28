@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -25,6 +26,14 @@ final class StepDart {
     private static final int LONGEST_BEND = 9;
     private static final double RUN_UP = 3.5;
     private static final int LONGEST_CLIMB = 24;
+    private static final double UPWARD = 0.75;
+    private static final double RISES = (MovementRules.LADDER_CLIMB - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+    private static final int LATE = 12;
+    private static final int GRIPS = 16;
+    private static final double WALL = 0.42;
+    private static final double AT_WALL = 0.6;
+    private static final double WALL_WIDE = 0.45;
+    private static final double BEHIND = 0.25;
     private static final int LONGEST_BACK = 6;
     private static final int LONGEST_RUN = 20;
     private static final double EDGES = 0.25;
@@ -61,6 +70,8 @@ final class StepDart {
     private final int[] keys = new int[LONGEST];
     private final float[] yaws = new float[LONGEST];
     private double spread;
+    private double wallX;
+    private double wallZ;
     private Throw one;
     private int crossing;
     private double miss;
@@ -79,6 +90,11 @@ final class StepDart {
         private int back;
         private int bent;
         private int stops;
+        private double clings;
+        private double grips;
+        private boolean holds;
+        private double wallX;
+        private double wallZ;
         private double ahead;
         private boolean walks;
         private boolean rests;
@@ -164,14 +180,42 @@ final class StepDart {
         }
         out.stops = out.walks && random.nextInt(3) == 0 ? out.run + 1 : hangs && out.run > 0 && random.nextBoolean() ? out.run : LONGEST;
         out.sneaks = hangs && random.nextInt(6) == 0;
+        if (hangs && to.height > p.posY && random.nextDouble() < UPWARD) {
+            climbs(out, from, to);
+        }
         out.swims = (p.medium & SOAKED) != 0 && random.nextInt(4) != 0;
         out.curve = random.nextInt(3) == 0 ? 0.0 : MOST_CURVE * (2.0 * random.nextDouble() - 1.0);
         out.rests = random.nextInt(4) == 0;
         out.strafes = strafe();
+        if (to.hangs() && random.nextInt(8) > 0) {
+            out.grips = 2.0 + 8.0 * random.nextDouble();
+            out.holds = random.nextBoolean();
+        }
         if (random.nextInt(6) == 0) {
             straight(out);
         }
         return out;
+    }
+
+    private void climbs(Throw out, StepDarts.Held from, StepLand.Node to) {
+        double x = Math.floor(p.posX) + 0.5;
+        double z = Math.floor(p.posZ) + 0.5;
+        if (!walls(from.world(darts, 0), x, p.posY, z)) {
+            return;
+        }
+        out.clings = 2.0 + 8.0 * random.nextDouble();
+        out.wallX = x + 0.5 * wallX;
+        out.wallZ = z + 0.5 * wallZ;
+        out.run = (int) Math.ceil((to.height - p.posY) / RISES) + random.nextInt(LATE);
+        out.stops = to.hangs() ? out.run : LONGEST;
+        out.sneaks = random.nextBoolean();
+    }
+
+    private boolean walls(FastWorld world, double x, double y, double z) {
+        BlockKind rung = world.at((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        wallX = rung.boxCount == 0 ? 0.0 : Math.rint(rung.boxes[0] + rung.boxes[3] - 1.0);
+        wallZ = rung.boxCount == 0 ? 0.0 : Math.rint(rung.boxes[2] + rung.boxes[5] - 1.0);
+        return rung.has(BlockKind.LADDER) && wallX + wallZ != 0.0;
     }
 
     private Throw changed(Throw of, StepLand.Node to) {
@@ -213,6 +257,8 @@ final class StepDart {
                     break;
                 default:
                     out.rests ^= random.nextInt(3) == 0;
+                    out.holds ^= random.nextInt(3) == 0;
+                    out.grips *= 0.7 + 0.6 * random.nextDouble();
             }
         }
         return out;
@@ -254,7 +300,7 @@ final class StepDart {
                     }
                 }
             } else if (hangs || p.onGround) {
-                yaw = t < one.back ? one.backs : t < one.run ? one.runs : one.jumps;
+                yaw = t < one.back ? one.backs : t >= one.run ? one.jumps : one.clings > 0.0 ? heading(one.wallX - p.posX - one.clings * p.motionX, one.wallZ - p.posZ - one.clings * p.motionZ) : one.runs;
                 k |= t < one.run && one.sneaks ? FastMovement.SNEAK : 0;
                 k |= t >= one.run && !one.walks && !hangs ? FastMovement.JUMP : 0;
                 leaves = t >= one.run && (hangs || !one.walks);
@@ -268,6 +314,10 @@ final class StepDart {
             if (one.strafes != 0 && k == RUNS) {
                 k |= one.strafes > 0 ? FastMovement.A : FastMovement.D;
                 yaw += SLANTED * one.strafes;
+            }
+            if (p.inWeb && t > 0) {
+                k = keys[t - 1];
+                yaw = yaws[t - 1];
             }
             boolean aloft = !p.onGround;
             double before = p.posY;
@@ -295,6 +345,9 @@ final class StepDart {
                 return false;
             }
             if (leaves && !p.onGround && aim.to.hangs() && catches(aim.to, from.world(darts, t + 1))) {
+                if (one.grips > 0.0 && walls(from.world(darts, t + 1), p.posX, p.posY, p.posZ)) {
+                    return grips(from, aim, t + 1);
+                }
                 return darts.lands(from, aim, this, p, t + 1) == aim.to;
             }
             boolean later = t > one.run + 1;
@@ -303,6 +356,24 @@ final class StepDart {
             }
         }
         return false;
+    }
+
+    private boolean grips(StepDarts.Held from, StepDarts.Aim aim, int since) {
+        double x = Math.floor(p.posX) + 0.5 + 0.5 * wallX;
+        double z = Math.floor(p.posZ) + 0.5 + 0.5 * wallZ;
+        for (int t = since; !p.collidedHorizontally && t < LONGEST && t < since + GRIPS; t++) {
+            keys[t] = RUNS | (one.holds ? FastMovement.SNEAK : 0);
+            yaws[t] = wrapped(heading(x - p.posX - one.grips * p.motionX, z - p.posZ - one.grips * p.motionZ));
+            p.yaw = yaws[t];
+            movement.world(from.world(darts, t));
+            movement.tick(p, keys[t]);
+            flown = t + 1;
+            miss = Math.min(miss, Math.abs((x - p.posX) * wallX + (z - p.posZ) * wallZ) - WALL);
+            if (p.onGround || from.at.tick + flown >= darts.best() || !StepWorlds.climbs(p, from.world(darts, t + 1))) {
+                return false;
+            }
+        }
+        return p.collidedHorizontally && darts.lands(from, aim, this, p, flown) == aim.to;
     }
 
     private void straight(Throw out) {
@@ -332,6 +403,12 @@ final class StepDart {
     }
 
     private void aims(Throw out, StepLand.Node to) {
+        if (to.hangs() && random.nextDouble() < AT_WALL && walls(darts.world(0), to.x, to.height, to.z)) {
+            double aside = WALL_WIDE * (2.0 * random.nextDouble() - 1.0);
+            out.toX = to.x + BEHIND * wallX + aside * wallZ;
+            out.toZ = to.z + BEHIND * wallZ + aside * wallX;
+            return;
+        }
         double[] rect = to.rects.length > 0 ? to.rects[random.nextInt(to.rects.length)] : to.region;
         out.toX = rect[0] + random.nextDouble() * (rect[1] - rect[0]);
         out.toZ = rect[2] + random.nextDouble() * (rect[3] - rect[2]);
