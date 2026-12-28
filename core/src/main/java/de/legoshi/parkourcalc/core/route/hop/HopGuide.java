@@ -25,6 +25,7 @@ import java.util.stream.IntStream;
 final class HopGuide {
 
     static final int NEVER = 1000;
+    private static final int LATER = -1;
     private static final int LONGEST = HopCast.LONGEST;
     private static final int MOST_FLIGHTS = 1024;
     private static final double LEVEL = 1.0e-3;
@@ -680,7 +681,7 @@ final class HopGuide {
     private void opens(int from, int to, int ticks, boolean calm) {
         if (quicks[to] != null) {
             quicks[to][from] = calm || quicks[to][from] < NEVER ? quicks[to][from] : ticks;
-            calms[to][from] = spots.get(from).climbs || calms[to][from] < NEVER ? calms[to][from] : ticks;
+            calms[to][from] = spots.get(from).climbs || calm(from, to) < NEVER ? calms[to][from] : ticks;
         }
     }
 
@@ -819,7 +820,7 @@ final class HopGuide {
     }
 
     private int cost(int from, int to, boolean calm) {
-        return leaps(from, to, (calm ? calms : quicks)[to][from], calm);
+        return leaps(from, to, calm ? calm(from, to) : quicks[to][from], calm);
     }
 
     private static boolean isStep(Spot a, Spot b) {
@@ -931,12 +932,20 @@ final class HopGuide {
         for (int i = 0; i < n; i++) {
             Spot from = spots.get(i);
             quicks[to][i] = i == to ? NEVER : between(from, b, quick);
-            calms[to][i] = quicks[to][i] == NEVER || from.climbs ? NEVER : between(from, b, MovementRules.LADDER_SPEED);
+            calms[to][i] = quicks[to][i] == NEVER || from.climbs ? NEVER : LATER;
         }
     }
 
+    private int calm(int from, int to) {
+        int known = calms[to][from];
+        if (known == LATER) {
+            known = calms[to][from] = between(spots.get(from), spots.get(to), MovementRules.LADDER_SPEED);
+        }
+        return known;
+    }
+
     private int after(int from, int to, boolean calm) {
-        return after(from, to, (calm ? calms : quicks)[to][from], 0, calm);
+        return after(from, to, calm ? calm(from, to) : quicks[to][from], 0, calm);
     }
 
     private int after(int from, int to, int ticks, int gone, boolean calm) {
@@ -1058,7 +1067,7 @@ final class HopGuide {
             int least = spots.get(to).left;
             if (least < NEVER) {
                 left = quicks[to][id] + least < left ? Math.min(left, after(id, to, false)) : left;
-                slow = calms[to][id] + least < slow ? Math.min(slow, after(id, to, true)) : slow;
+                slow = least < slow && calm(id, to) + least < slow ? Math.min(slow, after(id, to, true)) : slow;
             }
         }
         boolean moved = left < from.left || slow < from.slow;
