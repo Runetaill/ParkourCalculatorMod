@@ -35,6 +35,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
@@ -131,6 +132,7 @@ final class RouteJob {
     private volatile boolean roams;
     private volatile long roamsAfter = Long.MAX_VALUE;
     private volatile RoutePresser.Pressed walked;
+    private volatile RouteSteps blocks;
     private volatile int stops;
     private volatile boolean hurries;
     private volatile Played current;
@@ -374,13 +376,17 @@ final class RouteJob {
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
         Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
-        BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
-        Thread steps = ahead ? task(1, ends).beside(() -> steps(ends, ask.presses ? late : ends, ask.presses ? () -> true : alone)) : null;
+        AtomicBoolean waits = new AtomicBoolean(ask.presses);
+        AtomicBoolean yields = new AtomicBoolean();
+        BooleanSupplier late = () -> ends.getAsBoolean() || yields.get() && ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
+        Thread steps = ahead ? task(1, ends).beside(() -> steps(ends, late, () -> waits.get() || alone.getAsBoolean() || ask.presses && !leads() && System.nanoTime() - began < AHEAD_NANOS)) : null;
         while (alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
-        if (steps != null && !ask.presses) steps.join();
-        if (given != null) given.join();
         doors = gone ? null : doors == null && ticks == 0 && !over() ? doors() : doors;
+        yields.set(doors != null);
+        waits.set(doors != null);
+        if (steps != null && doors == null) steps.join();
+        if (given != null) given.join();
         roams = doors != null && doors.left >= LONG_TICKS;
         roamsAfter = doors == null ? Long.MAX_VALUE : doors.left >= FAR_TICKS ? LATE_NANOS : LATEST_NANOS;
         if (ticks == 0 && doors != null && !over()) {
@@ -391,7 +397,7 @@ final class RouteJob {
                 if (!over()) shorten(walked);
                 return;
             }
-        } else if ((steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) steps(ends, ends, () -> false);
+        } else if (steps == null && ticks == 0 && !far && !over() && !isKnownWithClicks()) steps(ends, ends, () -> false);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
@@ -488,7 +494,12 @@ final class RouteJob {
     }
 
     private void steps(BooleanSupplier ends, BooleanSupplier until, BooleanSupplier alone) {
-        new RouteSteps(alone, ends).search(task(ask.threads, until).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        blocks = new RouteSteps(alone, ends);
+        blocks.search(task(ask.threads, until).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+    }
+
+    private boolean leads() {
+        return blocks != null && blocks.leads();
     }
 
     private int hands() {
