@@ -1177,20 +1177,33 @@ final class HopPath {
     private boolean spread(Way way, PriorityQueue<Way> open) {
         for (int i = 0; i < ticks; i++) {
             HopNode next = line[i + 1];
-            if (spread(way, open, next.over, i, i + 1) || spread(way, open, next.into, i + 1, i + 1)) {
+            if (spread(way, open, next.over, i, i + 1, isStepped(i)) || spread(way, open, next.into, i + 1, i + 1, false)) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean spread(Way way, PriorityQueue<Way> open, double[][] rects, int i, int near) {
-        if (rects == null || rects.length < 2 || stands(rects, i)) {
+    private boolean isStepped(int i) {
+        HopNode node = line[i];
+        return i > 0 && node.steps(line[i + 1]) && (node.over == null || stands(node.over, i - 1));
+    }
+
+    private boolean spread(Way way, PriorityQueue<Way> open, double[][] rects, int i, int near, boolean steps) {
+        if (rects == null || rects.length < 2 || stands(rects, i) || steps && stands(rects, i + 1)) {
             return false;
         }
         if (way.why != null) {
             way.why.needs(near, Double.POSITIVE_INFINITY);
         }
+        places(way, open, rects, i);
+        if (steps) {
+            places(way, open, rects, i + 1);
+        }
+        return true;
+    }
+
+    private void places(Way way, PriorityQueue<Way> open, double[][] rects, int i) {
         double[] at = {desk.at[0][i], desk.at[0][i], desk.at[1][i], desk.at[1][i]};
         double[] seen = line[i].shade.box();
         for (double[] r : rects) {
@@ -1202,7 +1215,6 @@ final class HopPath {
                 offer(open, new Way(sides, way.hope + HopRects.gap(r, at), way));
             }
         }
-        return true;
     }
 
     private boolean stands(double[][] rects, int i) {
