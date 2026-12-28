@@ -52,6 +52,9 @@ final class StepLand {
         int deep;
         Node dip;
         private double there = Double.POSITIVE_INFINITY;
+        private double launched = Double.NaN;
+        private StepFlight nears;
+        private double gap;
 
         private Node(int id, Kind kind, double height, double[][] rects, double[] region) {
             this.id = id;
@@ -68,6 +71,14 @@ final class StepLand {
 
         boolean same(Node other) {
             return kind == other.kind && slime == other.slime && aim == other.aim && Arrays.equals(region, other.region) && Math.abs(height - other.height) < HIGHER;
+        }
+
+        double gap(StepFlight flight, double[][] from) {
+            if (nears != flight) {
+                nears = flight;
+                gap = HopRects.gap(from, rects);
+            }
+            return gap;
         }
 
         boolean stands() {
@@ -107,6 +118,19 @@ final class StepLand {
         }
     }
 
+    static final class Floor {
+        final Node[] nodes;
+        final int[] boxes;
+
+        private Floor(List<Node> nodes) {
+            this.nodes = nodes.toArray(new Node[0]);
+            this.boxes = new int[4 * this.nodes.length];
+            for (int i = 0; i < this.nodes.length; i++) {
+                this.nodes[i].cells.box(boxes, 4 * i);
+            }
+        }
+    }
+
     private static final double TILE = 3.0;
     private static final double WALKING = 0.3;
     private static final double HIGHER = 0.05;
@@ -138,6 +162,9 @@ final class StepLand {
     List<Node> aims;
     private final List<Node> ends;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
+    private double[] heights;
+    List<Floor> levels;
+    StepLows lows;
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
     private final Map<Integer, List<Node>> ladders = new HashMap<Integer, List<Node>>();
@@ -176,6 +203,7 @@ final class StepLand {
             ends.add(air());
         }
         start.there = 0.0;
+        lows = new StepLows(blocks, nodes);
         begins(origin);
         aims(stopped);
     }
@@ -221,6 +249,7 @@ final class StepLand {
         Node node = add(Kind.STAND, (goal.min.y + goal.max.y) / 2.0, new double[][]{rect}, rect);
         node.cells = new StepPatch(blocks.grid).add(rect, false).packed();
         floors.computeIfAbsent(node.height, k -> new ArrayList<Node>()).add(node);
+        heights = null;
         return node;
     }
 
@@ -252,14 +281,16 @@ final class StepLand {
                 floors.computeIfAbsent(first.height, k -> new ArrayList<Node>()).add(node);
             }
         }
-        for (Node a : made) {
-            a.floor = HopRects.hull(tops.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new));
-        }
-        for (Node a : made) {
+        double[] floor = HopRects.hull(tops.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new));
+        made.forEach(node -> node.floor = floor);
+        double[][] hulls = made.stream().map(node -> HopRects.hull(node.rects)).toArray(double[][]::new);
+        for (int i = 0; i < made.size(); i++) {
+            Node a = made.get(i);
             StepPatch beside = a.cells.copy();
             beside.widen(false, null);
-            for (Node b : made) {
-                if (b.id > a.id && HopRects.touch(HopRects.hull(a.rects), HopRects.hull(b.rects)) && beside.meets(b.cells)) {
+            for (int j = i + 1; j < made.size(); j++) {
+                Node b = made.get(j);
+                if (HopRects.touch(hulls[i], hulls[j]) && beside.meets(b.cells)) {
                     int ticks = walk(a, b);
                     hop(a, b, ticks, false, 0.0);
                     hop(b, a, ticks, false, 0.0);
@@ -298,8 +329,18 @@ final class StepLand {
 
     Iterable<Node> standing(double from, double to) {
         List<Node> out = new ArrayList<Node>();
-        floors.subMap(from, true, to, true).values().forEach(out::addAll);
+        for (int i = floor(from, true), end = floor(to, false); i < end; i++) {
+            Collections.addAll(out, levels.get(i).nodes);
+        }
         return out;
+    }
+
+    int floor(double height, boolean same) {
+        if (heights == null) {
+            heights = floors.keySet().stream().mapToDouble(Double::doubleValue).toArray();
+            levels = floors.values().stream().map(Floor::new).collect(Collectors.toList());
+        }
+        return StepBlocks.first(heights, height, same);
     }
 
     List<Node> hanging(int y) {
@@ -467,9 +508,10 @@ final class StepLand {
     }
 
     private void launch(Node node) {
-        if (node.dips()) {
+        if (node.dips() || node.launched == node.bounce) {
             return;
         }
+        node.launched = node.bounce;
         StepFlight flight = new StepFlight(this, node, node.rects);
         if (node.stands()) {
             if (node.bounce > 0.0) {
