@@ -329,6 +329,7 @@ final class StepDarts {
     private final Map<Long, Place> beside = new ConcurrentHashMap<Long, Place>();
     private final List<Place> begun = new CopyOnWriteArrayList<Place>();
     private final double lowest;
+    private final Held begins;
     private volatile Leg[] along = new Leg[0];
     private volatile int best = Integer.MAX_VALUE;
 
@@ -359,8 +360,31 @@ final class StepDarts {
         if (first == null) {
             first = places[land.start.id];
         }
+        begins = first == null ? null : new Held(new StepArrival(first.node, start.copy()), null, null, first, first.left);
         if (first != null) {
-            holds(new Held(new StepArrival(first.node, start.copy()), null, null, first, first.left), cell(start));
+            holds(begins, cell(start));
+        }
+    }
+
+    void knows(List<int[]> keys, List<float[]> yaws) {
+        Held at = begins;
+        int[] pressed = new int[0];
+        float[] turned = new float[0];
+        for (int i = 0; at != null && i < keys.size(); i++) {
+            pressed = StepShortcuts.joined(pressed, keys.get(i));
+            turned = StepShortcuts.joined(turned, yaws.get(i));
+            FastPlayer end = ModelReplay.states(worlds, at.at.tick, at.at.player, pressed, turned)[pressed.length];
+            StepLand.Node node = ground.under(end, at.world(this, pressed.length));
+            Place place = node == null ? null : places[node.id];
+            if (place == null || place == at.place || place.aims.length == 0) {
+                continue;
+            }
+            Aim by = Arrays.stream(at.place.aims).filter(aim -> aim.place == place).findFirst().orElse(null);
+            by = by == null ? new Aim(at.place.node, node, place, 0.0) : by;
+            at = new Held(new StepArrival(at.at, node, end, pressed, turned), at, by, place, place.left);
+            holds(at, cell(end));
+            pressed = new int[0];
+            turned = new float[0];
         }
     }
 

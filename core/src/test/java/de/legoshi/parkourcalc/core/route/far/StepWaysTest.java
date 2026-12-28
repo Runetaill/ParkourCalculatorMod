@@ -68,6 +68,19 @@ public class StepWaysTest {
 
     @Test
     public void aWayOverOtherBlocksIsFound() {
+        shortens((ways, shortcuts, task) -> ways.search());
+    }
+
+    @Test
+    public void aWayOverOtherBlocksIsFoundByAimedJumps() {
+        shortens((ways, shortcuts, task) -> shortcuts.work(task::over));
+    }
+
+    private interface Search {
+        void run(StepWays ways, StepShortcuts shortcuts, RouteEngine.Task task);
+    }
+
+    private static void shortens(Search search) {
         FastWorld slow = world(false);
         AtomicReference<StepWays.Way> best = new AtomicReference<StepWays.Way>();
         long end = System.nanoTime() + NANOS;
@@ -81,7 +94,8 @@ public class StepWaysTest {
         RouteEngine.Task task = new RouteEngine.Task(world, null, origin(world), goal(), 2, () -> best.get().keys.length, () -> best.get().keys.length <= most || System.nanoTime() > until, Thread::new);
         HopScenes scenes = new HopScenes();
         scenes.covers(world, best.get().states);
-        new StepWays(task, scenes, best::get, (keys, yaws) -> takes(world, best, keys, yaws), 1).search();
+        StepWays ways = new StepWays(task, scenes, best::get, (keys, yaws) -> takes(world, best, keys, yaws), 1);
+        search.run(ways, new StepShortcuts(task, ways, best::get), task);
         assertTrue("still " + best.get().keys.length + " ticks, " + most + " wanted", best.get().keys.length <= most);
     }
 

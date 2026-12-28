@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
+import de.legoshi.parkourcalc.core.route.far.StepShortcuts;
 import de.legoshi.parkourcalc.core.route.far.StepWays;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
@@ -42,6 +43,7 @@ final class RowsCut {
     private static final double JOINED_NANOS = 2.0e8;
     private static final double JOINED_SHARE = 16.0;
     private static final double JOINED_THROUGH_NANOS = 1.8e10;
+    private static final long TURN_NANOS = 200_000_000L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final int FEW = 2;
     private static final int MANY = 5;
@@ -65,6 +67,7 @@ final class RowsCut {
     private final Supplier<RouteHops> engines;
     private final Object waysLock = new Object();
     private StepWays ways;
+    private StepShortcuts shortcuts;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile Through asked;
@@ -213,15 +216,35 @@ final class RowsCut {
             }
             LockSupport.parkNanos(IDLE_NANOS);
         }
-        StepWays all;
+        ways(task, now, found).work();
+    }
+
+    void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
+        StepWays all = ways(task, now, found);
         synchronized (waysLock) {
-            ways = ways != null ? ways : new StepWays(task, scenes, () -> {
-                Played way = now.get();
-                return new StepWays.Way(way.keys, way.yaws, way.states);
-            }, found, spans.sharers);
-            all = ways;
+            shortcuts = shortcuts != null ? shortcuts : new StepShortcuts(task, all, () -> way(now));
         }
-        all.work();
+        while (!task.over()) {
+            shortcuts.work(turn(task));
+            all.work(turn(task));
+        }
+    }
+
+    private static BooleanSupplier turn(RouteEngine.Task task) {
+        long until = System.nanoTime() + TURN_NANOS;
+        return () -> task.over() || System.nanoTime() > until;
+    }
+
+    private static StepWays.Way way(Supplier<Played> now) {
+        Played way = now.get();
+        return new StepWays.Way(way.keys, way.yaws, way.states);
+    }
+
+    private StepWays ways(RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
+        synchronized (waysLock) {
+            ways = ways != null ? ways : new StepWays(task, scenes, () -> way(now), found, spans.sharers);
+            return ways;
+        }
     }
 
     private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {

@@ -22,6 +22,7 @@ final class StepScout {
     private static final int ASKS = 3;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
     private static final double LOST = 30000.0;
+    private static final double DOUBTFUL = 1000.0;
     private static final int LEVELS = 9;
     private static final int FAR_TICKS = 20;
     private static final int CREW = 2;
@@ -109,7 +110,7 @@ final class StepScout {
     }
 
     boolean lost() {
-        return leads() && left(front.node, front.player.motionY) >= LOST;
+        return leads() && left(front.node, front.player.motionY) >= (board.map.scope.tight() ? DOUBTFUL : LOST);
     }
 
     boolean leads() {
@@ -542,6 +543,13 @@ final class StepScout {
         double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings);
         if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {
             steps.bouncesQuick(running, step, springs, StepLeap.MOST_LEGS, PAIR_NANOS << LEAP_LEVELS, landings);
+        }
+        if (landings.isEmpty() && ahead.level >= STANDING && closest < StepLeaps.MOMENTUM && step.from.stands() && !StepBounces.springs(step.from) && StepLeaps.asks(step)) {
+            List<StepArrival> quick = board.leaps.hops(from, step, springs, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level));
+            if (!quick.isEmpty()) {
+                quick.get(0).asks(from, step);
+                landings.add(quick.get(0));
+            }
         }
         if (!landings.isEmpty() || ahead.level <= STANDING && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
             return;
