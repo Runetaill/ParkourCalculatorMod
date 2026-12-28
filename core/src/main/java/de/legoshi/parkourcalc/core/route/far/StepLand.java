@@ -45,6 +45,8 @@ final class StepLand {
         boolean passes;
         boolean slime;
         int group;
+        Node below;
+        Node above;
         int part;
         double bounce;
         boolean near;
@@ -211,6 +213,10 @@ final class StepLand {
             Node node = add(Kind.HANG, rung[1], new double[][]{cell}, cell);
             Node below = cells.get(Arrays.asList(rung[0], rung[1] - 1, rung[2]));
             node.group = below != null ? below.group : node.group;
+            node.below = below;
+            if (below != null) {
+                below.above = node;
+            }
             cells.put(Arrays.asList(rung[0], rung[1], rung[2]), node);
             ladders.computeIfAbsent(rung[1], k -> new ArrayList<Node>()).add(node);
         }

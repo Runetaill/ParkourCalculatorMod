@@ -627,7 +627,19 @@ final class StepBoard {
     }
 
     private boolean offered(StepArrival from, StepMap.Step step, int level) {
-        return !(step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && open(step, level) && !from.busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY));
+        return !(step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && open(step, level) && !waits(from, step, level) && !from.busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY));
+    }
+
+    private boolean waits(StepArrival from, StepMap.Step step, int level) {
+        if (best < Integer.MAX_VALUE || from.toward != null || from.node.swims() || level >= levels) {
+            return false;
+        }
+        for (int first : step.first()) {
+            if (from.levels.getOrDefault(first, 0) <= level) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Job pick() {
