@@ -151,7 +151,7 @@ final class HopTree {
                         HopNode cut = one.copy(part);
                         cut.into = into;
                         cut.sides = one.sides;
-                        cut.near = one.near;
+                        cut.beyond = one.beyond;
                         cut.score = one.score;
                         cut.late = node.late + (node.flow == null ? 0 : 1);
                         next.add(cut);
