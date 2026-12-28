@@ -12,6 +12,7 @@ import org.jocl.cl_command_queue;
 import org.jocl.cl_context;
 import org.jocl.cl_context_properties;
 import org.jocl.cl_device_id;
+import org.jocl.cl_event;
 import org.jocl.cl_kernel;
 import org.jocl.cl_mem;
 import org.jocl.cl_platform_id;
@@ -164,6 +165,7 @@ public final class RouteCard {
     private final long began = System.nanoTime();
 
     private double longest;
+    private double longestWait;
     private volatile String status = "starts";
     private volatile boolean ready;
     private volatile boolean over;
@@ -263,7 +265,7 @@ public final class RouteCard {
         cl_context_properties properties = new cl_context_properties();
         properties.addProperty(CL_CONTEXT_PLATFORM, platform);
         context = clCreateContext(properties, 1, new cl_device_id[]{device}, null, null, null);
-        queue = clCreateCommandQueue(context, device, 0, null);
+        queue = clCreateCommandQueue(context, device, CL_QUEUE_PROFILING_ENABLE, null);
         mostBuffer = OpenClContext.deviceLong(device, CL_DEVICE_MAX_MEM_ALLOC_SIZE);
         mostBytes = OpenClContext.deviceLong(device, CL_DEVICE_GLOBAL_MEM_SIZE) / GLOBAL_PART;
         boolean rounds = (OpenClContext.deviceLong(device, CL_DEVICE_SINGLE_FP_CONFIG) & CL_FP_CORRECTLY_ROUNDED_DIVIDE_SQRT) != 0;
@@ -459,18 +461,28 @@ public final class RouteCard {
 
     private double plays(Kernel k, long at, long n, int local) {
         long[] from = {at}, size = {n}, group = {local};
-        long t = System.nanoTime();
+        long asked = System.nanoTime();
+        double[] millis = new double[1];
         calls(() -> {
-            clEnqueueNDRangeKernel(queue, k.kernel, 1, from, size, group, 0, null, null);
+            cl_event done = new cl_event();
+            clEnqueueNDRangeKernel(queue, k.kernel, 1, from, size, group, 0, null, done);
             clFinish(queue);
+            millis[0] = Math.max(0.01, (time(done, CL_PROFILING_COMMAND_END) - time(done, CL_PROFILING_COMMAND_START)) / 1e6);
+            clReleaseEvent(done);
         });
-        double millis = Math.max(0.01, (System.nanoTime() - t) / 1e6);
-        longest = Math.max(longest, millis);
-        return millis;
+        longest = Math.max(longest, millis[0]);
+        longestWait = Math.max(longestWait, (System.nanoTime() - asked) / 1e6 - millis[0]);
+        return millis[0];
     }
 
-    long longest() {
-        return Math.round(longest);
+    private static long time(cl_event done, int which) {
+        long[] nanos = new long[1];
+        clGetEventProfilingInfo(done, which, Sizeof.cl_ulong, Pointer.to(nanos), null);
+        return nanos[0];
+    }
+
+    String longest() {
+        return String.format(Locale.ROOT, "longest launch %.1f ms on the card, longest wait for one %.0f ms", longest, longestWait);
     }
 
     private void slices(Kernel k, long n, int local, double millis) {

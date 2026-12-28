@@ -115,7 +115,7 @@ final class CardMap implements RouteCard.Work {
     private boolean ends(RouteCard card, String why) {
         long all = flown + (flights == null ? 0L : flights.flights);
         System.out.println("[PKC-ROUTE] graphics card: flights " + why + ", " + all + " in " + rounds + " rounds"
-                + (began == 0L ? "" : " and " + (System.nanoTime() - began) / 1_000_000L + " ms") + (first == 0L ? ", no way" : ", first way after " + (first - began) / 1_000_000L + " ms and " + firstFlights + " flights, best " + best) + ", longest launch " + card.longest() + " ms");
+                + (began == 0L ? "" : " and " + (System.nanoTime() - began) / 1_000_000L + " ms") + (first == 0L ? ", no way" : ", first way after " + (first - began) / 1_000_000L + " ms and " + firstFlights + " flights, best " + best) + ", " + card.longest());
         return false;
     }
 
