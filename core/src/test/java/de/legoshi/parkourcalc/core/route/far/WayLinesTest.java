@@ -9,6 +9,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Collections;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -49,6 +51,10 @@ public class WayLinesTest {
         return land.nodes.stream().filter(node -> node.stands() && node.height == height && Math.abs(node.z - 0.5) < 0.3).findFirst().get();
     }
 
+    private static StepLand.Node beside(StepLand land) {
+        return land.nodes.stream().filter(node -> !node.aim && node != at(land, 9.0)).findFirst().get();
+    }
+
     @Test
     public void aDropThatOnlyLandsFarTooLateIsGuessedFromPastTheEdge() {
         FastWorld world = shaft();
@@ -56,24 +62,42 @@ public class WayLinesTest {
         StepGround ground = new StepGround(land, true);
         WayLines lines = new WayLines(world, new HopScenes(), node -> StepTrial.on(ground.goal(node), node), () -> false);
         WayEdge edge = null;
-        for (int i = 0; i < COLD && (edge == null || edge.shown.isEmpty()); i++) {
-            edge = new WayEdge(at(land, 9.0), at(land, 1.0), 20);
+        for (int i = 0; i < COLD && (edge == null || edge.shape().shown.isEmpty()); i++) {
+            edge = new WayEdge(at(land, 9.0), at(land, 1.0), 20, new WayShapes());
             assertFalse(edge.falls());
-            edge.real = 50;
+            edge.takes(50);
             lines.falls(edge, stands(world));
         }
-        assertFalse(edge.shown.isEmpty());
+        assertFalse(edge.shape().shown.isEmpty());
         assertFalse(edge.falls());
+    }
+
+    @Test
+    public void aJumpLearnedOnOneMapIsKnownOnTheNext() {
+        FastWorld world = shaft();
+        WayShapes shapes = new WayShapes();
+        StepLand first = land(world);
+        StepLand second = land(world);
+        WayEdge before = new WayEdge(at(second, 9.0), beside(second), 20, shapes);
+        WayEdge learned = new WayEdge(at(first, 9.0), beside(first), 20, shapes);
+        assertFalse(before.isKnown());
+        learned.takes(12);
+        assertFalse(before.isKnown());
+        for (WayShape shape : shapes.since(0)) {
+            before.takes(shape);
+        }
+        assertEquals(12.0, before.cost(), 0.0);
+        assertEquals(12.0, new WayEdge(at(second, 9.0), beside(second), 20, shapes).cost(), 0.0);
     }
 
     @Test
     public void aJumpThatWasMissedIsGuessedAgainUntilALineIsKnown() {
         FastWorld world = shaft();
         StepLand land = land(world);
-        WayEdge edge = new WayEdge(at(land, 9.0), at(land, 1.0), 20);
+        WayEdge edge = new WayEdge(at(land, 9.0), at(land, 1.0), 20, new WayShapes());
         assertEquals(0, edge.guesses());
         assertEquals(1, edge.guesses());
-        edge.shown.add(new StepArrival(edge.from, stands(world)));
+        edge.shows(Collections.singletonList(new StepArrival(edge.from, stands(world))));
         assertTrue(edge.guesses() > 100);
     }
 }

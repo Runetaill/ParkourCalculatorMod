@@ -18,7 +18,6 @@ import java.util.function.Function;
 final class WayLines {
 
     static final int LONGEST = 90;
-    private static final int MOST_LINES = 4;
     private static final int MORE_RUNS = 6;
     private static final int TRIES_PER_RUN = 6;
     private static final int[] JOINED = {1, 3};
@@ -120,7 +119,7 @@ final class WayLines {
     private HopLine joined(List<StepArrival> hops) {
         HopLine out = null;
         for (StepArrival hop : hops) {
-            HopLine line = line(hop, null);
+            HopLine line = line(hop, hop.node, null);
             if (line == null) {
                 return null;
             }
@@ -132,9 +131,9 @@ final class WayLines {
         return out;
     }
 
-    private HopLine line(StepArrival hop, HopLine like) {
+    private HopLine line(StepArrival hop, StepLand.Node to, HopLine like) {
         if (hop.line == null) {
-            hop.line = HopLine.of(world, states(hop.before, hop.keys, hop.yaws), goals.apply(hop.node), like, over);
+            hop.line = HopLine.of(world, states(hop.before, hop.keys, hop.yaws), goals.apply(to), like, over);
         }
         return hop.line;
     }
@@ -144,20 +143,21 @@ final class WayLines {
     }
 
     private List<HopLine> lines(WayEdge edge) {
+        WayShape shape = edge.shape();
         while (true) {
             StepArrival next;
             HopLine like;
-            synchronized (edge) {
-                if (edge.shown.isEmpty() || edge.lines.size() >= MOST_LINES) {
-                    return new ArrayList<HopLine>(edge.lines);
+            synchronized (shape) {
+                if (shape.shown.isEmpty() || shape.lines.size() >= WayEdge.MOST_LINES) {
+                    return new ArrayList<HopLine>(shape.lines);
                 }
-                next = edge.shown.remove(edge.shown.size() - 1);
-                like = edge.lines.isEmpty() ? null : edge.lines.get(0);
+                next = shape.shown.remove(shape.shown.size() - 1);
+                like = shape.lines.isEmpty() ? null : shape.lines.get(0);
             }
-            HopLine line = line(next, like);
-            synchronized (edge) {
-                if (line != null && edge.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
-                    edge.lines.add(line);
+            HopLine line = line(next, edge.to, like);
+            synchronized (shape) {
+                if (line != null && shape.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
+                    shape.lines.add(line);
                 }
             }
         }
@@ -212,7 +212,7 @@ final class WayLines {
         if (guesses(edge, like, GUESSES[turn % GUESSES.length], GUESS_SECONDS[turn / GUESSES.length])) {
             return;
         }
-        edge.guess = turn + 1 < GUESSES.length ? 0 : -1;
+        edge.guess(turn + 1 < GUESSES.length ? 0 : -1);
         edge.wastes((System.nanoTime() - began) / 1.0e9);
     }
 
@@ -228,10 +228,8 @@ final class WayLines {
         if (found.isEmpty()) {
             return false;
         }
-        synchronized (edge) {
-            edge.guess = found.get(found.size() - 1).keys.length;
-            edge.shown.addAll(found.subList(Math.max(0, found.size() - MOST_GUESSES), found.size()));
-        }
+        edge.guess(found.get(found.size() - 1).keys.length);
+        edge.shows(found.subList(Math.max(0, found.size() - MOST_GUESSES), found.size()));
         return true;
     }
 

@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.far.StepShortcuts;
 import de.legoshi.parkourcalc.core.route.far.StepWays;
+import de.legoshi.parkourcalc.core.route.far.WayShapes;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
@@ -72,6 +73,7 @@ final class RowsCut {
     private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
     private volatile RowsStretches stretches;
+    private final WayShapes shapes = new WayShapes();
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile long firstWay;
@@ -260,7 +262,7 @@ final class RowsCut {
             boolean taken = takes(piece, keys, yaws, now, found);
             stretches.looks(now.get());
             return taken;
-        }, sharers * spans.sharers);
+        }, sharers * spans.sharers, shapes);
     }
 
     void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
