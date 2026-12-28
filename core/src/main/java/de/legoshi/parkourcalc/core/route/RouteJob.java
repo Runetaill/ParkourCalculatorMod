@@ -76,6 +76,7 @@ final class RouteJob {
     private static final double ROUGH_ROUTE = 1.0;
     private static final double CALM_ROUTE = 0.05;
     private static final int IDLE_ROUNDS = 2;
+    private static final int AHEAD_SHARE = 4;
 
     interface Told {
         void route(Route route);
@@ -346,12 +347,13 @@ final class RouteJob {
         }
         Thread given = ask.shortens ? task(1, this::over).beside(() -> shorten(ask.old)) : null;
         BooleanSupplier ends = () -> over() || settled();
-        hands = isKnownWithClicks() ? 1 : ask.threads;
+        boolean ahead = given == null && !ask.presses && !isKnownWithClicks();
+        hands = isKnownWithClicks() ? 1 : ahead ? Math.max(1, ask.threads - ask.threads / AHEAD_SHARE) : ask.threads;
         RouteEngine hops = new RouteHops(this::hands);
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
         Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
-        Thread steps = given != null || ask.presses || isKnownWithClicks() ? null : task(1, ends).beside(() -> steps(ends, alone));
+        Thread steps = ahead ? task(1, ends).beside(() -> steps(ends, alone)) : null;
         while (alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
         if (steps != null) steps.join();

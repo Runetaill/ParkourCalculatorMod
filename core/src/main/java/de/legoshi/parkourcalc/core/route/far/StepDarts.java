@@ -8,13 +8,13 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
-import java.util.Random;
+import java.util.SplittableRandom;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 final class StepDarts {
@@ -56,11 +56,11 @@ final class StepDarts {
             this.weight = weight;
         }
 
-        Near near(Random random) {
+        Near near(SplittableRandom random) {
             return nearest[random.nextInt(NEAREST)];
         }
 
-        void nears(Held from, StepDart.Throw how, double miss, Random random) {
+        void nears(Held from, StepDart.Throw how, double miss, SplittableRandom random) {
             int at = random.nextInt(NEAREST);
             Near old = nearest[at];
             if (miss < FARTHEST && (old == null || miss <= old.miss)) {
@@ -74,7 +74,7 @@ final class StepDarts {
             crossings = at < Integer.MAX_VALUE ? at + 1 : SEEN;
         }
 
-        int crossing(Random random) {
+        int crossing(SplittableRandom random) {
             int known = Math.min(crossings, SEEN);
             return known == 0 || random.nextInt(4) == 0 ? 0 : crossed[random.nextInt(known)];
         }
@@ -97,8 +97,7 @@ final class StepDarts {
             this.by = by;
             this.place = place;
             this.left = left;
-            FastPlayer p = at.player;
-            this.rank = at.tick + left - PER_SPEED * Math.hypot(p.motionX, p.motionZ) - (p.onGround ? PER_BOUNCE * Math.max(0.0, p.motionY) : 0.0);
+            this.rank = rank(at.player, at.tick, left);
             this.cost = rank;
         }
     }
@@ -116,27 +115,76 @@ final class StepDarts {
     private static final class Place {
         private final StepLand.Node node;
         private final double left;
-        private final Map<Long, Held> held = new HashMap<Long, Held>();
+        private final long[] cells = new long[KEPT + 1];
+        private final Held[] held = new Held[KEPT + 1];
+        private int count;
         private final PriorityQueue<Held> open = new PriorityQueue<Held>(Comparator.comparingDouble((Held one) -> one.cost));
         private Aim[] aims;
         private double soonest = Double.POSITIVE_INFINITY;
-        private double worst = Double.POSITIVE_INFINITY;
+        private volatile double worst = Double.POSITIVE_INFINITY;
+        private volatile double cost = Double.POSITIVE_INFINITY;
         private long rounds;
-        private long landings;
+        private volatile long landings;
 
         private Place(StepLand.Node node, double left) {
             this.node = node;
             this.left = left;
         }
 
-        private double cost() {
-            return soonest + PER_DOUBLING * Math.log(1 + rounds) / Math.log(2.0);
+        private void weighs() {
+            cost = open.isEmpty() ? Double.POSITIVE_INFINITY : soonest + PER_DOUBLING * Math.log(1 + rounds) / LOG_2;
+        }
+
+        private int find(long cell) {
+            for (int i = 0; i < count; i++) {
+                if (cells[i] == cell) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private int last() {
+            int out = 0;
+            for (int i = 1; i < count; i++) {
+                out = held[i].rank > held[out].rank ? i : out;
+            }
+            return out;
+        }
+
+        private boolean holds(Held next, long cell) {
+            int at = find(cell);
+            if (at < 0 ? count >= KEPT && next.rank >= worst : held[at].at.tick <= next.at.tick) {
+                return false;
+            }
+            if (at >= 0) {
+                held[at].dropped = true;
+            } else {
+                at = count++;
+            }
+            cells[at] = cell;
+            held[at] = next;
+            open.add(next);
+            soonest = Math.min(soonest, next.rank - HURRIES * next.at.tick);
+            if (count > KEPT) {
+                int out = last();
+                held[out].dropped = true;
+                held[out] = held[--count];
+                cells[out] = cells[count];
+                held[count] = null;
+            }
+            if (count == KEPT) {
+                worst = held[last()].rank;
+            }
+            weighs();
+            return true;
         }
     }
 
     private static final double PER_SPEED = 40.0;
     private static final double PER_BOUNCE = 20.0;
     private static final double PER_DOUBLING = 8.0;
+    private static final double LOG_2 = Math.log(2.0);
     private static final double PER_TRY = 1.5;
     private static final double SPREADS = 4.0;
     private static final double HURRIES = 0.5;
@@ -160,10 +208,11 @@ final class StepDarts {
     private final StepGround ground;
     private final Taker taker;
     private final GoalReach goal;
-    private final Map<Object, Place> places = new HashMap<Object, Place>();
-    private final List<Place> begun = new ArrayList<Place>();
+    private final Place[] places;
+    private final Map<Long, Place> beside = new ConcurrentHashMap<Long, Place>();
+    private final List<Place> begun = new CopyOnWriteArrayList<Place>();
     private final double lowest;
-    private final List<Leg> along = new ArrayList<Leg>();
+    private volatile Leg[] along = new Leg[0];
     private volatile int best = Integer.MAX_VALUE;
 
     StepDarts(FastWorld[] worlds, FastPlayer start, RouteGoal goal, StepLand land, StepMap map, Taker taker) {
@@ -171,35 +220,36 @@ final class StepDarts {
         this.goal = GoalReach.of(goal);
         this.taker = taker;
         this.ground = new StepGround(land, true);
+        this.places = new Place[land.nodes.size()];
         double low = start.posY;
         for (StepLand.Node node : land.nodes) {
             double left = map.left(node);
             if (left < StepMap.NEVER) {
-                places.put(node, new Place(node, left));
+                places[node.id] = new Place(node, left);
                 low = Math.min(low, node.height);
             }
         }
         lowest = low;
         for (StepLand.Node node : land.nodes) {
-            Place place = places.get(node);
+            Place place = places[node.id];
             if (place != null) {
                 place.aims = aims(place, map.known(node));
             }
         }
         StepLand.Node under = ground.under(start, ModelReplay.at(worlds, 0));
-        Place first = places.get(under == null ? land.start : under);
+        Place first = under == null ? null : places[under.id];
         if (first == null) {
-            first = places.get(land.start);
+            first = places[land.start.id];
         }
         if (first != null) {
-            holds(new Held(new StepArrival(first.node, start.copy()), null, null, first, first.left));
+            holds(new Held(new StepArrival(first.node, start.copy()), null, null, first, first.left), cell(start));
         }
     }
 
     private Aim[] aims(Place from, List<StepMap.Step> steps) {
         List<Aim> out = new ArrayList<Aim>();
         for (StepMap.Step step : steps) {
-            Place to = places.get(step.to);
+            Place to = places[step.to.id];
             if (to != null) {
                 out.add(new Aim(step.to, to, Math.exp((from.left - step.ticks - to.left) / SPREADS) + EVENLY / steps.size()));
             }
@@ -216,7 +266,7 @@ final class StepDarts {
     }
 
     void run(long seed, BooleanSupplier over) {
-        Random random = new Random(seed);
+        SplittableRandom random = new SplittableRandom(seed);
         StepDart dart = new StepDart(this, random);
         Held[] picked = new Held[PICKED];
         Aim[][] aims = new Aim[PICKED][THROWS];
@@ -233,11 +283,12 @@ final class StepDarts {
         }
     }
 
-    private synchronized int picks(Random random, Held[] picked, Aim[][] aims) {
+    private int picks(SplittableRandom random, Held[] picked, Aim[][] aims) {
         int out = 0;
         for (int i = 0; i < picked.length; i++) {
-            if (!along.isEmpty() && random.nextDouble() < ALONG) {
-                Leg leg = along.get(random.nextInt(along.size()));
+            Leg[] way = along;
+            if (way.length > 0 && random.nextDouble() < ALONG) {
+                Leg leg = way[random.nextInt(way.length)];
                 picked[out] = early(leg.from, random);
                 Arrays.fill(aims[out++], leg.aim);
                 continue;
@@ -246,39 +297,29 @@ final class StepDarts {
             if (one == null) {
                 break;
             }
-            double sum = 0.0;
-            for (Aim aim : one.place.aims) {
-                sum += weight(aim);
-            }
-            for (int n = 0; n < THROWS; n++) {
-                Aim aim = drawn(one.place.aims, random.nextDouble() * sum);
-                aim.thrown++;
-                aims[out][n] = aim;
-            }
-            one.tries++;
-            one.cost = one.rank + PER_TRY * one.tries;
-            one.place.open.add(one);
+            draws(one.place.aims, aims[out], random);
             picked[out++] = one;
         }
         return out;
     }
 
-    private static Held early(Place place, Random random) {
-        List<Held> all = new ArrayList<Held>(place.held.values());
-        Held out = null;
-        for (int i = 0; i < CHOICES; i++) {
-            Held one = all.get(random.nextInt(all.size()));
-            out = out == null || one.rank < out.rank ? one : out;
+    private static Held early(Place place, SplittableRandom random) {
+        synchronized (place) {
+            Held out = null;
+            for (int i = 0; i < CHOICES; i++) {
+                Held one = place.held[random.nextInt(place.count)];
+                out = out == null || one.rank < out.rank ? one : out;
+            }
+            return out;
         }
-        return out;
     }
 
-    private Held pick(Random random) {
+    private Held pick(SplittableRandom random) {
         while (true) {
             Place place = null;
             double least = Double.POSITIVE_INFINITY;
             for (Place some : begun) {
-                double cost = some.open.isEmpty() ? Double.POSITIVE_INFINITY : some.cost();
+                double cost = some.cost;
                 if (cost < least) {
                     least = cost;
                     place = some;
@@ -287,36 +328,46 @@ final class StepDarts {
             if (place == null) {
                 return null;
             }
-            place.rounds++;
-            Held one = null;
-            if (random.nextDouble() < AT_RANDOM) {
-                one = new ArrayList<Held>(place.held.values()).get(random.nextInt(place.held.size()));
-                place.open.remove(one);
-            }
-            while (one == null || one.dropped) {
-                one = place.open.poll();
-                if (one == null) {
-                    break;
+            synchronized (place) {
+                place.rounds++;
+                Held one = null;
+                if (random.nextDouble() < AT_RANDOM) {
+                    one = place.held[random.nextInt(place.count)];
+                    place.open.remove(one);
+                }
+                while (one == null || one.dropped) {
+                    one = place.open.poll();
+                    if (one == null) {
+                        break;
+                    }
+                }
+                boolean goes = one != null && one.at.tick + LEAST_SHARE * one.left < best;
+                if (goes) {
+                    one.tries++;
+                    one.cost = one.rank + PER_TRY * one.tries;
+                    place.open.add(one);
+                }
+                place.weighs();
+                if (goes) {
+                    return one;
                 }
             }
-            if (one != null && one.at.tick + LEAST_SHARE * one.left < best) {
-                return one;
-            }
         }
     }
 
-    private static double weight(Aim aim) {
-        return aim.weight / Math.sqrt(1 + aim.place.landings) / (1.0 + aim.thrown / TIRES);
-    }
-
-    private static Aim drawn(Aim[] aims, double at) {
-        for (int i = 0; i < aims.length - 1; i++) {
-            at -= weight(aims[i]);
-            if (at <= 0.0) {
-                return aims[i];
-            }
+    private static void draws(Aim[] aims, Aim[] out, SplittableRandom random) {
+        double[] upTo = new double[aims.length];
+        double sum = 0.0;
+        for (int i = 0; i < aims.length; i++) {
+            Aim aim = aims[i];
+            sum += aim.weight / (Math.sqrt(1 + aim.place.landings) * (1.0 + aim.thrown / TIRES));
+            upTo[i] = sum;
         }
-        return aims[aims.length - 1];
+        for (int n = 0; n < out.length; n++) {
+            int at = Arrays.binarySearch(upTo, random.nextDouble() * sum);
+            out[n] = aims[Math.min(at < 0 ? -1 - at : at, aims.length - 1)];
+            out[n].thrown++;
+        }
     }
 
     FastWorld world(int tick) {
@@ -338,11 +389,12 @@ final class StepDarts {
                 return;
             }
             best = ticks;
-            along.clear();
-            along.add(new Leg(from.place, aim));
+            List<Leg> legs = new ArrayList<Leg>();
+            legs.add(new Leg(from.place, aim));
             for (Held one = from; one.before != null; one = one.before) {
-                along.add(new Leg(one.before.place, one.by));
+                legs.add(new Leg(one.before.place, one.by));
             }
+            along = legs.toArray(new Leg[0]);
         }
         taker.ends(from.at, keys, yaws);
     }
@@ -352,68 +404,57 @@ final class StepDarts {
         if (node == null && !p.onGround && (p.medium & StepDart.SOAKED) == 0) {
             return null;
         }
-        Held next;
-        synchronized (this) {
-            Object key = node == null ? (Object) StepGround.cell((int) Math.floor(p.posX), (int) Math.round(p.posY * PER_BLOCK), (int) Math.floor(p.posZ)) : node;
-            Place place = places.get(key);
-            if (place == null) {
-                if (node != null) {
-                    return node;
-                }
-                place = new Place(from.place.node, Math.max(1.0, from.left - ONWARD * ticks));
-                place.aims = from.place.aims;
-                places.put(key, place);
-            }
-            place.landings++;
-            next = new Held(new StepArrival(from.at, place.node, p.copy(), dart.keys(ticks), dart.yaws(ticks)), from, aim, place, place.left);
-            if (!holds(next)) {
+        Place place = node == null ? beside(from, p, ticks) : places[node.id];
+        if (place == null) {
+            return node;
+        }
+        place.landings++;
+        if (place.aims.length == 0 || place.count >= KEPT && rank(p, from.at.tick + ticks, place.left) >= place.worst) {
+            return node;
+        }
+        long cell = cell(p);
+        synchronized (place) {
+            int known = place.find(cell);
+            if (known >= 0 && place.held[known].at.tick <= from.at.tick + ticks) {
                 return node;
             }
         }
-        if (node != null) {
+        Held next = new Held(new StepArrival(from.at, place.node, p.copy(), dart.keys(ticks), dart.yaws(ticks)), from, aim, place, place.left);
+        if (holds(next, cell) && node != null) {
             taker.takes(next.at);
         }
         return node;
     }
 
-    private boolean holds(Held next) {
+    private Place beside(Held from, FastPlayer p, int ticks) {
+        long key = StepGround.cell((int) Math.floor(p.posX), (int) Math.round(p.posY * PER_BLOCK), (int) Math.floor(p.posZ));
+        return beside.computeIfAbsent(key, k -> {
+            Place out = new Place(from.place.node, Math.max(1.0, from.left - ONWARD * ticks));
+            out.aims = from.place.aims;
+            return out;
+        });
+    }
+
+    private boolean holds(Held next, long cell) {
         Place place = next.place;
         if (place.aims.length == 0) {
             return false;
         }
-        long cell = cell(next.at.player);
-        Held old = place.held.get(cell);
-        if (old == null ? place.held.size() >= KEPT && next.rank >= place.worst : old.at.tick <= next.at.tick) {
-            return false;
+        boolean first;
+        synchronized (place) {
+            first = place.count == 0;
+            if (!place.holds(next, cell)) {
+                return false;
+            }
         }
-        if (old != null) {
-            old.dropped = true;
-        }
-        if (place.held.isEmpty()) {
+        if (first) {
             begun.add(place);
-        }
-        place.held.put(cell, next);
-        place.open.add(next);
-        place.soonest = Math.min(place.soonest, next.rank - HURRIES * next.at.tick);
-        if (place.held.size() > KEPT) {
-            Held out = worst(place.held.values());
-            out.dropped = true;
-            place.held.values().remove(out);
-        }
-        if (place.held.size() == KEPT) {
-            place.worst = worst(place.held.values()).rank;
         }
         return true;
     }
 
-    private static Held worst(Collection<Held> held) {
-        Held out = null;
-        for (Held one : held) {
-            if (out == null || one.rank > out.rank) {
-                out = one;
-            }
-        }
-        return out;
+    private static double rank(FastPlayer p, int tick, double left) {
+        return tick + left - PER_SPEED * Math.sqrt(p.motionX * p.motionX + p.motionZ * p.motionZ) - (p.onGround ? PER_BOUNCE * Math.max(0.0, p.motionY) : 0.0);
     }
 
     private static long cell(FastPlayer p) {

@@ -155,14 +155,14 @@ public final class RouteSteps implements RouteEngine {
         Crew crew = new Crew(board);
         if (board.throwsAhead) {
             crew.ahead = new StepAhead(board, over);
-            crew.ahead.run(onlyAhead);
+            crew.ahead.starts(onlyAhead);
         }
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
         }
         boolean lands = run(crew);
         if (lands && crew.ahead != null) {
-            board.task.beside(crew.ahead::shortens);
+            crew.ahead.shortens();
         }
         return lands;
     }

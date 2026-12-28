@@ -10,13 +10,14 @@ final class StepAhead implements StepDarts.Taker {
 
     private static final long SLICE_NANOS = 50_000_000L;
     private static final long FIRST_NANOS = 400_000_000L;
-    private static final long SHORTEN_NANOS = Long.getLong("ahead.after", 1000L) * 1_000_000L;
+    private static final long SHORTEN_NANOS = 1_000_000_000L;
     private static final double SHARE = 0.25;
+    private static final int CREW_SHARE = 4;
 
     private final StepBoard board;
     private final BooleanSupplier over;
-    private StepDarts darts;
-    private boolean opening;
+    private final StepDarts darts;
+    private final int crew;
     private volatile boolean spent;
     private long thrown;
     private long searched;
@@ -25,31 +26,44 @@ final class StepAhead implements StepDarts.Taker {
     StepAhead(StepBoard board, BooleanSupplier over) {
         this.board = board;
         this.over = over;
+        this.crew = Math.max(1, board.workers / CREW_SHARE);
+        FastWorld[] worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
+        synchronized (board) {
+            this.darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
+        }
+    }
+
+    void starts(BooleanSupplier alone) {
+        beside(crew - 1, () -> run(alone));
+        run(alone);
     }
 
     void run(BooleanSupplier alone) {
-        while (!isOver() && begins(alone.getAsBoolean())) {
+        for (long slice = begins(alone.getAsBoolean()); slice > 0L; slice = begins(alone.getAsBoolean())) {
             long began = StepClock.nanos();
-            if (darts == null) {
-                opens();
-            } else {
-                StepClock clock = StepClock.after(SLICE_NANOS);
-                darts.run(slices, () -> isOver() || clock.over());
-                spent = !isOver() && !clock.over();
-            }
+            StepClock clock = StepClock.after(SLICE_NANOS);
+            darts.run(slice, () -> isOver() || clock.over());
+            spent = !isOver() && !clock.over();
             ends(StepClock.nanos() - began);
         }
     }
 
     void shortens() {
-        if (darts == null) {
-            return;
+        beside(crew, this::shorten);
+    }
+
+    private void beside(int hands, Runnable work) {
+        for (int i = 0; i < hands; i++) {
+            board.task.beside(work);
         }
+    }
+
+    private void shorten() {
         StepClock clock = StepClock.after(SHORTEN_NANOS);
         while (!over.getAsBoolean() && !clock.over()) {
             StepClock slice = StepClock.after(SLICE_NANOS);
             darts.best(board.task.bestTicks());
-            darts.run(++slices, () -> over.getAsBoolean() || slice.over());
+            darts.run(next(), () -> over.getAsBoolean() || slice.over());
             if (!slice.over()) {
                 return;
             }
@@ -64,26 +78,20 @@ final class StepAhead implements StepDarts.Taker {
         return spent || board.task.over() || board.best() < Integer.MAX_VALUE;
     }
 
-    private synchronized boolean begins(boolean alone) {
-        if (opening || !alone && thrown + SLICE_NANOS > FIRST_NANOS + SHARE * searched) {
-            return false;
+    private synchronized long begins(boolean alone) {
+        if (isOver() || !alone && thrown + SLICE_NANOS > FIRST_NANOS + SHARE * searched) {
+            return 0L;
         }
-        opening = darts == null;
         thrown += SLICE_NANOS;
-        slices++;
-        return true;
+        return next();
+    }
+
+    private synchronized long next() {
+        return ++slices;
     }
 
     private synchronized void ends(long nanos) {
         thrown += nanos - SLICE_NANOS;
-        opening = false;
-    }
-
-    private void opens() {
-        FastWorld[] worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
-        synchronized (board) {
-            darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
-        }
     }
 
     @Override
