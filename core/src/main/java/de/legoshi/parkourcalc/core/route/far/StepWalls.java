@@ -22,6 +22,7 @@ final class StepWalls {
         private final int north;
         private final int south;
         final int door;
+        final int[] seen;
 
         Box(int y, double low, double high, double[] rect, StepPatch.Grid grid, int door) {
             this.door = door;
@@ -29,6 +30,7 @@ final class StepWalls {
             this.low = low;
             this.high = high;
             this.rect = rect;
+            this.seen = StepPatch.box(grid, rect);
             this.west = Math.max(0, StepPatch.first(rect[0], grid.west, true));
             this.east = Math.min(grid.words * 64 - 1, StepPatch.last(rect[0], rect[1], grid.west, true));
             this.north = Math.max(0, StepPatch.first(rect[2], grid.north, true));
