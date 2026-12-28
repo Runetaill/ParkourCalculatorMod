@@ -241,7 +241,8 @@ final class StepLeaps {
         kick.pads = rims(kick.to, -BESIDE, BESIDE + SLIDES);
         leaves(kick, x, z);
         kick.eased = EASED;
-        kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() || next.dips() ? StepBlocks.WET : 0.0) - LIFTED);
+        kick.next = next;
+        kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next, kick.to.height + LIFTED);
     }
 
     private static boolean vain(StepArrival from, StepLeap.Leg[] legs) {
