@@ -15,11 +15,13 @@ public class HopAllowedTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
+    private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
     private static final double NEAR = 0.05;
     private static final long MOST_NANOS = 3_000_000_000L;
     private static final int SPRINT = FastMovement.W | FastMovement.SPRINT;
     private static final int JUMP = SPRINT | FastMovement.JUMP;
     private static final float EAST = -90.0F;
+    private static final float WEST = 90.0F;
 
     @Test
     public void aFastPlayerRunsOverTheGapBetweenTwoBlocks() {
@@ -41,6 +43,19 @@ public class HopAllowedTest {
             world.set(0, y, 0, LADDER);
         }
         finds(world, start(world, 0.9, 0.5), EAST, JUMP, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT, SPRINT);
+    }
+
+    @Test
+    public void aJumpStoppedAtTheHeadStepsOntoTheCarpet() {
+        FastWorld world = world();
+        for (int x = -6; x <= 0; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int x = -6; x < 0; x++) {
+            world.set(x, 1, 0, CARPET);
+            world.set(x, 3, 0, STONE);
+        }
+        finds(world, start(world, 0.35, 0.5), WEST, JUMP, SPRINT, SPRINT, SPRINT);
     }
 
     private static FastWorld world() {

@@ -213,6 +213,7 @@ final class HopTree {
             leap.go(jump, HopNode.Kind.JUMP, out);
             leap.ducks(out);
             leap.trips(out);
+            leap.bows(out);
         }
         step.go(vy, HopNode.Kind.FLY, out);
     }
@@ -418,6 +419,26 @@ final class HopTree {
                     for (double[] rect : wall.tops) {
                         for (int side = 0; side < 4 && HopRects.touch(rect, after.box()); side++) {
                             corner(shade, null, rect, side % 2, side / 2, out);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void bows(HopBrood out) {
+            HopShade after = shade.moved(push, drag);
+            for (double[] rect : scene.body(node.y + jump)) {
+                HopShade under = HopRects.touch(rect, after.box()) ? after.within(rect) : null;
+                for (List<HopPad> level : under == null ? Collections.<List<HopPad>>emptyList() : scene.floors(node.y + LEVEL, node.y + jump)) {
+                    for (HopPad pad : level) {
+                        boolean fits = Arrays.stream(scene.body(pad.height)).noneMatch(wall -> Arrays.equals(wall, rect));
+                        double[][] into = !fits || pad.past != null || scene.isGone(pad) ? null : HopRects.meet(pad.rects(), rect);
+                        HopShade on = into == null ? null : under.within(HopRects.hull(into));
+                        if (on != null) {
+                            HopNode next = next(HopNode.Kind.EDGE, pad.height, fall(0.0), false, null, on);
+                            next.into = into;
+                            next.late += 2 * LATE;
+                            give(next, out);
                         }
                     }
                 }
