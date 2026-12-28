@@ -121,6 +121,35 @@ final class ThrustCamera {
         }
     }
 
+    static final class Desk {
+        private final int[][] angle;
+        private final int[][] set;
+        private final int[][] first;
+        private final long[][] slow;
+        private final long[][] fast;
+        private final int[][] parent;
+        private final int[][] state;
+        private final int[][] begins;
+        private final int[][] mode;
+        private final long[][] worth;
+        private int[] cell = new int[0];
+        private int[] cellMode = new int[0];
+        private long[] later = new long[0];
+
+        Desk(int n) {
+            angle = new int[n][];
+            set = new int[n][];
+            first = new int[n][];
+            slow = new long[n][];
+            fast = new long[n][];
+            parent = new int[n][];
+            state = new int[n][];
+            begins = new int[n][];
+            mode = new int[n][];
+            worth = new long[n][];
+        }
+    }
+
     private final Grid grid = WIDE;
     private final int around;
     private final int states;
@@ -149,9 +178,7 @@ final class ThrustCamera {
     private final int[][] begins;
     private final int[][] mode;
     private final long[][] worth;
-    private int[] cell = new int[0];
-    private int[] cellMode = new int[0];
-    private long[] later = new long[0];
+    private final Desk desk;
     private final int[] goes;
     private final int[] ends;
     private final long[] lows;
@@ -176,7 +203,8 @@ final class ThrustCamera {
     private final int[] wide;
     private int done;
 
-    ThrustCamera(PlanCalmModel model, double start, double[][] place) {
+    ThrustCamera(PlanCalmModel model, double start, double[][] place, Desk desk) {
+        this.desk = desk;
         around = grid.around;
         states = grid.states;
         sines = new double[around];
@@ -187,8 +215,8 @@ final class ThrustCamera {
         this.model = model;
         n = model.n;
         push = new double[n][2 * SETS][];
-        angle = new int[n][];
-        set = new int[n][];
+        angle = desk.angle;
+        set = desk.set;
         count = new int[n];
         goes = new int[states];
         ends = new int[states];
@@ -196,14 +224,14 @@ final class ThrustCamera {
         spot = new int[states * SETS];
         spotLow = new int[states * SETS];
         spotRow = new int[states * SETS];
-        first = new int[n][];
-        slow = new long[n][];
-        fast = new long[n][];
-        parent = new int[n][];
-        begins = new int[n][];
-        mode = new int[n][];
-        worth = new long[n][];
-        state = new int[n][];
+        first = desk.first;
+        slow = desk.slow;
+        fast = desk.fast;
+        parent = desk.parent;
+        begins = desk.begins;
+        mode = desk.mode;
+        worth = desk.worth;
+        state = desk.state;
         away = new double[n][];
         ready = new boolean[n];
         kind = new int[n];
@@ -420,8 +448,8 @@ final class ThrustCamera {
         }
         for (int t = done; t < to; t++, done++) {
             int size = count[t] * states;
-            later = later.length < size ? new long[size + 64 * states] : later;
-            Arrays.fill(later, 0, size, NEVER);
+            desk.later = desk.later.length < size ? new long[size + 64 * states] : desk.later;
+            Arrays.fill(desk.later, 0, size, NEVER);
             if (t == from) {
                 begin(t);
             } else {
@@ -438,6 +466,7 @@ final class ThrustCamera {
     }
 
     private void begin(int t) {
+        long[] later = desk.later;
         for (int s = 0; s < states; s++) {
             long low = s >= grid.flick && s < grid.back && !flicks[t] ? NEVER : grid.into[s][0];
             int a = grid.step[s] < 0 ? grid.step[s] + around : grid.step[s];
@@ -508,6 +537,7 @@ final class ThrustCamera {
     }
 
     private void push(long[] more, int spots) {
+        long[] later = desk.later;
         for (int j = 0; j < spots; j++) {
             long now = lows[spotLow[j]] + more[spotRow[j]];
             int at = spot[j];
@@ -516,6 +546,7 @@ final class ThrustCamera {
     }
 
     private void rest(int a, int[] first, long[] more, long[] worth, int[] mode, int begin, int end) {
+        long[] later = desk.later;
         for (int e = begin; e < end && mode[e] < TURN; e++) {
             for (int r = first[a]; r < first[a + 1] && mode[e] > 0; r++) {
                 int at = r * states + grid.older[mode[e]];
@@ -534,6 +565,7 @@ final class ThrustCamera {
     }
 
     private void seam() {
+        long[] later = desk.later;
         for (int r = 0; r < count[to - 1]; r++) {
             double turn = RouteStyle.wrap(after - start - angle[to - 1][r] * grid.size);
             for (int s = 0; s < states; s++) {
@@ -546,6 +578,7 @@ final class ThrustCamera {
     }
 
     private boolean keep(int t) {
+        long[] later = desk.later;
         int size = count[t] * states;
         long least = NEVER;
         for (int at = 0; at < size; at++) {
@@ -554,10 +587,12 @@ final class ThrustCamera {
         if (least >= NEVER) {
             return false;
         }
-        if (cell.length <= size) {
-            cell = new int[size + 64 * states];
-            cellMode = new int[cell.length];
+        if (desk.cell.length <= size) {
+            desk.cell = new int[size + 64 * states];
+            desk.cellMode = new int[desk.cell.length];
         }
+        int[] cell = desk.cell;
+        int[] cellMode = desk.cellMode;
         if (begins[t] == null || begins[t].length <= count[t]) {
             begins[t] = new int[count[t] + 33];
         }
