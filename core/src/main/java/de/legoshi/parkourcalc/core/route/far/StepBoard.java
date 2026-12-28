@@ -14,12 +14,14 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -68,6 +70,7 @@ final class StepBoard {
     private static final double SAME_JUMP = 10.0;
     private static final int SAME_SHARE = 4;
     private static final double AROUND = 40.0;
+    private static final int FIRSTS = 4;
     private static final double REFUTED = 100.0;
     private static final long WILD_AFTER = 50_000_000L;
     private static final double WILD_SHARE = 0.5;
@@ -85,6 +88,7 @@ final class StepBoard {
         private double worth;
         private boolean untried;
         private boolean runs;
+        private boolean first;
         StepLand.Node walks;
 
         private Job() {
@@ -124,6 +128,10 @@ final class StepBoard {
 
         boolean runs() {
             return runs;
+        }
+
+        boolean first() {
+            return first;
         }
 
         int level() {
@@ -194,6 +202,8 @@ final class StepBoard {
     private long gained;
     private volatile int renewed;
     private int trying;
+    private int firsts;
+    private final Set<StepMap.Step> touched = new HashSet<StepMap.Step>();
     private long triedNew;
     private long nothingNew;
     private long fresh;
@@ -347,6 +357,10 @@ final class StepBoard {
                 } else if (job.drifts()) {
                     job.from.drifting = true;
                     wading += dry(job.from) ? 1 : 0;
+                } else if (job.first) {
+                    firsts++;
+                    touched.add(job.step);
+                    job.from.busy.add(slot(job.step));
                 } else {
                     trying += job.untried ? 1 : 0;
                     running += job.runs ? 1 : 0;
@@ -397,6 +411,11 @@ final class StepBoard {
             notifyAll();
             return;
         }
+        if (job.first) {
+            firsts--;
+            notifyAll();
+            return;
+        }
         worked += nanos;
         steps.worked(worked);
         if (job.step != null) {
@@ -415,6 +434,10 @@ final class StepBoard {
     }
 
     private Job chosen() {
+        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers ? null : first();
+        if (first != null) {
+            return first;
+        }
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
             return new Job(ahead);
@@ -443,6 +466,32 @@ final class StepBoard {
     private boolean strays() {
         boolean lost = best == Integer.MAX_VALUE && !map.leads();
         return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : stuck() ? STUCK_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
+    }
+
+    private Job first() {
+        double least = ahead(front()) + AROUND;
+        Job out = null;
+        for (Map.Entry<StepLand.Node, List<StepArrival>> place : at.entrySet()) {
+            StepLand.Node node = place.getKey();
+            StepArrival from = place.getValue().get(0);
+            double left = StepBounces.springs(node) ? StepMap.NEVER : ahead(from);
+            if (left > least) {
+                continue;
+            }
+            for (StepMap.Step step : steps.untried(node)) {
+                if (touched.contains(step) || !StepLeaps.asks(step) || !(scout.nears(step) < left)) {
+                    continue;
+                }
+                double worth = ahead(from, step);
+                if ((out == null || worth < out.worth) && offered(from, step, 0)) {
+                    out = new Job(from, step, 0, worth);
+                }
+            }
+        }
+        if (out != null) {
+            out.first = true;
+        }
+        return out;
     }
 
     private Job runs() {

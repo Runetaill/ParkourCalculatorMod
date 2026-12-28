@@ -340,6 +340,10 @@ final class StepScout {
         return out;
     }
 
+    double nears(StepMap.Step step) {
+        return StepBounces.springs(step.to) ? board.steps.left(step.to) : reach.left(step.to);
+    }
+
     double ends(StepMap.Step step, double speed) {
         return step.cost(speed) + risks(step) + board.steps.ends(step, reach);
     }

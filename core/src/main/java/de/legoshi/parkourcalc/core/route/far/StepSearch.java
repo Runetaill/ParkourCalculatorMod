@@ -37,6 +37,7 @@ final class StepSearch {
     private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.5), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
+    private static final long FIRST_NANOS = 8_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
     private static final int CARRIES = 3;
@@ -81,6 +82,30 @@ final class StepSearch {
                 board.notifyAll();
             }
             board.steps.respread();
+        }
+    }
+
+    void first(StepArrival via, StepMap.Step step) {
+        int slot = board.slot(step);
+        boolean lands = false;
+        try {
+            List<StepArrival> quick = board.leaps.lands(via, step, StepBounces.springs(step.to) ? StepScout.STRONG * step.bounce : Double.NEGATIVE_INFINITY, FIRST_NANOS);
+            if (!quick.isEmpty()) {
+                lands = true;
+                told(via, step, quick.get(0).keys.length, 0, 0);
+                takes(via, step, quick.get(0));
+            }
+        } finally {
+            synchronized (board) {
+                via.busy.remove(slot);
+                if (lands) {
+                    via.levels.put(slot, board.ends(step) ? 1 : StepBoard.FIRST_PART);
+                }
+                board.notifyAll();
+            }
+            if (lands) {
+                board.steps.respread();
+            }
         }
     }
 
