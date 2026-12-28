@@ -237,6 +237,7 @@ public final class PressSearch implements RoutePresser {
     private final List<ButtonHint> hints;
     private int all;
     private volatile boolean timed;
+    private volatile boolean hurries;
     private volatile boolean leads;
     private volatile boolean tried;
     private volatile PressAgain again;
@@ -354,8 +355,9 @@ public final class PressSearch implements RoutePresser {
                 work();
             }));
         }
-        int beside = times.helps() ? Math.max(1, task.threads - 1 - shortens) : 0;
+        int beside = !times.helps() ? 0 : Math.max(1, times.hurries() ? task.threads - 1 - shortens : (task.threads - shortens) / 2);
         timed = beside > 0;
+        hurries = times.hurries();
         leads = timed && old != null && old.keys.length > PressTimes.MOST_TICKS;
         if (timed) {
             again = new PressAgain(task, start, () -> old == null ? shortest() : shortest(old), this::limit, (way, bySince) -> new PressTimes(way, task.goal, buttons(way.settled(), way.player), this::limit, bySince, whole -> landed(end, whole)).on(scenes).on(spots).tells(sight), shorter, this::buttons);
@@ -470,7 +472,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     public boolean needsAll() {
-        return leads || timed && (!tried || climbed) && gainedAt == 0L && others() == 0 && System.nanoTime() - began > SHARED_NANOS;
+        return leads || hurries && (!tried || climbed) && gainedAt == 0L && others() == 0 && System.nanoTime() - began > SHARED_NANOS;
     }
 
     public boolean hasClimbed() {
