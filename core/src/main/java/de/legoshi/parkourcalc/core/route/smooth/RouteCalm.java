@@ -618,7 +618,7 @@ public final class RouteCalm implements RouteSmoother {
         run = Math.min((long) (RUN * 1.0e9 * n / 50.0), task.coreNanos / PARTS);
         held = best;
         gained = 0L;
-        if (turn % LANES != 0) {
+        if (turn % LANES > (ladders ? 1 : 0)) {
             sides(start);
         }
         for (int epoch = 0; !over(); epoch++) {
