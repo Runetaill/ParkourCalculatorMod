@@ -22,6 +22,7 @@ final class StepScout {
     private static final int ASKS = 3;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
     private static final double LOST = 30000.0;
+    private static final double DOUBTFUL = 1000.0;
     private static final int LEVELS = 9;
     private static final int FAR_TICKS = 20;
     private static final int CREW = 2;
@@ -109,7 +110,7 @@ final class StepScout {
     }
 
     boolean lost() {
-        return leads() && left(front.node, front.player.motionY) >= LOST;
+        return leads() && left(front.node, front.player.motionY) >= (board.map.scope.tight() ? DOUBTFUL : LOST);
     }
 
     boolean leads() {
