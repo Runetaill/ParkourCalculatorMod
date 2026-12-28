@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.gpu;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -11,6 +12,7 @@ import org.jocl.cl_mem;
 import org.junit.Assume;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -230,6 +232,24 @@ public class RouteCardTest {
             assertTrue(waits(card::isOver));
             assertTrue(card.status(), card.status().contains(fault.getMessage()));
         }
+    }
+
+    @Test
+    public void aStoppedSearchLeavesTheCardOnForTheNextOne() throws Exception {
+        RunGroup search = new RunGroup("search");
+        List<RouteCard> made = new ArrayList<>();
+        Thread first = search.thread("first", () -> made.add(RouteCard.start(MovementRules.V1_8_9, new OnAny("", ""))));
+        first.start();
+        first.join();
+        RouteCard card = made.get(0);
+        assertTrue(waits(() -> card.isReady() || card.isOver()));
+        Assume.assumeFalse(card.status(), card.status().contains(RouteCard.NO_OPENCL));
+        search.halt();
+        Rounds next = new Rounds(3);
+        assertTrue(card.offer(next));
+        assertTrue(card.status(), next.done.await(60L, TimeUnit.SECONDS));
+        assertFalse(card.isOver());
+        card.close();
     }
 
     @Test
