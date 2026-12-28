@@ -209,7 +209,7 @@ final class CardMap implements RouteCard.Work {
 
     private void sees(int ticks) {
         best = ticks;
-        for (Place place : places.values()) place.holds(place.known, best);
+        for (Place place : places.values()) place.open = null;
     }
 
     private void holds(Arrival one, double left) {
