@@ -31,6 +31,7 @@ final class HopPath {
     private static final double CORNER = Math.sqrt(2.0);
     private static final double[] KEPT = {0.3, 0.8};
     private static final double FINE = 1.0e-7;
+    private static final double PRESSES = 0.02;
     private static final double TINY = 1.0e-9;
     private static final double TOUCH = 1.0e-7;
     private static final double OUTSIDE = 1.0e-6;
@@ -1300,6 +1301,7 @@ final class HopPath {
             Movement189 movement = Movement189.on(line[0].scene.world);
             boolean right = true;
             Right seen = new Right(anchor, offset, ticks);
+            boolean missed = false;
             double x = p.posX;
             double z = p.posZ;
             double vx = desk.speed[0][0];
@@ -1310,6 +1312,10 @@ final class HopPath {
                 movement.tick(p, keys[i]);
                 right &= Math.abs(p.posY - line[i + 1].y) < OUTSIDE && p.onGround == line[i + 1].ground;
                 boolean free = !p.collidedHorizontally || line[i + 1].hits;
+                if (!right && !missed && line[i + 1].jumps && line[i + 1].hits && Math.abs(p.posY - line[i].y) < OUTSIDE) {
+                    slides(i, x, z, vx, vz);
+                }
+                missed |= !right;
                 if (right && (free || p.motionX != 0.0)) {
                     vx = learn(0, i, x, p.posX, vx);
                 }
@@ -1340,6 +1346,22 @@ final class HopPath {
             }
         }
         return false;
+    }
+
+    private void slides(int i, double x, double z, double vx, double vz) {
+        for (int axis = 0; axis < 2; axis++) {
+            if (!pinned(axis, i) || pinned(1 - axis, i)) {
+                continue;
+            }
+            double toward = desk.toward[axis][i];
+            double least = toward * (desk.pin[axis][i] - (axis == 0 ? x + vx : z + vz) - flow(axis, i) - error[axis][i]) / push(i);
+            double into = Math.max(0.0, least + PRESSES);
+            double along = Math.signum(input(1 - axis, i)) * Math.sqrt(Math.max(0.0, 1.0 - into * into));
+            if (into < toward * input(axis, i) - PRESSES) {
+                fixed[axis][i] = toward * into;
+                fixed[1 - axis][i] = along;
+            }
+        }
     }
 
     private double learn(int axis, int i, double from, double to, double speed) {
