@@ -42,9 +42,12 @@ public class RouteStyleTest {
     }
 
     @Test
-    public void aCounterTurnNobodySeesCostsNothing() {
-        assertEquals(turns(4, 5, 9, 0, 0, 5), turns(4, 5, 9, -0.04, 0, 5), 1.0e-9);
-        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, 0, 0, 5));
+    public void turningBackByAHairCostsLessThanAWideTurnBackButNeverNothing() {
+        double none = turns(4, 5, 9, 0, 0, 5);
+        assertTrue(turns(4, 5, 9, -0.0005, 0, 5) > none);
+        assertTrue(turns(4, 5, 9, -0.04, 0, 5) > none);
+        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, -0.04, 0, 5));
+        assertTrue(turns(0, 0, 0.001, -0.0002, 0.001, 0) > turns(0, 0, 0, 0, 0, 0));
     }
 
     @Test
