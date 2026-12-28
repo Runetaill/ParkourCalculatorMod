@@ -551,7 +551,12 @@ final class StepMap {
             out = new ArrayList<Step>(from(node));
             untried.put(node, out);
         }
-        out.removeIf(step -> !step.untried());
+        for (Step step : out) {
+            if (!step.untried()) {
+                out.removeIf(known -> !known.untried());
+                break;
+            }
+        }
         return out;
     }
 

@@ -298,7 +298,31 @@ final class StepScout {
     }
 
     double left(StepLand.Node node, double speed) {
-        return StepBounces.springs(node) ? board.steps.known(node).stream().filter(step -> step.carried(speed)).mapToDouble(step -> ends(step, speed)).min().orElse(StepMap.NEVER) : reach.left(node);
+        if (!StepBounces.springs(node)) {
+            return reach.left(node);
+        }
+        List<StepMap.Step> all = board.steps.known(node);
+        return left(all, after(all), speed);
+    }
+
+    static double left(List<StepMap.Step> all, double[] after, double speed) {
+        double out = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < after.length; i++) {
+            StepMap.Step step = all.get(i);
+            if (step.ticks + after[i] < out && step.carried(speed)) {
+                out = Math.min(out, step.cost(speed) + after[i]);
+            }
+        }
+        return out < Double.POSITIVE_INFINITY ? out : StepMap.NEVER;
+    }
+
+    double[] after(List<StepMap.Step> all) {
+        double[] out = new double[all.size()];
+        for (int i = 0; i < out.length; i++) {
+            StepMap.Step step = all.get(i);
+            out[i] = risks(step) + board.steps.ends(step, reach);
+        }
+        return out;
     }
 
     double ends(StepMap.Step step, double speed) {
