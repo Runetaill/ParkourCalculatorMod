@@ -162,7 +162,7 @@ final class RouteJob {
 
     private boolean spent() {
         long now = System.nanoTime() - began;
-        return now > (ticks == 0 ? mostNanos() : ask.budget - Math.min(ask.budget / SMOOTH_SHARE, calmNanos(ticks)));
+        return now > (ticks == 0 ? mostNanos() : walked != null ? ask.budget : ask.budget - Math.min(ask.budget / SMOOTH_SHARE, calmNanos(ticks)));
     }
 
     private boolean calmed(int size) {
@@ -355,6 +355,7 @@ final class RouteJob {
             FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
             RoutePresser.Pressed known = presser.pressed(pressing(1, plain, this::over), ask.pitch, back != null, known());
             if (known != null) {
+                walks(known);
                 shorten(known);
                 if (ticks > 0 || over()) return;
             }
