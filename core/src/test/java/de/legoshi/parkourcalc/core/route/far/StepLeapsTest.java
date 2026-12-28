@@ -1,0 +1,89 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+public class StepLeapsTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+    private static final long NANOS = 3_000_000_000L;
+
+    private final FastWorld world = new FastWorld(-20, -10, -20, 30, 20, 20);
+
+    private StepBoard board(double x, double west) {
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, x, 1.0, 0.5);
+        start.onGround = true;
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, west - 0.3, west + 1.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0)), 1.0);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new);
+        return new StepBoard(task, (keys, yaws) -> true, new StepLand(world, null, start, goal.region(), task::over), null, StepSearch.MOST_LEVELS, 1);
+    }
+
+    private static StepMap.Step step(StepBoard board, StepLand.Node from, double x, boolean pool) {
+        return board.steps.from(from).stream().filter(step -> !step.beside && step.to.boosts() == pool && !step.to.dips() && Math.abs(step.to.x - x) < 0.6).findFirst().get();
+    }
+
+    private void replays(StepArrival from, StepArrival landing) {
+        FastPlayer player = from.player.copy();
+        for (int i = 0; i < landing.keys.length; i++) {
+            player.yaw = landing.yaws[i];
+            Movement189.on(world).tick(player, landing.keys[i]);
+        }
+        assertEquals(landing.player.posX, player.posX, 0.0);
+        assertEquals(landing.player.posY, player.posY, 0.0);
+        assertEquals(landing.player.posZ, player.posZ, 0.0);
+        assertEquals(landing.player.motionY, player.motionY, 0.0);
+    }
+
+    @Test
+    public void aJumpIntoFloatingWaterKicksOffItsWall() {
+        for (int x = -2; x <= 9; x++) {
+            for (int y = -1; y <= 5; y++) {
+                world.set(x, y, -1, x >= 3 ? STONE : BlockKind.EMPTY);
+            }
+            world.set(x, 0, 0, x <= 0 || x == 9 ? STONE : BlockKind.EMPTY);
+        }
+        world.set(3, 1, 0, WATER);
+        world.set(6, 1, 0, WATER);
+        StepBoard board = board(-1.5, 9.0);
+        StepMap.Step into = step(board, board.start.node, 3.5, true);
+        assertTrue(StepLeaps.asks(into));
+        List<StepArrival> landings = board.leaps.lands(board.start, into, Double.NEGATIVE_INFINITY, NANOS);
+        assertFalse(landings.isEmpty());
+        replays(board.start, landings.get(0));
+        assertEquals(0.3F, landings.get(0).player.motionY, 0.0);
+    }
+
+    @Test
+    public void hopsOnTheOwnBlockAreOneJumpWithTheNext() {
+        for (int x = -4; x <= 0; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        world.set(4, 0, 0, STONE);
+        StepBoard board = board(-3.5, 4.0);
+        StepMap.Step over = step(board, board.start.node, 4.5, false);
+        List<StepArrival> landings = board.leaps.hops(board.start, over, Double.NEGATIVE_INFINITY, NANOS);
+        assertFalse(landings.isEmpty());
+        assertSame(board.start, landings.get(0).before);
+        replays(board.start, landings.get(0));
+        assertTrue(landings.get(0).player.onGround);
+    }
+}
