@@ -209,6 +209,7 @@ final class StepDarts {
             this.how = how;
             this.rank = rank(at.player, at.tick, left);
             this.cost = rank;
+            at.held = this;
         }
     }
 
@@ -471,6 +472,32 @@ final class StepDarts {
             pressed = new int[0];
             turned = new float[0];
         }
+    }
+
+    Held hears(StepArrival next) {
+        if (next.guessed || next.held != null) {
+            return next.held;
+        }
+        if (next.before == null) {
+            return begins;
+        }
+        Held from = hears(next.before);
+        Place place = places[next.node.id];
+        if (from == null || place == null || place.aims.length == 0) {
+            return null;
+        }
+        Aim by = Arrays.stream(from.place.aims).filter(aim -> aim.place == place).findFirst().orElseGet(() -> new Aim(from.place.node, next.node, place, 0.0));
+        Held out = new Held(next, from, by, place, null);
+        holds(out, cell(next.player) ^ presses(next));
+        synchronized (place) {
+            if (place.furthers(next.player, next.tick)) {
+                place.furthers(out);
+            }
+            if (place.rounds >= LATER && place.kept.wants(next.player, next.tick, next.worlds)) {
+                place.kept.takes(out);
+            }
+        }
+        return out;
     }
 
     private Aim[] aims(Place from, List<StepMap.Step> steps) {

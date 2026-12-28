@@ -30,6 +30,7 @@ final class StepAhead implements StepDarts.Taker {
         FastWorld[] worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
         synchronized (board) {
             this.darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
+            board.tells(darts);
         }
     }
 

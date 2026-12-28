@@ -44,12 +44,27 @@ public class StepDartsTest {
         assertFalse(course.sizes.isEmpty());
     }
 
+    @Test(timeout = 60000)
+    public void aimedJumpsGoOnFromALandingTheyAreTold() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepArrival told = course.copies(other.last);
+        course.darts.hears(told);
+        course.darts.run(1L, () -> course.goesThrough(told) || System.nanoTime() > until);
+        assertTrue(course.goesThrough(told));
+    }
+
     private static final class Course implements StepDarts.Taker {
         private final FastWorld world = new FastWorld(-20, -10, -20, 40, 30, 40);
         private final FastPlayer start = new FastPlayer();
         private final RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 0.7, 2.3, true, true), Constraint.range(Constraint.Field.Z, 8.7, 10.3, true, true)), 2.0);
         private final List<Integer> sizes = new ArrayList<Integer>();
         private final StepDarts darts;
+        private final StepLand land;
+        private final List<StepArrival> lasts = new ArrayList<StepArrival>();
+        private StepArrival last;
 
         private Course() {
             for (int[] at : BLOCKS) {
@@ -57,12 +72,24 @@ public class StepDartsTest {
             }
             new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
             start.onGround = true;
-            StepLand land = new StepLand(world, null, start, goal.region(), () -> false);
+            land = new StepLand(world, null, start, goal.region(), () -> false);
             darts = new StepDarts(new FastWorld[]{world}, start, goal, land, new StepMap(land, goal.region()), this);
+        }
+
+        private StepArrival copies(StepArrival at) {
+            StepLand.Node node = land.nodes.get(at.node.id);
+            return at.before == null ? new StepArrival(node, at.player) : new StepArrival(copies(at.before), node, at.player, at.keys, at.yaws);
+        }
+
+        private boolean goesThrough(StepArrival told) {
+            return lasts.contains(told);
         }
 
         @Override
         public void takes(StepArrival arrival) {
+            for (StepArrival at = arrival; at != null; at = at.before) {
+                lasts.add(at);
+            }
         }
 
         @Override
@@ -70,6 +97,8 @@ public class StepDartsTest {
             StepArrival whole = new StepArrival(from, from.node, from.player, keys, yaws);
             assertTrue(reaches(world, start, goal, whole.allKeys(), whole.allYaws()));
             sizes.add(whole.tick);
+            last = from;
+            takes(from);
         }
     }
 

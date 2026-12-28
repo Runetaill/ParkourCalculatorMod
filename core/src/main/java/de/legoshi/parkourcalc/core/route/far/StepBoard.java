@@ -175,6 +175,7 @@ final class StepBoard {
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
+    private StepDarts hears;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
@@ -1113,6 +1114,9 @@ final class StepBoard {
         }
         there.add(next);
         arrivals.add(next);
+        if (hears != null) {
+            hears.hears(next);
+        }
         wild.starts(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
             Owed one = all.next();
@@ -1133,6 +1137,11 @@ final class StepBoard {
 
     private boolean bouncesAnew(List<StepArrival> there, StepArrival next) {
         return StepBounces.springs(next.node) && there.stream().noneMatch(known -> Math.abs(known.player.motionY - next.player.motionY) < StepMap.STRONGER) && bounces.way(next.node, next.player.motionY).next != null;
+    }
+
+    synchronized void tells(StepDarts darts) {
+        arrivals.forEach(darts::hears);
+        hears = darts;
     }
 
     synchronized List<StepArrival> arrivals() {
