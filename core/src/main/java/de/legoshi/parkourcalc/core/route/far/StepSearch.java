@@ -99,6 +99,18 @@ final class StepSearch {
                 takes(via, step, quick.get(0));
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
+            double closest = board.leaps.closest();
+            if (bouncesQuick(via, step, Double.NEGATIVE_INFINITY, StepScout.PAIR_NANOS, quick)) {
+                StepArrival landing = quick.get(0);
+                told(via, step, landing.keys.length, 0, level);
+                board.takes(landing.before);
+                takes(landing.before, step, landing);
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
+            if (Math.min(closest, board.leaps.closest()) > StepScout.OFF) {
+                told(via, step, 0, 0, level);
+                return level + 1;
+            }
         }
         StepArrival from = back(via, step, level);
         if (from == null) {
@@ -248,6 +260,23 @@ final class StepSearch {
             }
             board.steps.respread();
         }
+        return true;
+    }
+
+    boolean bouncesQuick(StepArrival landed, StepMap.Step step, double springs, long nanos, List<StepArrival> landings) {
+        StepMap.Step into = !StepBounces.springs(step.from) || landed.before == null || !StepLeaps.asks(step) ? null : board.step(landed.before.node, landed.node);
+        if (into == null || !StepLeaps.asks(into)) {
+            return false;
+        }
+        List<StepArrival> quick = board.leaps.together(landed.before, into, step, springs, nanos);
+        if (quick.isEmpty()) {
+            return false;
+        }
+        StepArrival landing = quick.get(0);
+        landing.before.asks(landed.before, into);
+        landing.before.further = true;
+        landing.asks(landing.before, step);
+        landings.add(landing);
         return true;
     }
 

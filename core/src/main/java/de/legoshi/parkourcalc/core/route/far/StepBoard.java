@@ -427,7 +427,7 @@ final class StepBoard {
             }
             for (StepMap.Step step : steps.from(from.node)) {
                 int level = from.levels.getOrDefault(slot(step), 0);
-                if (level >= FIRST_PART || !offered(from, step, level)) {
+                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? latest(step.to) <= from.tick + step.ticks && !scout.stuck(step.to) : scout.asks(step))) {
                     continue;
                 }
                 double worth = scout.ends(step, from.player.motionY) + again(from, step, level) + CROWD * from.crowd;
