@@ -82,4 +82,18 @@ public class StepCrewTest {
         assertFalse(map.nodes.stream().anyMatch(node -> node.stands() && node.height == 20.0));
         assertTrue(map.nodes.stream().anyMatch(node -> node.stands() && node.height == 18.0));
     }
+
+    @Test
+    public void aPistonSetsTheTopOfItsOwnBlockTooWhenItMoves() {
+        world.set(0, 0, 0, STONE);
+        world.set(3, 0, 0, BlockKind.of("minecraft:piston", 5, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(2, 0, 0, STONE);
+        world.set(2, 0, 1, BlockKind.of("minecraft:stone_button", 3, 0.6F, new double[0]));
+        world.set(7, 0, 0, STONE);
+        StepDoors doors = StepDoors.in(world, new ArrayList<>());
+        assertEquals(1, doors.all.size());
+        StepLand map = new StepLand(world, null, start(), on(7, 0, 0).region(), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
+        assertTrue(map.leads());
+        assertEquals(0, doors.at(3, 0, 0));
+    }
 }
