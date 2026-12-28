@@ -128,6 +128,16 @@ FN WorldR rareWorld(const World* w) {
     return r;
 }
 
+FN World wholeWorld(const World* w) {
+    World r;
+    r.x0 = w->x0; r.y0 = w->y0; r.z0 = w->z0; r.sx = w->sx; r.sy = w->sy; r.sz = w->sz;
+    r.cells = w->cells; r.near = w->near; r.kflags = w->kflags; r.kmeta = w->kmeta; r.kslip = w->kslip; r.kinds = w->kinds; r.sine = w->sine; r.speed = w->speed;
+#ifdef LATER
+    r.wide = w->wide;
+#endif
+    return r;
+}
+
 FN long dkey(double v) { long b = DBITS(v); return b < 0 ? SIGN64 - b : b; }
 #define LT(a, b) (dkey(a) < dkey(b))
 #define NE(a, b) (dkey(a) != dkey(b))
@@ -738,7 +748,7 @@ FN Walls walls(const World* w, const Way* q0, int ly, int hy, int midL, int midH
     }
     if (f != NONE && halt(f, m.upX, m.upX ? m.bx : m.ax, &r.x, SIDE, &r.lx, &r.hx)) {
         r.stop = STOP_X;
-        if (corner) g = cornerWall(*w, m.n, c, m.upZ, r.lx, r.hx, ly, hy, m.upZ ? m.hz : m.lz, m.upZ ? m.nhz : m.nlz);
+        if (corner) g = cornerWall(wholeWorld(w), m.n, c, m.upZ, r.lx, r.hx, ly, hy, m.upZ ? m.hz : m.lz, m.upZ ? m.nhz : m.nlz);
     }
     if (cube) {
         int k = sideCube(rowsOf(cube & (span((r.lx >> 6) - c.x, ((r.hx - 1) >> 6) - c.x) * 73u)), m.upZ, fromZ, toZ);
@@ -1756,7 +1766,7 @@ FN void moveEntity(const World* w, P* p, int* soul) {
     const double step = (double) 0.6F;
     int edged = p->ground && p->sneak;
     if (edged && !firm(p, x, z)) {
-        double2 s = stayOn(*w, x, z, p->ax, p->ay, p->az, p->bx, p->by, p->bz);
+        double2 s = stayOn(wholeWorld(w), x, z, p->ax, p->ay, p->az, p->bx, p->by, p->bz);
         x = s.x; z = s.y;
     }
     int upX = POS(x), upZ = POS(z), downY = NEG(y), tall = TALL(p);
@@ -1792,7 +1802,7 @@ FN void moveEntity(const World* w, P* p, int* soul) {
         stop |= r.stop;
         if (r.stop && (r.held & r.stop) != r.stop && (p->ground || ((stop & STOP_Y) && downY))) {
             Step d;
-            d.world = *w; d.way = q; d.tall = tall; d.tallAt = tallAt; d.ly = p->ly; d.hy = p->hy;
+            d.world = wholeWorld(w); d.way = q; d.tall = tall; d.tallAt = tallAt; d.ly = p->ly; d.hy = p->hy;
             d.ay = p->ay; d.by = p->by; d.y = y; d.x = ex; d.z = ez;
             int got = stepUp(&d);
             if (got < 0) far = 1;
@@ -1804,7 +1814,7 @@ FN void moveEntity(const World* w, P* p, int* soul) {
     }
     double ax, ay = p->ay, az, bx, by = p->by, bz;
     if (far) {
-        Moved m = moveWide(*w, p->ground, p->ax, p->ay, p->az, p->bx, p->by, p->bz, x, y, z);
+        Moved m = moveWide(wholeWorld(w), p->ground, p->ax, p->ay, p->az, p->bx, p->by, p->bz, x, y, z);
         ax = m.ax; ay = m.ay; az = m.az; bx = m.bx; by = m.by; bz = m.bz; stop = m.stop;
         lx = m.lx; ly = m.ly; lz = m.lz; hx = m.hx; hy = m.hy; hz = m.hz;
     } else {
@@ -1845,7 +1855,7 @@ FN void moveEntity(const World* w, P* p, int* soul) {
     }
     *soul = 0;
     if (near & (NWEB | NSOUL)) {
-        int t = touched(*w, ax, ay, az, bx, by, bz);
+        int t = touched(wholeWorld(w), ax, ay, az, bx, by, bz);
         if (t & 1) p->web = 1;
         *soul = t > 1;
         for (t >>= 1; t > 0; t--) { p->mx *= 0.4; p->mz *= 0.4; }
@@ -1972,7 +1982,7 @@ FN void tick(const World* w, P* p, int keys) {
         p->my -= 0.02;
         if (p->colh) {
             double up = p->my + 0.6000000238418579 - p->ay + y0;
-            if (offsetFree(*w, p->ax + p->mx, p->ay + up, p->az + p->mz, p->bx + p->mx, p->by + up, p->bz + p->mz)) p->my = 0.30000001192092896;
+            if (offsetFree(wholeWorld(w), p->ax + p->mx, p->ay + up, p->az + p->mz, p->bx + p->mx, p->by + up, p->bz + p->mz)) p->my = 0.30000001192092896;
         }
     }
     p->medium = medium | (soul ? 16 : 0);
@@ -1980,7 +1990,7 @@ FN void tick(const World* w, P* p, int keys) {
 #ifdef LATER
     if (p->low != p->sneak) {
         double bx = p->ax + (double) 0.6F, by = p->ay + (p->sneak ? (double) 1.65F : (double) 1.8F), bz = p->az + (double) 0.6F;
-        if (!boxed(*w, p->ax, p->ay, p->az, bx, by, bz)) {
+        if (!boxed(wholeWorld(w), p->ax, p->ay, p->az, bx, by, bz)) {
             p->bx = bx; p->by = by; p->bz = bz; p->low = p->sneak;
             p->hx = high64(bx); p->hy = high64(by); p->hz = high64(bz);
             p->odd = 0;
