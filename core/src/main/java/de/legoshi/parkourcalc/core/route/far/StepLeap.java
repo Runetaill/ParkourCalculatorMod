@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -392,6 +393,10 @@ final class StepLeap {
         return steps();
     }
 
+    private boolean floods(double x, double y, double z) {
+        return worlds.at(from.tick + walked).at((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)).has(BlockKind.WATER);
+    }
+
     private StepLand.Node edge() {
         return leg == 0 ? edge : stand;
     }
@@ -632,6 +637,8 @@ final class StepLeap {
         double low = Math.min(p.posY, next.to.height) - 3.0;
         boolean waits = plan.edge;
         int wades = 0;
+        boolean soaked = !wet && ready.onGround && ready.motionY > 0.1 && floods(p.posX, p.posY, p.posZ);
+        boolean dips = next.to.slime && floods(next.to.x, next.to.height, next.to.z);
         for (int n = 0; walked + n < longest; n++) {
             if (waits && (n >= (plan.climbs ? CLIMBS_MOST : 14) || (plan.climbs ? p.posY >= next.to.height - plan.ahead : p.onGround && leaves()))) {
                 plan.leaves = n;
@@ -654,7 +661,7 @@ final class StepLeap {
                 yaw = clings();
             }
             int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
-            key |= wet && p.inWater ? FastMovement.JUMP : 0;
+            key |= soaked || wet && p.inWater ? FastMovement.JUMP : 0;
             if (plan.swims && (p.inWater || !p.onGround) && soaks(next.to)) {
                 yaw = toward(p.posX, p.posZ, on(next.presses));
                 key = FORWARD | FastMovement.JUMP;
@@ -671,7 +678,8 @@ final class StepLeap {
             keeps(n + 1);
             played++;
             wades += p.inWater ? 1 : 0;
-            if (p.posY < low || p.inWeb || p.inWater && !wet || next.onward != null && (next.pace > SWIFT ? wades > DIPS : !plan.swims && wades > WADES)) {
+            soaked &= p.inWater;
+            if (p.posY < low || p.inWeb || p.inWater && !wet && !soaked && !dips || next.onward != null && (next.pace > SWIFT ? wades > DIPS : !plan.swims && wades > WADES)) {
                 return MISSED;
             }
             double height = next.to.height;

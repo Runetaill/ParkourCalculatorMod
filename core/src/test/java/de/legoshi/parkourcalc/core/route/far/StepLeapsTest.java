@@ -22,6 +22,7 @@ import static org.junit.Assert.assertTrue;
 public class StepLeapsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final long NANOS = 3_000_000_000L;
     private static final long SHORT_NANOS = 30_000_000L;
@@ -35,11 +36,19 @@ public class StepLeapsTest {
     }
 
     private StepBoard board(double x, double west, double z) {
+        return board(x, 1.0, west, 1.0, z);
+    }
+
+    private StepBoard board(double x, double y, double west, double height) {
+        return board(x, y, west, height, 0.5);
+    }
+
+    private StepBoard board(double x, double y, double west, double height, double z) {
         FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, x, 1.0, z);
+        new Movement189(world).setPosition(start, x, y, z);
         start.onGround = true;
         ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, west - 0.3, west + 1.3, true, true),
-                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0)), 1.0);
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, height)), height);
         RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new);
         return new StepBoard(task, (keys, yaws) -> true, new StepLand(world, null, start, goal.region(), task::over), null, StepSearch.MOST_LEVELS, 1);
     }
@@ -77,6 +86,29 @@ public class StepLeapsTest {
         assertFalse(landings.isEmpty());
         replays(board.start, landings.get(0));
         assertEquals(0.3F, landings.get(0).player.motionY, 0.0);
+    }
+
+    @Test
+    public void aJumpLandsOnSlimeUnderWaterAndBouncesOutOfIt() {
+        world.set(-2, 10, 0, STONE);
+        world.set(-1, 10, 0, STONE);
+        for (int x = 1; x <= 3; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, SLIME);
+                world.set(x, 1, z, WATER);
+            }
+        }
+        for (int x = 5; x <= 7; x++) {
+            world.set(x, 3, 0, STONE);
+        }
+        StepBoard board = board(-1.5, 11.0, 7.0, 4.0);
+        StepMap.Step into = board.steps.from(board.start.node).stream().filter(step -> !step.beside && StepBounces.springs(step.to)).findFirst().get();
+        StepMap.Step out = board.steps.known(into.to).stream().filter(step -> step.to.height == 4.0).findFirst().get();
+        List<StepArrival> landings = board.leaps.together(board.start, new StepMap.Step[]{into, out}, Double.NEGATIVE_INFINITY, NANOS);
+        assertFalse(landings.isEmpty());
+        replays(board.start, landings.get(0).before);
+        replays(landings.get(0).before, landings.get(0));
+        assertEquals(4.0, landings.get(0).player.posY, 0.0);
     }
 
     @Test
