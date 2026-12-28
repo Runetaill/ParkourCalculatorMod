@@ -152,22 +152,34 @@ final class StepBack {
     private final HopScenes scenes;
     private final Function<StepArrival, StepWorlds> worlds;
     private final Function<StepLand.Node, HopGoal> goals;
+    private final Function<StepArrival, StepLand.Node> places;
     private final BooleanSupplier over;
     private final Map<List<Object>, Jump> jumps = new ConcurrentHashMap<List<Object>, Jump>();
 
     StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, BooleanSupplier over) {
+        this(scenes, worlds, goals, at -> at.node, over);
+    }
+
+    StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, Function<StepArrival, StepLand.Node> places, BooleanSupplier over) {
         this.scenes = scenes;
         this.worlds = worlds;
         this.goals = goals;
+        this.places = places;
         this.over = over;
     }
 
     static StepBack on(StepBoard board) {
-        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node), () -> board.task.over());
+        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node),
+                at -> at.node.stands() ? at.node : board.ground.under(at.player, board.worlds(at).at(at.tick)), () -> board.task.over());
     }
 
     static boolean asks(StepArrival via, StepLand.Node to) {
-        return via.node.stands() && via.player.onGround && (to.stands() || to.hangs());
+        return (via.node.stands() || via.before == null) && via.player.onGround && (to.stands() || to.hangs());
+    }
+
+    private StepLand.Node place(StepArrival via) {
+        StepLand.Node out = places.apply(via);
+        return out != null && out.stands() ? out : null;
     }
 
     Answer lands(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
@@ -182,7 +194,7 @@ final class StepBack {
     }
 
     Answer lands(StepArrival via, StepLand.Node to, HopGoal goal, long nanos) {
-        if (!asks(via, to)) {
+        if (!asks(via, to) || place(via) == null) {
             return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
         }
         long until = System.nanoTime() + nanos;
@@ -265,6 +277,9 @@ final class StepBack {
     }
 
     Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
+        if (!asks(via, step.to) || place(via) == null) {
+            return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
+        }
         Jump jump = jump(via, step.to);
         StepArrival kept;
         synchronized (jump) {
@@ -309,7 +324,7 @@ final class StepBack {
     }
 
     private Jump jump(StepArrival via, StepLand.Node to) {
-        return jumps.computeIfAbsent(Arrays.<Object>asList(via.node, to, via.worlds), k -> new Jump());
+        return jumps.computeIfAbsent(Arrays.<Object>asList(place(via), to, via.worlds), k -> new Jump());
     }
 
     private static List<StepArrival> hops(StepArrival via, int back) {
@@ -391,7 +406,7 @@ final class StepBack {
     }
 
     private FastPlayer placed(StepArrival via, StepLand.Node to, int index) {
-        StepLand.Node from = via.node;
+        StepLand.Node from = place(via);
         double dx = to.x - from.x;
         double dz = to.z - from.z;
         double far = Math.max(INSIDE, Math.hypot(dx, dz));
@@ -472,12 +487,12 @@ final class StepBack {
         synchronized (aims) {
             while (aims.aimed < AIMS && !ends.getAsBoolean()) {
                 if (aims.aiming == null) {
-                    aims.aiming = new Ask(worlds.apply(from), from.tick, from.player, aimed(via.node, known, aims.aimed == 0), AIM_NANOS);
+                    aims.aiming = new Ask(worlds.apply(from), from.tick, from.player, aimed(place(via), known, aims.aimed == 0), AIM_NANOS);
                 }
                 if (!aims.aiming.run(ends)) {
                     break;
                 }
-                HopLine line = aims.aiming.line(goals.apply(via.node), ends);
+                HopLine line = aims.aiming.line(goals.apply(place(via)), ends);
                 if (aims.aiming.got[0] == null) {
                     aims.open.add(0, aims.aiming);
                 }
@@ -497,7 +512,7 @@ final class StepBack {
                     break;
                 }
                 aims.open.remove(0);
-                HopLine line = ask.line(goals.apply(via.node), ends);
+                HopLine line = ask.line(goals.apply(place(via)), ends);
                 if (line != null && aims.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
                     aims.lines.add(line);
                 }
