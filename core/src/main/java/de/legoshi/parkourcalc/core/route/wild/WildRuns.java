@@ -46,6 +46,7 @@ public final class WildRuns {
     private final Movement189 movement;
     private final FastPlayer p = new FastPlayer();
     private final FastPlayer[] at = new FastPlayer[WildWay.MOST + 1];
+    private final FastPlayer[] tried = new FastPlayer[WildWay.MOST + 1];
     private final WildWay way = new WildWay();
     private final WildWay next = new WildWay();
     private final double[] ends = new double[WildTops.AXES];
@@ -64,6 +65,7 @@ public final class WildRuns {
         this.bend = search.knows ? new WildBend(WildWay.MOST, movement) : null;
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
+            tried[i] = new FastPlayer();
         }
     }
 
@@ -343,7 +345,7 @@ public final class WildRuns {
             }
             if (climb.takes(off, random)) {
                 way.takes(next);
-                states(climb.from, since);
+                keeps(since);
             }
         }
         if (climb.nears()) {
@@ -358,6 +360,14 @@ public final class WildRuns {
         }
         climb.way.takes(way);
         search.rests(climb, CLIMBS);
+    }
+
+    private void keeps(int since) {
+        for (int i = since + 1; i <= way.size; i++) {
+            FastPlayer was = at[i];
+            at[i] = tried[i];
+            tried[i] = was;
+        }
     }
 
     private void others(WildClimb climb, WildWeb aim) {
@@ -434,18 +444,22 @@ public final class WildRuns {
     }
 
     private double crosses(WildArrival from, WildAim aim, int since) {
-        p.copyFrom(at[since]);
+        FastPlayer was = at[since];
         for (int i = since; i < next.size; i++) {
-            before.copyFrom(p);
-            tick(p, from, next, i);
-            if (aim.crossed(before.posY, p)) {
+            FastPlayer to = tried[i + 1];
+            to.copyFrom(was);
+            tick(to, from, next, i);
+            if (aim.crossed(was.posY, to)) {
                 next.size = i + 1;
-                return aim.misses(ends, off, before.posX, before.posZ, p, blips.free(before, next.yaws[i], next.keys[i]));
+                p.copyFrom(to);
+                return aim.misses(ends, off, was.posX, was.posZ, p, aim instanceof WildBlip ? blips.free(was, next.yaws[i], next.keys[i]) : null);
             }
-            if (search.leaves(p, from.tick + i + 1)) {
-                return FAR;
+            was = to;
+            if (search.leaves(to, from.tick + i + 1)) {
+                break;
             }
         }
+        p.copyFrom(was);
         return FAR;
     }
 

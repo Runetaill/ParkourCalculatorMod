@@ -146,7 +146,13 @@ public final class WildSearch {
 
     boolean leaves(FastPlayer p, int tick) {
         int most = best.getAsInt();
-        return most < Integer.MAX_VALUE && (tick >= most || tick + left(p) >= most) || p.posX < low[0] || p.posX > high[0] || p.posY < low[1] || p.posY > high[1] || p.posZ < low[2] || p.posZ > high[2];
+        return most < Integer.MAX_VALUE && (tick >= most || isBeyond(p, (most - tick + FIRST) * PACE)) || p.posX < low[0] || p.posX > high[0] || p.posY < low[1] || p.posY > high[1] || p.posZ < low[2] || p.posZ > high[2];
+    }
+
+    private boolean isBeyond(FastPlayer p, double reach) {
+        double x = Math.max(goal.min.x - p.posX, p.posX - goal.max.x);
+        double z = Math.max(goal.min.z - p.posZ, p.posZ - goal.max.z);
+        return (x > 0.0 ? x * x : 0.0) + (z > 0.0 ? z * z : 0.0) >= reach * reach;
     }
 
     private double left(FastPlayer p) {
