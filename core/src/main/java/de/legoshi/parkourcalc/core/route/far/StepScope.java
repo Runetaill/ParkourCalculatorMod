@@ -2,8 +2,8 @@ package de.legoshi.parkourcalc.core.route.far;
 
 final class StepScope {
 
-    private static final int[] ROOMS = {0, 16, 48, 112};
-    private static final double[] SPARES = {60.0, 200.0, 600.0, Double.POSITIVE_INFINITY};
+    private static final int[] ROOMS = {0, 16, 112, 112};
+    private static final double[] SPARES = {60.0, 200.0, 200.0, Double.POSITIVE_INFINITY};
 
     static final StepScope FIRST = new StepScope(0);
 
