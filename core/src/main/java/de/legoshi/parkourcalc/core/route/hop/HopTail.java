@@ -31,6 +31,7 @@ public final class HopTail {
     final FastPlayer start;
     public final HopGoal goal;
     private int stuck;
+    private boolean pinned;
     private final Map<Long, Double> misses;
 
     private HopTail(FastPlayer start, HopNode[] line, HopGoal goal, Map<Long, Double> misses) {
@@ -241,7 +242,13 @@ public final class HopTail {
             }
         }
         HopGoal spot = HopGoal.stand(states[last].posX - wide, states[last].posX + wide, states[last].posZ - wide, states[last].posZ + wide, states[last].posY);
-        return new HopTail(start, cut, spot, new ConcurrentHashMap<Long, Double>());
+        HopTail out = new HopTail(start, cut, spot, new ConcurrentHashMap<Long, Double>());
+        out.pinned = true;
+        return out;
+    }
+
+    boolean isPinned() {
+        return pinned;
     }
 
     boolean touches(HopNode node, int from, int to) {
