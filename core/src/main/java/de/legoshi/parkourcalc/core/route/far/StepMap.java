@@ -26,6 +26,7 @@ final class StepMap {
     static final double UNKNOWN = 1.0e9;
     static final double STRONGER = 0.05;
     private static final double WIDEST = 70.0;
+    private static final double GRADES = 0.02;
     private static final double STROLL = 30.0;
     private static final double LONGEST_STROLL = 45.0;
     private static final double SHARED = 0.7;
@@ -72,6 +73,8 @@ final class StepMap {
         private int[] first = NOTHING;
         StepScout.Look look;
         private volatile double carrying = Double.MAX_VALUE;
+        private volatile double weakest = -1.0;
+        private volatile double[] bounces;
         private double cost;
         private boolean asked;
         private final int[] missed = new int[StepSearch.MOST_LEVELS];
@@ -131,6 +134,30 @@ final class StepMap {
             }
             carrying = Math.min(carrying, speed);
             return true;
+        }
+
+        double weakest() {
+            if (weakest < 0.0) {
+                double out = springs.isEmpty() ? 0.0 : StepLand.JUMP;
+                while (out > 0.0 && out < from.bounce && !carries(out)) {
+                    out += GRADES;
+                }
+                weakest = Math.max(0.0, out - GRADES);
+            }
+            return weakest;
+        }
+
+        double bouncing(double least) {
+            if (bounces == null) {
+                double[] all = new double[1 + (int) Math.ceil(Math.max(0.0, from.bounce - StepLand.JUMP) / GRADES)];
+                for (int i = 0; i < all.length; i++) {
+                    double speed = StepBounces.strength(StepLand.JUMP + i * GRADES, to.height - from.height);
+                    all[i] = i == 0 ? speed : Math.max(all[i - 1], speed);
+                }
+                bounces = all;
+            }
+            int grade = Arrays.binarySearch(bounces, least);
+            return Math.max(weakest(), StepLand.JUMP + ((grade < 0 ? -1 - grade : grade) - 1) * GRADES);
         }
 
         void spends(long nanos) {
@@ -755,6 +782,10 @@ final class StepMap {
 
     double ends(Step step, StepSpread.Reach reach) {
         return !springs(step.to) ? reach.left[step.to.id] : step.id < 0 ? UNKNOWN : reach.beyond[step.id];
+    }
+
+    double ends(Step step, StepSpread.Reach reach, double speed) {
+        return !springs(step.to) || step.id < 0 || !springs(step.from) ? ends(step, reach) : reach.beyond(step.id, Math.max(speed, StepLand.JUMP));
     }
 
     private double[] spread(boolean[] still) {

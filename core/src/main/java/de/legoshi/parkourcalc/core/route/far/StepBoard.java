@@ -553,7 +553,7 @@ final class StepBoard {
         double[] after = scout.after(all);
         double most = out == null ? Math.nextUp(least + REFUTED) : out.worth;
         for (StepArrival from : there) {
-            if (springs && StepScout.left(all, after, from.player.motionY) > least) {
+            if (springs && scout.left(all, after, from.player.motionY) > least) {
                 continue;
             }
             for (int i = 0; i < after.length; i++) {
@@ -868,7 +868,7 @@ final class StepBoard {
             List<StepMap.Step> all = springs ? steps.known(node) : Collections.<StepMap.Step>emptyList();
             double[] after = scout.after(all);
             for (StepArrival from : springs ? there : there.subList(0, 1)) {
-                double left = springs ? StepScout.left(all, after, from.player.motionY) : ahead(from);
+                double left = springs ? scout.left(all, after, from.player.motionY) : ahead(from);
                 if (out == null || left < least) {
                     out = from;
                     least = left;

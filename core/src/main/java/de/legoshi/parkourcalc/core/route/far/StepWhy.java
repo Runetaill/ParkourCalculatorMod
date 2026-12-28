@@ -161,14 +161,14 @@ final class StepWhy {
         return out;
     }
 
-    synchronized void tried(StepMap.Step step, boolean lands, double closest, long nanos, String reason) {
+    synchronized void tried(StepMap.Step step, boolean lands, double closest, long nanos, String reason, String speeds) {
         Tries at = tries.computeIfAbsent(step, k -> new Tries());
         at.tries++;
         at.lands += lands ? 1 : 0;
         at.closest = Math.min(at.closest, closest);
         at.nanos += nanos;
-        RouteWhy.says("TRY %d %s to %s %d ticks doors %d swims %b gap %.2f up %.2f wide %.2f landed %b in %.3f s closest %s", at.tries, name(step.from), name(step.to), step.ticks, step.doors.size(), step.swims, HopRects.gap(step.from.rects, step.to.rects),
-                step.to.height - step.from.height, wide(step.from.rects), lands, nanos / 1.0e9, closest == Double.MAX_VALUE ? "none" : String.format(Locale.ROOT, "%.3f", closest));
+        RouteWhy.says("TRY %d %s to %s %d ticks doors %d swims %b gap %.2f up %.2f wide %.2f landed %b in %.3f s closest %s%s", at.tries, name(step.from), name(step.to), step.ticks, step.doors.size(), step.swims, HopRects.gap(step.from.rects, step.to.rects),
+                step.to.height - step.from.height, wide(step.from.rects), lands, nanos / 1.0e9, closest == Double.MAX_VALUE ? "none" : String.format(Locale.ROOT, "%.3f", closest), speeds);
         if (reason != null && !lands) {
             at.reasons.merge(reason, 1, Integer::sum);
         }

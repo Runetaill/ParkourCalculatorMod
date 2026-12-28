@@ -72,6 +72,24 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aWeakArrivalStaysWeakThroughAChainOfSlimes() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(-1, 10, 1, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(4, 0, 0, SLIME);
+        world.set(7, 8, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 9.0, -0.3), new Vec3dCore(8.3, 9.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        assertTrue(map.left(at(land, 30.0)) < StepMap.NEVER);
+        assertTrue(map.left(at(land, 11.0)) >= StepMap.NEVER);
+    }
+
+    @Test
     public void aSlimeLandingThatFallsShortIsAskedForWithMoreSpeed() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(0, 9, 0, STONE);

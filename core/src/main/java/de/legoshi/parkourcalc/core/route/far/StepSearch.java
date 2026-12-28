@@ -84,7 +84,7 @@ final class StepSearch {
                 via.levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
                 if (board.why != null) {
-                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note());
+                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), "");
                 }
                 board.notifyAll();
             }
