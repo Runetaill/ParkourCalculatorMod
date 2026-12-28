@@ -31,8 +31,12 @@ final class LineDesk {
     private static final double LADDER = MovementRules.LADDER_SPEED;
     private static final int MODES = 4 * (MOST + 1);
     private static final int CAPPED = 2;
+    private static final int STILL = 3;
+    private static final int STILLED = 6;
     private static final double DIAGONAL = 1.4143;
+    private static final double NEAR = 0.05;
     private static final double HALF = 0.45;
+    private static final double STILLER = 6.0;
     private static final double GUIDED = 2.0e-5;
     private static final double FELT = 0.02;
     private static final int FREED = 3;
@@ -107,6 +111,7 @@ final class LineDesk {
     private final double[] bend = new double[MOST];
     private final double[] turnX = new double[MOST];
     private final double[] turnZ = new double[MOST];
+    private final double[] worth = new double[2 * MOST + 2];
     private final double[] atX = new double[MOST + 1];
     private final double[] atZ = new double[MOST + 1];
     private final int[] hit = new int[MOST + 1];
@@ -154,7 +159,64 @@ final class LineDesk {
                 nth = -1;
             }
         }
+        return out == null ? null : stills(out, until);
+    }
+
+    private Fit stills(Fit out, long until) {
+        for (int nth = 0; out.miss > 0.0 && out.miss < NEAR && nth < STILLED && steps < until && still(nth); nth++) {
+            Fit other = search(true, INSIDE * out.miss, until);
+            if (other != null) {
+                out = other;
+                nth = -1;
+            }
+        }
         return out;
+    }
+
+    private void restores() {
+        System.arraycopy(bestLimit, 0, limit, 0, 4 * ticks + 4);
+        System.arraycopy(bestMode, 0, mode, 0, 2 * ticks);
+        System.arraycopy(bestX, 0, ux, 0, ticks);
+        System.arraycopy(bestZ, 0, uz, 0, ticks);
+    }
+
+    private boolean still(int nth) {
+        restores();
+        if (!solve(true, NONE, false)) {
+            return false;
+        }
+        bound();
+        double below = NONE;
+        for (int round = 0; ; round++) {
+            double most = 0.0;
+            int at = -1;
+            for (int axis = 0; axis < 2; axis++) {
+                double v = shape.speed[axis];
+                for (int i = 0; i < ticks; i++) {
+                    int k = node[i + 1];
+                    if (isPinned(axis, i + 1)) {
+                        v = 0.0;
+                        continue;
+                    }
+                    double by = v + shape.push[k] * (axis == 0 ? ux[i] : uz[i]);
+                    v = (Math.abs(mode[2 * i + axis]) == CAPPED ? Math.signum(mode[2 * i + axis]) * LADDER : by) * drag(i, axis);
+                    double way = -Math.signum(worth[2 * i + axis]);
+                    double gain = Math.abs(worth[2 * i + axis]) * (1.0 - Math.abs(v - way * LineShape.STILL) / (STILLER * LineShape.STILL));
+                    if (mode[2 * i + axis] == 0 && !shape.climbs[k] && i + 1 < ticks && gain > most && gain < below) {
+                        most = gain;
+                        at = way > 0.0 ? 2 * i + axis : -2 * i - axis - 1;
+                    }
+                }
+            }
+            if (most == 0.0) {
+                return false;
+            }
+            below = most;
+            if (round == nth) {
+                mode[at < 0 ? -at - 1 : at] = (byte) (at < 0 ? -STILL : STILL);
+                return true;
+            }
+        }
     }
 
     private static double closer(Fit out) {
@@ -544,10 +606,10 @@ final class LineDesk {
                 x = px;
                 vx = 0.0;
             } else {
-                double on = climbs(at + 4, mode[2 * i + 0], bx);
+                double on = climbs(at + 4, mode[2 * i + 0], bx, k);
                 least = mode[2 * i + 0] == 0 ? least : Math.min(least, room[at + 4]);
                 x += on;
-                vx = on * shape.drag[k];
+                vx = on * drag(i, 0);
             }
             if (pz == pz) {
                 room[at + 5] = shape.toward[1][k] * (z + bz - pz) - PRESSED;
@@ -555,23 +617,31 @@ final class LineDesk {
                 z = pz;
                 vz = 0.0;
             } else {
-                double on = climbs(at + 5, mode[2 * i + 1], bz);
+                double on = climbs(at + 5, mode[2 * i + 1], bz, k);
                 least = mode[2 * i + 1] == 0 ? least : Math.min(least, room[at + 5]);
                 z += on;
-                vz = on * shape.drag[k];
+                vz = on * drag(i, 1);
             }
         }
         return least;
     }
 
-    private double climbs(int at, int how, double by) {
+    private double climbs(int at, int how, double by, int k) {
         if (how == 0) {
             return by;
         }
         double way = Math.signum(how);
         boolean capped = Math.abs(how) == CAPPED;
-        room[at] = capped ? way * by - LADDER : LADDER - way * by;
+        room[at] = capped ? way * by - LADDER : most(how, k) - way * by;
         return capped ? way * LADDER : by;
+    }
+
+    private double most(int how, int k) {
+        return Math.abs(how) == STILL ? (LineShape.STILL - TINY) / shape.drag[k] : LADDER;
+    }
+
+    private double drag(int i, int axis) {
+        return Math.abs(mode[2 * i + axis]) == STILL ? 0.0 : shape.drag[node[i + 1]];
     }
 
     private boolean climbs() {
@@ -591,7 +661,7 @@ final class LineDesk {
                     mode[2 * i + axis] = (byte) (Math.signum(by) * (capped ? CAPPED : 1));
                     out = true;
                 }
-                v = (shape.climbs[k] ? Math.max(-LADDER, Math.min(LADDER, by)) : by) * shape.drag[k];
+                v = (shape.climbs[k] ? Math.max(-LADDER, Math.min(LADDER, by)) : by) * drag(i, axis);
             }
         }
         return out;
@@ -606,8 +676,8 @@ final class LineDesk {
             int at = SLOTS * i;
             if (i < ticks) {
                 int k = node[i + 1];
-                double e = shape.drag[k];
-                double f = shape.drag[k];
+                double e = drag(i, 0);
+                double f = drag(i, 1);
                 double c = shape.push[k];
                 boolean px = isPinned(0, i + 1);
                 boolean pz = isPinned(1, i + 1);
@@ -868,7 +938,7 @@ final class LineDesk {
                 }
                 wx = Math.abs(how) == CAPPED ? 0.0 : wx;
                 x += wx;
-                vx = wx * shape.drag[k];
+                vx = wx * drag(i, 0);
             }
             if (isPinned(1, i + 1)) {
                 pulls(mu, at + 5, shape.toward[1][k] * (z + wz));
@@ -881,7 +951,7 @@ final class LineDesk {
                 }
                 wz = Math.abs(how) == CAPPED ? 0.0 : wz;
                 z += wz;
-                vz = wz * shape.drag[k];
+                vz = wz * drag(i, 1);
             }
         }
         double part = Math.min(1.0, INSIDE * longest);
@@ -930,8 +1000,10 @@ final class LineDesk {
                 double c = shape.push[k];
                 double px = shape.pin[0][k];
                 double pz = shape.pin[1][k];
-                sx = ax + shape.drag[k] * sx;
-                sz = az + shape.drag[k] * sz;
+                worth[2 * i] = sx;
+                worth[2 * i + 1] = sz;
+                sx = ax + drag(i, 0) * sx;
+                sz = az + drag(i, 1) * sz;
                 if (px == px) {
                     double by = force[at + 4] * shape.toward[0][k];
                     all += force[at + 4];
@@ -949,14 +1021,14 @@ final class LineDesk {
                 if (mode[2 * i] != 0) {
                     double way = Math.signum(mode[2 * i]);
                     boolean capped = Math.abs(mode[2 * i]) == CAPPED;
-                    sum += capped ? sx * way * LADDER - force[at + 4] * LADDER : force[at + 4] * LADDER;
+                    sum += capped ? sx * way * LADDER - force[at + 4] * LADDER : force[at + 4] * most(mode[2 * i], k);
                     sx = capped ? force[at + 4] * way : sx - force[at + 4] * way;
                     all += force[at + 4];
                 }
                 if (mode[2 * i + 1] != 0) {
                     double way = Math.signum(mode[2 * i + 1]);
                     boolean capped = Math.abs(mode[2 * i + 1]) == CAPPED;
-                    sum += capped ? sz * way * LADDER - force[at + 5] * LADDER : force[at + 5] * LADDER;
+                    sum += capped ? sz * way * LADDER - force[at + 5] * LADDER : force[at + 5] * most(mode[2 * i + 1], k);
                     sz = capped ? force[at + 5] * way : sz - force[at + 5] * way;
                     all += force[at + 5];
                 }
@@ -999,10 +1071,10 @@ final class LineDesk {
             double pz = shape.pin[1][k];
             bx = Math.abs(mode[2 * i + 0]) == CAPPED ? Math.signum(mode[2 * i + 0]) * LADDER : bx;
             x = px == px ? px : x + bx;
-            vx = px == px ? 0.0 : bx * shape.drag[k];
+            vx = px == px ? 0.0 : bx * drag(i, 0);
             bz = Math.abs(mode[2 * i + 1]) == CAPPED ? Math.signum(mode[2 * i + 1]) * LADDER : bz;
             z = pz == pz ? pz : z + bz;
-            vz = pz == pz ? 0.0 : bz * shape.drag[k];
+            vz = pz == pz ? 0.0 : bz * drag(i, 1);
         }
     }
 
