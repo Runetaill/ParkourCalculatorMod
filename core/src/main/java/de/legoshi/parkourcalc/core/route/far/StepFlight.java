@@ -151,6 +151,10 @@ final class StepFlight {
         return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     }
 
+    static double rebounds(double vy) {
+        return falling(-vy) + MovementRules.SPEED_CUT_1_8;
+    }
+
     static double[] offSlime(int ticks, double pace) {
         double push = RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0);
         double carry = 0.0;
@@ -287,7 +291,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) : 0.0, carried);
+                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, carried);
                 }
             }
             blips(leg, to);
@@ -352,7 +356,9 @@ final class StepFlight {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
                     launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, carried);
                 }
-                leg.cells.drop(rung.rects[0]);
+                if (from.bounce <= 0.0 || leg.vy <= 0.0) {
+                    leg.cells.drop(rung.rects[0]);
+                }
             }
         }
         StepPatch water = blocks.water(leg.y);

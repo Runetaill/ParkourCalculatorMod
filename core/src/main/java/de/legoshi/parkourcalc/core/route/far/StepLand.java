@@ -547,7 +547,7 @@ final class StepLand {
             hop.ticks = Math.min(hop.ticks, soonest(hop));
         }
         hop.bounce = Math.max(hop.bounce, bounce);
-        if (bounce > to.bounce + HIGHER) {
+        if (bounce > to.bounce) {
             to.bounce = bounce;
             offer(to, Math.min(to.there, from.there + hop.ticks));
         }

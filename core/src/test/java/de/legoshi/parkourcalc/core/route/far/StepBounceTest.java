@@ -57,6 +57,21 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aJumpOntoASlimeThreeLowerBouncesBackUpToTheSameHeight() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 3, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(5, 3, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 4.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(4.7, 4.0, -0.3), new Vec3dCore(6.3, 4.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        assertTrue(map.left(at(land, 1.0)) < StepMap.NEVER);
+    }
+
+    @Test
     public void aSlimeLandingThatFallsShortIsAskedForWithMoreSpeed() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(0, 9, 0, STONE);
