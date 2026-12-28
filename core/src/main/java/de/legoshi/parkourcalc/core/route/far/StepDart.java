@@ -130,7 +130,7 @@ final class StepDart {
 
     private Throw fresh(StepDarts.Held from, StepLand.Node to) {
         Throw out = new Throw();
-        boolean hangs = !p.onGround && p.medium != 0;
+        boolean hangs = hangs(from);
         aims(out, to);
         spread = WIDEST * Math.exp(-NARROWER * random.nextDouble());
         double way = heading(out.toX - p.posX, out.toZ - p.posZ);
@@ -213,7 +213,7 @@ final class StepDart {
     }
 
     private boolean plays(StepDarts.Held from, StepDarts.Aim aim) {
-        boolean hangs = !p.onGround && p.medium != 0;
+        boolean hangs = hangs(from);
         boolean leaves = !hangs && (!p.onGround || p.motionY > SPRINGS);
         double height = aim.to.height;
         boolean stands = aim.to.stands() || aim.to.hangs();
@@ -314,6 +314,10 @@ final class StepDart {
     private boolean catches(StepLand.Node rung, FastWorld world) {
         return p.posY >= rung.height && p.posY < rung.height + 1.0 && Math.floor(p.posX) == Math.floor(rung.x) && Math.floor(p.posZ) == Math.floor(rung.z)
                 && StepWorlds.climbs(p, world);
+    }
+
+    private boolean hangs(StepDarts.Held from) {
+        return !p.onGround && (p.medium != 0 || from.at.node.hangs());
     }
 
     private void aims(Throw out, StepLand.Node to) {
