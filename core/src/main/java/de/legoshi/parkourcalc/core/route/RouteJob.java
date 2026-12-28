@@ -45,7 +45,7 @@ final class RouteJob {
     static final String FULL = "Route search failed: Ran out of memory";
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
-    private static final double LONG_TICKS = 250.0;
+    static final double LONG_TICKS = 250.0;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;

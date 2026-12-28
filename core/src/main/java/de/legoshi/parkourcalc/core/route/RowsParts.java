@@ -176,7 +176,7 @@ final class RowsParts {
         }
 
         private synchronized boolean takes(RoutePresser.Pressed pressed, FastWorld[] plain) {
-            if (!isWanted(pressed.keys.length)) return false;
+            if (!isWanted(pressed.keys.length) || pressed.clicks.length != now.clicks.length) return false;
             FastWorld[] seen = pressed.worlds.on(plain, 0);
             Played next = new Played(pressed.keys, turned(pressed.yaws), now.way.states[0], seen);
             if (!last && !isNear(next.end(), now.way.end(), SAME)) return false;
@@ -282,7 +282,8 @@ final class RowsParts {
             whole = other == null ? whole : other;
             double nanos = FIRST_NANOS * Math.pow(LONGER, round);
             long millis = PRESS_MILLIS << round / 2;
-            parts = round % 2 == 0 ? around() : parts(SIZE);
+            boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
+            parts = isLong && round % 2 == 0 ? around() : parts(isLong || round % 2 == 0 ? SIZE : SIZE / 2);
             next = 0;
             open = parts.size();
             List<Thread> crew = new ArrayList<Thread>();

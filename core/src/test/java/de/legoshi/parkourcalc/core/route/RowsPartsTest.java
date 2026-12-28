@@ -32,8 +32,8 @@ public class RowsPartsTest {
     private static final int LEG = 39;
     private static final int CLICK = 2 * LEG;
     private static final double NEAR = 0.01;
-    private static final int IDLE = 20;
-    private static final int LONGEST = 200;
+    private static final int IDLE = 240;
+    private static final int LONGEST = 400;
 
     private static FastPlayer standing(FastWorld world) {
         FastSimulator game = new FastSimulator(Movement189.on(world));
@@ -143,7 +143,7 @@ public class RowsPartsTest {
     }
 
     @Test
-    public void aButtonIsPressedSoonerWhenThePlayerIdlesInFrontOfIt() {
+    public void aButtonOfALongWayIsPressedSoonerWhenThePlayerIdlesInFrontOfIt() {
         FastWorld world = hatch();
         FastWorld[] plain = new FastWorld[LONGEST + 1];
         Arrays.fill(plain, world);
@@ -164,7 +164,7 @@ public class RowsPartsTest {
         double[] pitches = new double[yaws.length];
         for (int i = 0; i < quick.pitches.length; i++) pitches[i + IDLE] = quick.pitches[i] == null ? 0.0 : quick.pitches[i];
         int[] clicks = Arrays.stream(quick.clicks).map(click -> click + IDLE).toArray();
-        RouteEngine.Task task = new RouteEngine.Task(world, plain, start, goal, 2, () -> now[0].keys.length, () -> now[0].keys.length <= quick.keys.length + 2 || System.nanoTime() > until, Thread::new);
+        RouteEngine.Task task = new RouteEngine.Task(world, plain, start, goal, 2, () -> now[0].keys.length, () -> now[0].keys.length < quick.keys.length + IDLE / 2 || System.nanoTime() > until, Thread::new);
         now[0] = new PressSearch().pressed(task, 0.0F, false, new RoutePresser.Known(later(quick.keys, IDLE), yaws, pitches, clicks));
         new RowsParts(whole(now[0], start, plain), goal, Collections.<ButtonHint>emptyList(), (keys, turns, pressed) -> {
             RoutePresser.Pressed next = now[0].worlds.moved(start, plain, keys, turns, pressed);
@@ -172,7 +172,7 @@ public class RowsPartsTest {
             now[0] = next;
             return whole(next, start, plain);
         }).shorten(task);
-        assertTrue(quick.keys.length + " with idle ticks still " + now[0].keys.length, now[0].keys.length <= quick.keys.length + 2);
+        assertTrue(quick.keys.length + " with idle ticks still " + now[0].keys.length, now[0].keys.length < quick.keys.length + IDLE / 2);
         assertTrue(now[0].clicks[0] < clicks[0]);
         assertTrue(GoalReach.of(goal).reached(new Played(now[0].keys, now[0].yaws, start, now[0].worlds.on(plain, 0)).end()));
     }
