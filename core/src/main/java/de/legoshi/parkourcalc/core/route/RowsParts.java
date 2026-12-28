@@ -335,7 +335,7 @@ final class RowsParts {
 
     void shorten(RouteEngine.Task task) {
         boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
-        begins(parts(SIZE));
+        begins(parts(SIZE, false));
         crew(task, task.threads, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
         });
@@ -352,9 +352,9 @@ final class RowsParts {
     }
 
     private List<Part> cuts(int round, boolean isLong) {
-        if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS);
+        if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS, false);
         if (isLong && round % 3 == 2) return around();
-        return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2);
+        return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2, round % 2 == 0);
     }
 
     private void begins(List<Part> parts) {
@@ -488,7 +488,7 @@ final class RowsParts {
         out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME)));
     }
 
-    private List<Part> parts(int first) {
+    private List<Part> parts(int first, boolean keepsView) {
         List<Part> out = new ArrayList<Part>();
         int n = whole.rows.size();
         Set<Integer> clicks = new HashSet<Integer>();
@@ -498,7 +498,7 @@ final class RowsParts {
         int from = 0;
         for (int event : events) {
             if (event == n || clicks.contains(event)) parts(from, event, first, out);
-            from = event;
+            from = keepsView && clicks.contains(event) ? event + 1 : event;
         }
         return out;
     }
