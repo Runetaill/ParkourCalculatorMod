@@ -286,12 +286,16 @@ public final class PressSearch implements RoutePresser {
     }
 
     @Override
-    public boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Known known, Found found) {
+    public Pressed pressed(RouteEngine.Task task, float pitch, boolean goesOn, Known known) {
+        begins(task, pitch, goesOn, known);
+        PressWay way = way(known);
+        return way == null ? null : way.pressed(pitch, goesOn);
+    }
+
+    private FastWorld[] begins(RouteEngine.Task task, float pitch, boolean goesOn, Known known) {
         this.task = task;
         this.goesOn = goesOn;
         this.pitch = pitch;
-        this.found = found;
-        scenes.until(this::over);
         end = new Target(task.goal, null);
         region = GoalArea.closed(task.goal.region(), task.origin());
         FastWorld[] plain = new FastWorld[Math.max(MOST_TICKS, known == null ? 0 : known.keys.length) + 1];
@@ -299,6 +303,14 @@ public final class PressSearch implements RoutePresser {
             plain[i] = ModelReplay.at(task.world, task.worlds, i);
         }
         start = new PressWay(task.origin(), plain);
+        return plain;
+    }
+
+    @Override
+    public boolean search(RouteEngine.Task task, float pitch, boolean goesOn, Known known, Found found) {
+        this.found = found;
+        FastWorld[] plain = begins(task, pitch, goesOn, known);
+        scenes.until(this::over);
         sight.begins(start);
         expand(start);
         if (open.isEmpty()) {

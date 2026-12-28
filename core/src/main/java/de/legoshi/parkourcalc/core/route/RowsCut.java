@@ -139,6 +139,14 @@ final class RowsCut {
         return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS;
     }
 
+    boolean isThrough(Played way, double nanos) {
+        return spans.isThrough(way, nanos);
+    }
+
+    void keepsEnd() {
+        spans.keepsEnd = true;
+    }
+
     private void looks(Played way) {
         Through last = through;
         seen = way;
@@ -166,7 +174,7 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         goal = task.goal;
-        joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal) : null;
+        joined = !spans.keepsEnd && JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
@@ -193,7 +201,7 @@ final class RowsCut {
         }
     }
 
-    private void ways(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
+    void ways(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         while (now.get() == null) {
             if (task.over()) {
                 return;
@@ -280,7 +288,7 @@ final class RowsCut {
             restsOf = way;
             rests.clear();
         }
-        return rests.computeIfAbsent(to, from -> new HopRest(scenes, before[0], way.states, from, goal));
+        return rests.computeIfAbsent(to, from -> new HopRest(scenes, before[0], way.states, from, spans.keepsEnd ? null : goal));
     }
 
     private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {

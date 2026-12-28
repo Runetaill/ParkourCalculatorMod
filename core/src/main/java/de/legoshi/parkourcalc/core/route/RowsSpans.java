@@ -157,6 +157,7 @@ final class RowsSpans {
     private Played paired;
     private List<Integer> joints;
     private List<Pair> pairs;
+    boolean keepsEnd;
 
     RowsSpans(FastWorld[] worlds) {
         this.worlds = worlds;
@@ -266,7 +267,7 @@ final class RowsSpans {
                 int to = joints.get(b);
                 boolean lands = lands(way, to);
                 landings += lands ? 1 : 0;
-                if (to - from < LEAST || !ends(way, to, worlds)) continue;
+                if (to - from < LEAST || !ends(way, to, worlds) || keepsEnd && to == way.keys.length) continue;
                 Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
                 double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS)) * (lands ? 1.0 : RUNG_EASE);
                 out.add(new Pair(known, from, b, lands && landings <= EASY_LANDINGS, ease));
