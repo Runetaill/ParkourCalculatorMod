@@ -830,4 +830,22 @@ public class BlockOverridesTest {
         assertEquals(Collections.singletonList(waiting), BlockOverrides.slice(Collections.singletonList(waiting), Arrays.asList(4, 5, 6)));
         assertEquals(Collections.singletonList(row.startingAt(2)), BlockOverrides.slice(Collections.singletonList(row), Arrays.asList(1, 2, 3)));
     }
+
+    @Test
+    public void aLinkedBlockThatStoodThereIsGoneUntilItsButtonIsPressed() {
+        String wool = "minecraft:wool[color=lime]";
+        BlockOverride row = new BlockOverride(3, 22, 1, 64, 1, wool, wool);
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.add(row);
+        assertEquals(wool, blocks.patchesAtRow(0).get(0).block);
+        blocks.set(0, row.withButton(new int[] {4, 65, 1}).startingAt(BlockOverride.WAITS));
+        assertEquals(BlockOverride.AIR, blocks.patchesAtRow(0).get(0).block);
+        assertEquals(wool, blocks.get(0).before);
+        blocks.set(0, blocks.get(0).startingAt(5));
+        assertEquals(BlockOverride.AIR, blocks.patchesAtRow(3).get(0).block);
+        assertEquals(wool, blocks.patchesAtRow(4).get(0).block);
+        assertEquals(BlockOverride.AIR, blocks.patchesAtRow(24).get(0).block);
+        blocks.set(0, blocks.get(0).withBlock(BlockOverride.AIR));
+        assertEquals(wool, blocks.patchesAtRow(3).get(0).block);
+    }
 }

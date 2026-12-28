@@ -30,7 +30,6 @@ final class StepAhead implements StepDarts.Taker {
         FastWorld[] worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
         synchronized (board) {
             this.darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
-            board.tells(darts);
         }
     }
 
@@ -43,7 +42,7 @@ final class StepAhead implements StepDarts.Taker {
         for (long slice = begins(alone.getAsBoolean()); slice > 0L; slice = begins(alone.getAsBoolean())) {
             long began = StepClock.nanos();
             StepClock clock = StepClock.after(SLICE_NANOS);
-            darts.run(slice, clock::over, this::isOver);
+            darts.run(slice, () -> isOver() || clock.over());
             spent = !isOver() && !clock.over();
             ends(StepClock.nanos() - began);
         }
@@ -64,7 +63,7 @@ final class StepAhead implements StepDarts.Taker {
         while (!over.getAsBoolean() && !clock.over()) {
             StepClock slice = StepClock.after(SLICE_NANOS);
             darts.best(board.task.bestTicks());
-            darts.run(next(), slice::over, over);
+            darts.run(next(), () -> over.getAsBoolean() || slice.over());
             if (!slice.over()) {
                 return;
             }
