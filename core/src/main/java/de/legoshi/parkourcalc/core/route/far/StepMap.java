@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -36,6 +37,8 @@ final class StepMap {
     private static final int HORIZON = 200;
     private static final int ASIDE = 5;
     private static final double WIDER = 0.5;
+    private static final double FAR_PRESS = 60.0;
+    private static final double OPENED = 10.0;
     private static final int SURE_AFTER = 3;
     static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
@@ -52,6 +55,7 @@ final class StepMap {
         final double bounce;
         final List<StepLand.Hop> springs;
         final Alike alike;
+        final List<StepDoors.Door> doors;
         private double cost;
         private boolean asked;
         private final int[] missed = new int[StepSearch.MOST_LEVELS];
@@ -74,6 +78,7 @@ final class StepMap {
             this.bounce = to.bounce > 0.0 ? strongest(from, to, swims) : 0.0;
             this.springs = way.springs;
             this.alike = alike;
+            this.doors = way.doors;
             this.cost = this.ticks;
         }
 
@@ -259,8 +264,14 @@ final class StepMap {
         private final List<StepLand.Hop> springs;
         private final double speed;
         private final boolean over;
+        private final List<StepDoors.Door> doors;
 
         private Way(StepLand.Node at, double ticks) {
+            this(at, ticks, Collections.<StepDoors.Door>emptyList());
+        }
+
+        private Way(StepLand.Node at, double ticks, List<StepDoors.Door> doors) {
+            this.doors = doors;
             this.ticks = ticks;
             this.at = at;
             this.swims = false;
@@ -275,6 +286,7 @@ final class StepMap {
             this.swims = before.swims || hop.swims;
             this.speed = hop.bounce;
             this.over = over;
+            this.doors = joined(before.doors, hop.doors);
             if (before.at.bounce > 0.0 && !hop.swims && !over) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
@@ -282,6 +294,15 @@ final class StepMap {
                 this.springs = before.springs;
             }
         }
+    }
+
+    private static List<StepDoors.Door> joined(List<StepDoors.Door> a, List<StepDoors.Door> b) {
+        if (a.isEmpty() || b.isEmpty()) {
+            return a.isEmpty() ? b : a;
+        }
+        Set<StepDoors.Door> out = new LinkedHashSet<StepDoors.Door>(a);
+        out.addAll(b);
+        return new ArrayList<StepDoors.Door>(out);
     }
 
     private final StepLand map;
@@ -331,13 +352,49 @@ final class StepMap {
         }
         first.add(all.size());
         for (Step step : all) {
-            back.get(step.to.id).add(step);
+            if (step.doors.isEmpty()) {
+                back.get(step.to.id).add(step);
+            }
+        }
+        for (Step step : all) {
+            if (!step.doors.isEmpty()) {
+                presses(step);
+            }
         }
         if (there != null) {
             lines = all.toArray(new Step[0]);
             starts = first.stream().mapToInt(Integer::intValue).toArray();
         }
         spread();
+    }
+
+    private void presses(Step step) {
+        steps.get(step.from).remove(step);
+        double window = step.doors.stream().mapToInt(door -> door.switches.stream().mapToInt(press -> press.ticks).max().orElse(0)).min().orElse(0);
+        double most = Math.min(FAR_PRESS, window) - Math.min(step.ticks, window / 2.0);
+        Map<StepLand.Node, Double> known = new HashMap<StepLand.Node, Double>();
+        PriorityQueue<Way> open = new PriorityQueue<Way>((a, b) -> Double.compare(a.ticks, b.ticks));
+        open.add(new Way(step.from, 0.0));
+        known.put(step.from, 0.0);
+        while (!open.isEmpty()) {
+            Way way = open.poll();
+            if (way.ticks > known.get(way.at)) {
+                continue;
+            }
+            if (step.doors.stream().allMatch(door -> map.doors.seen(way.at).get(door.id))) {
+                Step press = new Step(way.at, step.to, new Way(step.to, way.ticks + step.ticks, step.doors), new Alike(), step.beside);
+                steps.computeIfAbsent(way.at, k -> new ArrayList<Step>()).add(press);
+                back.get(step.to.id).add(press);
+                continue;
+            }
+            for (Step before : back.get(way.at.id)) {
+                double ticks = way.ticks + before.ticks;
+                if (before.doors.isEmpty() && ticks <= most && ticks < known.getOrDefault(before.from, Double.MAX_VALUE)) {
+                    known.put(before.from, ticks);
+                    open.add(new Way(before.from, ticks));
+                }
+            }
+        }
     }
 
     private static boolean alongside(StepLand.Node a, StepLand.Node b) {
@@ -439,6 +496,21 @@ final class StepMap {
     }
 
     private List<Step> grow(StepLand.Node from) {
+        List<Step> out = grow(from, false);
+        if (map.doors.all.isEmpty()) {
+            return out;
+        }
+        Map<List<Object>, Integer> plain = new HashMap<List<Object>, Integer>();
+        out.forEach(step -> plain.merge(Arrays.<Object>asList(step.to, step.beside), step.ticks, Math::min));
+        for (Step step : grow(from, true)) {
+            if (!step.doors.isEmpty() && step.ticks + OPENED < plain.getOrDefault(Arrays.<Object>asList(step.to, step.beside), Integer.MAX_VALUE)) {
+                out.add(step);
+            }
+        }
+        return out;
+    }
+
+    private List<Step> grow(StepLand.Node from, boolean opened) {
         List<Step> out = new ArrayList<Step>();
         if (wide.contains(from)) {
             out.add(new Step(from, from, new Way(from, ASIDE), new Alike(), false));
@@ -471,6 +543,9 @@ final class StepMap {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
+                if (!opened && !hop.doors.isEmpty()) {
+                    continue;
+                }
                 Way next = new Way(way, hop, over || way.over);
                 if (over && (springs(at) ? hop.swims || !StepLand.carries(way.speed, hop) : !hop.carried)) {
                     continue;
@@ -618,7 +693,7 @@ final class StepMap {
     }
 
     private boolean[][] there() {
-        if (map.blocks.settled() == 0) {
+        if (map.blocks.settled() == 0 || !map.doors.all.isEmpty()) {
             return null;
         }
         int last = Math.min(HORIZON, map.blocks.settled() + 1);

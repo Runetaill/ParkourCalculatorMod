@@ -43,11 +43,13 @@ final class StepBlocks {
         private final double low;
         private final double high;
         private final double[] rect;
+        private final int door;
 
-        private Box(double low, double high, double[] rect) {
+        private Box(double low, double high, double[] rect, int door) {
             this.low = low;
             this.high = high;
             this.rect = rect;
+            this.door = door;
         }
     }
 
@@ -59,10 +61,11 @@ final class StepBlocks {
         final int z;
         final int flags;
         final BitSet when;
+        final int door;
         double[][] open;
         int surface = -1;
 
-        private Top(double height, double[] block, int x, int z, int flags, BitSet when) {
+        private Top(double height, double[] block, int x, int z, int flags, BitSet when, int door) {
             this.height = height;
             this.block = block;
             this.rect = new double[]{block[0] - MovementRules.HALF_WIDTH, block[1] + MovementRules.HALF_WIDTH, block[2] - MovementRules.HALF_WIDTH, block[3] + MovementRules.HALF_WIDTH};
@@ -70,6 +73,7 @@ final class StepBlocks {
             this.z = z;
             this.flags = flags;
             this.when = when;
+            this.door = door;
         }
 
         boolean slime() {
@@ -91,11 +95,14 @@ final class StepBlocks {
     private final TreeSet<Double> lows = new TreeSet<Double>();
     private final TreeSet<Double> highs = new TreeSet<Double>();
     private final Map<List<Double>, StepPatch> walls = new HashMap<List<Double>, StepPatch>();
+    private final List<Box> shut = new ArrayList<Box>();
+    private final StepDoors doors;
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
-    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room) {
+    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors) {
+        this.doors = doors;
         AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
         double[] to = {Math.max(origin.posX, goal.max.x) + SIDE, Math.max(origin.posY, goal.max.y) + ABOVE, Math.max(origin.posZ, goal.max.z) + SIDE};
@@ -108,7 +115,7 @@ final class StepBlocks {
             high[i] = Math.max(high[i], Math.min(high[i] + room, last[i]));
         }
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0);
-        Set<List<Integer>> changing = versions(world, timeline);
+        Set<List<Integer>> changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
         List<Top> tops = new ArrayList<Top>();
         for (int x = low[0]; x <= high[0]; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
@@ -169,10 +176,15 @@ final class StepBlocks {
             for (int i = 0; i < kind.boxCount; i++) {
                 double[] b = Arrays.copyOfRange(kind.boxes, i * 6, i * 6 + 6);
                 int flags = kind.flags & KINDS | worlds.get(0).at(x, (int) Math.floor(y + b[4] - UNDER), z).flags & BlockKind.SLIME;
-                Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, flags, changes ? e.getValue() : null);
+                Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, flags, changes ? e.getValue() : null, changes ? doors.at(x, y, z) : StepDoors.NONE);
                 tops.add(top);
+                if (top.door != StepDoors.NONE && e.getValue().get(0)) {
+                    shut.add(new Box(y + b[1], top.height, top.rect, top.door));
+                    lows.add(y + b[1]);
+                    highs.add(top.height);
+                }
                 if (!changes && !holds(top, y + b[1], origin)) {
-                    Box box = new Box(y + b[1], top.height, top.rect);
+                    Box box = new Box(y + b[1], top.height, top.rect, StepDoors.NONE);
                     levels.computeIfAbsent(y, k -> new ArrayList<Box>()).add(box);
                     cells.computeIfAbsent(cell(x, y, z), k -> new ArrayList<Box>()).add(box);
                     lows.add(y + b[1]);
@@ -225,7 +237,7 @@ final class StepBlocks {
     }
 
     private static List<Object> place(Top top, int x, int z) {
-        return Arrays.<Object>asList(top.height, top.x + x, top.z + z, top.flags, top.when);
+        return Arrays.<Object>asList(top.height, top.x + x, top.z + z, top.flags, top.when, top.door);
     }
 
     private long cell(int x, int y, int z) {
@@ -259,6 +271,16 @@ final class StepBlocks {
                 }
             }
             walls.put(key, out);
+        }
+        return out;
+    }
+
+    StepPatch walls(double from, double to, int door) {
+        StepPatch out = walls(from, to);
+        for (Box box : door == StepDoors.NONE ? Collections.<Box>emptyList() : shut) {
+            if ((door == StepDoors.ALL || door == box.door) && box.high > from + EDGE && box.low < to - EDGE) {
+                out = out.copy().add(box.rect, true);
+            }
         }
         return out;
     }

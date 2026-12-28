@@ -83,15 +83,21 @@ final class StepFlight {
     private final double push;
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
+    private final int shut;
     private boolean carried;
 
     StepFlight(StepLand land, StepLand.Node from, double[][] rects) {
+        this.shut = land.shut();
         this.land = land;
         this.blocks = land.blocks;
         this.from = from;
         this.rects = rects;
         this.run = running(land.pace);
         this.push = RUN_PUSH * land.pace;
+    }
+
+    private StepPatch walls(double from, double to) {
+        return blocks.walls(from, to, shut);
     }
 
     static double running(double pace) {
@@ -218,7 +224,7 @@ final class StepFlight {
         double next = leg.y + leg.vy;
         if (leg.vy > 0.0) {
             for (double roof : blocks.roofs(leg.y, next)) {
-                StepPatch hit = leg.cells.copy().keep(blocks.walls(leg.y, roof + 2 * EDGE));
+                StepPatch hit = leg.cells.copy().keep(walls(leg.y, roof + 2 * EDGE));
                 if (!hit.empty()) {
                     leg.cells.drop(hit);
                     Leg low = leg.with(hit);
@@ -236,7 +242,7 @@ final class StepFlight {
                 blips(leg, to);
             }
         }
-        leg.cells.drop(blocks.walls(Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL));
+        leg.cells.drop(walls(Math.min(leg.y, next), Math.max(leg.y, next) + StepBlocks.TALL));
         leg.y = next;
         leg.vy = leg.wet ? leg.vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(leg.vy);
     }
@@ -251,7 +257,7 @@ final class StepFlight {
             return;
         }
         double over = leg.y + MovementRules.STEP_HEIGHT;
-        StepPatch beside = blocks.walls(to.height, over).copy().drop(blocks.walls(over, over + StepBlocks.TALL));
+        StepPatch beside = walls(to.height, over).copy().drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         Leg up = leg.with(leg.cells.copy().keep(to.cells).keep(beside));
         if (!up.cells.empty()) {
@@ -287,7 +293,7 @@ final class StepFlight {
         leg.share *= leg.wet ? MovementRules.WATER_DRAG : leg.drag;
         leg.speed = leg.wet ? leg.speed * MovementRules.WATER_DRAG + SWIM : leg.speed * leg.drag + MovementRules.SPRINT_AIR_PUSH;
         leg.drag = MovementRules.AIR_DRAG;
-        StepPatch walls = blocks.walls(leg.y, leg.y + StepBlocks.TALL);
+        StepPatch walls = walls(leg.y, leg.y + StepBlocks.TALL);
         leg.cells.drop(walls);
         for (int most = (int) Math.round(leg.far / StepPatch.SIZE); leg.steps < most; leg.steps++) {
             leg.cells.widen(leg.steps % 2 == 0, walls);
