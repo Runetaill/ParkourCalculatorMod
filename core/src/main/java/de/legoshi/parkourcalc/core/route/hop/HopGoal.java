@@ -77,6 +77,10 @@ public final class HopGoal {
         return out;
     }
 
+    public double[] box() {
+        return box.clone();
+    }
+
     public double[] middle() {
         return new double[]{(box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0};
     }
