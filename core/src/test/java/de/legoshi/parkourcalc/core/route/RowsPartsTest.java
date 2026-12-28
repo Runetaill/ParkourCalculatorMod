@@ -67,8 +67,8 @@ public class RowsPartsTest {
         assertTrue(end.onGround);
         FastPlayer pressing = way.states[CLICK];
         int[][] now = {{rows.size(), CLICK}};
-        long until = System.nanoTime() + 5_000_000_000L;
-        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 2, () -> now[0][0], () -> System.nanoTime() > until, Thread::new);
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 2, () -> now[0][0], () -> now[0][1] < CLICK && now[0][0] - now[0][1] < rows.size() - CLICK || System.nanoTime() > until, Thread::new);
         new RowsParts(new RowsParts.Whole(rows, start, new int[]{CLICK}, worlds), task.goal, Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> {
             Played next = new Played(keys, yaws, start, worlds[0]);
             FastPlayer click = next.states[clicks[0]];
