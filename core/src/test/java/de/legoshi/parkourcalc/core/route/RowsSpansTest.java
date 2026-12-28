@@ -10,8 +10,13 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class RowsSpansTest {
@@ -37,6 +42,31 @@ public class RowsSpansTest {
         }
         assertTrue(behind > 0L);
         assertTrue(behind + " of " + all, behind < all / 2);
+    }
+
+    @Test
+    public void theNextRoundGoesOnWhereTheLastOneStopped() {
+        Map<List<Object>, RowsSpans.Known> known = new ConcurrentHashMap<List<Object>, RowsSpans.Known>();
+        Set<List<Object>> first = asked(known);
+        Set<List<Object>> second = asked(known);
+        assertFalse(first.isEmpty());
+        assertFalse(second.isEmpty());
+        assertTrue(Collections.disjoint(first, second));
+    }
+
+    private Set<List<Object>> asked(Map<List<Object>, RowsSpans.Known> known) {
+        RowsSpans spans = new RowsSpans(worlds);
+        spans.keepsEnd = true;
+        spans.knows(known);
+        Set<List<Object>> out = new HashSet<List<Object>>();
+        for (long all = 0L; all < PLANNED_NANOS; ) {
+            RowsSpans.Span span = spans.next(way);
+            all += span.nanos;
+            if (!span.isWild()) out.add(Arrays.<Object>asList(span.from, span.to, span.nanos));
+            spans.ends(span, false, Collections.<RowsCut.Arrival>emptyList(), 0);
+        }
+        spans.closes();
+        return out;
     }
 
     private static FastWorld floor() {

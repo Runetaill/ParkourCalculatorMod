@@ -232,6 +232,14 @@ final class RowsCut {
         return firstWay != 0L && System.nanoTime() - firstWay > nanos;
     }
 
+    void knows(Map<List<Object>, RowsSpans.Known> known) {
+        spans.knows(known);
+    }
+
+    void closes() {
+        spans.closes();
+    }
+
     void knows(WayShapes known) {
         shapes = known;
     }

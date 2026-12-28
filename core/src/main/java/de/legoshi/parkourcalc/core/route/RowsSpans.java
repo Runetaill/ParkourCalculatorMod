@@ -62,6 +62,13 @@ final class RowsSpans {
             hops = new Asked(level);
         }
 
+        private void rests() {
+            forgets();
+            spans.clear();
+            wild.level = 0;
+            wild.done = false;
+        }
+
         private void forgets() {
             search = null;
             runs = null;
@@ -166,7 +173,8 @@ final class RowsSpans {
     }
 
     private final FastWorld[] worlds;
-    private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
+    private Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
+    private boolean closed;
     private final Set<Known> resting = new HashSet<Known>();
     private final Set<Known> running = new HashSet<Known>();
     private final RowsYield runs = new RowsYield();
@@ -183,6 +191,16 @@ final class RowsSpans {
 
     RowsSpans(FastWorld[] worlds) {
         this.worlds = worlds;
+    }
+
+    void knows(Map<List<Object>, Known> known) {
+        all = known;
+    }
+
+    synchronized void closes() {
+        closed = true;
+        resting.forEach(Known::rests);
+        resting.clear();
     }
 
     synchronized Span next(Played now) {
@@ -271,6 +289,10 @@ final class RowsSpans {
         if (known.wild.level >= WILD_ROUNDS) known.runs = null;
         known.due = span.isWild() ? known.due : span.rank();
         ranks(known);
+        if (closed) {
+            known.rests();
+            return;
+        }
         resting.add(known);
         long nodes = resting.stream().mapToLong(one -> one.search == null ? 0 : one.search.size()).sum();
         while (resting.size() > MOST_RESTING / sharers || nodes > HeapFloor.room(MOST_NODES / sharers)) {

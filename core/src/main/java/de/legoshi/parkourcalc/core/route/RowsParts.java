@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -174,6 +175,7 @@ final class RowsParts {
         private volatile Piece now;
         private Piece taken;
         private volatile int refused;
+        private Map<List<Object>, RowsSpans.Known> asked = new ConcurrentHashMap<List<Object>, RowsSpans.Known>();
         private final Set<Long> swapped = new HashSet<Long>();
         private int times;
         private boolean busy;
@@ -297,11 +299,13 @@ final class RowsParts {
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
             if (!last) cut.keepsEnd();
             cut.knows(shapes);
+            cut.knows(asked);
             cut.shares(sharers);
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
             cut.waysUntil(during(task, hands, millis + millis / WAYS_SHARE, () -> false));
             cut.spans(() -> now.way, during(task, hands, millis, () -> cut.isThrough(now.way, nanos)), this::takes, () -> {
             });
+            cut.closes();
             RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
             if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
             else if (ways) cut.ways(() -> now.way, others, this::takes);
@@ -330,6 +334,7 @@ final class RowsParts {
     }
 
     private final List<Section> sections = new ArrayList<Section>();
+    private final Map<List<Object>, RowsSpans.Known> asked = new ConcurrentHashMap<List<Object>, RowsSpans.Known>();
     private final Map<FastWorld, WayShapes> shapes = Collections.synchronizedMap(new IdentityHashMap<FastWorld, WayShapes>());
     private final Taker taker;
     private final Supplier<Whole> newest;
@@ -406,6 +411,7 @@ final class RowsParts {
     }
 
     private WayShapes known(Part part) {
+        part.asked = asked;
         return shapes.computeIfAbsent(part.worlds[0], world -> new WayShapes());
     }
 
