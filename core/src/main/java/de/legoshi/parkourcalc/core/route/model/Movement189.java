@@ -343,7 +343,7 @@ public class Movement189 implements FastMovement {
         return SPEED_CACHE[sprinting ? 1 : 0][Math.max(0, Math.min(speed, 15))][Math.max(0, Math.min(slowness, 15))];
     }
 
-    private static float attributeSpeed(boolean sprinting, int speed, int slowness) {
+    public static float attributeSpeed(boolean sprinting, int speed, int slowness) {
         double value = BASE_SPEED;
         if (slowness > 0) value *= 1.0D + SLOWNESS_MODIFIER * (double) slowness;
         if (sprinting) value *= 1.0D + SPRINT_MODIFIER;

@@ -70,12 +70,12 @@ public final class OpenClContext {
 		try {
 			err = clBuildProgram(program, 1, new cl_device_id[] {device}, options, null, null);
 		} catch (RuntimeException e) {
-			String log = buildLog(program);
+			String log = buildLog(program, device);
 			clReleaseProgram(program);
 			throw new IllegalStateException("OpenCL build failed on " + deviceName() + ":\n" + log, e);
 		}
 		if (err != CL_SUCCESS) {
-			String log = buildLog(program);
+			String log = buildLog(program, device);
 			clReleaseProgram(program);
 			throw new IllegalStateException("OpenCL build failed (" + stringFor_errorCode(err) + ") on " + deviceName() + ":\n" + log);
 		}
@@ -83,7 +83,7 @@ public final class OpenClContext {
 		return program;
 	}
 
-	private String buildLog(cl_program program) {
+	static String buildLog(cl_program program, cl_device_id device) {
 		long[] size = new long[1];
 		clGetProgramBuildInfo(program, device, CL_PROGRAM_BUILD_LOG, 0, null, size);
 		byte[] buf = new byte[(int) size[0]];

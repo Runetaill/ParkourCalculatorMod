@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.wild.WildMap;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -28,9 +29,12 @@ final class StepAhead implements StepDarts.Taker {
         this.over = over;
         this.crew = Math.max(1, board.workers / CREW_SHARE);
         FastWorld[] worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
+        WildMap map;
         synchronized (board) {
+            map = StepCard.map(worlds, board.task.origin(), board.task.goal, board.map, board.steps, board.task::bestTicks, over, (keys, yaws) -> board.ends(board.start, keys, yaws));
             this.darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
         }
+        StepCard.searches(map);
     }
 
     void starts(BooleanSupplier alone) {
