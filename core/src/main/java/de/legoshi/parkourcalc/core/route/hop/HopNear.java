@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 public final class HopNear {
 
@@ -49,6 +50,9 @@ public final class HopNear {
     private static final int LOOPS = 60;
     private static final double CARRIES = 5.0;
     private static final int LANDED = 3;
+    private static final int WIDTH = 12;
+    private static final int FEW = 6;
+    private static final int MOST_LINES = 2500;
     private static final long MOST_SOLVES = 20L;
     private static final long MORE_SOLVES = 40L;
     private static final int LONGEST = 64;
@@ -126,6 +130,7 @@ public final class HopNear {
     private volatile boolean won;
     private volatile int parts = 1;
     private final HopTail loose;
+    private final HopLines lines;
     private final List<int[]> cuts;
     private int cut;
 
@@ -142,6 +147,7 @@ public final class HopNear {
         old = new Way(tail, 0.0, spots, null);
         loose = tail.eased(FARTHEST);
         cuts = cuts(old);
+        lines = loose == null ? null : new HopLines(loose, spots[0], -1, WIDTH);
         scenes.covers(world, states);
         List<Integer> joints = joints(old.line);
         for (int from : joints) {
@@ -204,6 +210,22 @@ public final class HopNear {
             if (climb != null) {
                 climb.used[0] += (System.nanoTime() - since) / 1.0e9;
             }
+        }
+        return true;
+    }
+
+    public boolean isDue() {
+        return !won && lines != null && lines.isQuick() && lines.isReady();
+    }
+
+    public boolean changes(BooleanSupplier until, HopSearch.Keys taken) {
+        BooleanSupplier over = () -> won || until.getAsBoolean();
+        if (!isDue()) {
+            return false;
+        }
+        HopLines.Line line = lines.next(over);
+        if (line != null && line.at.miss < DUE && isLanded(new Climb(new Way(line.tail, line.at.miss, line.at.spots, line.at.weight), new double[1]), over, taken)) {
+            won = true;
         }
         return true;
     }
@@ -372,6 +394,15 @@ public final class HopNear {
         if (tail == null) {
             return Collections.<Way>emptyList();
         }
+        HopLines lines = new HopLines(tail, way.spots[0], 0, FEW);
+        return lines.isQuick() ? changed(way, lines.closest(MOST_LINES, over)) : swapped(way, tail, over);
+    }
+
+    private static List<Way> changed(Way way, List<HopLines.Line> lines) {
+        return lines.stream().filter(line -> line.at.miss < way.miss).map(line -> new Way(line.tail, line.at.miss, line.at.spots, line.at.weight)).collect(Collectors.toList());
+    }
+
+    private List<Way> swapped(Way way, HopTail tail, BooleanSupplier over) {
         HopTree tree = new HopTree(way.tail.goal, way.tail.start);
         int n = way.line.length;
         double[] drop = new double[n];
@@ -409,7 +440,7 @@ public final class HopNear {
         return i < 1 || i >= line.length - 1 || !line[i].ground || !line[i - 1].ground || i > 1 && line[i - 2].ground || line[i].kind != HopNode.Kind.LAND || line[i].y != line[i - 1].y ? null : tail.after(line[i - 1], i);
     }
 
-    private static HopNode more(HopTree tree, HopTail tail, int i) {
+    static HopNode more(HopTree tree, HopTail tail, int i) {
         HopNode[] line = tail.end().line();
         if (i >= line.length - 1 || !line[i].ground || line[i].pad == null || i > 0 && line[i - 1].ground) {
             return null;
