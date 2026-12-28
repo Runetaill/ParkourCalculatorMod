@@ -178,17 +178,25 @@ final class StepSpread {
             return;
         }
         double least = Math.max(need, step.weakest());
+        double unfailed = step.unfailed();
         for (int i = first[node]; i < first[node + 1]; i++) {
             StepMap.Step into = all[steps[i]];
             if (still != null && !still[into.from.id] || !step.carried(into.bounce) || into.bounce < need) {
                 continue;
             }
-            boolean strong = step.carried(into.springs()) && into.springs() >= need;
-            double rest = Math.max(ticks + (strong ? step.cost(into.springs()) : step.cost(into.bounce) + into.stronger()), into.after());
-            double speed = springs[into.from.id] ? into.bouncing(least) : 0.0;
-            if (rest < out.beyond(steps[i], speed)) {
-                open.add(rest, -1 - out.adds(steps[i], speed, rest));
+            springs(out, open, into, least, ticks + step.cost(least), step);
+            if (unfailed > least && into.bounce >= unfailed) {
+                springs(out, open, into, unfailed, ticks + step.cost(unfailed), step);
             }
+        }
+    }
+
+    private void springs(Reach out, Heap open, StepMap.Step into, double least, double ticks, StepMap.Step step) {
+        boolean strong = step.carried(into.springs()) && into.springs() >= least;
+        double rest = Math.max(ticks + (strong ? 0.0 : into.stronger()), into.after());
+        double speed = springs[into.from.id] ? into.bouncing(least) : 0.0;
+        if (rest < out.beyond(into.id(), speed)) {
+            open.add(rest, -1 - out.adds(into.id(), speed, rest));
         }
     }
 }
