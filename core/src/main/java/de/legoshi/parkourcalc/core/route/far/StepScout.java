@@ -556,7 +556,7 @@ final class StepScout {
                 landings.add(quick.get(0));
             }
         }
-        if (!landings.isEmpty() || ahead.level <= (StepLeaps.asks(step) ? REAL : STANDING) && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
+        if (!landings.isEmpty() || step.to.boosts() && ahead.level <= STRONGER || ahead.level <= (StepLeaps.asks(step) ? REAL : STANDING) && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
             return;
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
