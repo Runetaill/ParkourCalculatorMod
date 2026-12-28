@@ -198,6 +198,8 @@ final class StepBoard {
     private long waded;
     private int wading;
     private int turns;
+    private boolean mended;
+    private boolean mendedRun;
     private int active;
     private int scouting;
     private int running;
@@ -463,9 +465,11 @@ final class StepBoard {
         }
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
         Job job = narrow ? window() : null;
-        job = job == null ? overdue(due -> true) : job;
+        job = job == null && !mended ? overdue(due -> true) : job;
+        mended = job != null && !narrow;
         job = job == null ? untried() : job;
         job = job == null ? pick() : job;
+        job = job == null ? overdue(due -> true) : job;
         return job == null && !narrow ? window() : job;
     }
 
@@ -511,12 +515,13 @@ final class StepBoard {
 
     private Job runs() {
         double least = ahead(front()) + AROUND;
-        Job out = overdue(job -> ahead(job.from) <= least + AROUND && (job.step.landed() || !scout.asks(job.step)));
-        if (out != null) {
-            out.runs = true;
-            out.walks = scout.walks(out.step);
-            return out;
+        Predicate<Job> near = job -> ahead(job.from) <= least + AROUND && (job.step.landed() || !scout.asks(job.step));
+        Job mends = mendedRun ? null : overdue(near);
+        mendedRun = mends != null;
+        if (mends != null) {
+            return runs(mends);
         }
+        Job out = null;
         for (List<StepArrival> there : at.values()) {
             StepLand.Node node = there.get(0).node;
             if (StepBounces.springs(node)) {
@@ -525,12 +530,14 @@ final class StepBoard {
                 out = soonest(out, there, steps.from(node), false, least);
             }
         }
-        if (out == null) {
-            return null;
-        }
-        out.runs = true;
-        out.walks = scout.walks(out.step);
-        return out;
+        out = out == null ? overdue(near) : out;
+        return out == null ? null : runs(out);
+    }
+
+    private Job runs(Job job) {
+        job.runs = true;
+        job.walks = scout.walks(job.step);
+        return job;
     }
 
     private Job window() {
