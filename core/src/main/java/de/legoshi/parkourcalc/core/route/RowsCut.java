@@ -38,7 +38,7 @@ import java.util.function.Supplier;
 final class RowsCut {
 
     private static final int OTHERS = 8;
-    private static final double OTHERS_NANOS = 1.0e7;
+    private static final long OTHERS_NANOS = 400_000_000L;
     private static final double WEAKER = 1.0e-3;
     private static final double NEAR = 0.1;
     private static final double JOINED_NANOS = 2.0e8;
@@ -71,6 +71,7 @@ final class RowsCut {
     private StepShortcuts shortcuts;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
+    private volatile long firstWay;
     private volatile Through asked;
     private volatile Through through;
     private volatile JoinedCut joined;
@@ -192,7 +193,7 @@ final class RowsCut {
             boolean others = still && i >= task.threads - Math.max(1, task.threads / OTHERS);
             crew.add(task.beside(() -> {
                 if (others) {
-                    work(now, task, () -> spans.isThrough(now.get(), OTHERS_NANOS), joins, found);
+                    work(now, task, () -> isOlder(now, OTHERS_NANOS), joins, found);
                     ways(now, task, found);
                 }
                 work(now, task, () -> false, joins, found);
@@ -208,6 +209,13 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private boolean isOlder(Supplier<Played> now, long nanos) {
+        if (firstWay == 0L && now.get() != null) {
+            firstWay = System.nanoTime();
+        }
+        return firstWay != 0L && System.nanoTime() - firstWay > nanos;
     }
 
     void ways(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {

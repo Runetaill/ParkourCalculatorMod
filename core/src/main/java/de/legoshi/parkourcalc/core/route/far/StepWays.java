@@ -371,7 +371,7 @@ public final class StepWays {
             searches(job, job.from.before);
             return;
         }
-        if (job.level >= GUESSES) {
+        if (job.level >= GUESSES || job.edge.isMissed()) {
             chains.guesses(job.edge, job.from.player);
         }
         if (isFresh(job.from, job.edge)) {
