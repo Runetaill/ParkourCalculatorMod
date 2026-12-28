@@ -96,4 +96,18 @@ public class StepCrewTest {
         assertTrue(map.leads());
         assertEquals(0, doors.at(3, 0, 0));
     }
+
+    @Test
+    public void theEdgeOfAnOpenTrapdoorUnderAShutOneNeedsTheShutOneOpened() {
+        world.set(0, 0, 0, STONE);
+        world.set(3, 1, 0, BlockKind.of("minecraft:trapdoor", 4, 0.6F, new double[]{0, 0, 0.8125, 1, 1, 1}));
+        world.set(3, 2, 0, BlockKind.of("minecraft:trapdoor", 8, 0.6F, new double[]{0, 0.8125, 0, 1, 1, 1}));
+        world.set(7, 0, 0, STONE);
+        StepDoors doors = StepDoors.in(world, new ArrayList<>());
+        assertEquals(2, doors.all.size());
+        StepLand map = new StepLand(world, null, start(), on(7, 0, 0).region(), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
+        StepLand.Node edge = map.nodes.stream().filter(node -> node.stands() && node.height == 2.0).findFirst().get();
+        assertEquals(doors.at(3, 2, 0), edge.door);
+        assertTrue(edge.moved());
+    }
 }

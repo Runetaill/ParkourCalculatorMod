@@ -306,12 +306,18 @@ final class StepBlocks {
                 }
             }
         }
+        boolean own = top.door != StepDoors.NONE && top.when.get(0);
+        for (StepWalls.Box box : own ? shut : Collections.<StepWalls.Box>emptyList()) {
+            if (box.door == top.door && !out.isEmpty() && box.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(box.rect, top.rect)) {
+                out = HopRects.without(out, box.rect);
+            }
+        }
         for (StepWalls.Box panel : panels) {
             if (top.when == null && !out.isEmpty() && panel.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(panel.rect, top.rect)) {
                 out = HopRects.without(out, panel.rect);
             }
         }
-        StepWalls.Box over = top.when != null || out.isEmpty() ? null : covers(top, out);
+        StepWalls.Box over = top.when != null && !own || out.isEmpty() ? null : covers(top, out);
         if (over != null) {
             top.door = over.door;
             top.when = new BitSet();
