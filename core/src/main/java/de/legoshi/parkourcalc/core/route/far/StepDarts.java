@@ -42,7 +42,7 @@ final class StepDarts {
         private static final int NEAREST = 12;
         private static final double FARTHEST = 3.0;
         private static final int SEEN = 4;
-            final StepLand.Node to;
+        final StepLand.Node to;
         private final Place place;
         private final double weight;
         private final int[] crossed = new int[SEEN];
@@ -545,7 +545,7 @@ final class StepDarts {
                 place.furthers(next);
             }
         }
-        if ((keeps && holds(next, cell) || further) && node != null) {
+        if ((keeps && holds(next, cell) || further) && node != null && node != from.at.node) {
             taker.takes(next.at);
         }
         return node;
