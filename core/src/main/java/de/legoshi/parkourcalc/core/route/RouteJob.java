@@ -35,6 +35,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
@@ -343,7 +344,7 @@ final class RouteJob {
 
     private void search() throws InterruptedException {
         RouteSteps.Doors doors = isApart() ? doors() : null;
-        boolean gone = doors != null && doors.left >= LONG_TICKS;
+        boolean gone = isLong(doors);
         if (gone) {
             roams = true;
             doors.run();
@@ -374,14 +375,17 @@ final class RouteJob {
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
         Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
-        BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
+        AtomicReference<RouteSteps.Doors> built = new AtomicReference<RouteSteps.Doors>();
+        Thread maps = ahead && doors == null && !isApart() ? task(1, ends).beside(() -> built.set(doors())) : null;
+        BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && (System.nanoTime() - began > AHEAD_NANOS || isLong(built.get()));
         Thread steps = ahead ? task(1, ends).beside(() -> steps(ends, ask.presses ? late : ends, ask.presses ? () -> true : alone)) : null;
         while (alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
         if (steps != null && !ask.presses) steps.join();
         if (given != null) given.join();
-        doors = gone ? null : doors == null && ticks == 0 && !over() ? doors() : doors;
-        roams = doors != null && doors.left >= LONG_TICKS;
+        if (maps != null) maps.join();
+        doors = built.get() != null ? built.get() : gone ? null : maps == null && doors == null && ticks == 0 && !over() ? doors() : doors;
+        roams = isLong(doors);
         roamsAfter = doors == null ? Long.MAX_VALUE : doors.left >= FAR_TICKS ? LATE_NANOS : LATEST_NANOS;
         if (ticks == 0 && doors != null && !over()) {
             doors.run();
@@ -406,6 +410,10 @@ final class RouteJob {
         first.join();
         if (steps != null) steps.join();
         if (press != null) press.join();
+    }
+
+    private static boolean isLong(RouteSteps.Doors doors) {
+        return doors != null && doors.left >= LONG_TICKS;
     }
 
     private boolean isApart() {
