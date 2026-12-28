@@ -82,6 +82,7 @@ final class StepBlocks {
     private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
     private final Columns<StepWalls.Box> columns;
+    private final double seen;
     private final double[] rising;
     private final double[] ending;
     private final StepWalls.Index index;
@@ -108,6 +109,7 @@ final class StepBlocks {
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0);
         columns = new Columns<StepWalls.Box>();
         Set<List<Integer>> changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
+        seen = last[1] + 1.0 - TALL;
         List<Top> tops = new ArrayList<Top>();
         for (int x = low[0]; x <= high[0]; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
@@ -219,7 +221,7 @@ final class StepBlocks {
         Columns<Top> known = new Columns<Top>();
         List<Top> open = new ArrayList<Top>();
         for (Top top : tops) {
-            top.open = top.height <= high[1] + 1.0 ? open(top) : new double[0][];
+            top.open = top.height <= Math.min(high[1] + 1.0, seen) ? open(top) : new double[0][];
             if (top.open.length > 0) {
                 open.add(top);
                 known.add(top.x, top.z, top);
