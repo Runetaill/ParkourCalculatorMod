@@ -121,8 +121,18 @@ public final class RowsReturn {
 
     public static Result after(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int since, BooleanSupplier stopped) {
         int until = Math.min(oldKeys.length, since + SOON + AFTER);
-        return back(timeline, from, Arrays.copyOfRange(oldKeys, since, until), Arrays.copyOfRange(oldYaws, since, until),
-                Arrays.copyOfRange(oldStates, since, until + 1), 0, null, 1, SOON, stopped);
+        int[] keys = Arrays.copyOfRange(oldKeys, since, until);
+        float[] yaws = Arrays.copyOfRange(oldYaws, since, until);
+        FastPlayer[] states = Arrays.copyOfRange(oldStates, since, until + 1);
+        Result out = back(timeline, from, keys, yaws, states, 0, null, 1, SOON, stopped);
+        return out.keys != null || keys.length == 0 ? out : new RowsReturn(timeline, from, keys, yaws, states, 0, null, Math.min(1, timeline.length), CLOSE, stopped).beside();
+    }
+
+    private Result beside() {
+        sim[0].copyFrom(from);
+        boolean stays = end > 0 && off(0) <= same && flags(sim[0], old[0]) && runs(0);
+        System.arraycopy(oldYaws, 0, yaws, 0, end);
+        return stays ? result(end) : new Result();
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
