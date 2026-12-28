@@ -64,9 +64,9 @@ public final class RouteCalm implements RouteSmoother {
     private static final int GROWN = 9;
     private static final int FULL = 3;
     private static final int ALIKE = 2;
-    private static final int STRAINS = 40;
+    private static final int STRAINS = 12;
     private static final double STRAINED = 0.02;
-    private static final double OFF = 0.25;
+    private static final double OFF = 0.08;
     private static final int REFREEZES = 4;
     private static final double GAINS = 0.97;
     private static final double LEAST_RUNS = 20.0;
