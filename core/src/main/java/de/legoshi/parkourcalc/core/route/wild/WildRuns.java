@@ -166,15 +166,17 @@ public final class WildRuns {
         if (p.inWeb && !caught) {
             webs(from, i);
         }
-        for (WildTops.Top top : p.posY < y ? search.tops.around(x, z) : new WildTops.Top[0]) {
-            if (!top.crossed(y, p)) {
+        WildTops.Cell cell = p.posY < y ? search.tops.cell(x, z) : null;
+        for (int at = 0; cell != null && at < cell.heights.length; at++) {
+            if (y < cell.heights[at] || p.posY > cell.heights[at]) {
                 continue;
             }
+            WildTops.Top top = cell.tops[at];
             double off = top.reached ? top.worst : top.off(x, z, p);
             if (off < top.worst && !top.holds(p)) {
                 search.misses(top, from, next, i + 1, off);
             }
-            if (search.tops.lifts(top, top.height, y)) {
+            if (search.tops.lifts(top, y)) {
                 blips(from, top, i);
             }
         }

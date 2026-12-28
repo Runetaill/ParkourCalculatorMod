@@ -145,7 +145,8 @@ public final class WildSearch {
     }
 
     boolean leaves(FastPlayer p, int tick) {
-        return tick + left(p) >= best.getAsInt() || p.posX < low[0] || p.posX > high[0] || p.posY < low[1] || p.posY > high[1] || p.posZ < low[2] || p.posZ > high[2];
+        int most = best.getAsInt();
+        return most < Integer.MAX_VALUE && (tick >= most || tick + left(p) >= most) || p.posX < low[0] || p.posX > high[0] || p.posY < low[1] || p.posY > high[1] || p.posZ < low[2] || p.posZ > high[2];
     }
 
     private double left(FastPlayer p) {
@@ -297,7 +298,7 @@ public final class WildSearch {
     }
 
     private synchronized void misses(WildTops.Top top, WildArrival from, WildWay way, int size, double off, int most) {
-        tops.misses(top, whole(from, way.keys, way.yaws, size, off, most));
+        tops.misses(top, first(from, most - Math.min(most, size)), off, () -> whole(from, way.keys, way.yaws, size, off, most));
     }
 
     synchronized void misses(WildAim aim, WildArrival from, WildWay way, int size, double off, int most) {
@@ -344,11 +345,26 @@ public final class WildSearch {
     }
 
     private static WildTops.Miss whole(WildArrival from, int[] keys, float[] yaws, int size, double off, int most) {
-        List<WildArrival> all = back(from, most - Math.min(most, size));
-        WildWay whole = new WildWay();
-        all.forEach(one -> whole.adds(one.keys, one.yaws, one.keys.length));
-        whole.adds(keys, yaws, size);
-        return new WildTops.Miss(all.isEmpty() ? from : all.get(0).before, whole.keys(whole.size), whole.yaws(whole.size), off);
+        WildArrival first = first(from, most - Math.min(most, size));
+        int ticks = from.tick - first.tick;
+        int[] allKeys = new int[ticks + size];
+        float[] allYaws = new float[ticks + size];
+        System.arraycopy(keys, 0, allKeys, ticks, size);
+        System.arraycopy(yaws, 0, allYaws, ticks, size);
+        for (WildArrival at = from; at != first; at = at.before) {
+            ticks -= at.keys.length;
+            System.arraycopy(at.keys, 0, allKeys, ticks, at.keys.length);
+            System.arraycopy(at.yaws, 0, allYaws, ticks, at.yaws.length);
+        }
+        return new WildTops.Miss(first, allKeys, allYaws, off);
+    }
+
+    private static WildArrival first(WildArrival from, int most) {
+        WildArrival at = from;
+        for (int left = most; at.before != null && at.keys.length <= left; at = at.before) {
+            left -= at.keys.length;
+        }
+        return at;
     }
 
     private double worth(WildAim aim, WildTops.Miss miss, double off) {
