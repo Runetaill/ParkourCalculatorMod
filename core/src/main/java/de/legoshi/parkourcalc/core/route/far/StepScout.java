@@ -156,7 +156,7 @@ final class StepScout {
         if (look.busy || look.level >= SECONDS.length) {
             return false;
         }
-        return look.lands.isEmpty() ? !step.landed() : look.level < STRONGER && look.strongest() < step.bounce - StepMap.STRONGER;
+        return look.lands.isEmpty() ? !step.landed() : StepBounces.springs(step.to) && look.level < STRONGER && look.strongest() < step.bounce - StepMap.STRONGER;
     }
 
     private double risks(StepMap.Step step) {
@@ -330,9 +330,9 @@ final class StepScout {
         look.busy = false;
         changed = true;
         if (!landings.isEmpty()) {
+            look.level = Math.max(1, look.lands.isEmpty() ? look.level : look.level + 1);
             look.lands.addAll(landings);
             ahead.step.lands(look.least());
-            look.level = Math.max(1, look.level);
             springs(ahead.step, look);
             return;
         }
