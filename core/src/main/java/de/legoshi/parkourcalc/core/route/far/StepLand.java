@@ -55,6 +55,7 @@ final class StepLand {
         boolean aim;
         int[] sides = new int[0];
         boolean kicks;
+        StepSoak soak;
         int deep;
         Node dip;
         private double there = Double.POSITIVE_INFINITY;
@@ -103,6 +104,11 @@ final class StepLand {
 
         boolean dips() {
             return kind == Kind.DIP;
+        }
+
+        double[][] spots(double feet) {
+            double[][] out = soak == null ? rects : soak.spots(feet);
+            return out.length == 0 ? rects : out;
         }
 
         boolean boosts() {
@@ -499,6 +505,7 @@ final class StepLand {
             Node node = new Node(Kind.SWIM, at[1], new double[][]{cell}, cell);
             node.floor = StepBlocks.around(at[0], at[2]);
             node.kicks = blocks.kicks(at[0], at[1], at[2]);
+            node.soak = blocks.soak(at[0], at[1], at[2]);
             node.sides = blocks.boosts(at[0], at[1], at[2]);
             node.dip = dip(at);
             return node;
