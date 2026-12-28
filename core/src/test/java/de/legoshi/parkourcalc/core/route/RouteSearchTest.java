@@ -315,13 +315,34 @@ public class RouteSearchTest {
         List<BlockOverride> rows = new ArrayList<BlockOverride>();
         rows.add(new BlockOverride(4, 20, 0, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(1, 2, 1, 0, 0, "minecraft:stone", "minecraft:air"));
-        List<BlockOverride> out = RouteRows.shifted(rows, 2, 2, 1000);
+        List<BlockOverride> out = RouteRows.shifted(rows, Collections.<BlockOverride>emptyList(), 2, 2, 1000);
         assertEquals(1003, out.get(0).startTick);
         assertEquals(1019, out.get(0).endTick);
         assertEquals(1, out.get(1).startTick);
         assertEquals(2, out.get(1).endTick);
-        out = RouteRows.shifted(rows, 3, 2, 1000);
+        out = RouteRows.shifted(rows, Collections.<BlockOverride>emptyList(), 3, 2, 1000);
         assertEquals(1004, out.get(0).startTick);
+    }
+
+    @Test
+    public void aTrapdoorFromBeforeStartShutsOnTimeHoweverLongTheRouteIs() {
+        String open = "minecraft:iron_trapdoor[facing=north,half=top,open=true]";
+        String shut = "minecraft:iron_trapdoor[facing=north,half=top,open=false]";
+        BlockOverride button = new BlockOverride(4, 32, 9, 9, 9, open, shut);
+        BlockOverride placed = new BlockOverride(4, 32, 9, 9, 7, "minecraft:stone", "minecraft:air");
+        Rig rig = new Rig(6);
+        rig.inputs.get(2).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        rig.inputs.getBlockOverrides().add(button);
+        rig.inputs.getBlockOverrides().add(placed);
+        rig.goal(3.7, 4.3, 0.2, 0.8, 0.0);
+        int rows = rig.inputs.size();
+        rig.press();
+        rig.untilARoute();
+        int added = rig.inputs.size() - rows;
+        assertTrue(added > 0);
+        assertTrue(rig.inputs.getBlockOverrides().all().contains(button));
+        assertTrue(rig.inputs.getBlockOverrides().all().contains(placed.withTicks(4, 32 + added)));
+        rig.search.cancel();
     }
 
     @Test
@@ -370,7 +391,7 @@ public class RouteSearchTest {
         rows.add(new BlockOverride(9, 20, 2, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(2, 11, 3, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(10, 11, 4, 0, 0, "minecraft:stone", "minecraft:air"));
-        List<BlockOverride> out = RouteRows.shifted(rows, 4, 10, 4);
+        List<BlockOverride> out = RouteRows.shifted(rows, Collections.<BlockOverride>emptyList(), 4, 10, 4);
         assertEquals(3, out.get(0).startTick);
         assertEquals(8, out.get(0).endTick);
         assertEquals(12, out.get(1).startTick);
