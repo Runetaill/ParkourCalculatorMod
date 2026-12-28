@@ -84,6 +84,7 @@ final class HopDesk {
     private double lid;
     private double up;
     private double gap;
+    private boolean listed;
 
     void clear(int count) {
         ticks = count;
@@ -345,11 +346,13 @@ final class HopDesk {
             roll();
         }
         list();
+        listed = true;
         margin = rooms();
         return margin >= enough;
     }
 
     boolean widest(double most, double enough, double least) {
+        listed = false;
         if (warm > 0 && reuses(enough)) {
             return true;
         }
@@ -359,7 +362,9 @@ final class HopDesk {
             }
         }
         roll();
-        list();
+        if (!listed) {
+            list();
+        }
         if (warm > 0) {
             margin = Math.min(most, rooms()) - 0.03;
             double all = 1.0 / (most - margin);

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
@@ -60,7 +61,7 @@ public class RowsCutTest {
                 return true;
             }
         };
-        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, () -> engine);
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, new HopScenes(), () -> engine);
         made.set(cut);
         long until = System.nanoTime() + MOST_NANOS;
         RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 3, () -> rows.size(),
@@ -107,7 +108,7 @@ public class RowsCutTest {
                 return proven;
             }
         };
-        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, () -> engine);
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, new HopScenes(), () -> engine);
         RouteRows.Played way = RouteRows.play(rows, start, worlds);
         assertFalse(cut.isThrough());
         long until = System.nanoTime() + MOST_NANOS;
@@ -138,7 +139,7 @@ public class RowsCutTest {
                 return false;
             }
         };
-        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, () -> engine);
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, new HopScenes(), () -> engine);
         RouteRows.Played way = RouteRows.play(rows, start, worlds);
         RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 3, () -> rows.size(), () -> hangs.getCount() == 0, Thread::new);
         Thread press = new Thread(() -> cut.spans(() -> way, task, (keys, yaws) -> false, () -> { }));

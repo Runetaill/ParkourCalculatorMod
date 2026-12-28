@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.gpu;
 
 import static org.jocl.CL.*;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.jocl.CL;
 import org.jocl.CLException;
@@ -190,10 +191,7 @@ public final class RouteCard {
         RouteCard card = new RouteCard(rules, setup, soon);
         if ("false".equals(System.getProperty(ON))) card.end("off");
         else {
-            Thread t = new Thread(card::lives, "pkc-route-card");
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            t.start();
+            RunGroup.apart("pkc-route-card", card::lives).start();
         }
         return card;
     }

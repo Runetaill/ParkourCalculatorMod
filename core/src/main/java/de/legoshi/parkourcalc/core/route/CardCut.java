@@ -96,14 +96,14 @@ final class CardCut implements WildCard.Asks {
         private int to;
         private int end;
 
-        private Fitting(Tried tried, int end) {
-            FastPlayer[] states = tried.way.states;
-            first = states[tried.from];
-            landed = states[tried.to];
+        private Fitting(Played way, int from, int to, WildCard.Find find, int end) {
+            FastPlayer[] states = way.states;
+            first = states[from];
+            landed = states[to];
             joined = end == states.length - 1 ? null : states[end];
-            find = tried.find;
-            size = tried.to - tried.from;
-            ticks = end - tried.from;
+            this.find = find;
+            size = to - from;
+            ticks = end - from;
         }
 
         private int saved() {
@@ -283,9 +283,17 @@ final class CardCut implements WildCard.Asks {
         }
         fits++;
         tried.window.fitting.add(tried.saved());
-        fitting.add(new Fitting(tried, end));
+        fits(new Fitting(tried.way, tried.from, tried.to, tried.find, end));
+    }
+
+    private void fits(Fitting next) {
+        fitting.add(next);
         since = fresh ? since : System.nanoTime();
         fresh = true;
+    }
+
+    synchronized void fits(Played way, int from, int to, int[] keys, float[] yaws, int back) {
+        fits(new Fitting(way, from, to, new WildCard.Find(0, keys, yaws, 0.0F), to + back));
     }
 
     private synchronized List<Fitting> joins() {

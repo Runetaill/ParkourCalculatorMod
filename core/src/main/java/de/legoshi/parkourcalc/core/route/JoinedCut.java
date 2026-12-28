@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopNear;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopTail;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -73,6 +74,7 @@ final class JoinedCut {
         }
     }
 
+    private final HopScenes scenes;
     private final FastWorld world;
     private final RouteGoal goal;
     private Played seen;
@@ -80,7 +82,8 @@ final class JoinedCut {
     private int turn;
     private volatile long looked;
 
-    JoinedCut(FastWorld world, RouteGoal goal) {
+    JoinedCut(HopScenes scenes, FastWorld world, RouteGoal goal) {
+        this.scenes = scenes;
         this.world = world;
         this.goal = goal;
     }
@@ -170,7 +173,7 @@ final class JoinedCut {
             HopTail part = !line.works() ? null : to < n ? line.pinned(own) : line;
             due = stuck > 0 ? Math.max(from + 1, stuck) : from + EVERY;
             if (part != null) {
-                out.add(new Part(new HopNear(world, part, own), due - from, new Place(way, from, to)));
+                out.add(new Part(new HopNear(scenes, world, part, own), due - from, new Place(way, from, to)));
                 last = to;
             }
         }

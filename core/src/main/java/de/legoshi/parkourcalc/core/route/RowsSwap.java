@@ -22,6 +22,10 @@ import java.util.function.BooleanSupplier;
 
 final class RowsSwap {
 
+    interface Swapped {
+        void take(Played way, int from, int to, int[] keys, float[] yaws, int back);
+    }
+
     private static final int LEAST = 4;
     private static final int MOST = 50;
     private static final int RUN_UP = 5;
@@ -60,6 +64,8 @@ final class RowsSwap {
     private int led;
     private int[] triedKeys;
     private float[] triedYaws;
+    private Played way;
+    private Swapped swapped;
 
     RowsSwap(FastWorld[] worlds, RouteGoal goal, Set<Long> tried, BooleanSupplier over, RouteEngine.Found found) {
         this.worlds = worlds;
@@ -79,6 +85,10 @@ final class RowsSwap {
         for (int end = keys.length; end > 0 && !over.getAsBoolean(); ) {
             int from = states[end].onGround ? joined(end) : -1;
             if (from >= 0) {
+                keys = triedKeys;
+                yaws = triedYaws;
+                replay(from);
+                for (int t = from + led - 1; t >= from; t--) weight = 1.0 + drag(t) * weight;
                 end = from;
                 continue;
             }
@@ -87,7 +97,30 @@ final class RowsSwap {
         }
     }
 
+    void swap(Played way, int end, double weight, boolean hops, Swapped swapped) {
+        this.way = way;
+        this.swapped = swapped;
+        this.weight = weight;
+        keys = way.keys;
+        yaws = way.yaws;
+        states = way.states;
+        if (hops) hopsTo(end);
+        else bridgesTo(end);
+    }
+
+    double[] weights(Played way) {
+        states = way.states;
+        double[] weights = new double[way.keys.length + 1];
+        for (int end = way.keys.length - 1; end >= 0; end--) weights[end] = 1.0 + drag(end) * weights[end + 1];
+        return weights;
+    }
+
     private int joined(int end) {
+        int from = hopsTo(end);
+        return from < 0 && !over.getAsBoolean() ? bridgesTo(end) : from;
+    }
+
+    private int hopsTo(int end) {
         for (int from = Math.max(0, end - MOST_HOPPED); arrives(end) && from <= end - 2 * LEAST; from++) {
             if (over.getAsBoolean()) return -1;
             if (!arrives(from)) continue;
@@ -95,28 +128,21 @@ final class RowsSwap {
             if (tried.contains(name)) continue;
             work = MOST_WORK;
             hopped.clear();
-            if (hops(from, end, states[from], 0, 0)) {
-                keys = triedKeys;
-                yaws = triedYaws;
-                replay(from);
-                for (int t = from + led - 1; t >= from; t--) weight = 1.0 + drag(t) * weight;
-                return from;
-            }
+            if (hops(from, end, states[from], 0, 0)) return from;
             if (!over.getAsBoolean()) tried.add(name);
         }
+        return -1;
+    }
+
+    private int bridgesTo(int end) {
         for (int from = Math.max(0, end - MOST); from <= end - LEAST; from++) {
             if (over.getAsBoolean()) return -1;
             if (!states[from].onGround) continue;
             long name = name(name(worlds.length == 1 ? 0L : from + 1L, states[from]), states[end]) + end - from;
             if (tried.contains(name)) continue;
-            if (!bridged(from, end, states[from], 0)) {
-                if (!over.getAsBoolean()) tried.add(name);
-                continue;
-            }
-            keys = triedKeys;
-            yaws = triedYaws;
-            replay(from);
-            return from;
+            led = 0;
+            if (bridged(from, end, states[from], 0)) return from;
+            if (!over.getAsBoolean()) tried.add(name);
         }
         return -1;
     }
@@ -135,16 +161,17 @@ final class RowsSwap {
             led = used;
             return true;
         }
+        if (count == MOST_HOPS) return false;
+        float ahead = yaw(Math.atan2(z, x));
         for (int turn : TURNS) {
-            if (count == MOST_HOPS) break;
-            float yaw = yaw(Math.atan2(z, x)) + turn;
+            float yaw = ahead + turn;
             FastPlayer r = p.copy();
             int at = used;
             do {
                 boolean jumps = at == used;
                 hopKeys[at] = jumps ? RUN | FastMovement.JUMP : RUN | FastMovement.D;
-                hopYaws[at] = FacingTurn.follow(r.yaw, jumps ? yaw : yaw - 45.0f);
-                r.yaw = hopYaws[at];
+                r.yaw = at - used < 2 ? FacingTurn.follow(r.yaw, jumps ? yaw : yaw - 45.0f) : r.yaw;
+                hopYaws[at] = r.yaw;
                 movement.world(world(from + at));
                 movement.tick(r, hopKeys[at++]);
                 work--;
@@ -286,11 +313,10 @@ final class RowsSwap {
         FastPlayer old = states[end];
         if (!player.isLevelWith(old)) return false;
         landed.copyFrom(player);
+        if (swapped != null) return isTaken(before, end, from + n);
         if (follows(from + n, saved)) return true;
         if (end == keys.length) return false;
-        FastWorld[] after = new FastWorld[size - from - n + 1];
-        for (int i = 0; i < after.length; i++) after[i] = world(from + n + i);
-        RowsReturn.Result back = RowsReturn.after(after, landed.copy(), keys, yaws, states, end, over);
+        RowsReturn.Result back = back(from + n, end);
         if (back.keys == null) return false;
         player.copyFrom(landed);
         for (int t = from + n; t < size; t++) {
@@ -298,6 +324,19 @@ final class RowsSwap {
             step(t, t - from - n < back.ticks ? back.yaws[t - from - n] : yaws[t + saved]);
         }
         return ends();
+    }
+
+    private RowsReturn.Result back(int at, int end) {
+        FastWorld[] after = new FastWorld[keys.length - end + 1];
+        for (int i = 0; i < after.length; i++) after[i] = world(at + i);
+        return RowsReturn.after(after, landed.copy(), keys, yaws, states, end, over);
+    }
+
+    private boolean isTaken(int from, int end, int at) {
+        RowsReturn.Result back = end == keys.length ? null : back(at, end);
+        if (back == null ? !player.onGround || !reached() : back.keys == null) return false;
+        swapped.take(way, from, end, Arrays.copyOfRange(triedKeys, from, at), Arrays.copyOfRange(triedYaws, from, at), back == null ? 0 : back.ticks);
+        return true;
     }
 
     private boolean follows(int tick, int saved) {

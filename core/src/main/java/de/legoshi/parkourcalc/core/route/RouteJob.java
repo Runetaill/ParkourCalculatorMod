@@ -489,7 +489,7 @@ final class RouteJob {
         for (Path tried = null; ; ) {
             Path now;
             synchronized (this) {
-                while (searchedUntil == 0L && stops == 0 && (ticks == 0 || pressed || raw == tried)) {
+                while (searchedUntil == 0L && stops == 0 && (ticks == 0 || pressed || raw == tried || isSwapped())) {
                     try {
                         wait(LOOK_MILLIS);
                     } catch (InterruptedException e) {
@@ -501,13 +501,18 @@ final class RouteJob {
             if (searchedUntil != 0L || stops > 0) return;
             Played way = now(null);
             int[] size = {now.keys.length};
-            if (way != null) new RowsSwap(worlds, goal, known, () -> over() || searchedUntil != 0L || ticks < size[0], (keys, yaws) -> {
+            if (way != null) new RowsSwap(worlds, goal, known, () -> over() || searchedUntil != 0L || isSwapped() || ticks < size[0], (keys, yaws) -> {
                 boolean taken = swapped(keys, yaws);
                 if (taken) size[0] = keys.length;
                 return taken;
             }).swap(way);
             tried = now;
         }
+    }
+
+    private boolean isSwapped() {
+        RowsCut now = cut;
+        return now != null && now.swaps();
     }
 
     private boolean swapped(int[] keys, float[] yaws) {
