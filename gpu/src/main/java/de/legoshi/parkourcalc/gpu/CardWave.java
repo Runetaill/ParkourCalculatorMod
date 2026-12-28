@@ -12,7 +12,7 @@ import java.util.Map;
 
 final class CardWave {
 
-    private static final int WIDTH = Integer.getInteger("pkc.route.cardWidth", 512);
+    private static final int WIDTH = Integer.getInteger("pkc.route.cardWidth", 1024);
     private static final int EACH = 8;
     private static final int WINDOWS = Integer.getInteger("pkc.route.cardWindows", 96);
     private static final int LOCAL = 32;
