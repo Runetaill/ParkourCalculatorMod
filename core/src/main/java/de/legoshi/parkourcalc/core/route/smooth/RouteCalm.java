@@ -25,6 +25,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double SPOT_LEAST = 5.0e-6;
     private static final double PIN = 50.0;
     private static final double STILLED = 0.01;
+    private static final double[] RESTS = {0.05, 0.2, 0.5, 1.2, 3.0};
     private static final int CELL_TURNS = 8;
     private static final double HEAT = 2.0;
     private static final double WARM = 0.4;
@@ -130,6 +131,7 @@ public final class RouteCalm implements RouteSmoother {
         double style;
         double missed;
         boolean bent;
+        boolean[] still;
         double[][] place;
         Course course;
 
@@ -143,6 +145,7 @@ public final class RouteCalm implements RouteSmoother {
             out.set = set.clone();
             out.course = course;
             out.bent = bent;
+            out.still = still.clone();
             return out;
         }
     }
@@ -182,6 +185,7 @@ public final class RouteCalm implements RouteSmoother {
             given.course = this;
             given.yaw = new double[n];
             given.set = new int[n];
+            given.still = new boolean[n];
             double before = origin.yaw;
             for (int t = 0; t < n; t++) {
                 before += RouteStyle.wrap(yaws[t] - before);
@@ -206,7 +210,7 @@ public final class RouteCalm implements RouteSmoother {
                 pressed[t] = keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, way.set[t]);
             }
             double[] bent = new double[1];
-            way.style = RouteStyle.near(origin.yaw, origin.turnRate, way.yaw, pressed, way.place, way.bent ? null : bent, task.behind);
+            way.style = RouteStyle.near(origin.yaw, origin.turnRate, held(way), pressed, way.place, way.bent ? null : bent, task.behind);
             way.missed = at.missed + bent[0];
             for (int t = 0; t < n && task.looks != null; t++) {
                 way.style += ThrustStep.ASTRAY * ThrustStep.square(task.astray(t, way.yaw[t]));
@@ -247,12 +251,12 @@ public final class RouteCalm implements RouteSmoother {
             for (int k = 0; k < PUSHES && least.missed > CLOSE; k++) {
                 Way next = least.copy();
                 model.freeze(least.place);
-                step.shape(next.yaw, next.set);
+                shape(next);
                 step.ease(next.yaw, next.set, SOFT, 3);
                 if (!camera(next, first, last)) {
                     break;
                 }
-                step.shape(next.yaw, next.set);
+                shape(next);
                 step.ease(next.yaw, next.set, SOFT, 6);
                 refine(next, 15);
                 least = next.worth(LAST_PRICE) < least.worth(LAST_PRICE) ? next : least;
@@ -369,7 +373,7 @@ public final class RouteCalm implements RouteSmoother {
                         off[i][t] = want[i][t] - inside[i][t];
                     }
                 }
-                step.shape(next.yaw, next.set);
+                shape(next);
                 step.ease(next.yaw, next.set, SOFT, 6);
                 refine(next, 15);
                 next = pushes ? push(next, first, last) : next;
@@ -383,7 +387,7 @@ public final class RouteCalm implements RouteSmoother {
             Way least = null;
             for (int turn = 0; turn < EASED && (least == null || least.missed > CLOSE); turn++) {
                 model.freeze(turn == 0 ? around : way.place);
-                step.shape(way.yaw, way.set);
+                shape(way);
                 step.ease(way.yaw, way.set, GIVES, 10);
                 refine(way, 20);
                 if (least == null || way.worth(LAST_PRICE) < least.worth(LAST_PRICE)) {
@@ -396,9 +400,14 @@ public final class RouteCalm implements RouteSmoother {
             return least;
         }
 
+        private void shape(Way way) {
+            step.still = way.still;
+            step.shape(way.yaw, way.set);
+        }
+
         void refine(Way way, int steps) {
             step.straight = !way.bent;
-            step.shape(way.yaw, way.set);
+            shape(way);
             rate(way, step.refine(way.yaw, way.set, steps));
         }
 
@@ -433,7 +442,7 @@ public final class RouteCalm implements RouteSmoother {
                 int[] leader = new int[n];
                 for (int t = 0; t < n; t++) {
                     pressed[t] = keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, at.set[t]);
-                    boolean still = Math.abs(at.yaw[t] - before(at, t)) < STILLED;
+                    boolean still = stands(at, t);
                     leader[t] = !still ? t : t == 0 ? -1 : leader[t - 1];
                     turned[t] = still ? t == 0 ? origin.yaw : turned[t - 1] : (float) at.yaw[t];
                 }
@@ -628,6 +637,7 @@ public final class RouteCalm implements RouteSmoother {
         Course course = from.course;
         Way way = from;
         course.model.freeze(way.place);
+        way = still(way, began + nanos);
         for (boolean gains = true; gains; ) {
             gains = false;
             for (int[] spell : spells(way)) {
@@ -658,6 +668,57 @@ public final class RouteCalm implements RouteSmoother {
             }
         }
         return way;
+    }
+
+    private Way still(Way from, long until) {
+        Way way = from;
+        for (boolean gains = true; gains; ) {
+            gains = false;
+            for (int[] rest : rests(way)) {
+                if (over() || task.spentNanos() > until) {
+                    return way;
+                }
+                Way next = way.copy();
+                double yaw = before(way, rest[0]);
+                for (int t = rest[0]; t < rest[1]; t++) {
+                    next.still[t] = true;
+                    next.yaw[t] = yaw;
+                }
+                way.course.step.window(Math.max(0, rest[0] - REACH), Math.min(n, rest[1] + REACH));
+                way.course.refine(next, TIDY_STEPS);
+                way.course.step.window(0, n);
+                if (next.worth(LAST_PRICE) < way.worth(LAST_PRICE) - 1.0e-3) {
+                    way = next;
+                    gains = true;
+                    way.course.model.freeze(way.place);
+                }
+            }
+        }
+        return way;
+    }
+
+    private List<int[]> rests(Way way) {
+        List<int[]> out = new ArrayList<int[]>();
+        double[] yaw = held(way);
+        for (double least : RESTS) {
+            int from = -1;
+            boolean moves = false;
+            for (int t = 0; t <= n; t++) {
+                double turn = t == n ? Double.MAX_VALUE : Math.abs(yaw[t] - (t == 0 ? origin.yaw : yaw[t - 1]));
+                if (turn < least) {
+                    from = from < 0 ? t : from;
+                    moves |= turn > 0.0;
+                } else {
+                    if (moves) {
+                        out.add(new int[]{from, t});
+                    }
+                    from = -1;
+                    moves = false;
+                }
+            }
+        }
+        Collections.shuffle(out, random);
+        return out;
     }
 
     private List<int[]> spells(Way way) {
@@ -751,6 +812,7 @@ public final class RouteCalm implements RouteSmoother {
         double[][] place = {way.place[0].clone(), way.place[1].clone()};
         System.arraycopy(other.yaw, first, next.yaw, first, last - first);
         System.arraycopy(other.set, first, next.set, first, last - first);
+        System.arraycopy(other.still, first, next.still, first, last - first);
         for (int i = 0; i < 2; i++) {
             System.arraycopy(other.place[i], first + 1, place[i], first + 1, last - first);
         }
@@ -781,6 +843,9 @@ public final class RouteCalm implements RouteSmoother {
         }
         while (last > first && way.set[last - 1] == now.set[last - 1] && way.yaw[last - 1] == now.yaw[last - 1]) {
             last--;
+        }
+        for (int t = first; t < last; t++) {
+            way.still[t] = random.nextBoolean() && way.yaw[t] == before(way, t);
         }
         int edge = random.nextDouble() < WHOLE ? n : NEAR_BY + random.nextInt(2 * NEAR_BY);
         way.course.step.window(Math.max(0, first - edge), Math.min(n, last + edge));
@@ -945,6 +1010,18 @@ public final class RouteCalm implements RouteSmoother {
 
     private boolean over() {
         return again || task.over() || !landed.isEmpty() && task.spentNanos() > Math.max(Math.max(LEAST_RUNS, ROUGH_RUNS * best / n) * run, PATIENCE * gained);
+    }
+
+    private boolean stands(Way way, int t) {
+        return Math.abs(way.yaw[t] - before(way, t)) < STILLED;
+    }
+
+    private double[] held(Way way) {
+        double[] out = way.yaw.clone();
+        for (int t = 0; t < n; t++) {
+            out[t] = !stands(way, t) ? out[t] : t == 0 ? origin.yaw : out[t - 1];
+        }
+        return out;
     }
 
     private double before(Way way, int t) {
