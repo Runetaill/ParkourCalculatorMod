@@ -251,7 +251,7 @@ final class StepWhy {
         String speeds = !StepBounces.springs(step.from) ? "" : board.there(step.from).stream().map(landing -> String.format(Locale.ROOT, "%.2f up %.2f along", landing.player.motionY, Math.hypot(landing.player.motionX, landing.player.motionZ))).distinct().sorted(Comparator.reverseOrder()).limit(NEXT)
                 .collect(Collectors.joining(", ", " bounces with ", ""));
         String closest = at.closest == Double.MAX_VALUE ? "" : String.format(Locale.ROOT, " closest %.3f b", at.closest);
-        return String.format(Locale.ROOT, "%s to %s %d ticks%s costs %.0f: %d tries %d landed %.1f s%s%s%s", name(step.from), name(step.to), step.ticks, step.legs.isEmpty() ? doors : doors + " over " + step.legs.size() + " steps", step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, speeds, reasons.isEmpty() ? "" : " " + reasons);
+        return String.format(Locale.ROOT, "%s to %s %d ticks%s costs %.0f: %d tries %d landed %.1f s%s%s%s", name(step.from), name(step.to), step.ticks, step.legs.isEmpty() ? doors : doors + step.legs.stream().map(leg -> name(leg.to)).collect(Collectors.joining(", ", " over ", "")), step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, speeds, reasons.isEmpty() ? "" : " " + reasons);
     }
 
     private String name(StepLand.Node node) {

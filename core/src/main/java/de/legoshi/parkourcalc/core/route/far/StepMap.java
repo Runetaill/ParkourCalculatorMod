@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -43,6 +44,8 @@ final class StepMap {
     private static final double WIDER = 0.5;
     private static final double FAR_PRESS = 60.0;
     private static final double OPENED = 10.0;
+    private static final double PERHAPS = 60.0;
+    private static final int ONE_JUMP = 14;
     private static final int SURE_AFTER = 3;
     private static final int[] NOTHING = new int[0];
     static final int GONE = 1 << 20;
@@ -442,6 +445,7 @@ final class StepMap {
                 presses(step);
             }
         }
+        all.forEach(this::opens);
         if (there != null) {
             lines = all.toArray(new Step[0]);
             starts = first.stream().mapToInt(Integer::intValue).toArray();
@@ -453,6 +457,21 @@ final class StepMap {
     private void counts(Step step) {
         step.id = count++;
         back.get(step.to.id).add(step);
+    }
+
+    private void opens(Step step) {
+        if (step.ticks > ONE_JUMP || !step.doors.isEmpty() || step.beside || step.swims || alongside(step.from, step.to) || !(step.from.stands() || step.from.hangs()) || springs(step.from)) {
+            return;
+        }
+        Set<PressedBlocks> known = new HashSet<PressedBlocks>();
+        for (StepDoors.Door door : map.doors.between(step.from, step.to)) {
+            if (map.doors.seen(step.from).get(door.id) && known.addAll(door.switches)) {
+                Step press = new Step(step.from, step.to, new Way(step.to, step.ticks, Collections.singletonList(door)), new Alike(), false);
+                press.doubts = PERHAPS;
+                steps.computeIfAbsent(step.from, k -> new ArrayList<Step>()).add(press);
+                counts(press);
+            }
+        }
     }
 
     private void presses(Step step) {
@@ -479,9 +498,10 @@ final class StepMap {
                 counts(press);
                 continue;
             }
+            Step after = next.getOrDefault(way.at, step);
             for (Step before : back.get(way.at.id)) {
                 double ticks = way.ticks + before.ticks;
-                if (before.doors.isEmpty() && ticks <= most && ticks < known.getOrDefault(before.from, Double.MAX_VALUE)) {
+                if (before.doors.isEmpty() && (!springs(way.at) || after.carried(before.bounce)) && ticks <= most && ticks < known.getOrDefault(before.from, Double.MAX_VALUE)) {
                     known.put(before.from, ticks);
                     next.put(before.from, before);
                     open.add(new Way(before.from, ticks));
