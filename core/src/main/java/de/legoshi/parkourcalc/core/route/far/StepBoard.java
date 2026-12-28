@@ -411,6 +411,7 @@ final class StepBoard {
         Job out = overdue(from -> ahead(from) <= least + AROUND);
         if (out != null) {
             out.runs = true;
+            out.walks = scout.walks(out.step);
             return out;
         }
         for (StepArrival from : arrivals) {
