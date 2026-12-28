@@ -44,7 +44,7 @@ public final class HopNear {
     private static final double WAITS = 4.0;
     private static final double FARTHEST = 0.3;
     private static final double BESIDE = 0.01;
-    private static final double SHIFTED = 0.25;
+    private static final double SHIFTED = 4.0;
     private static final int PAIRS = 30;
     private static final int LOOPS = 60;
     private static final double CARRIES = 5.0;
@@ -250,7 +250,8 @@ public final class HopNear {
         if (isLanded(climb, over, taken)) {
             return true;
         }
-        if (!climb.shifted) {
+        Window window = best(climb);
+        if (!climb.shifted && (window == null || window.cost / 1.0e9 > SHIFTED)) {
             climb.shifted = true;
             climb.cost = SHIFTED;
             List<Way> next = shifts(way, over);
@@ -258,7 +259,6 @@ public final class HopNear {
             keeps(climbs, climb);
             return false;
         }
-        Window window = best(climb);
         climb.cost = Double.POSITIVE_INFINITY;
         if (window == null) {
             return false;
