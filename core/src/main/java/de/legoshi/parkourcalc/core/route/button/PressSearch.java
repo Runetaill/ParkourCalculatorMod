@@ -324,7 +324,6 @@ public final class PressSearch implements RoutePresser {
             plain[i] = ModelReplay.at(task.world, task.worlds, i);
         }
         start = new PressWay(task.origin(), plain);
-        dives = new PressDives(task.goal, ticks -> Math.min(LEG_TICKS, limit() - ticks), way -> landed(end, way));
         return plain;
     }
 
@@ -368,6 +367,7 @@ public final class PressSearch implements RoutePresser {
             }
         }
         if (timed && old == null) {
+            dives = new PressDives(task.goal, ticks -> Math.min(LEG_TICKS, limit() - ticks), way -> landed(end, way));
             List<Target> tops = tops(times.shut(), plain[0], near, start.player);
             AtomicInteger busy = new AtomicInteger(tops.size());
             AtomicInteger timing = new AtomicInteger(tops.size() + 1);
@@ -1225,7 +1225,7 @@ public final class PressSearch implements RoutePresser {
             Job job = new Job(way, null, null, end, way.keys.length + PER_PRESS * way.presses() + ahead(way.player), 0);
             job.onward = way.presses() > 0 ? to.spot : null;
             add(Collections.singletonList(job));
-            if (job.onward != null) {
+            if (job.onward != null && dives != null && gainedAt == 0L) {
                 dives.adds(way);
             }
         }
