@@ -44,6 +44,7 @@ final class StepLeap {
     private static final double STEPS = 0.6;
     private static final double NEAR = 1.0;
     private static final int STROLLS = 8;
+    private static final double[] SPREADS = spreads(new SplittableRandom(1L), 4096);
 
     private static final class Plan {
         private final double[] turns = new double[ALL_KNOTS];
@@ -101,15 +102,19 @@ final class StepLeap {
     private final FastPlayer ready = new FastPlayer();
     private final Plan plan = new Plan();
     private final Plan best = new Plan();
-    private final double[] slopeX = new double[ALL_KNOTS];
-    private final double[] slopeZ = new double[ALL_KNOTS];
-    private final double[] speedX = new double[ALL_KNOTS];
-    private final double[] speedZ = new double[ALL_KNOTS];
+    private final double[] placeX = new double[MOST + 1];
+    private final double[] placeZ = new double[MOST + 1];
+    private final double[] speedX = new double[MOST + 1];
+    private final double[] speedZ = new double[MOST + 1];
+    private final int[] knots = new int[MOST];
+    private final double[] shares = new double[MOST];
     private final double[] missX = new double[ALL_KNOTS];
     private final double[] missZ = new double[ALL_KNOTS];
     private double offX;
     private double offZ;
     private double miss;
+    private int missed;
+    private double brakes;
     private int leg;
     private int bestLeg;
     final int[] landed = new int[MOST_LEGS];
@@ -210,8 +215,16 @@ final class StepLeap {
         return (float) (Math.atan2(fromX - to[0], to[1] - fromZ) * DEG);
     }
 
+    private static double[] spreads(SplittableRandom random, int count) {
+        double[] out = new double[count];
+        for (int i = 0; i < count; i++) {
+            out[i] = Math.sqrt(-2.0 * Math.log(1.0 - random.nextDouble())) * Math.cos(2.0 * Math.PI * random.nextDouble());
+        }
+        return out;
+    }
+
     private double spread() {
-        return Math.sqrt(-2.0 * Math.log(1.0 - random.nextDouble())) * Math.cos(2.0 * Math.PI * random.nextDouble());
+        return SPREADS[random.nextInt(SPREADS.length)];
     }
 
     private static double aside(int keys) {
@@ -337,10 +350,7 @@ final class StepLeap {
 
     private boolean flies() {
         p.copyFrom(ready);
-        Arrays.fill(slopeX, 0.0);
-        Arrays.fill(slopeZ, 0.0);
-        Arrays.fill(speedX, 0.0);
-        Arrays.fill(speedZ, 0.0);
+        keeps(0);
         miss = Double.MAX_VALUE;
         leg = 0;
         Leg next = legs[0];
@@ -374,12 +384,13 @@ final class StepLeap {
             double x = p.posX;
             double y = p.posY;
             double z = p.posZ;
-            double vx = p.motionX;
-            double vz = p.motionZ;
             boolean ground = p.onGround;
             keys[walked + n] = key;
             yaws[walked + n] = yaw;
+            knots[n] = knot;
+            shares[n] = share;
             worlds.tick(movement, p, from.tick + walked + n, key, yaw);
+            keeps(n + 1);
             played++;
             if (p.posY < low || p.inWeb || p.inWater) {
                 return false;
@@ -387,12 +398,9 @@ final class StepLeap {
             double height = next.to.height;
             boolean hangs = next.to.hangs();
             boolean bounces = next.to.slime;
-            if (bounces) {
-                slopes(knot, share, key, x, z, vx, vz);
-            }
             if (hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
                 for (double[] pad : next.pads) {
-                    misses(pad, bounces ? p.posX : x, bounces ? p.posZ : z, hangs);
+                    misses(pad, bounces ? p.posX : x, bounces ? p.posZ : z, bounces ? n + 1 : n, hangs);
                 }
             }
             if (p.onGround ? !waits && (!ground || n > left) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
@@ -403,9 +411,6 @@ final class StepLeap {
                     if (p.motionY < next.springs) {
                         miss = Math.max(miss, WEAK);
                         return false;
-                    }
-                    if (!bounces) {
-                        slopes(knot, share, key, x, z, vx, vz);
                     }
                     bounced[leg] = p.copy();
                     landed[leg] = walked + n + 1;
@@ -425,11 +430,18 @@ final class StepLeap {
                     return false;
                 }
             }
-            if (!bounces) {
-                slopes(knot, share, key, x, z, vx, vz);
+            if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - STEPS && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
+                return false;
             }
         }
         return false;
+    }
+
+    private void keeps(int n) {
+        placeX[n] = p.posX;
+        placeZ[n] = p.posZ;
+        speedX[n] = p.motionX;
+        speedZ[n] = p.motionZ;
     }
 
     private boolean strolls(Leg last, int since) {
@@ -502,7 +514,7 @@ final class StepLeap {
         return !from.player.onGround && from.node.hangs();
     }
 
-    private void misses(double[] pad, double x, double z, boolean hangs) {
+    private void misses(double[] pad, double x, double z, int ticks, boolean hangs) {
         double dx = x < pad[0] ? pad[0] - x : x > pad[1] ? pad[1] - x : 0.0;
         double dz = z < pad[2] ? pad[2] - z : z > pad[3] ? pad[3] - z : 0.0;
         double off = Far.of(dx, dz) + (hangs ? OUTSIDE : 0.0);
@@ -518,58 +530,67 @@ final class StepLeap {
             miss = off;
             offX = dx;
             offZ = dz;
-            System.arraycopy(slopeX, 0, missX, 0, ALL_KNOTS);
-            System.arraycopy(slopeZ, 0, missZ, 0, ALL_KNOTS);
-            for (int k = 0; inside && k < ALL_KNOTS; k++) {
-                missX[k] += BRAKES * speedX[k];
-                missZ[k] += BRAKES * speedZ[k];
-            }
+            missed = ticks;
+            brakes = inside ? BRAKES : 0.0;
         }
     }
 
-    private void slopes(int knot, double share, int key, double x, double z, double vx, double vz) {
-        double dx = p.posX - x;
-        double dz = p.posZ - z;
-        boolean freeX = p.motionX != 0.0 && Math.abs(dx) > 1.0e-7;
-        boolean freeZ = p.motionZ != 0.0 && Math.abs(dz) > 1.0e-7;
+    private void slopes() {
+        Arrays.fill(missX, 0.0);
+        Arrays.fill(missZ, 0.0);
         double cut = movement.rules().speedCut;
-        double keptX = Math.abs(vx) < cut ? 0.0 : vx;
-        double keptZ = Math.abs(vz) < cut ? 0.0 : vz;
-        double pushX = freeX ? dx - keptX : 0.0;
-        double pushZ = freeZ ? dz - keptZ : 0.0;
-        if (freeX != freeZ) {
-            double turn = p.yaw / DEG;
-            double sin = Math.sin(turn);
-            double cos = Math.cos(turn);
-            int forward = ((key & FastMovement.W) != 0 ? 1 : 0) - ((key & FastMovement.S) != 0 ? 1 : 0);
-            int strafe = ((key & FastMovement.A) != 0 ? 1 : 0) - ((key & FastMovement.D) != 0 ? 1 : 0);
-            double headX = strafe * cos - forward * sin;
-            double headZ = forward * cos + strafe * sin;
-            if (freeX) {
-                pushZ = Math.abs(headX) < 0.1 ? 0.0 : pushX * headZ / headX;
-            } else {
-                pushX = Math.abs(headZ) < 0.1 ? 0.0 : pushZ * headX / headZ;
+        double restX = brakes;
+        double restZ = brakes;
+        boolean movesX = true;
+        boolean movesZ = true;
+        for (int n = missed - 1; n >= 0 && (movesX || movesZ); n--) {
+            double dx = placeX[n + 1] - placeX[n];
+            double dz = placeZ[n + 1] - placeZ[n];
+            boolean freeX = speedX[n + 1] != 0.0 && Math.abs(dx) > 1.0e-7;
+            boolean freeZ = speedZ[n + 1] != 0.0 && Math.abs(dz) > 1.0e-7;
+            double keptX = Math.abs(speedX[n]) < cut ? 0.0 : speedX[n];
+            double keptZ = Math.abs(speedZ[n]) < cut ? 0.0 : speedZ[n];
+            double pushX = freeX ? dx - keptX : 0.0;
+            double pushZ = freeZ ? dz - keptZ : 0.0;
+            if (freeX != freeZ) {
+                int key = keys[walked + n];
+                double turn = yaws[walked + n] / DEG;
+                double sin = Math.sin(turn);
+                double cos = Math.cos(turn);
+                int forward = ((key & FastMovement.W) != 0 ? 1 : 0) - ((key & FastMovement.S) != 0 ? 1 : 0);
+                int strafe = ((key & FastMovement.A) != 0 ? 1 : 0) - ((key & FastMovement.D) != 0 ? 1 : 0);
+                double headX = strafe * cos - forward * sin;
+                double headZ = forward * cos + strafe * sin;
+                if (freeX) {
+                    pushZ = Math.abs(headX) < 0.1 ? 0.0 : pushX * headZ / headX;
+                } else {
+                    pushX = Math.abs(headZ) < 0.1 ? 0.0 : pushZ * headX / headZ;
+                }
+            }
+            movesX &= freeX;
+            movesZ &= freeZ;
+            if (movesX) {
+                restX = 1.0 + speedX[n + 1] / dx * restX;
+                slopes(missX, n, -pushZ / DEG * restX);
+                restX = keptX != 0.0 ? restX : 0.0;
+            }
+            if (movesZ) {
+                restZ = 1.0 + speedZ[n + 1] / dz * restZ;
+                slopes(missZ, n, pushX / DEG * restZ);
+                restZ = keptZ != 0.0 ? restZ : 0.0;
             }
         }
-        slopes(slopeX, speedX, knot, share, freeX, keptX != 0.0, -pushZ / DEG, freeX ? p.motionX / dx : 0.0);
-        slopes(slopeZ, speedZ, knot, share, freeZ, keptZ != 0.0, pushX / DEG, freeZ ? p.motionZ / dz : 0.0);
     }
 
-    private static void slopes(double[] place, double[] speed, int knot, double share, boolean free, boolean keeps, double push, double drag) {
-        if (!free) {
-            Arrays.fill(place, 0.0);
-            Arrays.fill(speed, 0.0);
-            return;
-        }
-        for (int k = 0; k <= Math.min(ALL_KNOTS - 1, knot + 1); k++) {
-            double part = k == knot ? 1.0 - share : k == knot + 1 ? share : 0.0;
-            speed[k] = (keeps ? speed[k] : 0.0) + push * part;
-            place[k] += speed[k];
-            speed[k] *= drag;
+    private void slopes(double[] out, int n, double push) {
+        out[knots[n]] += push * (1.0 - shares[n]);
+        if (shares[n] > 0.0) {
+            out[knots[n] + 1] += push * shares[n];
         }
     }
 
     private boolean corrects(double margin) {
+        slopes();
         double a = 1.0e-6;
         double b = 0.0;
         double d = 1.0e-6;
