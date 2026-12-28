@@ -19,6 +19,7 @@ public final class RouteSteps implements RouteEngine {
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
+    private volatile boolean leads;
 
     public RouteSteps() {
         this(() -> false, () -> true);
@@ -157,7 +158,12 @@ public final class RouteSteps implements RouteEngine {
         return run(new Crew(board));
     }
 
+    public boolean leads() {
+        return leads;
+    }
+
     private boolean runs(StepBoard board) {
+        leads = board.map.leads();
         Crew crew = new Crew(board);
         if (board.throwsAhead) {
             crew.ahead = new StepAhead(board, over);

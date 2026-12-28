@@ -513,7 +513,8 @@ final class RouteJob {
     }
 
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
-        new RouteSteps(alone, ends).search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        RouteSteps blocks = new RouteSteps(alone, ends);
+        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
