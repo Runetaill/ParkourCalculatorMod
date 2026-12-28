@@ -160,19 +160,18 @@ public class CardJumpsTest {
             FastWorld w = stones(rules);
             CardWorld.Box box = whole(w);
             double[][] spots = new double[BLOCKS][];
-            int[] bounds = new int[BLOCKS], grid = new int[(int) box.cells()];
+            int[] bounds = new int[BLOCKS];
+            CardFlights.Grid grid = new CardFlights.Grid(box);
             int[][] links = new int[BLOCKS][];
             double[][] weights = new double[BLOCKS][];
             double[][][] aims = new double[BLOCKS][][];
-            Arrays.fill(grid, CardFlights.NOBODY);
-            int[] dims = box.dims();
             for (int i = 0; i < BLOCKS; i++) {
                 spots[i] = spot(i);
                 bounds[i] = 8 * (BLOCKS - 1 - i);
                 links[i] = i + 1 < BLOCKS ? new int[]{i + 1} : new int[]{i - 1};
                 weights[i] = new double[]{1.0};
                 aims[i] = new double[][]{spot(links[i][0])};
-                grid[((63 - dims[1]) * dims[5] + GAP * i - dims[2]) * dims[3] + xOf(i) - dims[0]] = i;
+                grid.puts(xOf(i), 63, GAP * i, true, i);
             }
             CardFlights flights = new CardFlights(card, 4096, 64);
             flights.plays(w, box, new CardFlights.Tops(spots, bounds, links, aims, grid));
@@ -188,7 +187,7 @@ public class CardJumpsTest {
                 Collections.shuffle(froms, order);
                 for (CardFlights.Arrival one : flights.round(froms.toArray(new CardFlights.Arrival[0]), best == null ? 255 : best.tick)) {
                     all.add(one);
-                    if (one.top == BLOCKS - 1 && (best == null || one.tick < best.tick)) best = one;
+                    if (one.top == BLOCKS - 1 && one.loose == 0 && (best == null || one.tick < best.tick)) best = one;
                 }
             }
             StringBuilder on = new StringBuilder();
@@ -203,7 +202,7 @@ public class CardJumpsTest {
         CardJumps.Rows rows = flights.rows(end);
         assertEquals(end.tick, rows.keys.length);
         FastPlayer p = after(w, first, rows);
-        if (end.from != null) isOn(spots[end.top], p);
+        if (end.from != null && end.loose == 0) isOn(spots[end.top], p);
         assertEquals(end.x, (float) p.posX, 0.0F);
         assertEquals(end.motionZ, (float) p.motionZ, 0.0F);
     }

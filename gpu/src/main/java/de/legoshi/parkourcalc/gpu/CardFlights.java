@@ -9,7 +9,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 final class CardFlights {
 
@@ -20,7 +23,10 @@ final class CardFlights {
     private static final int MOST_NEW = 1 << 16;
     private static final int MOST_KEPT = 64;
     private static final int GATHERED = 64;
-    private static final int NEW_INTS = 11;
+    private static final int NEW_INTS = 12;
+    private static final int NEAR_INTS = 20;
+    private static final int NEAR_SLOTS = 8;
+    private static final int NEAR_FAR = 255;
     private static final int TOP_INTS = 4;
     private static final int TOP_REALS = 6;
     private static final int FLIGHT_BITS = 24;
@@ -32,9 +38,9 @@ final class CardFlights {
         final int[] bounds;
         final int[][] links;
         final double[][][] aims;
-        final int[] grid;
+        final Grid grid;
 
-        Tops(double[][] spots, int[] bounds, int[][] links, double[][][] aims, int[] grid) {
+        Tops(double[][] spots, int[] bounds, int[][] links, double[][][] aims, Grid grid) {
             this.spots = spots;
             this.bounds = bounds;
             this.links = links;
@@ -43,8 +49,35 @@ final class CardFlights {
         }
     }
 
+    static final class Grid {
+        private final CardWorld.Box box;
+        private final int[] dims;
+        private final int cells;
+        private int[] all;
+        private int size;
+
+        Grid(CardWorld.Box box) {
+            this.box = box;
+            dims = box.dims();
+            cells = (int) box.cells();
+            size = 2 * cells;
+            all = new int[size + 256];
+            Arrays.fill(all, 0, size, NOBODY);
+        }
+
+        void puts(int x, int y, int z, boolean stands, int top) {
+            if (x < box.minX || y < box.minY || z < box.minZ || x > box.maxX || y > box.maxY || z > box.maxZ) return;
+            int at = ((y - dims[1]) * dims[5] + z - dims[2]) * dims[3] + x - dims[0] + (stands ? 0 : cells);
+            if (size + 2 > all.length) all = Arrays.copyOf(all, 2 * all.length);
+            all[size] = top;
+            all[size + 1] = all[at];
+            all[at] = size;
+            size += 2;
+        }
+    }
+
     static final class Arrival {
-        final int place, top, kind, ticks, tick;
+        final int place, top, loose, kind, ticks, tick;
         final Arrival from;
         final float x, y, z, motionX, motionY, motionZ;
         final float worth;
@@ -54,6 +87,7 @@ final class CardFlights {
             this.top = top;
             this.tick = tick;
             kind = 0;
+            loose = 0;
             ticks = 0;
             from = null;
             x = (float) p.posX;
@@ -77,8 +111,13 @@ final class CardFlights {
             motionX = Float.intBitsToFloat(all[at + 6]);
             motionY = Float.intBitsToFloat(all[at + 7]);
             motionZ = Float.intBitsToFloat(all[at + 8]);
+            loose = all[at + 11];
             y = Float.intBitsToFloat(all[at + 9]);
             worth = Float.intBitsToFloat(all[at + 10]);
+        }
+
+        int group() {
+            return loose == 0 ? top : -loose;
         }
     }
 
@@ -88,7 +127,8 @@ final class CardFlights {
     private final RouteCard.Kernel gathers;
     private final RouteCard.Kernel again;
     private final RouteCard.Kernel rows;
-    private final cl_mem ticksOf, topsOf, keysOf, yawsOf;
+    private final RouteCard.Kernel learns;
+    private final cl_mem ticksOf, topsOf, mediumOf, keysOf, yawsOf;
     private final cl_mem tags, known, wins, counts, news, starts;
     private final int groups;
     private final int[] free;
@@ -102,8 +142,8 @@ final class CardFlights {
     private int[] ceilings;
     private float[] shares;
     int[] landed;
-    private cl_mem spots, topFacts, linkTop, aims, linkShare, landings, ceilingOf, crossings, grid;
-    private List<List<Arrival>> kept;
+    private cl_mem spots, topFacts, linkTop, aims, linkShare, landings, nears, nextNears, nearWins, ceilingOf, crossings, grid;
+    private Map<Integer, List<Arrival>> kept;
     private long seed;
     long flights;
     int fresh;
@@ -115,6 +155,7 @@ final class CardFlights {
         states = new CardStates(card, TEXT, places);
         ticksOf = card.buffer(4L * places, null);
         topsOf = card.buffer(4L * places, null);
+        mediumOf = card.buffer(4L * places, null);
         keysOf = card.buffer((long) CardStates.MOST_TICKS * places, null);
         yawsOf = card.buffer(4L * CardStates.MOST_TICKS * places, null);
         tags = card.buffer(4L * SLOTS, null);
@@ -127,6 +168,7 @@ final class CardFlights {
         gathers = card.kernel(TEXT, "fly_gather");
         again = card.kernel(TEXT, "fly_again");
         rows = card.kernel(TEXT, "fly_rows");
+        learns = card.kernel(TEXT, "fly_nears");
         free = new int[places];
         at = new Arrival[places];
     }
@@ -141,7 +183,7 @@ final class CardFlights {
         int n = of.spots.length, links = 0;
         double[] rects = new double[TOP_REALS * n];
         facts = new int[TOP_INTS * n];
-        kept = new ArrayList<List<Arrival>>();
+        kept = new HashMap<Integer, List<Arrival>>();
         for (int i = 0; i < n; i++) {
             System.arraycopy(of.spots[i], 0, rects, TOP_REALS * i, 5);
             facts[TOP_INTS * i] = links;
@@ -149,7 +191,6 @@ final class CardFlights {
             facts[TOP_INTS * i + 2] = of.bounds[i];
             facts[TOP_INTS * i + 3] = Float.floatToRawIntBits(Float.MAX_VALUE);
             links += of.links[i].length;
-            kept.add(new ArrayList<Arrival>());
         }
         int[] to = new int[Math.max(1, links)];
         double[] rooms = new double[TOP_REALS * to.length];
@@ -171,7 +212,13 @@ final class CardFlights {
         landed = new int[n];
         ceilingOf = holds(4L * to.length, Pointer.to(ceilings));
         crossings = holds(4L * to.length, Pointer.to(ceilings));
-        grid = holds(4L * of.grid.length, Pointer.to(of.grid));
+        grid = holds(4L * of.grid.size, Pointer.to(of.grid.all));
+        int[] far = new int[NEAR_INTS * NEAR_SLOTS * to.length];
+        Arrays.fill(far, NEAR_FAR);
+        nears = holds(4L * far.length, Pointer.to(far));
+        nextNears = holds(4L * far.length, null);
+        nearWins = holds(4L * NEAR_SLOTS * to.length, null);
+        card.fill(nearWins, NO_FLIGHT, 4L * NEAR_SLOTS * to.length);
         card.fill(tags, 0, 4L * SLOTS);
         card.fill(known, UNKNOWN, 4L * SLOTS);
         card.fill(wins, NO_FLIGHT, 4L * SLOTS);
@@ -204,14 +251,19 @@ final class CardFlights {
         states.puts(Collections.singletonList(p), world.rules(), new int[]{place});
         card.write(ticksOf, 4L * place, 4L, Pointer.to(new int[]{tick}));
         card.write(topsOf, 4L * place, 4L, Pointer.to(new int[]{top}));
+        card.write(mediumOf, 4L * place, 4L, Pointer.to(new int[]{p.medium}));
         Arrival out = new Arrival(place, top, p, tick);
         at[place] = out;
-        kept.get(top).add(out);
+        kept.computeIfAbsent(top, k -> new ArrayList<Arrival>()).add(out);
         return out;
     }
 
     List<Arrival> kept(int top) {
-        return kept.get(top);
+        return kept.getOrDefault(top, Collections.<Arrival>emptyList());
+    }
+
+    Map<Integer, List<Arrival>> kept() {
+        return kept;
     }
 
     List<Arrival> round(Arrival[] froms, int best) {
@@ -221,7 +273,7 @@ final class CardFlights {
         card.write(counts, 8L, Pointer.to(new int[2]));
         card.arg(card.again(flies), blocks.parts);
         states.arg(flies);
-        card.arg(flies, ticksOf, topsOf, spots, topFacts, linkTop, aims, linkShare, ceilingOf, grid, starts, crossings, tags, known, wins);
+        card.arg(flies, ticksOf, topsOf, mediumOf, spots, topFacts, linkTop, aims, linkShare, ceilingOf, grid, starts, nears, nearWins, crossings, tags, known, wins);
         card.arg(flies, SLOTS);
         card.arg(flies, counts, landings);
         card.arg(flies, ++seed);
@@ -238,6 +290,14 @@ final class CardFlights {
         fresh = count[0];
         lost = count[1];
         List<Arrival> out = keeps(froms, Math.min(count[0], Math.min(MOST_NEW, frees)));
+
+        states.arg(card.again(learns));
+        card.arg(learns, ticksOf, topsOf, mediumOf, spots, topFacts, linkTop, aims, linkShare, ceilingOf, grid, starts, nears, nextNears, nearWins);
+        card.arg(learns, seed);
+        card.launch(learns, (long) NEAR_SLOTS * ceilings.length, 1);
+        cl_mem before = nears;
+        nears = nextNears;
+        nextNears = before;
 
         card.read(crossings, 4L * ceilings.length, Pointer.to(ceilings));
         card.write(ceilingOf, 4L * ceilings.length, Pointer.to(ceilings));
@@ -260,7 +320,7 @@ final class CardFlights {
         cl_mem asks = card.buffer(8L * n, Pointer.to(wanted)), lines = card.buffer(4L * NEW_INTS * n, null);
         card.arg(card.again(again), blocks.parts);
         states.arg(again);
-        card.arg(again, ticksOf, topsOf, spots, topFacts, linkTop, aims, linkShare, ceilingOf, grid, starts);
+        card.arg(again, ticksOf, topsOf, mediumOf, spots, topFacts, linkTop, aims, linkShare, ceilingOf, grid, starts, nears);
         card.arg(again, seed);
         card.arg(again, asks, keysOf, yawsOf, lines);
         card.launch(again, n, 1);
@@ -269,33 +329,29 @@ final class CardFlights {
         card.release(asks);
         card.release(lines);
 
-        List<List<Arrival>> per = new ArrayList<List<Arrival>>(Collections.<List<Arrival>>nCopies(tops.spots.length, null));
+        Map<Integer, List<Arrival>> per = new TreeMap<Integer, List<Arrival>>();
         for (int i = 0; i < n; i++) {
-            int top = got[NEW_INTS * i];
-            if (top == NOBODY || got[NEW_INTS * i + 2] != (int) (order[i] >> FLIGHT_BITS) - at[got[NEW_INTS * i + 3]].tick) throw new IllegalStateException("a flight played again ends elsewhere");
-            if (per.get(top) == null) per.set(top, new ArrayList<Arrival>(kept.get(top)));
-            per.get(top).add(new Arrival(wanted[2 * i + 1], at[got[NEW_INTS * i + 3]], got, NEW_INTS * i));
+            Arrival from = at[got[NEW_INTS * i + 3]];
+            if (got[NEW_INTS * i] == NOBODY || got[NEW_INTS * i + 2] != (int) (order[i] >> FLIGHT_BITS) - from.tick) throw new IllegalStateException("a flight played again ends elsewhere");
+            Arrival one = new Arrival(wanted[2 * i + 1], from, got, NEW_INTS * i);
+            per.computeIfAbsent(one.group(), k -> new ArrayList<Arrival>(kept(k))).add(one);
         }
-        for (int top = 0; top < per.size(); top++) {
-            if (per.get(top) == null) continue;
-            List<Arrival> all = per.get(top);
+        for (Map.Entry<Integer, List<Arrival>> some : per.entrySet()) {
+            List<Arrival> all = some.getValue();
             all.sort(Comparator.comparingDouble(a -> a.worth));
             for (int i = 0; i < all.size(); i++) {
                 Arrival one = all.get(i);
-                boolean isNew = at[one.place] != one;
-                if (i < MOST_KEPT && isNew) {
+                if (at[one.place] == one) continue;
+                if (i < MOST_KEPT) {
                     at[one.place] = one;
                     out.add(one);
-                } else if (i >= MOST_KEPT && isNew) {
+                } else {
                     free[frees++] = one.place;
                 }
             }
-            if (all.size() < MOST_KEPT) {
-                kept.set(top, all);
-                continue;
-            }
-            kept.set(top, new ArrayList<Arrival>(all.subList(0, MOST_KEPT)));
-            facts[TOP_INTS * top + 3] = Float.floatToRawIntBits(all.get(MOST_KEPT - 1).worth);
+            boolean full = all.size() >= MOST_KEPT;
+            kept.put(some.getKey(), full ? new ArrayList<Arrival>(all.subList(0, MOST_KEPT)) : all);
+            if (full && some.getKey() >= 0) facts[TOP_INTS * some.getKey() + 3] = Float.floatToRawIntBits(all.get(MOST_KEPT - 1).worth);
         }
         card.write(topFacts, 4L * facts.length, Pointer.to(facts));
         return out;
