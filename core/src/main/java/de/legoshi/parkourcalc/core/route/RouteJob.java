@@ -77,6 +77,7 @@ final class RouteJob {
     private static final double CALM_ROUTE = 0.05;
     private static final int IDLE_ROUNDS = 2;
     private static final int AHEAD_SHARE = 4;
+    private static final int ALONE_SHARE = 5;
 
     interface Told {
         void route(Route route);
@@ -114,6 +115,7 @@ final class RouteJob {
     private Path raw;
     private volatile int ticks;
     private volatile int hands;
+    private volatile boolean shares;
     private int quickFor;
     private volatile int calmings;
     private volatile long gainedAt;
@@ -352,11 +354,13 @@ final class RouteJob {
         RouteEngine hops = new RouteHops(this::hands);
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
         Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
-        BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
+        BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < (ahead ? ALONE_NANOS / ALONE_SHARE : ALONE_NANOS);
         Thread steps = ahead ? task(1, ends).beside(() -> steps(ends, alone)) : null;
         while (alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
+        shares = ahead;
         if (steps != null) steps.join();
+        shares = false;
         if (given != null) given.join();
         doors = gone ? null : doors == null && ticks == 0 && !over() ? doors() : doors;
         if (ticks == 0 && doors != null && !over()) doors.run();
@@ -388,11 +392,15 @@ final class RouteJob {
     }
 
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
-        new RouteSteps(alone, ends).search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        new RouteSteps(alone, ends).search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads - (shares() ? ask.threads / 2 : 0)).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
-        return presser.needsAll() ? 1 : hands;
+        return presser.needsAll() ? 1 : shares() ? Math.max(1, ask.threads / 2) : hands;
+    }
+
+    private boolean shares() {
+        return shares && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
     }
 
     private void shorten(List<InputRow> rows) {
