@@ -57,6 +57,9 @@ final class StepTrial {
     }
 
     static double[] pad(RouteGoal goal, StepLand.Node node) {
+        if (goal == null) {
+            return node.region;
+        }
         AABB pad = goal.region();
         return new double[]{side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3])};
     }

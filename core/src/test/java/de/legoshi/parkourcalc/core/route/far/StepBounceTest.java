@@ -76,6 +76,22 @@ public class StepBounceTest {
         assertFalse(StepGoals.tooSlow(up, falls(3.8, 0.3), 1.0));
     }
 
+    @Test
+    public void aBounceIntoWaterIsAskedForWithThePoolItself() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 0, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        for (int y = 1; y < 4; y++) {
+            world.set(5, y, 0, BlockKind.of("minecraft:water", 0, 0.6F, new double[0]));
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(5.0, 3.0, 0.0), new Vec3dCore(6.0, 3.0, 1.0)), () -> false);
+        StepLand.Node pool = land.nodes.stream().filter(StepLand.Node::swims).findFirst().get();
+        assertSame(pool.region, StepTrial.pad(null, pool));
+    }
+
     private static FastPlayer falls(double x, double speed) {
         FastPlayer out = new FastPlayer();
         out.posX = x;
