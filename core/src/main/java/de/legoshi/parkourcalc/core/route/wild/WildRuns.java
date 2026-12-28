@@ -35,6 +35,11 @@ public final class WildRuns {
     private static final int BLIP_SPEEDS = 400;
     private static final int LEAPS = 250;
     private static final int LEAP = 14;
+    private static final double HOPS = 0.3;
+    private static final int HOP = 40;
+    private static final int BACK = 8;
+    private static final int EARLY = 24;
+    private static final float MOST_ASIDE = 30.0F;
     private static final double COASTS = 7.0;
     private static final double WAITS = 0.05;
     private static final double TURNS = 0.12;
@@ -136,6 +141,11 @@ public final class WildRuns {
 
     private void explores(WildArrival from) {
         for (int run = 0; run < STARTS; run++) {
+            WildTops.Top onto = !search.knows && from.player.onGround && random.nextDouble() < HOPS ? search.tops.within(from.player, random) : null;
+            if (onto != null) {
+                hops(from, onto);
+                continue;
+            }
             p.copyFrom(from.player);
             next.size = 0;
             float yaw = random.nextInt(3) > 0 ? turned() : WildWay.toward(p, between(search.goal.min.x, search.goal.max.x), between(search.goal.min.z, search.goal.max.z));
@@ -155,6 +165,35 @@ public final class WildRuns {
                 }
             }
         }
+    }
+
+    private void hops(WildArrival from, WildTops.Top onto) {
+        p.copyFrom(from.player);
+        double x = between(onto.rect[0], onto.rect[1]);
+        double z = between(onto.rect[2], onto.rect[3]);
+        int back = Math.max(0, random.nextInt(BACK * 2 + 1) - BACK);
+        float aside = (float) (random.nextDouble() * 2.0 - 1.0) * MOST_ASIDE;
+        boolean strafes = random.nextBoolean();
+        boolean jumped = false;
+        for (int i = 0; i < HOP; i++) {
+            boolean floats = strafes && !p.onGround;
+            float yaw = WildWay.toward(p, x, z) + (i < back ? 180.0F : 0.0F) + (jumped ? 0.0F : aside) + (floats ? ASIDE : 0.0F);
+            next.put(i, FastMovement.W | FastMovement.SPRINT | (floats ? FastMovement.A : 0), yaw);
+            next.size = i + 1;
+            if (p.onGround && i >= back && (falls(from, i) || random.nextInt(EARLY) == 0)) {
+                next.keys[i] |= FastMovement.JUMP;
+                jumped = true;
+            }
+            if (!plays(from, i) || jumped && p.onGround && random.nextBoolean()) {
+                return;
+            }
+        }
+    }
+
+    private boolean falls(WildArrival from, int i) {
+        before.copyFrom(p);
+        tick(before, from, next, i);
+        return !before.onGround;
     }
 
     private float turned() {
@@ -408,7 +447,7 @@ public final class WildRuns {
             next.takes(way);
             crosses(climb.from, climb.aim, next.bends(random));
         }
-        for (int run = 0; run < LEAPS && landed != null; run++) {
+        for (int run = 0; run < LEAPS && landed != null && climb.aim instanceof WildBlip; run++) {
             leaps(landed, onto);
         }
     }

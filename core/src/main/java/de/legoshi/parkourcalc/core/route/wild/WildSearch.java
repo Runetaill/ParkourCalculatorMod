@@ -400,7 +400,7 @@ public final class WildSearch {
 
     private double worth(WildAim aim, WildTops.Miss miss, double off) {
         double ends = miss.ends() + left(aim.rect[0], aim.rect[1], aim.rect[2], aim.rect[3]);
-        return ends < best.getAsInt() && aim.onto(tops) != null ? ends + OFF * off : Double.POSITIVE_INFINITY;
+        return !aim.isTired() && ends < best.getAsInt() && aim.onto(tops) != null ? ends + OFF * off : Double.POSITIVE_INFINITY;
     }
 
     synchronized void rests(WildClimb climb, int runs) {
@@ -430,8 +430,16 @@ public final class WildSearch {
         out.top.visits++;
         if (out.miss.tries > GIVES_UP) {
             tops.drops(out.top, out.miss);
+            leaps(out);
         }
         return out;
+    }
+
+    private void leaps(Pick pick) {
+        WildAim leap = knows ? null : tops.known(new WildLeap(pick.top));
+        if (leap != null && !leap.reached && tops.wants(leap, pick.miss.from, pick.miss.off)) {
+            tops.misses(leap, new WildTops.Miss(pick.miss.from, pick.miss.keys, pick.miss.yaws, pick.miss.off));
+        }
     }
 
     synchronized void closer(Pick pick, WildWay way, double off, boolean lands) {
