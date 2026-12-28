@@ -199,7 +199,7 @@ final class RowsCut {
         while (!task.over() && !ends.getAsBoolean()) {
             Played way = now.get();
             looks(way);
-            if (way != null && checks(now, found)) {
+            if (way != null && card != null && card.checks(found)) {
                 continue;
             }
             if (way != null && (joins || spans.isThrough(way, joinedRank(way))) && joins(way, now, task, found)) {
@@ -226,16 +226,6 @@ final class RowsCut {
                 busy.decrementAndGet();
             }
         }
-    }
-
-    private boolean checks(Supplier<Played> now, RouteEngine.Found found) {
-        CardCut from = card;
-        CardCut.Found next = from == null ? null : from.next();
-        if (next == null) return false;
-        Piece piece = new Piece(next.way, next.from, next.to);
-        piece.quick = true;
-        from.ends(next, takes(piece, next.keys, next.yaws, now, found));
-        return true;
     }
 
     private boolean asks(Piece piece, Span span, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -353,7 +343,6 @@ final class RowsCut {
         private final List<Arrival> arrivals = new ArrayList<Arrival>();
         private boolean taken;
         private boolean lets = true;
-        private boolean quick;
         private volatile boolean gone;
         private Played seen;
 
@@ -440,7 +429,6 @@ final class RowsCut {
             }
             if (!p.isLevelWith(way.states[piece.to])) return false;
             back = returns(way, at, p, piece.to);
-            if (piece.quick && back.keys == null) return false;
             for (int late = 0; back.keys == null && piece.lets && p.sprinting && !way.states[piece.to].sprinting && late < Math.min(LATE, 2 * keys.length); late++) {
                 some = lets(keys, late / 2 + 1, late % 2 == 1);
                 FastPlayer q = played(piece, some, yaws);
