@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -408,8 +409,8 @@ final class StepDarts {
         best = Math.min(best, ticks);
     }
 
-    private void mends(Aim aim, StepMend mend, BooleanSupplier over) {
-        if (mend == null || aim.landed || aim.thrown < aim.mends) {
+    private void mends(Aim aim, Map<FastWorld, StepMend> mends, BooleanSupplier over) {
+        if (aim.landed || aim.thrown < aim.mends) {
             return;
         }
         List<Near> nears = new ArrayList<Near>();
@@ -442,6 +443,11 @@ final class StepDarts {
                 if (legs.size() < back) {
                     break;
                 }
+                FastWorld still = still(from.at.tick, near.from.at.tick + near.keys.length + StepMend.LATEST);
+                if (still == null) {
+                    break;
+                }
+                StepMend mend = mends.computeIfAbsent(still, StepMend::new);
                 long began = StepClock.nanos();
                 Held first = from;
                 boolean won = mend.lands(from.at.player, legs, near, aim.to, pad, () -> StepClock.nanos() - began > MEND_NANOS || over.getAsBoolean(), (keys, yaws, cuts) -> joins(first, legs, aim, keys, yaws, cuts));
@@ -450,6 +456,14 @@ final class StepDarts {
                 }
             }
         }
+    }
+
+    private FastWorld still(int from, int to) {
+        FastWorld out = world(from);
+        for (int t = from + 1; t <= to && out != null; t++) {
+            out = world(t) == out ? out : null;
+        }
+        return out;
     }
 
     private boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
@@ -491,7 +505,7 @@ final class StepDarts {
     void run(long seed, BooleanSupplier over) {
         SplittableRandom random = new SplittableRandom(seed);
         StepDart dart = new StepDart(this, random);
-        StepMend mend = worlds.length == 1 ? new StepMend(world(0)) : null;
+        Map<FastWorld, StepMend> mends = new IdentityHashMap<FastWorld, StepMend>();
         Held[][] picked = new Held[PICKED][THROWS];
         Aim[][] aims = new Aim[PICKED][THROWS];
         while (!over.getAsBoolean()) {
@@ -502,7 +516,7 @@ final class StepDarts {
             for (int i = 0; i < all; i++) {
                 for (int n = 0; n < THROWS; n++) {
                     dart.flies(picked[i][n], aims[i][n]);
-                    mends(aims[i][n], mend, over);
+                    mends(aims[i][n], mends, over);
                 }
             }
         }
