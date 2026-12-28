@@ -65,6 +65,9 @@ final class StepDart {
     private int crossing;
     private double miss;
     private int flown;
+    private int nextFall;
+    private double nextY;
+    private double nextSpeed;
     private int crossed;
 
     static final class Throw implements Cloneable {
@@ -226,6 +229,7 @@ final class StepDart {
         boolean dry = false;
         boolean crosses = true;
         int air = 0;
+        nextFall = 0;
         int start = from.at.tick;
         for (int t = 0; t < LONGEST; t++) {
             if (one.ahead > 0.0 && !leaves && !hangs && (t > LONGEST_RUN || p.onGround && isEdge(from.at.node))) {
@@ -242,7 +246,7 @@ final class StepDart {
                 if (air < one.bent) {
                     yaw = one.bends;
                 } else {
-                    int fall = falls(p.posY, p.motionY, height);
+                    int fall = fall(height);
                     if (fall == 0 && p.posY < height - BELOW && !aim.to.stands() && !aim.to.hangs()) {
                         return false;
                     }
@@ -373,6 +377,9 @@ final class StepDart {
     }
 
     private static float wrapped(double yaw) {
+        if (yaw > -180.0 && yaw < 180.0) {
+            return (float) yaw;
+        }
         double turns = yaw / 360.0;
         return (float) (yaw - 360.0 * (int) (turns < 0.0 ? turns - 0.5 : turns + 0.5));
     }
@@ -391,6 +398,14 @@ final class StepDart {
 
     private static double aside(double part) {
         return Math.sqrt(1.0 - part) * (90.0 + part * (ASIDE_1 + part * (ASIDE_2 + part * ASIDE_3)));
+    }
+
+    private int fall(double to) {
+        int out = nextFall > 0 && p.posY == nextY && p.motionY == nextSpeed ? nextFall : falls(p.posY, p.motionY, to);
+        nextFall = out - 1;
+        nextY = p.posY + p.motionY;
+        nextSpeed = (p.motionY - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        return out;
     }
 
     private static int falls(double y, double speed, double to) {
