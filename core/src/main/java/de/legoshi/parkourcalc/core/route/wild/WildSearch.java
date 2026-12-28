@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -51,6 +50,10 @@ public final class WildSearch implements WildCard.Grounds {
     private static final double VISITS = 3.0;
     private static final int LANES = 2;
     private static final int MOST_OPEN = 60000;
+    private static final double CARD_REPAIRS = Double.parseDouble(System.getProperty("cardRepairs", "0.35"));
+    private static final double CARD_EVOLVES = Double.parseDouble(System.getProperty("cardEvolves", "0.3"));
+    private static final int CARD_LONGEST = 60;
+    private static final int SHORTEST = 15;
 
     static final class Offer {
         final WildArrival from;
@@ -108,6 +111,8 @@ public final class WildSearch implements WildCard.Grounds {
     private final List<WildClimb> climbs = new ArrayList<WildClimb>();
     private WildWay whole = new WildWay();
     private int picks;
+    private final SplittableRandom jobs = new SplittableRandom(1L);
+    private double[] rects;
     private final List<WildArrival> chain = new ArrayList<WildArrival>();
 
     public WildSearch(FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int room, Route route, IntSupplier best, BooleanSupplier over) {
@@ -295,23 +300,44 @@ public final class WildSearch implements WildCard.Grounds {
 
     @Override
     public WildGround ground(int most) {
-        if (over() || !still()) return null;
-        Map<WildArrival, Boolean> starts = new LinkedHashMap<WildArrival, Boolean>();
-        double[] rects;
-        synchronized (this) {
-            for (int i = 0; i < most; i++) {
-                WildArrival next = next();
-                if (next == null) break;
-                starts.put(next, true);
-            }
-            rects = tops.open();
+        if (over() || !still()) {
+            return null;
         }
-        return new WildGround(world(0), low, high, most(), rects, new ArrayList<WildArrival>(starts.keySet()));
+        List<WildGround.Job> jobs = new ArrayList<WildGround.Job>();
+        while (jobs.size() < most) {
+            WildGround.Job job = job();
+            if (job == null) {
+                break;
+            }
+            jobs.add(job);
+        }
+        if (rects == null) {
+            rects = tops.rects();
+        }
+        synchronized (this) {
+            return new WildGround(world(0), low, high, goal, most(), rects, tops.worst(), jobs);
+        }
+    }
+
+    private WildGround.Job job() {
+        double dice = jobs.nextDouble();
+        Pick pick = dice < CARD_REPAIRS ? miss(jobs) : null;
+        if (pick != null && pick.keys.length <= CARD_LONGEST) {
+            return new WildGround.Job(pick.miss.from, pick.keys, pick.yaws, pick.top.index);
+        }
+        WildArrival from = next();
+        if (from == null || from.before == null || dice < 1.0 - CARD_EVOLVES || from.keys.length > CARD_LONGEST) {
+            return from == null ? null : new WildGround.Job(from);
+        }
+        WildTops.Miss known = whole(from.before, from.keys, from.yaws, from.keys.length, 0.0, SHORTEST + jobs.nextInt(CARD_LONGEST - SHORTEST));
+        return new WildGround.Job(known.from, known.keys, known.yaws, -1);
     }
 
     @Override
     public void finds(WildGround ground, List<WildCard.Find> finds) {
-        for (WildCard.Find find : finds) offered.add(new Offer(ground.starts.get(find.window), find.keys, find.yaws));
+        for (WildCard.Find find : finds) {
+            offered.add(new Offer(ground.jobs.get(find.window).from, find.keys, find.yaws));
+        }
     }
 
     synchronized WildArrival next() {

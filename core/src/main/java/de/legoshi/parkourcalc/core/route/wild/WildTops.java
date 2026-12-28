@@ -342,15 +342,21 @@ final class WildTops {
         near.removeIf(top -> top.reached);
     }
 
-    double[] open() {
-        List<Top> open = new ArrayList<Top>(all);
-        open.removeIf(top -> top.reached);
-        double[] out = new double[WildGround.TOP * open.size()];
-        for (int i = 0; i < open.size(); i++) {
-            Top top = open.get(i);
-            System.arraycopy(top.rect, 0, out, WildGround.TOP * i, AXES);
+    double[] rects() {
+        double[] out = new double[WildGround.TOP * all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            Top top = all.get(i);
+            System.arraycopy(top.stands, 0, out, WildGround.TOP * i, AXES);
             out[WildGround.TOP * i + AXES] = top.height;
             out[WildGround.TOP * i + AXES + 1] = top.goal ? 1.0 : 0.0;
+        }
+        return out;
+    }
+
+    float[] worst() {
+        float[] out = new float[all.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = all.get(i).reached ? 0.0F : (float) all.get(i).worst;
         }
         return out;
     }

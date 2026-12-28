@@ -32,6 +32,11 @@ final class CardFinds {
         card.arg(kernel, most);
     }
 
+    void ends() {
+        card.release(count);
+        card.release(all);
+    }
+
     int[] takes() {
         int[] at = new int[1];
         card.read(count, 4L, Pointer.to(at));

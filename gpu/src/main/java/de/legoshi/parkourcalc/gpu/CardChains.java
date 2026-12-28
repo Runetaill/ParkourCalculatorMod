@@ -10,7 +10,7 @@ import java.util.Map;
 
 final class CardChains {
 
-    static final String TEXT = CardFinds.TEXT + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_runs.cl");
+    static final String TEXT = CardFinds.TEXT + RouteCard.resource("route_starts.cl") + RouteCard.resource("route_change.cl") + RouteCard.resource("route_runs.cl");
     private static final int ITEMS = Integer.getInteger("pkc.route.cardItems", 32768);
     private static final int LOCAL = Integer.getInteger("pkc.route.cardLocal", 32);
     private static final int LEAST_TURNS = 64;

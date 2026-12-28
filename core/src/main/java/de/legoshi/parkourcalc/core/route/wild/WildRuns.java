@@ -71,9 +71,7 @@ public final class WildRuns {
                 replays(given.before, given.keys, given.yaws);
                 continue;
             }
-            WildSearch.Offer offer = search.offered();
-            if (offer != null) {
-                replays(offer.from, offer.keys, offer.yaws);
+            if (offered()) {
                 continue;
             }
             WildArrival passed = search.knows && random.nextDouble() < TRIMS ? search.passes(random) : null;
@@ -103,6 +101,14 @@ public final class WildRuns {
                 explores(from);
             }
         }
+    }
+
+    boolean offered() {
+        WildSearch.Offer offer = search.offered();
+        if (offer != null) {
+            replays(offer.from, offer.keys, offer.yaws);
+        }
+        return offer != null;
     }
 
     private void tick(FastPlayer p, WildArrival from, WildWay way, int i) {
