@@ -52,11 +52,7 @@ public class StepWebsTest {
     }
 
     private void lands(String version, int x, int z, double top, int most) {
-        List<Constraint> box = new ArrayList<Constraint>();
-        box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true));
-        box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
-        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
-        ConstraintGoal goal = new ConstraintGoal(box, top);
+        ConstraintGoal goal = goal(x, z, top);
         long end = System.nanoTime() + SECONDS * 1_000_000_000L;
         int[][] keys = {new int[0]};
         float[][] yaws = {null};
@@ -140,5 +136,45 @@ public class StepWebsTest {
         fill(STONE, 1, 0, 7, 1, 0, 7);
         stands(1.0, 5.0, -1.5, true);
         lands(1, 7, 1.0, 400);
+    }
+
+    @Test
+    public void aCobwebOverAHoleIsReachedWithTheSpeedOfTwoJumps() {
+        fill(STONE, 0, 0, 0, 0, 0, 2);
+        fill(STONE, 0, 0, 4, 0, 0, 7);
+        fill(STONE, 0, 1, -1, 0, 2, -1);
+        fill(STONE, -1, 0, -1, -1, 3, 7);
+        fill(STONE, 1, 0, -1, 1, 3, 7);
+        fill(STONE, 0, 3, -1, 0, 3, 7);
+        fill(WEB, 0, 1, 3, 0, 2, 3);
+        stands(0.5, 1.0, 0.33, true);
+        for (String version : VERSIONS) {
+            world.play(MovementRules.forVersion(version));
+            StepBoard board = RouteSteps.board(task(goal(0, 6, 1.0)), (keys, yaws) -> false);
+            StepArrival from = board.there(board.map.start).get(0);
+            for (int i = 0; i < 2; i++) {
+                new StepWebs(board).search(from);
+                board.drifted(from);
+            }
+            double furthest = 0.0;
+            for (StepLand.Node node : board.map.nodes) {
+                for (StepArrival there : board.there(node)) {
+                    furthest = Math.max(furthest, there.player.posZ);
+                }
+            }
+            assertTrue(version + " gets to z " + furthest, furthest > 3.7);
+        }
+    }
+
+    private static ConstraintGoal goal(int x, int z, double top) {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
+        return new ConstraintGoal(box, top);
+    }
+
+    private RouteEngine.Task task(ConstraintGoal goal) {
+        return new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new);
     }
 }

@@ -36,6 +36,7 @@ final class StepWebs {
     private static final double THIN = 0.02;
     private static final int HOLDS = 3;
     private static final int RUNS = 12;
+    private static final int HOPS = 24;
     private static final int LATER = 6;
     private static final double SIDE = 14.0;
     private static final double DEEPEST = 40.0;
@@ -189,6 +190,7 @@ final class StepWebs {
         private final Movement189 movement;
         private final FastPlayer p;
         private final StepLand.Node aim;
+        private final Set<StepLand.Node> reached;
         private final StepClock clock;
         private int aimed = Integer.MAX_VALUE;
         private double least = StepMap.NEVER;
@@ -203,6 +205,7 @@ final class StepWebs {
             this.movement = Movement189.on(board.worlds(from).at(from.tick));
             this.p = from.player.copy();
             synchronized (board) {
+                this.reached = board.map.nodes.stream().filter(node -> !board.there(node).isEmpty()).collect(Collectors.toSet());
                 this.aim = board.map.nodes.stream().filter(node -> node.aim).findFirst().orElse(null);
             }
         }
@@ -449,6 +452,9 @@ final class StepWebs {
                     return;
                 }
                 runs = false;
+                if (p.onGround && tick < HOPS) {
+                    keeps(drift, keys, yaw, tick, 0, true, soaked);
+                }
                 if (p.onGround || p.posY < floor) {
                     return;
                 }
@@ -480,7 +486,7 @@ final class StepWebs {
             if (end.speed > some[1].speed && ticks <= some[0].ticks + LATER) {
                 some[1] = end;
             }
-            least = stuck == 0 ? least : Math.min(least, end.total);
+            least = stuck == 0 || reached.contains(node) ? least : Math.min(least, end.total);
             if (end.total < some[2].total) {
                 some[2] = end;
             }
@@ -528,7 +534,40 @@ final class StepWebs {
             for (Drift drift = end.last; drift.before != null; drift = drift.before) {
                 fill(keys, yaws, drift.before, drift.tick, drift.keys, drift.yaw);
             }
+            holds(keys, yaws);
             board.plays(from, keys, yaws);
+        }
+
+        private void holds(int[] keys, float[] yaws) {
+            boolean[] stuck = new boolean[keys.length];
+            p.copyFrom(from.player);
+            for (int tick = 0; tick < keys.length; tick++) {
+                stuck[tick] = p.inWeb;
+                board.worlds(from).tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
+            }
+            StepLand.Node there = board.ground.under(p, board.worlds(from).at(from.tick + keys.length - 1));
+            for (int tick = 1; tick < keys.length && !over(); tick++) {
+                if (!stuck[tick] || !stuck[tick - 1] || same(keys, yaws, tick)) {
+                    continue;
+                }
+                int until = tick + 1;
+                while (until < keys.length && stuck[until] && same(keys, yaws, until)) {
+                    until++;
+                }
+                int[] held = keys.clone();
+                float[] straight = yaws.clone();
+                Arrays.fill(held, tick, until, keys[tick - 1]);
+                Arrays.fill(straight, tick, until, yaws[tick - 1]);
+                FastPlayer end = board.worlds(from).plays(from, held, straight);
+                if (board.ground.under(end, board.worlds(from).at(from.tick + keys.length - 1)) == there) {
+                    System.arraycopy(held, 0, keys, 0, keys.length);
+                    System.arraycopy(straight, 0, yaws, 0, yaws.length);
+                }
+            }
+        }
+
+        private boolean same(int[] keys, float[] yaws, int tick) {
+            return keys[tick] == keys[tick - 1] && yaws[tick] == yaws[tick - 1];
         }
 
         private void fill(int[] keys, float[] yaws, Drift since, int until, int pressed, float yaw) {
