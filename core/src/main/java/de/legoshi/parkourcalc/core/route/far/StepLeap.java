@@ -87,6 +87,7 @@ final class StepLeap {
         final double springs;
         double[] onward;
         double pace;
+        double eased = 1.0;
 
         Leg(StepLand.Node to, double[][] pads, double springs) {
             this.to = to;
@@ -134,6 +135,7 @@ final class StepLeap {
     private final long[] ends = new long[MOST_LEGS];
     private double near;
     private int stale;
+    private double pace;
     private double risen;
     private double sprung;
     private int span;
@@ -225,6 +227,7 @@ final class StepLeap {
         stand = leg == 0 ? from.node : legs[leg - 1].to;
         ready.copyFrom(base);
         walked = since;
+        pace = legs[leg].pace * (legs[leg].eased + (1.0 - legs[leg].eased) * random.nextDouble());
         near = Double.MAX_VALUE;
         nexts[leg] = Double.MAX_VALUE;
         stale = 0;
@@ -265,7 +268,7 @@ final class StepLeap {
             miss = Math.max(miss, WEAK);
             return MISSED;
         }
-        double slow = next.onward == null ? 0.0 : next.pace - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
+        double slow = next.onward == null ? 0.0 : pace - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
         if (slow > 0.0) {
             miss = OUTSIDE + slow;
             offX = 0.0;
