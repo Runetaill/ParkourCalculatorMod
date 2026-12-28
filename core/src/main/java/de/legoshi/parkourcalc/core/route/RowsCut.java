@@ -418,7 +418,7 @@ final class RowsCut {
         private final float[] yaws;
         private final FastPlayer player;
 
-        private Arrival(int[] keys, float[] yaws, FastPlayer player) {
+        Arrival(int[] keys, float[] yaws, FastPlayer player) {
             this.keys = keys;
             this.yaws = yaws;
             this.player = player;
