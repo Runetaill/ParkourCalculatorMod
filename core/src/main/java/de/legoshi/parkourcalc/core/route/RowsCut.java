@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.far.StepShortcuts;
 import de.legoshi.parkourcalc.core.route.far.StepWays;
+import de.legoshi.parkourcalc.core.route.far.WayShapes;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
@@ -38,6 +39,7 @@ import java.util.function.Supplier;
 final class RowsCut {
 
     private static final int OTHERS = 8;
+    private static final int LONG_OTHERS = 2;
     private static final long OTHERS_NANOS = 400_000_000L;
     private static final double WEAKER = 1.0e-3;
     private static final double NEAR = 0.1;
@@ -70,6 +72,8 @@ final class RowsCut {
     private StepWays ways;
     private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
+    private volatile RowsStretches stretches;
+    private final WayShapes shapes = new WayShapes();
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile long firstWay;
@@ -134,7 +138,12 @@ final class RowsCut {
     }
 
     boolean settled() {
-        return settled;
+        return settled && isStretched();
+    }
+
+    private boolean isStretched() {
+        RowsStretches all = stretches;
+        return all == null || all.isThrough();
     }
 
     boolean isThrough() {
@@ -143,7 +152,7 @@ final class RowsCut {
             looks(seen);
         }
         Through quiet = through;
-        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS;
+        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS && isStretched();
     }
 
     boolean isThrough(Played way, double nanos) {
@@ -195,7 +204,7 @@ final class RowsCut {
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads >= MANY && i == 1;
-            boolean others = still && i >= task.threads - Math.max(1, task.threads / OTHERS);
+            boolean others = still && i >= task.threads - Math.max(1, task.threads / (size > RowsStretches.LONG ? LONG_OTHERS : OTHERS));
             crew.add(task.beside(() -> {
                 if (others) {
                     work(now, task, () -> isOlder(now, OTHERS_NANOS), joins, found);
@@ -230,7 +239,30 @@ final class RowsCut {
             }
             LockSupport.parkNanos(IDLE_NANOS);
         }
-        ways(task, now, found).work(task::over);
+        if (waysTask != null || now.get().keys.length <= RowsStretches.LONG) {
+            ways(task, now, found).work(task::over);
+            return;
+        }
+        synchronized (waysLock) {
+            stretches = stretches != null ? stretches : new RowsStretches((stretch, sharers) -> ways(stretch, sharers, task, now, found));
+        }
+        while (!task.over()) {
+            if (!stretches.work(now.get(), task::over)) {
+                LockSupport.parkNanos(IDLE_NANOS);
+            }
+        }
+    }
+
+    private StepWays ways(RowsStretches.Stretch stretch, int sharers, RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
+        RouteEngine.Task part = task.to(stretch.last == null ? task.goal : near(stretch.last), before, stretch.first, () -> stretch.part().ticks(), () -> false);
+        return new StepWays(part, scenes, stretch::part, (keys, yaws) -> {
+            RowsStretches.Place place = stretch.place();
+            Piece piece = new Piece(place.way, place.from, place.to);
+            piece.lets = false;
+            boolean taken = takes(piece, keys, yaws, now, found);
+            stretches.looks(now.get());
+            return taken;
+        }, sharers * spans.sharers, shapes);
     }
 
     void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
