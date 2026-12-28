@@ -560,19 +560,16 @@ final class HopScene {
     }
 
     double wall(HopRung rung, int side, double feet) {
-        int axis = side / 2;
+        int near = side % 2 == 0 ? side + 1 : side - 1;
+        int across = 2 - side / 2 * 2;
         double sign = side % 2 == 0 ? -1.0 : 1.0;
         double face = Double.NaN;
-        double middle = (axis == 0 ? rung.x : rung.z) + 0.5;
-        double[] cell = rung.cell();
+        int cell = side < 2 ? rung.z : rung.x;
+        double middle = (side < 2 ? rung.x : rung.z) + 0.5;
         for (double[] rect : body(feet)) {
-            double[] across = axis == 0 ? new double[]{rect[2], rect[3], cell[2], cell[3]} : new double[]{rect[0], rect[1], cell[0], cell[1]};
-            if (across[0] > across[2] || across[1] < across[3]) {
-                continue;
-            }
-            double near = sign < 0.0 ? rect[axis * 2 + 1] : rect[axis * 2];
-            if (sign * (near - middle) > -0.5 && sign * (near - middle) < 0.5 && !(sign * (near - face) > 0.0)) {
-                face = near;
+            double deep = sign * (rect[near] - middle);
+            if (deep > -0.5 && deep < 0.5 && rect[across] <= cell && rect[across + 1] >= cell + 1.0 && !(sign * (rect[near] - face) > 0.0)) {
+                face = rect[near];
             }
         }
         return face;
