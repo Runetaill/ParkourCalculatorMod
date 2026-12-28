@@ -180,7 +180,11 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static boolean run(Crew crew) {
-        work(crew, crew.board.workers);
+        try {
+            work(crew, crew.board.workers);
+        } finally {
+            crew.board.leaves();
+        }
         return crew.board.best() < Integer.MAX_VALUE;
     }
 

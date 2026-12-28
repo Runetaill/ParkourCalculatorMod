@@ -49,6 +49,10 @@ final class StepLeaps {
         return (step.to.stands() || step.to.hangs() || step.to.boosts() || step.to.dips()) && (!step.swims || step.from.boosts() || step.to.boosts()) && !step.beside && step.doors.isEmpty();
     }
 
+    void leaves() {
+        leaps.remove();
+    }
+
     double closest() {
         return leaps.get().closest;
     }
