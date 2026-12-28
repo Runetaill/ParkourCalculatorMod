@@ -410,10 +410,11 @@ final class StepLeap {
                     miss = Double.MAX_VALUE;
                     continue;
                 }
-                if (landing.takes(p, walked + n + 1) || p.onGround && !hangs && !bounces && Math.abs(p.posY - height) < STEPS && strolls(next, n + 1)) {
+                boolean stands = p.onGround;
+                if (landing.takes(p, walked + n + 1) || stands && !hangs && !bounces && Math.abs(p.posY - height) < STEPS && strolls(next, n + 1)) {
                     return true;
                 }
-                if (p.onGround) {
+                if (stands) {
                     miss = p.motionY < next.springs ? Math.max(miss, WEAK) : miss;
                     return false;
                 }
