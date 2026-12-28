@@ -46,6 +46,10 @@ final class StepMend {
         }
         System.arraycopy(near.keys, 0, keys, at, near.keys.length);
         System.arraycopy(near.yaws, 0, yaws, at, near.yaws.length);
+        return lands(from, keys, yaws, cuts, to, goal, over, joined);
+    }
+
+    boolean lands(FastPlayer from, int[] keys, float[] yaws, int[] cuts, StepLand.Node to, HopGoal goal, BooleanSupplier over, Joined joined) {
         HopLine line = keys.length > LONGEST ? null : HopLine.missing(scenes, world, states(from, keys, yaws, to), goal, over);
         for (int i = 0; line != null && i < LATER.length && !over.getAsBoolean(); i++) {
             int all = line.ticks() + LATER[i];

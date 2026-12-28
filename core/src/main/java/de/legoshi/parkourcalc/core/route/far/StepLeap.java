@@ -7,7 +7,9 @@ import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.SplittableRandom;
 import java.util.function.BooleanSupplier;
 
@@ -53,7 +55,21 @@ final class StepLeap {
     private static final int DONE = -1;
     private static final int MISSED = -2;
     private static final int LANDED = -3;
+    private static final double MOST_MISS = 1.0;
+    private static final int NEARS = 4;
     private static final double[] SPREADS = spreads(new SplittableRandom(1L), 4096);
+
+    static final class Near {
+        final int[] keys;
+        final float[] yaws;
+        final double miss;
+
+        private Near(int[] keys, float[] yaws, double miss) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.miss = miss;
+        }
+    }
 
     private static final class Plan {
         private final double[] turns = new double[KNOTS];
@@ -145,6 +161,7 @@ final class StepLeap {
     final float[] yaws = new float[MOST];
     private int walked;
     long played;
+    final List<Near> nears = new ArrayList<Near>();
     double closest;
     int landedAt;
 
@@ -170,6 +187,7 @@ final class StepLeap {
         this.longest = longest;
         long until = played + ticks;
         closest = Double.MAX_VALUE;
+        nears.clear();
         double last = Double.MAX_VALUE;
         int corrects = 0;
         leg = 0;
@@ -217,8 +235,32 @@ final class StepLeap {
                 corrects = 0;
             }
             last = miss;
+            misses();
         }
         return false;
+    }
+
+    private void misses() {
+        if (leg < legs.length - 1 || miss > MOST_MISS || miss == 0.0) {
+            return;
+        }
+        int ticks = walked + missed + (legs[leg].to.slime ? 0 : 1);
+        Near worst = null;
+        for (Near one : nears) {
+            if (one.keys.length == ticks) {
+                worst = one;
+                break;
+            }
+            worst = worst == null || one.miss > worst.miss ? one : worst;
+        }
+        boolean full = worst != null && worst.keys.length == ticks || nears.size() == NEARS;
+        if (full && worst.miss <= miss) {
+            return;
+        }
+        if (full) {
+            nears.remove(worst);
+        }
+        nears.add(new Near(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), miss));
     }
 
     private void starts() {

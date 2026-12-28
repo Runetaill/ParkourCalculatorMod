@@ -1,10 +1,13 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -27,6 +30,7 @@ final class StepLeaps {
     private static final int HOPS = 2;
     private static final double HOPS_AT = 0.25;
     private static final double HOPS_EASED = 0.4;
+    private static final long MEND_NANOS = 60_000_000L;
     private static final double LEAST_BOUNCE = 0.1;
 
     private final StepBoard board;
@@ -93,7 +97,39 @@ final class StepLeaps {
     }
 
     List<StepArrival> hops(StepArrival from, StepMap.Step step, double springs, long nanos) {
-        return together(from, new StepMap.Step[]{step}, HOPS, springs, nanos);
+        return mended(from, step, HOPS, springs, nanos);
+    }
+
+    List<StepArrival> solves(StepArrival from, StepMap.Step step, double springs, long nanos) {
+        List<StepArrival> out = mended(from, step, 0, springs, nanos);
+        if (!out.isEmpty() || !step.from.stands() || StepBounces.springs(step.from)) {
+            return out;
+        }
+        double closest = closest();
+        out = mended(from, step, 1, springs, nanos * 2L / 3L);
+        leaps.get().closest = Math.min(closest, closest());
+        return out;
+    }
+
+    private List<StepArrival> mended(StepArrival from, StepMap.Step step, int hops, double springs, long nanos) {
+        List<StepArrival> out = together(from, new StepMap.Step[]{step}, hops, springs, nanos);
+        if (!out.isEmpty() || step.to.boosts()) {
+            return out;
+        }
+        List<StepLeap.Near> nears = new ArrayList<StepLeap.Near>(leaps.get().nears);
+        nears.sort(Comparator.comparingDouble(near -> near.miss));
+        boolean ends = board.ends(step);
+        HopGoal goal = step.to.hangs() ? StepTrial.holding(step.to) : StepTrial.on(ends ? board.task.goal : board.ground.goal(step.to), step.to).rising(springs);
+        StepWorlds worlds = board.worlds(from);
+        StepMend mend = new StepMend(worlds.at(from.tick));
+        for (int i = 0; i < nears.size() && out.isEmpty(); i++) {
+            StepClock until = StepClock.after(MEND_NANOS / nears.size());
+            mend.lands(from.player, nears.get(i).keys, nears.get(i).yaws, new int[0], step.to, goal, () -> until.over() || board.task.over(), (keys, yaws, cuts) -> {
+                FastPlayer end = ModelReplay.states(worlds.from(from.tick), 0, from.player, keys, yaws)[keys.length];
+                return lands(worlds, from, step, end, keys.length, springs, ends) && out.add(new StepArrival(from, step.to, end, keys, yaws));
+            });
+        }
+        return out;
     }
 
     List<StepArrival> together(StepArrival from, StepMap.Step[] steps, double springs, long nanos) {
