@@ -73,7 +73,7 @@ final class StepBoard {
         final StepArrival from;
         final StepMap.Step step;
         final StepWindows.Window window;
-        private long began;
+        long began;
         private int level;
         private double worth;
         private boolean untried;
@@ -137,6 +137,7 @@ final class StepBoard {
     final StepWindows windows;
     final StepWild wild;
     final StepArrival start;
+    final boolean throwsAhead;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
@@ -185,6 +186,7 @@ final class StepBoard {
         this.windows = new StepWindows(this);
         this.wild = new StepWild(this);
         this.start = new StepArrival(map.start, task.origin());
+        this.throwsAhead = out == null;
         put(start);
         if (out != null) {
             put(new StepArrival(start, map.start, out.player, out.keys(new int[0]), out.yaws(new float[0])));
@@ -765,6 +767,15 @@ final class StepBoard {
         StepLand.Node node = ground.under(p, worlds.at(from.tick + keys.length - 1));
         StepArrival next = node == null ? null : new StepArrival(from, node, p, keys, yaws);
         return next != null && (node != from.node || node.stands() && (!from.near(p) || worlds.wet(from) && !worlds.wet(next))) && takes(next);
+    }
+
+    synchronized void offers(StepArrival next) {
+        for (StepArrival known : at.getOrDefault(next.node, Collections.<StepArrival>emptyList())) {
+            if (known.tick <= next.tick && (!StepBounces.springs(next.node) || known.player.motionY > next.player.motionY - StepMap.STRONGER)) {
+                return;
+            }
+        }
+        takes(next);
     }
 
     synchronized boolean takes(StepArrival next) {
