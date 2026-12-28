@@ -72,12 +72,15 @@ public final class StepWays {
         private final int most;
         private final double seconds;
         private final double worth;
+        private final boolean isCapped;
+        private boolean goesOn;
 
-        private Job(StepArrival from, WayEdge edge, int level, int most, double seconds, double worth) {
+        private Job(StepArrival from, WayEdge edge, int level, int most, boolean isCapped, double seconds, double worth) {
             this.from = from;
             this.edge = edge;
             this.level = level;
             this.most = most;
+            this.isCapped = isCapped;
             this.seconds = seconds;
             this.worth = worth;
         }
@@ -189,7 +192,7 @@ public final class StepWays {
     private synchronized void ends(Job job) {
         busy--;
         job.from.busy.remove(job.edge.to.id);
-        job.from.levels.merge(job.edge.to.id, job.level + 1, Math::max);
+        job.from.levels.merge(job.edge.to.id, job.goesOn ? job.level : job.level + 1, Math::max);
         notifyAll();
     }
 
@@ -209,7 +212,7 @@ public final class StepWays {
         for (int t = 1; t < way.states.length; t++) {
             boolean last = t == way.keys.length;
             StepLand.Node node = last ? land.aims.get(0) : ground.under(way.states[t], world);
-            if (node != null && (last || node != from.node && (air || node.part != from.node.part) && !(node.hangs() && from.node.hangs()))) {
+            if (node != null && (last || node != from.node && (air || node.part != from.node.part) && !(node.hangs() && from.node.hangs() && !air))) {
                 StepArrival to = new StepArrival(from, node, way.states[t], Arrays.copyOfRange(way.keys, since, t), Arrays.copyOfRange(way.yaws, since, t));
                 WayEdge edge = edge(from.node, node, t - since);
                 edge.real = Math.min(edge.real, t - since);
@@ -350,7 +353,7 @@ public final class StepWays {
         double chance = (edge.isKnown() ? SURER[level] : CHANCES[level] / (1.0 + edge.wasted / WASTED)) * Math.pow(ASKED, edge.asked(from.tick)) * edge.chance(from.player, level)
                 * Math.pow(edge.gap(from.player) < edge.gap(soonest.player) - FURTHER ? LATE_FURTHER : LATE, from.tick - soonest.tick)
                 * (visits(from, edge.to) ? LOOP : 1.0) * (from.caught.containsKey(to) ? AGAIN : 1.0);
-        return new Job(from, edge, level, Math.min(most, edge.most(possible)), seconds, gain * chance / seconds);
+        return new Job(from, edge, level, Math.min(most, edge.most(possible)), edge.most(possible) < most, seconds, gain * chance / seconds);
     }
 
     private static double gain(double ticks) {
@@ -436,6 +439,13 @@ public final class StepWays {
     private synchronized void told(Job job, WayAsk ask, int lead, boolean isSpent, double seconds) {
         WayEdge edge = job.edge;
         FastPlayer player = job.from.player;
+        if (lead == 0 && isSpent && ask.all.isEmpty() && job.isCapped) {
+            job.goesOn = true;
+            job.from.possible.merge(edge.to.id, job.most + 1, Math::max);
+            edge.proves(job.most + 1);
+            stale = true;
+            return;
+        }
         if (lead == 0) {
             job.from.possible.merge(edge.to.id, isSpent && ask.all.isEmpty() ? SPENT : ask.possible(), Math::max);
         }

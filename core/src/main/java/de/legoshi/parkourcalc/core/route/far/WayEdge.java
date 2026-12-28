@@ -63,7 +63,7 @@ final class WayEdge {
     }
 
     int most(int possible) {
-        return Math.max(possible, isKnown() ? (int) real + MORE : Math.max((int) (ticks * 1.5), possible) + LEAST_MORE);
+        return isKnown() ? Math.max((int) real, possible) + MORE : Math.max((int) (ticks * 1.5), possible) + LEAST_MORE;
     }
 
     double cost() {
@@ -121,6 +121,10 @@ final class WayEdge {
 
     void misses(FastPlayer player, int level, int proven) {
         failed.merge(level, gap(player), Math::min);
+        proves(proven);
+    }
+
+    void proves(int proven) {
         floor = floor == 0 ? proven : Math.min(floor, proven);
     }
 }
