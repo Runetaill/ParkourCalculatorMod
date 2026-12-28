@@ -886,6 +886,23 @@ FN real wallC64(const World* w, ulong2 n, Cell c, int alongZ, real a, real b, re
 
 #define TINY(d) (NONZERO(d) && ABSLT(d, EPS7))
 
+FN int stepless(ulong2 n, Cell c, uint cols, real from, real y, real moved) {
+    int rises = POS(y);
+    if (rises && (moved != y || !LT(y, 1.0))) return 0;
+#ifdef V1204
+    if (NEG(y) && NONZERO(moved)) return 0;
+    int open = 1;
+#else
+    int open = rises;
+#endif
+    real foot = rises ? from : from + moved;
+    int f = low64(foot);
+    if ((f & 63) || edge(f) != foot) return 0;
+    int top = (f >> 6) - c.y + 3;
+    if (top > 5 || (n.x & ~n.y & stack(cols, 0, top))) return 0;
+    return !open || (n.x & stack(cols, top, top)) == 0UL;
+}
+
 FN int quickC(const World* w, P* p, real x, real y, real z, real* r) {
     int x0 = low64(NEG(x) ? p->ax + x : p->ax), y0 = low64(NEG(y) ? p->ay + y : p->ay), z0 = low64(NEG(z) ? p->az + z : p->az);
     int x1 = ifloor(POS(x) ? p->bx + x : p->bx), y1 = ifloor(POS(y) ? p->by + y : p->by), z1 = ifloor(POS(z) ? p->bz + z : p->bz);
@@ -895,7 +912,8 @@ FN int quickC(const World* w, P* p, real x, real y, real z, real* r) {
     ulong2 n = nearAt(w, c.x, c.y, c.z);
     if (around(n) & NOVER) return 0;
     p->crossed = marksOf(n);
-    if ((n.x & stack(columns(span(0, x1 - c.x), span(0, z1 - c.z)), 0, y1 - c.y + 1)) == 0UL) return 1;
+    uint reach = columns(span(0, x1 - c.x), span(0, z1 - c.z));
+    if ((n.x & stack(reach, 0, y1 - c.y + 1)) == 0UL) return 1;
     if (TINY(x) || TINY(y) || TINY(z)) return 0;
     real ay = p->ay, by = p->by;
     int odd = 0;
@@ -914,7 +932,7 @@ FN int quickC(const World* w, P* p, real x, real y, real z, real* r) {
         r[0] = wallC64(w, n, c, 0, p->ax, p->bx, p->az, p->bz, ly, hy, x, &odd);
         if (NONZERO(z)) r[2] = wallC64(w, n, c, 1, p->az, p->bz, p->ax + r[0], p->bx + r[0], ly, hy, z, &odd);
     }
-    if (!odd && ((x == r[0] && z == r[2]) || !(p->ground || (NE(y, r[1]) && NEG(y))))) return 1;
+    if (!odd && ((x == r[0] && z == r[2]) || !(p->ground || (NE(y, r[1]) && NEG(y))) || stepless(n, c, reach, p->ay, y, r[1]))) return 1;
     r[0] = x; r[1] = y; r[2] = z;
     return 0;
 }

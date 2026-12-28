@@ -127,7 +127,7 @@ final class CardWorld {
         float[] slip = new float[n];
         for (int i = 0; i < n; i++) {
             BlockKind k = kinds.get(i);
-            flags[i] = k.flags | (k.id.endsWith("ladder") ? RUNGS : 0) | (w.rules().longAxisFirst && k.boxCount == 1 && isFull(k) ? CUBE : 0);
+            flags[i] = k.flags | (k.id.endsWith("ladder") ? RUNGS : 0) | (w.rules().longAxisFirst && isFull(k) ? CUBE : 0);
             meta[i] = k.meta;
             slip[i] = k.slipperiness;
         }
@@ -194,7 +194,7 @@ final class CardWorld {
 
     private static boolean isFull(BlockKind k) {
         for (int e = 0; e < 6; e++) {
-            if (k.boxCount == 0 || k.boxes[e] != (e < 3 ? 0.0D : 1.0D)) return false;
+            if (k.boxCount != 1 || k.boxes[e] != (e < 3 ? 0.0D : 1.0D)) return false;
         }
         return true;
     }
