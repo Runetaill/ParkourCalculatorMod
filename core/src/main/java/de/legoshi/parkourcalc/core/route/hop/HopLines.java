@@ -25,9 +25,6 @@ final class HopLines {
     private static final int MOST_SHIFT = 4;
     private static final int KEPT = 3;
     private static final double LONGER = 0.02;
-    private static final double CLOSE = 0.02;
-    private static final int DEEP_STEPS = 4000;
-    private static final int MOST_DEEP = 6;
 
     static final class Line {
         final HopTail tail;
@@ -43,7 +40,6 @@ final class HopLines {
         private final LineDesk.Fit fit;
         private final int[] shift;
         private boolean spent;
-        private boolean deep;
 
         private Shifted(LineDesk.Fit fit, int[] shift) {
             this.fit = fit;
@@ -62,12 +58,10 @@ final class HopLines {
     private static final class Ask {
         private final LineDesk.Fit from;
         private final int[] shift;
-        private final Shifted near;
 
-        private Ask(LineDesk.Fit from, int[] shift, Shifted near) {
+        private Ask(LineDesk.Fit from, int[] shift) {
             this.from = from;
             this.shift = shift;
-            this.near = near;
         }
     }
 
@@ -83,7 +77,6 @@ final class HopLines {
     private final Set<List<Integer>> seen = new HashSet<List<Integer>>();
     private boolean started;
     private int tried;
-    private int deep;
 
     HopLines(HopTail loose, double[][] spots, int change, int width) {
         root = loose;
@@ -99,7 +92,7 @@ final class HopLines {
     }
 
     synchronized boolean isReady() {
-        return !started || !asks.isEmpty() || best.stream().anyMatch(line -> !line.spent) || near() != null;
+        return !started || !asks.isEmpty() || best.stream().anyMatch(line -> !line.spent);
     }
 
     Line next(BooleanSupplier over) {
@@ -123,10 +116,6 @@ final class HopLines {
                 begins(known);
             }
             return null;
-        }
-        if (ask.near != null) {
-            Shifted out = fits(ask.shift, null, null, ask.near.fit.miss, DEEP_STEPS);
-            return out == null || out.fit.miss >= NEARLY ? null : exact(out, over);
         }
         Shifted out = fits(ask.shift, ask.from, null, slack, MOST_STEPS);
         keeps(out);
@@ -205,22 +194,7 @@ final class HopLines {
                 expand(best.get(i));
             }
         }
-        Shifted near = asks.isEmpty() ? near() : null;
-        if (near == null) {
-            return asks.poll();
-        }
-        near.deep = true;
-        deep++;
-        return new Ask(null, near.shift, near);
-    }
-
-    private Shifted near() {
-        for (Shifted line : best) {
-            if (deep < MOST_DEEP && !line.deep && line.excess(change) == 0 && line.fit.miss > 0.0 && line.fit.miss < CLOSE) {
-                return line;
-            }
-        }
-        return null;
+        return asks.poll();
     }
 
     private void expand(Shifted line) {
@@ -236,7 +210,7 @@ final class HopLines {
                     shift[more]++;
                 }
                 if (Arrays.stream(shift).allMatch(by -> Math.abs(by) < MOST_SHIFT) && !Arrays.equals(shift, line.shift) && seen.add(Arrays.stream(shift).boxed().collect(Collectors.toList()))) {
-                    asks.add(new Ask(line.fit, shift, null));
+                    asks.add(new Ask(line.fit, shift));
                 }
             }
         }
