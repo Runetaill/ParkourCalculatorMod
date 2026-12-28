@@ -161,9 +161,10 @@ final class StepLeaps {
         long since = leap.played;
         long[] looks = {0L};
         boolean[] over = {false};
+        boolean cuts = legs.length > 1 && Arrays.stream(steps).noneMatch(step -> step.from.boosts() || StepBounces.springs(step.from) || step.to.boosts());
         BooleanSupplier stop = () -> {
             if (looks[0]++ % LOOKS == 0L) {
-                over[0] = until.over() || board.task.over() || legs.length > 1 && !legs[0].to.boosts() && !last.to.boosts() && hopeless(leap.played - since, leap.closest);
+                over[0] = until.over() || board.task.over() || cuts && hopeless(leap.played - since, leap.closest);
             }
             return over[0];
         };

@@ -81,6 +81,7 @@ final class StepLeap {
         private boolean leaps;
         private boolean edge;
         private boolean climbs;
+        private boolean swims;
         private double ahead;
 
         private void copies(Plan other) {
@@ -93,6 +94,7 @@ final class StepLeap {
             leaps = other.leaps;
             edge = other.edge;
             climbs = other.climbs;
+            swims = other.swims;
             ahead = other.ahead;
         }
     }
@@ -376,6 +378,7 @@ final class StepLeap {
         double[] at = on(legs[leg].pads);
         double aim = toward(ready.posX, ready.posZ, at);
         plan.climbs = false;
+        plan.swims = legs[leg].to.boosts() && random.nextBoolean();
         plan.edge = !springs && random.nextDouble() < EDGES;
         plan.ahead = 0.5 + 1.5 * random.nextDouble();
         plan.leaves = springs ? random.nextInt(4) > 0 ? 0 : random.nextInt(3) : random.nextInt(3) > 0 ? random.nextInt(4) : random.nextInt(13);
@@ -531,6 +534,10 @@ final class StepLeap {
             }
             int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
             key |= wet && p.inWater ? FastMovement.JUMP : 0;
+            if (plan.swims && p.inWater && soaks(next.to)) {
+                yaw = toward(p.posX, p.posZ, on(next.pads));
+                key = FORWARD | FastMovement.JUMP;
+            }
             double x = p.posX;
             double y = p.posY;
             double z = p.posZ;
@@ -543,7 +550,7 @@ final class StepLeap {
             keeps(n + 1);
             played++;
             wades += p.inWater ? 1 : 0;
-            if (p.posY < low || p.inWeb || p.inWater && !wet || next.onward != null && wades > WADES) {
+            if (p.posY < low || p.inWeb || p.inWater && !wet || next.onward != null && !plan.swims && wades > WADES) {
                 return MISSED;
             }
             double height = next.to.height;
@@ -640,7 +647,11 @@ final class StepLeap {
     }
 
     private boolean kicked(StepLand.Node to) {
-        return p.inWater && p.motionY >= KICK && p.posX >= to.floor[0] && p.posX <= to.floor[1] && p.posZ >= to.floor[2] && p.posZ <= to.floor[3];
+        return p.inWater && p.motionY >= KICK && soaks(to);
+    }
+
+    private boolean soaks(StepLand.Node to) {
+        return p.posX >= to.floor[0] && p.posX <= to.floor[1] && p.posZ >= to.floor[2] && p.posZ <= to.floor[3];
     }
 
     private boolean leaves() {
