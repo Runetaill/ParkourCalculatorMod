@@ -104,7 +104,7 @@ public final class RouteSteps implements RouteEngine {
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, RouteSteps::run);
+            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 
@@ -177,11 +177,7 @@ public final class RouteSteps implements RouteEngine {
 
     private boolean runs(StepBoard board) {
         leads = board.map.leads();
-        Crew crew = new Crew(board);
-        if (board.throwsAhead) {
-            crew.ahead = new StepAhead(board, over);
-            crew.ahead.starts(onlyAhead);
-        }
+        Crew crew = crew(board, over, onlyAhead);
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
         }
@@ -190,6 +186,15 @@ public final class RouteSteps implements RouteEngine {
             crew.ahead.shortens();
         }
         return lands;
+    }
+
+    private static Crew crew(StepBoard board, BooleanSupplier over, BooleanSupplier alone) {
+        Crew crew = new Crew(board);
+        if (board.throwsAhead) {
+            crew.ahead = new StepAhead(board, over);
+            crew.ahead.starts(alone);
+        }
+        return crew;
     }
 
     private static boolean run(Crew crew) {
@@ -287,13 +292,28 @@ public final class RouteSteps implements RouteEngine {
                 if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
                     return;
                 }
-                try (RouteTimes.Span span = RouteTimes.span("kicks, runs, walks and swims before a step")) {
+                boolean first = job.level() == 0 && job.from.player.onGround && !board.worlds(job.from).wet(job.from);
+                if (first) {
+                    steps.search(job.from, job.step);
+                    if (board.lands(job.from, job.step)) {
+                        return;
+                    }
+                }
+                try (RouteTimes.Span span = RouteTimes.span("kicks out of water before a step")) {
                     kicks.search(job.from);
-                    runs.search(job.from);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("runs before a step")) {
+                    runs.search(job.from, job.step);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("walks before a step")) {
                     walks.search(job.from);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
                     swims.search(job.from);
                 }
-                steps.search(job.from, job.step);
+                if (!first) {
+                    steps.search(job.from, job.step);
+                }
                 return;
             }
             try {

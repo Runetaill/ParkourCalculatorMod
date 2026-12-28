@@ -32,6 +32,8 @@ final class StepBoard {
     static final int DONE = 199;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
+    private static final long SWUM_FREE = 1_000_000_000L;
+    private static final double SWUM_SHARE = 0.05;
     private static final double GREED = 1.3;
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
@@ -182,6 +184,7 @@ final class StepBoard {
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
+    private StepDarts hears;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
@@ -225,7 +228,9 @@ final class StepBoard {
     private long looked;
     private StepBounces bounces;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
-    private final Deque<StepArrival> soaked = new ArrayDeque<StepArrival>();
+    private final List<StepArrival> soaked = new ArrayList<StepArrival>();
+    private long swum;
+    private long searched;
     final StepRoom room;
     volatile StepPresses presses;
     final StepWhy why;
@@ -353,7 +358,16 @@ final class StepBoard {
     }
 
     synchronized StepArrival soaked() {
-        return soaked.poll();
+        if (soaked.isEmpty() || swum > SWUM_FREE + SWUM_SHARE * searched) {
+            return null;
+        }
+        StepArrival out = Collections.min(soaked, Comparator.comparingDouble(at -> steps.left(at.node)));
+        soaked.remove(out);
+        return out;
+    }
+
+    synchronized void swum(long nanos) {
+        swum += nanos;
     }
 
     synchronized int renewed() {
@@ -422,6 +436,7 @@ final class StepBoard {
         active--;
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
+        searched += nanos;
         if (job.wild()) {
             straying--;
             strayed += nanos;
@@ -913,6 +928,10 @@ final class StepBoard {
         return scout.left(from.node, from.player.motionY);
     }
 
+    synchronized boolean lands(StepArrival from, StepMap.Step step) {
+        return there(step.to).stream().anyMatch(at -> at.before == from);
+    }
+
     List<StepArrival> there(StepLand.Node node) {
         return at.getOrDefault(node, Collections.<StepArrival>emptyList());
     }
@@ -1094,7 +1113,7 @@ final class StepBoard {
         if (!turns(next)) {
             return false;
         }
-        boolean ends = next.node.aim && worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null;
+        boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
         return (ends || wants(next)) && takes(next, ends);
     }
 
@@ -1163,6 +1182,9 @@ final class StepBoard {
         }
         there.add(next);
         arrivals.add(next);
+        if (hears != null) {
+            hears.hears(next);
+        }
         wild.starts(next);
         for (Iterator<Owed> all = owed.iterator(); all.hasNext(); ) {
             Owed one = all.next();
@@ -1183,6 +1205,11 @@ final class StepBoard {
 
     private boolean bouncesAnew(List<StepArrival> there, StepArrival next) {
         return StepBounces.springs(next.node) && there.stream().noneMatch(known -> Math.abs(known.player.motionY - next.player.motionY) < StepMap.STRONGER) && bounces.way(next.node, next.player.motionY).next != null;
+    }
+
+    synchronized void tells(StepDarts darts) {
+        arrivals.forEach(darts::hears);
+        hears = darts;
     }
 
     synchronized List<StepArrival> arrivals() {
