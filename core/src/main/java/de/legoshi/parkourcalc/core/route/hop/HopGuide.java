@@ -1500,7 +1500,7 @@ final class HopGuide {
             }
             double gap = gap(box, b);
             double rise = b.low - at.low;
-            int ticks = Math.min(ticks(node.shade, 0, node.y, at, b, jump, best), rise <= 0.0 ? ticks(node.shade, 0, node.y, at, b, 0.0, best) - (over ? 1 : 0) : NEVER);
+            int ticks = Math.min(ticks(node.shade, 0, node.y, at, b, jump, best), rise <= 0.0 ? ticks(node.shade, 0, node.y, at, b, 0.0, over ? best + 1 : best) - (over ? 1 : 0) : NEVER);
             if (b.lands == 0.0 && rise >= 0.0 && rise <= MovementRules.STEP_HEIGHT) {
                 ticks = Math.min(ticks, 1 + (int) (gap / (WALK * HopTree.scale(run))));
             }
