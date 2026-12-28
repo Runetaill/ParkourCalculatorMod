@@ -54,6 +54,7 @@ public final class PressSearch implements RoutePresser {
         PressTimes times;
         Object onward;
         boolean hops;
+        boolean far;
 
         Job(PressWay at, PressedBlocks press, List<Target> then, Target to, double rank, int turn) {
             this.at = at;
@@ -77,7 +78,9 @@ public final class PressSearch implements RoutePresser {
         }
 
         Job later() {
-            Job out = new Job(at, press, then, to, rank + (hops ? 2.0 * LATER : LATER), turn + 1);
+            boolean off = hops && times != null && times.isOff();
+            Job out = new Job(at, press, then, to, rank + (off ? HOPS * LATER + 1.0 : hops ? 2.0 * LATER : LATER), turn + 1);
+            out.far = off;
             out.hops = hops;
             out.leg = leg;
             out.times = times;
@@ -895,7 +898,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private boolean leads(Job job) {
-        return job.press == null && job.onward != null && (job.hops || job.turn > 0 && !astray.contains(job.onward) && !climbs(job.onward));
+        return job.press == null && job.onward != null && (job.hops ? !job.far : job.turn > 0 && !astray.contains(job.onward) && !climbs(job.onward));
     }
 
     private boolean climbs(Object spot) {
@@ -903,7 +906,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private void climbing(Job job, int by) {
-        if (job.hops) {
+        if (job.hops && !job.far) {
             climbing.merge(job.onward, by, Integer::sum);
         }
     }
@@ -1040,9 +1043,15 @@ public final class PressSearch implements RoutePresser {
         }
         if (job.hops || job.press != null && job.then == null && lifts(at, job.press, job.to)) {
             job.times = job.times == null ? new PressTimes(at, job.to.goal, job.hops ? buttons(at.settled(), at.player) : Collections.singletonList(job.press), this::limit, false, way -> landed(job.to, way)).on(scenes).on(spots).tells(sight) : job.times;
+            if (job.hops && job.turn == 0) {
+                job.times.near();
+            } else if (job.far) {
+                job.times.widens();
+            }
             long until = System.nanoTime() + (LIFT_NANOS << job.turn);
             int hands = job.hops && job == lead ? all : 1;
-            return job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), () -> hands, hands, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
+            boolean ends = job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), () -> hands, hands, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
+            return ends && !job.times.isOff();
         }
         FastWorld[] worlds = job.press == null ? at.worlds : job.then == null ? job.press.openFrom(at.worlds, 1)
                 : job.to.bare < 0 ? at.worlds : without(at.worlds, job.press.button, job.to.bare);

@@ -57,6 +57,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private PressSpots spots = new PressSpots();
     private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
+    private boolean far = true;
 
     PressTimes(PressWay from, RouteGoal goal, List<PressedBlocks> near, IntSupplier limit, boolean bySince, Predicate<PressWay> lands) {
         this.bySince = bySince;
@@ -105,6 +106,21 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     PressTimes on(PressSpots known) {
         spots = known;
         return this;
+    }
+
+    PressTimes near() {
+        far = false;
+        return this;
+    }
+
+    void widens() {
+        far = true;
+        search = null;
+    }
+
+    boolean isOff() {
+        HopSearch now = search;
+        return !far && now != null && now.isOff();
     }
 
     PressTimes tells(PressSight sight) {
@@ -169,7 +185,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
         AtomicIntegerArray[] late = switches.stream().map(press -> from.late(press.button)).toArray(AtomicIntegerArray[]::new);
         boolean spent = false;
         while (!spent && !over.getAsBoolean()) {
-            search = search != null ? search : new HopSearch(scenes, new HopTimes(boxes, lasts, delays, late, this::moved, this, only, held, bySince, from.vain), origin.copy(), goal(), (keys, yaws, way) ->
+            search = search != null ? search : new HopSearch(scenes, new HopTimes(boxes, lasts, delays, late, this::moved, this, only, held, bySince, from.vain).far(far), origin.copy(), goal(), (keys, yaws, way) ->
                     finishes(way, from, way.clicks(), 0, keys, yaws, System.nanoTime() + WAY_NANOS));
             search.counts(sight == null ? null : sight.tries);
             HopSearch now = search;

@@ -98,6 +98,7 @@ public final class HopTimes {
     private final Map<List<Object>, Boolean> vain;
     final State[] start;
     final boolean bySince;
+    private boolean far = true;
     private int hatch = -1;
     private boolean opens;
 
@@ -115,6 +116,15 @@ public final class HopTimes {
         this.near = near;
         this.worlds = new FastWorld[1 << lasts.length];
         Arrays.setAll(worlds, moved);
+    }
+
+    public HopTimes far(boolean far) {
+        this.far = far;
+        return this;
+    }
+
+    boolean isFar() {
+        return far;
     }
 
     List<Integer> since(State[] states) {

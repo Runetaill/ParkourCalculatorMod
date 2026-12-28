@@ -318,7 +318,7 @@ public final class HopSearch {
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
         int width = 1;
-        for (int times = 1; times <= known.widest && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
+        for (int times = 1; times <= (doors == null || doors.isFar() ? known.widest : 1) && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
             best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within, reach);
             width = times;
@@ -468,6 +468,11 @@ public final class HopSearch {
 
     private HopScene scene(int tick) {
         return scenes.get(worlds[doors == null ? Math.min(tick, worlds.length - 1) : HopTimes.moved(doors.start)]);
+    }
+
+    public boolean isOff() {
+        HopNode root = tree.root(scene(0));
+        return root != null && strict.aims() && strict.left(root) >= HopGuide.NEVER;
     }
 
     public int size() {
