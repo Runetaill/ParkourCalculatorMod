@@ -78,7 +78,7 @@ final class RouteRows {
 
     static float turn(float facing, float want) {
         float turn = (float) ((double) want - facing);
-        return facing + turn == want ? turn : FacingTurn.to(facing, want);
+        return facing + turn == want ? turn : FacingTurn.whole(facing, want);
     }
 
     static Played play(List<InputRow> rows, FastPlayer from, FastWorld[] worlds) {

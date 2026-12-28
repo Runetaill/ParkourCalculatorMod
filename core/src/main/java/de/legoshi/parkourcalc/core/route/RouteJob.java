@@ -17,6 +17,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.HeldViews;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
@@ -102,6 +103,7 @@ final class RouteJob {
     private final FastWorld[] later;
     private final FastPlayer origin;
     private final float turnBefore;
+    private final int[] spins;
     private final RouteCalmed calmer = new RouteCalmed();
     private final RowsBack back;
     private final RowsClicks clicks;
@@ -138,6 +140,7 @@ final class RouteJob {
         if (!views()) viewer.ends();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
+        spins = ask.shortens || ask.smooths ? FacingTurn.spins(origin.yaw, RouteRows.play(ask.old, origin, worlds).yaws) : new int[0];
         later = seen.later == null ? null : seen.later.timeline();
         clicks = RowsClicks.of(ask, origin, worlds);
         back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline(), clicks);
@@ -323,7 +326,7 @@ final class RouteJob {
             return;
         }
         Played old = RouteRows.play(ask.old, origin, worlds);
-        Path way = new Path(old.keys, FacingTurn.followed(origin.yaw, old.yaws), turnBefore, 0, null, clicks == null ? null : clicks.views, null);
+        Path way = laid(old.keys, old.yaws, clicks == null ? null : clicks.views);
         List<InputRow> rows = rows(way);
         Offer offer = rows == null ? null : offer(rows, worlds, UnaryOperator.identity());
         if (offer == null) return;
@@ -413,7 +416,7 @@ final class RouteJob {
                 way[0] = now == null ? old : now;
                 return seeds.take(way[0].keys, way[0].yaws);
             }, (keys, yaws) -> {
-                Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
+                Path fresh = laid(keys, yaws, null);
                 Played next = played(fresh);
                 if (next == null || !lands(keys, yaws) && !parts.carries(next, way[0], () -> now(old), this::lands)) return false;
                 way[0] = next;
@@ -500,7 +503,7 @@ final class RouteJob {
 
     private boolean lands(int[] keys, float[] yaws, boolean joins) {
         if (keys.length > ask.most || ticks > 0 && keys.length > ticks) return false;
-        Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
+        Path fresh = laid(keys, yaws, null);
         if (keys.length == ticks) {
             calmer.also(fresh);
             return false;
@@ -628,11 +631,17 @@ final class RouteJob {
         return seen == null ? worlds : seen;
     }
 
+    private Path laid(int[] keys, float[] yaws, HeldViews views) {
+        Path way = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null, views, null);
+        return spins.length == 0 || played(way) != null ? way : way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
+    }
+
     private List<InputRow> rows(Path way, FastWorld[] seen, FastPlayer from) {
         List<InputRow> rows = new ArrayList<InputRow>(way.keys.length);
         float facing = from.yaw;
+        float[] yaws = FacingTurn.followed(facing, way.yaws, spins, ask.old.size());
         for (int i = 0; i < way.keys.length; i++) {
-            float turn = RouteRows.turn(facing, FacingTurn.follow(facing, way.yaws[i]));
+            float turn = RouteRows.turn(facing, yaws[i]);
             facing += turn;
             InputRow row = RouteRows.blankLike(ask.template);
             RouteRows.press(row, way.keys[i]);

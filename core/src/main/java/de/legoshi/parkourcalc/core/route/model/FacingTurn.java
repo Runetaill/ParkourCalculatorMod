@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import java.util.stream.IntStream;
+
 public final class FacingTurn {
 
     public static final double CELL = 360.0 / 65536.0;
@@ -56,6 +58,40 @@ public final class FacingTurn {
         float[] out = new float[yaws.length];
         for (int i = 0; i < out.length; i++) out[i] = follow(i == 0 ? facing : out[i - 1], yaws[i]);
         return out;
+    }
+
+    public static int[] spins(float facing, float[] yaws) {
+        return IntStream.range(0, yaws.length).filter(i -> isSpin(i == 0 ? facing : yaws[i - 1], yaws[i])).toArray();
+    }
+
+    public static float[] followed(float facing, float[] yaws, int[] spins, int size) {
+        float[] out = new float[yaws.length];
+        int spun = 0;
+        for (int i = 0; i < out.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            boolean keeps = spun < spins.length && spins[spun] <= i + size - out.length && isSpin(before, yaws[i]);
+            spun += keeps ? 1 : 0;
+            out[i] = keeps ? yaws[i] : follow(before, yaws[i]);
+        }
+        return out;
+    }
+
+    public static float whole(float facing, float target) {
+        if (!isSpin(facing, target)) return to(facing, target);
+        float turn = (float) ((double) target - facing);
+        float up = turn;
+        float down = turn;
+        for (int i = 0; i <= NUDGES; i++) {
+            if (pushesAlike(facing + up, target)) return up;
+            if (pushesAlike(facing + down, target)) return down;
+            up = Math.nextUp(up);
+            down = Math.nextAfter(down, Double.NEGATIVE_INFINITY);
+        }
+        return turn;
+    }
+
+    private static boolean isSpin(float before, float yaw) {
+        return Math.abs((double) yaw - before) > 180.0;
     }
 
     public static float[] unwound(float facing, float[] yaws) {
