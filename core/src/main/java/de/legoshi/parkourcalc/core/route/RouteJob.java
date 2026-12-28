@@ -162,7 +162,7 @@ final class RouteJob {
 
     private boolean spent() {
         long now = System.nanoTime() - began;
-        return now > (ticks == 0 ? mostNanos() : walked != null ? ask.budget : ask.budget - Math.min(ask.budget / SMOOTH_SHARE, calmNanos(ticks)));
+        return now > (ticks == 0 ? mostNanos() : walked != null && pressed ? ask.budget : ask.budget - Math.min(ask.budget / SMOOTH_SHARE, calmNanos(ticks)));
     }
 
     private boolean calmed(int size) {
@@ -394,8 +394,9 @@ final class RouteJob {
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
             known = from.keys.length;
+            if (known > LONG_TICKS) shorten(from, ends);
             if (known > WHOLE_TICKS) {
-                shorten(rows(from));
+                if (!ends.getAsBoolean()) shorten(rows(best()));
                 break;
             }
             new StepShorten().shorten(task(Math.max(1, ask.threads - hands), ends), seeds -> seeds.take(from.keys, from.yaws), this::lands);
@@ -423,11 +424,14 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, found -> {
-            if (found.clicks.length == 0) return lands(found.keys, found.yaws);
-            boolean taken = lands(found, plain);
-            if (taken) walks(found);
+            boolean taken = takes(found, plain);
+            if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
             return taken;
         });
+    }
+
+    private boolean takes(RoutePresser.Pressed found, FastWorld[] plain) {
+        return found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain);
     }
 
     private synchronized void walks(RoutePresser.Pressed found) {
@@ -440,10 +444,22 @@ final class RouteJob {
         RoutePresser.Pressed[] now = {way};
         new RowsParts(whole(way, plain), goal, (keys, yaws, clicks) -> {
             RoutePresser.Pressed next = now[0].worlds.moved(origin.copy(), plain, keys, yaws, clicks);
-            if (next == null || !lands(next, plain)) return null;
+            if (next == null || !takes(next, plain)) return null;
             now[0] = next;
             return whole(next, plain);
         }).shorten(task);
+    }
+
+    private void shorten(Path way, BooleanSupplier over) {
+        FastWorld[] plain = RouteWorld.stretched(worlds, way.keys.length + 1);
+        RowsParts.Whole whole = whole(way, plain);
+        if (whole == null) return;
+        new RowsParts(whole, goal, (keys, yaws, clicks) -> lands(keys, yaws) ? whole(new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null), plain) : null).shorten(task(ask.threads, over));
+    }
+
+    private RowsParts.Whole whole(Path way, FastWorld[] plain) {
+        List<InputRow> rows = rows(way);
+        return rows == null ? null : new RowsParts.Whole(rows, origin, new int[0], plain);
     }
 
     private RowsParts.Whole whole(RoutePresser.Pressed way, FastWorld[] plain) {
