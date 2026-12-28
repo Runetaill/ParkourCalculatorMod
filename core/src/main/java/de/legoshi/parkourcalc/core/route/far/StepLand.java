@@ -236,16 +236,20 @@ final class StepLand {
     private void marks(FastPlayer origin, BooleanSupplier stopped) {
         for (Node node : new ArrayList<Node>(nodes)) {
             if (node.near && !stopped.getAsBoolean() && (node.passes || node == start || node.hangs() || node.stands() && node.hops.keySet().stream().anyMatch(to -> to.when != null))) {
-                Map<Node, Integer> closed = probed(node, origin, StepDoors.ALL);
+                Map<Node, Integer> closed = null;
                 Map<Integer, Map<Node, Integer>> alone = new HashMap<Integer, Map<Node, Integer>>();
                 for (Hop hop : node.hops.values()) {
                     if (hop.to.when != null && (hop.to.moved() || hop.to.door == node.door && node.moved())) {
                         hop.doors = Collections.singletonList(doors.all.get(hop.to.door));
                     }
-                    if (closed.containsKey(hop.to) || node.part == hop.to.part) {
+                    List<StepDoors.Door> between = node.part == hop.to.part ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
+                    if (between.isEmpty()) {
                         continue;
                     }
-                    List<StepDoors.Door> between = doors.between(node, hop.to);
+                    closed = closed == null ? probed(node, origin, StepDoors.ALL) : closed;
+                    if (closed.containsKey(hop.to)) {
+                        continue;
+                    }
                     List<StepDoors.Door> needed = between.stream().filter(door -> !alone.computeIfAbsent(door.id, k -> probed(node, origin, door.id)).containsKey(hop.to)).collect(Collectors.toList());
                     needed = needed.isEmpty() ? new ArrayList<StepDoors.Door>(between) : needed;
                     hop.doors.stream().filter(door -> !between.contains(door)).forEach(needed::add);
