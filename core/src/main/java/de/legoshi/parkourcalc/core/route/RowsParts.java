@@ -295,7 +295,7 @@ final class RowsParts {
             whole = other == null ? whole : other;
             double nanos = FIRST_NANOS * Math.pow(LONGER, round);
             long millis = PRESS_MILLIS << round / 2;
-            begins(isLong && round % 2 == 0 ? around() : parts(isLong || round % 2 == 0 ? SIZE : SIZE / 2));
+            begins(isLong && round % 3 == 2 ? around() : parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2));
             int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
             int sharers = Math.max(1, task.threads / hands);
             crew(task, sharers, () -> work(task, hands, sharers, nanos, millis));
