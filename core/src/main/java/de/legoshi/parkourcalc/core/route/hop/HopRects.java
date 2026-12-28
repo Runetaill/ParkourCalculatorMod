@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.IntStream;
 
 public final class HopRects {
 
@@ -199,18 +201,53 @@ public final class HopRects {
     }
 
     static boolean covered(double[] rect, List<double[]> covers) {
-        List<double[]> near = new ArrayList<double[]>();
-        for (double[] cover : covers) {
-            if (touch(rect, cover)) {
-                near.add(cover);
-            }
+        return new Covers(covers).holds(rect);
+    }
+
+    static final class Covers {
+        private final double[][] rects;
+        private final int[] order;
+        private final double widest;
+
+        Covers(List<double[]> covers) {
+            rects = covers.toArray(new double[0][]);
+            order = IntStream.range(0, rects.length).boxed().sorted(Comparator.comparingDouble(i -> rects[i][0])).mapToInt(i -> i).toArray();
+            widest = covers.stream().mapToDouble(rect -> rect[1] - rect[0]).max().orElse(0.0);
         }
-        for (double[] cover : joined(near)) {
-            if (inside(rect, cover)) {
-                return true;
+
+        boolean holds(double[] rect) {
+            int from = 0;
+            int to = order.length;
+            while (from < to) {
+                int middle = (from + to) >>> 1;
+                if (rects[order[middle]][0] < rect[0] - widest - NEAR) {
+                    from = middle + 1;
+                } else {
+                    to = middle;
+                }
             }
+            int[] near = new int[order.length - from];
+            int count = 0;
+            for (int i = from; i < order.length && rects[order[i]][0] <= rect[1]; i++) {
+                if (touch(rect, rects[order[i]])) {
+                    if (inside(rect, rects[order[i]])) {
+                        return true;
+                    }
+                    near[count++] = order[i];
+                }
+            }
+            Arrays.sort(near, 0, count);
+            List<double[]> found = new ArrayList<double[]>(count);
+            for (int i = 0; i < count; i++) {
+                found.add(rects[near[i]]);
+            }
+            for (double[] cover : count > 1 ? joined(found) : new double[0][]) {
+                if (inside(rect, cover)) {
+                    return true;
+                }
+            }
+            return false;
         }
-        return false;
     }
 
     static double[][] joined(List<double[]> rects) {

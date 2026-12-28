@@ -36,6 +36,7 @@ final class HopScene {
         private final BlockKind kind;
         private final boolean slime;
         private final float slip;
+        private final boolean door;
 
         private Box(FastWorld world, int x, int z, double low, double high, double[] rect, BlockKind kind) {
             this.low = low;
@@ -43,6 +44,7 @@ final class HopScene {
             this.rect = rect;
             this.kind = kind;
             this.slime = world.at(x, (int) Math.floor(high - UNDER), z).has(BlockKind.SLIME);
+            this.door = kind.id.contains("door");
             this.slip = world.at(x, (int) Math.floor(high) - 1, z).slipperiness;
         }
 
@@ -256,13 +258,14 @@ final class HopScene {
             double height = level.getKey();
             List<double[]> covers = new ArrayList<double[]>();
             for (Box box : boxes) {
-                if (box.low < height + TALL && box.high > height + EDGE && !box.kind.id.contains("door") && !box.around(inside)) {
+                if (box.low < height + TALL && box.high > height + EDGE && !box.door && !box.around(inside)) {
                     covers.add(box.rect);
                 }
             }
+            HopRects.Covers shut = new HopRects.Covers(covers);
             List<Box> open = new ArrayList<Box>();
             for (Box box : level.getValue()) {
-                if (!HopRects.covered(box.rect, covers)) {
+                if (!shut.holds(box.rect)) {
                     open.add(box);
                 }
             }
