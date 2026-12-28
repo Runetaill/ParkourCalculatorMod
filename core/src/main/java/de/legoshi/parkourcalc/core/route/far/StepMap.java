@@ -251,6 +251,13 @@ final class StepMap {
             alike.more = Math.min(alike.more, real - ticks);
         }
 
+        void unlands(double ticks, double speed) {
+            forgets();
+            alike.known = false;
+            alike.more = UNKNOWN;
+            doubts(ticks, speed);
+        }
+
         private void forgets() {
             asked = false;
             cost = ticks;
