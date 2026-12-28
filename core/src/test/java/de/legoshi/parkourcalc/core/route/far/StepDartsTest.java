@@ -25,6 +25,7 @@ public class StepDartsTest {
     private static final int[][] BLOCKS = {{0, 0, 0}, {4, 0, 0}, {7, 1, 2}, {7, 1, 6}, {4, 0, 9}};
     private static final long MOST_NANOS = 20_000_000_000L;
     private static final long SLICE_NANOS = 1_000_000L;
+    private static final int WAITS = 400;
     private static final long COURSE_NANOS = 1_000_000_000L;
 
     @Test(timeout = 60000)
@@ -93,6 +94,19 @@ public class StepDartsTest {
         assertEquals(before, darts.hears(new StepArrival(course.land.start, course.start)).left, 1.0e-9);
     }
 
+    @Test(timeout = 60000)
+    public void aLateArrivalNearTheGoalComesBeforeTheStart() {
+        long until = System.nanoTime() + MOST_NANOS;
+        Course other = new Course();
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepArrival late = course.waits(other.last);
+        course.darts.hears(late);
+        course.darts.run(1L, () -> !course.sizes.isEmpty() || System.nanoTime() > until);
+        assertTrue(late.tick > WAITS);
+        assertTrue(course.sizes.get(0) > late.tick);
+    }
+
     @Test
     public void aSlimeIsOnlyAsNearToTheGoalAsItsBounceIsStrong() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
@@ -159,6 +173,19 @@ public class StepDartsTest {
         private StepArrival copies(StepArrival at) {
             StepLand.Node node = land.nodes.get(at.node.id);
             return at.before == null ? new StepArrival(node, at.player) : new StepArrival(copies(at.before), node, at.player, at.keys, at.yaws);
+        }
+
+        private StepArrival waits(StepArrival at) {
+            if (at.before == null) {
+                return new StepArrival(land.nodes.get(at.node.id), at.player);
+            }
+            StepArrival before = waits(at.before);
+            int rests = at.before.before == null ? WAITS : 0;
+            int[] keys = new int[rests + at.keys.length];
+            float[] yaws = new float[keys.length];
+            System.arraycopy(at.keys, 0, keys, rests, at.keys.length);
+            System.arraycopy(at.yaws, 0, yaws, rests, at.yaws.length);
+            return new StepArrival(before, land.nodes.get(at.node.id), new StepWorlds(world, null, 0).plays(before, keys, yaws), keys, yaws);
         }
 
         private boolean goesThrough(StepArrival told) {

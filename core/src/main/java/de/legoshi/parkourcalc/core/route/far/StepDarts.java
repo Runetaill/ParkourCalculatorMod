@@ -376,7 +376,7 @@ final class StepDarts {
             cells[at] = cell;
             held[at] = next;
             open.add(next);
-            soonest = Math.min(soonest, next.rank - HURRIES * next.at.tick);
+            soonest = Math.min(soonest, next.rank - next.at.tick);
             if (count > KEPT) {
                 int out = last();
                 held[out].dropped = true;
@@ -410,7 +410,6 @@ final class StepDarts {
     private static final double RIM = 0.00199;
     private static final int MOST_BACK = 2;
     private static final long MEND_NANOS = 100_000_000L;
-    private static final double HURRIES = 0.5;
     private static final double TIRES = 200.0;
     private static final double EVENLY = 0.1;
     private static final double AT_RANDOM = 0.3;
