@@ -65,6 +65,19 @@ final class StepDarts {
         private final Deque<Mend> waiting = new ArrayDeque<Mend>();
         private HopGoal pad;
         private volatile boolean landed;
+        private volatile int hits;
+
+        private boolean wants() {
+            return hits < ENOUGH;
+        }
+
+        private synchronized void hits() {
+            landed = true;
+            if (++hits == ENOUGH) {
+                hopes.clear();
+                waiting.clear();
+            }
+        }
 
         private Aim(StepLand.Node from, StepLand.Node to, Place place, double weight) {
             this.direction = (int) Math.floor(Math.atan2(to.z - from.z, to.x - from.x) / (2.0 * Math.PI) * DIRECTIONS + DIRECTIONS + 0.5) % DIRECTIONS;
@@ -81,11 +94,8 @@ final class StepDarts {
         }
 
         void lands(Held from, StepDart.Throw how, FastPlayer p, int tick) {
-            if (!landed) {
-                synchronized (this) {
-                    landed = true;
-                    hopes.clear();
-                }
+            if (wants()) {
+                hits();
             }
             for (int i = 0; i < farthest.length; i++) {
                 double off = lag(p, tick, i);
@@ -103,7 +113,7 @@ final class StepDarts {
             if (miss < FARTHEST && (old == null || miss <= old.miss)) {
                 nearest[at] = new Near(from, how, miss);
             }
-            if (!landed && miss < (to.hangs() ? HANG_MISS : MOST_MISS) && from.at.worlds == null) {
+            if (wants() && miss < (to.hangs() ? HANG_MISS : MOST_MISS) && from.at.worlds == null) {
                 hopes(from, how, miss, dart);
             }
         }
@@ -366,6 +376,7 @@ final class StepDarts {
     private static final int MENDS_LATER = 50;
     private static final long THROW_NANOS = 27_000L;
     private static final int HOPES = 48;
+    private static final int ENOUGH = 8;
     private static final double CLOSER = 0.5;
     private static final double RIM = 0.00199;
     private static final int MOST_BACK = 2;
@@ -522,7 +533,7 @@ final class StepDarts {
 
     private void mends(Aim aim, Map<FastWorld, StepMend> desks, BooleanSupplier slice, BooleanSupplier over) {
         do {
-            Mend next = aim.landed || aim.thrown < aim.mends && aim.waiting.isEmpty() ? null : next(aim);
+            Mend next = !aim.wants() || aim.thrown < aim.mends && aim.waiting.isEmpty() ? null : next(aim);
             if (next == null) {
                 return;
             }
@@ -562,7 +573,7 @@ final class StepDarts {
         }
         long began = StepClock.nanos();
         Held first = from;
-        desks.computeIfAbsent(still, StepMend::new).lands(from.at.player, legs, near, aim.to, aim.pad, () -> aim.landed || StepClock.nanos() - began > MEND_NANOS || over.getAsBoolean(), (keys, yaws, cuts) -> joins(first, legs, aim, keys, yaws, cuts));
+        desks.computeIfAbsent(still, StepMend::new).lands(from.at.player, legs, near, aim.to, aim.pad, () -> !aim.wants() || StepClock.nanos() - began > MEND_NANOS || over.getAsBoolean(), (keys, yaws, cuts) -> joins(first, legs, aim, keys, yaws, cuts));
         synchronized (aim) {
             aim.mends = Math.max(aim.mends, aim.thrown) + (StepClock.nanos() - began) / THROW_NANOS;
         }
@@ -590,7 +601,7 @@ final class StepDarts {
             int[] pressed = Arrays.copyOfRange(keys, since, to);
             float[] turned = Arrays.copyOfRange(yaws, since, to);
             if (i == legs.size() && reaches(states[to])) {
-                aim.landed = true;
+                aim.hits();
                 ends(at, aim, pressed, turned);
                 return true;
             }
@@ -608,7 +619,7 @@ final class StepDarts {
             at = next;
             since = to;
         }
-        aim.landed = true;
+        aim.hits();
         return true;
     }
 
