@@ -195,7 +195,9 @@ final class StepLeaps {
         };
         int longest = StepLeap.MOST;
         long ticks = Long.MAX_VALUE / 2;
-        while (leap.lands(worlds, from, steps[0].edge, legs, longest, ticks, stop, landing)) {
+        StepLand.Node under = steps[0].edge.kind == StepLand.Kind.START && from.player.onGround ? board.ground.under(from.player, worlds.at(from.tick)) : null;
+        StepLand.Node edge = under == null ? steps[0].edge : under;
+        while (leap.lands(worlds, from, edge, legs, longest, ticks, stop, landing)) {
             longest = leap.landedAt - 1;
             ticks = SHORTER_TICKS;
         }
