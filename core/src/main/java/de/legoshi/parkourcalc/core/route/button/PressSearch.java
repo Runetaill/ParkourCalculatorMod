@@ -215,6 +215,8 @@ public final class PressSearch implements RoutePresser {
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long SHARED_NANOS = 12_000_000_000L;
     private static final long LEAST_MORE_NANOS = 10_000_000_000L;
+    private static final long SMOOTHED_MORE_NANOS = 3_000_000_000L;
+    private static final double LONG_TICKS = 38.0;
     private static final long KNOWN_LEAST_NANOS = 30_000_000_000L;
     private static final long KNOWN_ROW_NANOS = 500_000_000L;
     private static final long KNOWN_QUIET_NANOS = 8_000_000_000L;
@@ -257,6 +259,7 @@ public final class PressSearch implements RoutePresser {
     private volatile PressShorten shorter;
     private volatile RouteEngine.Task smoothing;
     private PressSmooth smooth;
+    private volatile PressWay smoothed;
     private volatile boolean climbed;
     private long leastNanos;
     private int rows;
@@ -464,7 +467,8 @@ public final class PressSearch implements RoutePresser {
         try {
             while (!over()) {
                 if (gainedAt != 0L && System.nanoTime() - gainedAt > SMOOTH_NANOS) {
-                    smooths();
+                    PressSmooth now = smooths();
+                    smoothed = now != null && now.isDone() ? now.best : null;
                 }
                 Thread.sleep(WATCH_MILLIS);
             }
@@ -508,7 +512,16 @@ public final class PressSearch implements RoutePresser {
     private boolean over() {
         long now = System.nanoTime();
         long gained = gainedAt;
-        return failure != null || task.over() || isThrough(now, gained) || gained == 0L && others() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(LEAST_MORE_NANOS, gained - began) && now - began > leastNanos;
+        return failure != null || task.over() || isThrough(now, gained) || gained == 0L && others() > 0 && now - began > MOST_NANOS || gained != 0L && now - gained > Math.max(leastMore(), gained - began) && now - began > leastNanos;
+    }
+
+    private long leastMore() {
+        PressWay way = best;
+        if (way == null || smoothed != way) {
+            return LEAST_MORE_NANOS;
+        }
+        double size = way.keys.length / LONG_TICKS;
+        return (long) Math.min(LEAST_MORE_NANOS, Math.max(SMOOTHED_MORE_NANOS, LEAST_MORE_NANOS * size * size));
     }
 
     private boolean isThrough(long now, long gained) {

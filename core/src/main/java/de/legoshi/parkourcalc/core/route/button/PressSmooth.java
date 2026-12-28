@@ -37,6 +37,10 @@ final class PressSmooth {
         }
     }
 
+    boolean isDone() {
+        return isCalm() && lanes.values().stream().noneMatch(Thread::isAlive);
+    }
+
     void ends() {
         PressSearch.join(lanes.values());
     }
