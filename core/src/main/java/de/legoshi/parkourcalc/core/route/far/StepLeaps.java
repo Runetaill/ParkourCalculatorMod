@@ -233,7 +233,8 @@ final class StepLeaps {
         kick.presses = kick.pads;
         kick.pads = rims(kick.to, -BESIDE, BESIDE + SLIDES);
         leaves(kick, x, z);
-        kick.pace = EASED * StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() || next.dips() ? StepBlocks.WET : 0.0) - LIFTED);
+        kick.eased = EASED;
+        kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() || next.dips() ? StepBlocks.WET : 0.0) - LIFTED);
     }
 
     private static boolean hopeless(long ticks, double closest) {

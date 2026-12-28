@@ -47,6 +47,7 @@ final class StepLeap {
     private static final int WALKS = 60;
     private static final double WEAK = 0.5;
     private static final double KICK = 0.3F;
+    private static final double LIFT = 0.04;
     private static final double FASTEST = 0.28;
     private static final double PACES = 0.01;
     private static final int WADES = 4;
@@ -576,10 +577,11 @@ final class StepLeap {
             double height = next.to.height;
             boolean hangs = next.to.hangs();
             boolean bounces = next.to.slime;
-            if (kicks || dives ? p.posY > height - StepBlocks.SOAKED && p.posY < height + 1.0 - StepBlocks.WET : hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
+            boolean sinks = dives && !floats(next.to);
+            if (!sinks && (kicks || dives ? p.posY > height - StepBlocks.SOAKED && p.posY < height + 1.0 - StepBlocks.WET : hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9)) {
                 for (double[] pad : next.pads) {
                     boolean after = bounces || kicks || dives;
-                    misses(pad, after ? dives ? p.posX + p.motionX : p.posX : x, after ? dives ? p.posZ + p.motionZ : p.posZ : z, after ? n + 1 : n, hangs);
+                    misses(pad, after ? p.posX : x, after ? p.posZ : z, after ? n + 1 : n, hangs);
                 }
             }
             if (p.onGround ? !waits && (!ground || n > left) : kicks ? kicked(next.to) : dives ? dives(next.to) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
@@ -598,7 +600,7 @@ final class StepLeap {
                     return MISSED;
                 }
             }
-            if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - (kicks || dives ? StepBlocks.SOAKED : STEPS) && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
+            if (sinks && !p.inWater || !p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - (kicks || dives ? StepBlocks.SOAKED : STEPS) && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
                 return MISSED;
             }
         }
@@ -676,6 +678,15 @@ final class StepLeap {
 
     private boolean dives(StepLand.Node to) {
         return p.inWater && soaks(to);
+    }
+
+    private boolean floats(StepLand.Node pool) {
+        double low = pool.height - pool.deep - StepBlocks.SOAKED;
+        double y = p.posY;
+        for (double vy = p.motionY + LIFT; vy < 0.0 && y > low; vy = vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY + LIFT) {
+            y += vy;
+        }
+        return y > low;
     }
 
     private boolean soaks(StepLand.Node to) {
