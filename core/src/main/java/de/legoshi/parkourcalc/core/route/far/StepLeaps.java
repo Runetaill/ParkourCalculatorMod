@@ -80,6 +80,11 @@ final class StepLeaps {
         return node.boosts() ? rims(node, PRESS, NEAR) : node.slime ? new double[][]{node.region} : node.rects;
     }
 
+    private static double[][] free(double[] pad, StepLand.Node to) {
+        double[][] out = Arrays.stream(to.rects).map(rect -> new double[]{Math.max(pad[0], rect[0]), Math.min(pad[1], rect[1]), Math.max(pad[2], rect[2]), Math.min(pad[3], rect[3])}).filter(rect -> rect[0] <= rect[1] && rect[2] <= rect[3]).toArray(double[][]::new);
+        return out.length == 0 ? new double[][]{pad} : out;
+    }
+
     private static double[][] rims(StepLand.Node pool, double beyond, double deep) {
         List<double[]> out = new ArrayList<double[]>();
         for (int side : pool.sides) {
@@ -169,7 +174,7 @@ final class StepLeaps {
         }
         for (int i = 0; i < steps.length; i++) {
             StepLand.Node to = steps[i].to;
-            legs[hops + i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), StepBounces.springs(to) ? lifts(steps[i + 1].to.height - to.height) : Double.NEGATIVE_INFINITY);
+            legs[hops + i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? free(StepTrial.pad(board.task.goal, to), to) : pads(to), springs) : new StepLeap.Leg(to, pads(to), StepBounces.springs(to) ? lifts(steps[i + 1].to.height - to.height) : Double.NEGATIVE_INFINITY);
         }
         for (int i = 0; i < steps.length; i++) {
             if (i + 2 < steps.length && steps[i].to.stands() && !StepBounces.springs(steps[i].to) && steps[i + 1].to.boosts()) {

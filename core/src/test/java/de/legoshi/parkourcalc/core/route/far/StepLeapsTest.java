@@ -31,8 +31,12 @@ public class StepLeapsTest {
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 20, 20);
 
     private StepBoard board(double x, double west) {
+        return board(x, west, 0.5);
+    }
+
+    private StepBoard board(double x, double west, double z) {
         FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, x, 1.0, 0.5);
+        new Movement189(world).setPosition(start, x, 1.0, z);
         start.onGround = true;
         ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, west - 0.3, west + 1.3, true, true),
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0)), 1.0);
@@ -126,6 +130,23 @@ public class StepLeapsTest {
             movement.tick(player, player.inWater ? FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT);
         }
         return player.inWater;
+    }
+
+    @Test
+    public void theCoveredPartOfTheGoalIsNoNearMiss() {
+        for (int x = -8; x <= -2; x++) {
+            world.set(x, 0, 1, STONE);
+        }
+        for (int x = -8; x <= 2; x++) {
+            for (int y = 1; y <= 5; y++) {
+                world.set(x, y, 0, STONE);
+            }
+        }
+        world.set(3, 0, 0, STONE);
+        StepBoard board = board(-6.5, 3.0, 1.5);
+        StepMap.Step over = step(board, board.start.node, 3.5, false);
+        assertTrue(board.leaps.lands(board.start, over, Double.NEGATIVE_INFINITY, NANOS / 10L).isEmpty());
+        assertTrue("closest " + board.leaps.closest(), board.leaps.closest() > 0.1);
     }
 
     @Test
