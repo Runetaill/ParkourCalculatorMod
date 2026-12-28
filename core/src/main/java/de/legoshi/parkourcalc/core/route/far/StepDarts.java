@@ -361,7 +361,7 @@ final class StepDarts {
     private static final double SPREADS = 4.0;
     private static final double MOST_MISS = 0.5;
     private static final double HANG_MISS = 1.5;
-    private static final int MENDS = 500;
+    private static final int MENDS = 150;
     private static final int MENDS_LATER = 50;
     private static final long THROW_NANOS = 27_000L;
     private static final int HOPES = 48;
