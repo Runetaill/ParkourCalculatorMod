@@ -115,7 +115,7 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static StepLand landed(Task task, StepScope scope, StepDoors doors) {
-        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, task::over);
+        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, new StepCrew(task), task::over);
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {

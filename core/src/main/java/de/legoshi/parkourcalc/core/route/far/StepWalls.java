@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class StepWalls {
 
@@ -70,7 +71,7 @@ final class StepWalls {
     private final Index index;
     private final double from;
     private final double to;
-    private final long[][] tiles;
+    private final AtomicReferenceArray<long[]> tiles;
     private final int door;
 
     StepWalls(Index index, double from, double to, int door) {
@@ -78,15 +79,15 @@ final class StepWalls {
         this.index = index;
         this.from = from;
         this.to = to;
-        this.tiles = new long[index.boxes.length][];
+        this.tiles = new AtomicReferenceArray<long[]>(index.boxes.length);
     }
 
     long[] tile(int word, int row) {
         int at = word * index.deep + row / TILE;
-        long[] out = tiles[at];
+        long[] out = tiles.get(at);
         if (out == null) {
             out = made(at, word, row / TILE * TILE);
-            tiles[at] = out;
+            tiles.lazySet(at, out);
         }
         return out;
     }

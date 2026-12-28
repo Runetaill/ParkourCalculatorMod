@@ -85,6 +85,7 @@ final class StepFlight {
 
     private final StepLand land;
     private final StepBlocks blocks;
+    private final StepLand.Launch launch;
     private final StepLand.Node from;
     private final double[][] rects;
     private final double run;
@@ -94,11 +95,12 @@ final class StepFlight {
     private final int shut;
     private boolean carried;
 
-    StepFlight(StepLand land, StepLand.Node from, double[][] rects) {
-        this.shut = land.shut();
+    StepFlight(StepLand land, StepLand.Launch launch, double[][] rects) {
+        this.launch = launch;
+        this.shut = launch.shut;
         this.land = land;
         this.blocks = land.blocks;
-        this.from = from;
+        this.from = launch.node;
         this.rects = rects;
         this.run = running(land.pace);
         this.push = RUN_PUSH * land.pace;
@@ -285,7 +287,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    land.hop(from, to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) : 0.0, carried);
+                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) : 0.0, carried);
                 }
             }
             blips(leg, to);
@@ -348,7 +350,7 @@ final class StepFlight {
             int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    land.hop(from, rung, leg.tick + ticks, leg.swims, 0.0, carried);
+                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, carried);
                 }
                 leg.cells.drop(rung.rects[0]);
             }
@@ -385,7 +387,7 @@ final class StepFlight {
             if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
                 out |= bathed.put(pool, leg.tick + ticks) == null;
                 if (!from.swims() || Math.abs(from.height - pool.height) > 1.0 || !blocks.connected(new int[]{(int) Math.floor(from.x), (int) from.height, (int) Math.floor(from.z)}, at)) {
-                    land.hop(from, pool, leg.tick + ticks, true, 0.0);
+                    launch.hop(pool, leg.tick + ticks, true, 0.0);
                 }
             }
         }

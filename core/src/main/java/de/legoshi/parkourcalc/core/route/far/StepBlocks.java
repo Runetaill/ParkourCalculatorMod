@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -86,7 +87,7 @@ final class StepBlocks {
     private final double[] rising;
     private final double[] ending;
     private final StepWalls.Index index;
-    private final Map<Integer, StepWalls[][]> walls = new HashMap<Integer, StepWalls[][]>();
+    private final Map<Integer, StepWalls[][]> walls = new ConcurrentHashMap<Integer, StepWalls[][]>();
     private final StepWalls[][] free;
     private final StepDoors doors;
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
@@ -299,13 +300,15 @@ final class StepBlocks {
         StepWalls[][] walls = door == StepDoors.NONE ? free : this.walls.computeIfAbsent(door, k -> new StepWalls[ending.length + 1][]);
         int above = first(ending, from + EDGE, false);
         int below = first(rising, to - EDGE, true);
-        if (walls[above] == null) {
-            walls[above] = new StepWalls[rising.length + 1];
+        StepWalls[] all = walls[above];
+        if (all == null) {
+            all = new StepWalls[rising.length + 1];
+            walls[above] = all;
         }
-        StepWalls out = walls[above][below];
+        StepWalls out = all[below];
         if (out == null) {
             out = new StepWalls(index, from + EDGE, to - EDGE, door);
-            walls[above][below] = out;
+            all[below] = out;
         }
         return out;
     }
@@ -406,7 +409,7 @@ final class StepBlocks {
         return body(a) == body(b);
     }
 
-    private int body(int[] at) {
+    private synchronized int body(int[] at) {
         List<Integer> first = Arrays.asList(at[0], at[1], at[2]);
         Integer known = bodies.get(first);
         if (known != null) {
