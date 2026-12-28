@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.wild.WildCourse;
 import org.jocl.Pointer;
 import org.jocl.cl_mem;
 
+import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +47,7 @@ public final class RouteRuns implements WildCard {
         private CardWorld.Box box;
         private RouteCard.Kernel kernel;
         private cl_mem[] file;
+        private CardTeams teams;
         private cl_mem who;
         private cl_mem best;
         private cl_mem seen;
@@ -70,6 +72,8 @@ public final class RouteRuns implements WildCard {
             finds = on.buffer(4L * FIND_INTS * MOST_FINDS, null);
             ends = on.buffer(4L * items, null);
             rest = on.buffer(4L * REST_INTS * items, null);
+            teams = new CardTeams(items, LOCAL);
+            on.write(rest, 4L * items, Pointer.to(new int[items]));
             kernel = on.kernel(RouteCard.resource("route_way.cl") + RouteCard.resource("route_runs.cl"), "runs10");
         }
 
@@ -136,21 +140,28 @@ public final class RouteRuns implements WildCard {
                     holds(on, 4L * n, Pointer.to(Arrays.copyOf(next.keys, n))), holds(on, 4L * n, Pointer.to(Arrays.copyOf(next.yaws, n)))};
             best = holds(on, 4L * count, Pointer.to(sizes));
             seen = holds(on, 8L * count, Pointer.to(unseen));
-            who = holds(on, 4L * items, Pointer.to(shares(sizes)));
-            on.write(rest, 4L * items, Pointer.to(new int[items]));
+            who = holds(on, 4L * items, Pointer.to(shares(on, next, sizes, states, faced, bits)));
         }
 
-        private int[] shares(int[] sizes) {
-            long all = 0L;
-            for (int size : sizes) all += size;
-            int[] out = new int[items];
-            long have = 0L;
-            int put = 0;
-            for (int i = 0; i < sizes.length; i++) {
-                have += sizes[i];
-                while (put < items && (long) (put / LOCAL * LOCAL) * all < have * items) out[put++] = i;
+        private int[] shares(RouteCard on, WildCourse next, int[] sizes, double[] states, float[] faced, int[] bits) {
+            int n = next.states.length;
+            List<LongBuffer> windows = new ArrayList<LongBuffer>();
+            for (WildCourse.Window window : next.windows) {
+                long[] key = new long[2 * FIELDS + 3];
+                for (int f = 0; f < FIELDS; f++) {
+                    key[2 * f] = Double.doubleToLongBits(states[f * n + window.from]);
+                    key[2 * f + 1] = Double.doubleToLongBits(states[f * n + window.to]);
+                }
+                key[2 * FIELDS] = window.to - window.from;
+                key[2 * FIELDS + 1] = (long) Float.floatToIntBits(faced[window.from]) << 32 | bits[window.from] & 0xFFFFFFFFL;
+                key[2 * FIELDS + 2] = bits[window.to];
+                windows.add(LongBuffer.wrap(key));
             }
-            while (put < items) out[put++] = sizes.length - 1;
+            int[] out = teams.shares(windows, sizes);
+            int[] ticks = new int[items];
+            on.read(rest, 4L * items, Pointer.to(ticks));
+            for (int i = 0; i < items; i++) if (!teams.stays(i)) ticks[i] = 0;
+            on.write(rest, 4L * items, Pointer.to(ticks));
             return out;
         }
 
