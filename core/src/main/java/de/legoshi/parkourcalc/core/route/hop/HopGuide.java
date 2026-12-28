@@ -1055,9 +1055,10 @@ final class HopGuide {
         int left = from.left;
         int slow = from.slow;
         for (int to : from.next) {
-            if (spots.get(to).left < NEVER) {
-                left = Math.min(left, after(id, to, false));
-                slow = Math.min(slow, after(id, to, true));
+            int least = spots.get(to).left;
+            if (least < NEVER) {
+                left = quicks[to][id] + least < left ? Math.min(left, after(id, to, false)) : left;
+                slow = calms[to][id] + least < slow ? Math.min(slow, after(id, to, true)) : slow;
             }
         }
         boolean moved = left < from.left || slow < from.slow;
@@ -1086,6 +1087,9 @@ final class HopGuide {
                 int cost = cost(id, next, false);
                 up = rises ? Math.min(up, Math.max(from.leaves, cost + Math.min(to.up, to.down))) : up;
                 down = rises ? down : Math.min(down, cost + to.down);
+                continue;
+            }
+            if (quicks[next][id] + to.left >= (rises ? Math.max(from.above, up) : Math.max(from.below, down))) {
                 continue;
             }
             int after = after(id, next, false);
