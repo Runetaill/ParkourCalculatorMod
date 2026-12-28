@@ -60,7 +60,10 @@ public class Movement263 extends Movement189 {
     private static final double WATER_HOP_ROOM = 0.6F;
     private static final double WEB_FALL = 0.05F;
     private static final double SOFT_ANGLE = 0.13962634F;
+    private static final double SOFT_COS = Math.cos(SOFT_ANGLE);
     private static final float[][] INPUT = inputs();
+
+    private static final double REACH = 0.03D;
 
     private float push = 1.0F;
     int gatherNear;
@@ -218,6 +221,60 @@ public class Movement263 extends Movement189 {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);
             p.facing = p.yaw;
         }
+        if (!drifts(p, keys)) {
+            walk263(p, keys);
+        }
+    }
+
+    private boolean drifts(FastPlayer p, int keys) {
+        if (p.onGround || p.inWater || p.inWeb || p.lowBox || p.prevSneak || (keys & SNEAK) != 0 || (p.medium & (MEDIUM_REFUSED | EYES_WET)) != 0) return false;
+        double minX = p.minX, minY = p.minY, minZ = p.minZ, maxX = p.maxX, maxY = p.maxY, maxZ = p.maxZ;
+        FastWorld w = world();
+        double reachX = Math.abs(p.motionX) + REACH, reachZ = Math.abs(p.motionZ) + REACH;
+        double y = Math.abs(p.motionY) < MovementRules.SPEED_CUT_1_12 ? 0.0D : p.motionY;
+        double lowX = minX - reachX, lowY = minY + Math.min(y, 0.0D), lowZ = minZ - reachZ;
+        double highX = maxX + reachX, highY = maxY + Math.max(y, 0.0D), highZ = maxZ + reachZ;
+        Room room = w.room(floor(lowX), floor(lowY), floor(lowZ));
+        if (room == null || !room.holds(highX, highY, highZ) || room.climbs != 0L) return false;
+        if (room.slows(lowX, lowY - 1.0D, lowZ, highX, highY, highZ) || lowY < room.top && room.meets(lowX, lowY, lowZ, highX, highY, highZ)) return false;
+        int forward = axis((keys & W) != 0, (keys & S) != 0);
+        int strafe = axis((keys & A) != 0, (keys & D) != 0);
+        p.inWater = false;
+        depth = 0.0D;
+        eyesWet = false;
+        slides = false;
+        sprintMachine(p, keys, forward, false, pressedForward(p.prevMoveForward), false, false);
+        p.sneaking = false;
+        p.prevMoveForward = pressed(forward, false);
+        float[] input = keyInput()[(forward + 1) * 3 + strafe + 1];
+        p.moveStrafe = input[0];
+        p.moveForward = input[1];
+        if ((keys & JUMP) == 0) {
+            p.jumpTicks = 0;
+        } else if (p.jumpTicks > 0) {
+            p.jumpTicks--;
+        }
+        rest(p);
+        push(p, p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F);
+        double x = p.motionX, z = p.motionZ;
+        double moved = x * x + y * y + z * z;
+        if (arrives(moved, moved)) {
+            place(p, p.posX + x, p.posY + y, p.posZ + z);
+        }
+        p.collidedHorizontally = false;
+        p.collidedVertically = false;
+        p.medium = 0;
+        seenGround = false;
+        fall(p, y);
+        p.motionY = (y - MovementRules.GRAVITY) * (double) 0.98F;
+        p.motionX = x * (double) 0.91F;
+        p.motionZ = z * (double) 0.91F;
+        remember(p, true);
+        p.jumpMovementFactor = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
+        return true;
+    }
+
+    final void walk263(FastPlayer p, int keys) {
         int near = near(p);
         if (refused(p) || (near & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)
                 || (near & BlockKind.WEB) != 0 && touchesOtherRules(p)) {
@@ -788,7 +845,9 @@ public class Movement263 extends Movement189 {
         double a = gx * gx + gz * gz;
         double b = dx * dx + dz * dz;
         if (a < SAME || b < SAME) return false;
-        return Math.acos((gx * dx + gz * dz) / Math.sqrt(a * b)) < SOFT_ANGLE;
+        double along = (gx * dx + gz * dz) / Math.sqrt(a * b);
+        if (along < SOFT_COS - 1.0E-6D) return false;
+        return along > SOFT_COS + 1.0E-6D && along <= 1.0D || Math.acos(along) < SOFT_ANGLE;
     }
 
     private static double bounce(BlockKind kind) {

@@ -30,6 +30,8 @@ public final class RouteRuns implements WildCard {
         private CardChains chains;
         private CardWave wave;
         private int round;
+        private int waves;
+        private long waveNanos;
 
         private Runs(Asks asks) {
             this.asks = asks;
@@ -46,13 +48,19 @@ public final class RouteRuns implements WildCard {
         @Override
         public boolean round(RouteCard on) {
             WildCourse next = asks.course();
-            if (next == null) return false;
+            if (next == null) {
+                System.out.println("[PKC-ROUTE] graphics card: " + round + " rounds, " + waves + " waves in " + waveNanos / 1_000_000L + " ms");
+                return false;
+            }
             if (next != course.of) {
                 course.plays(next);
                 chains.begins();
             }
-            if (wave != null && round++ % (REPAIRS + 1) == 0) {
+            if (round++ % (REPAIRS + 1) == REPAIRS && wave != null) {
+                long since = System.nanoTime();
                 wave.plays();
+                waves++;
+                waveNanos += System.nanoTime() - since;
                 tells(wave.landed, true);
                 chains.startsFrom(wave.missed);
                 chains.startsFrom(wave.landed);

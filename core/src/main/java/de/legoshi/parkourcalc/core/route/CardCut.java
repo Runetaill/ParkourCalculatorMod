@@ -133,6 +133,8 @@ final class CardCut implements WildCard.Asks {
     private int running;
     private WildCourse course;
     private Played courseOf;
+    private final long began = System.nanoTime();
+    private long first;
     private int played;
     private int checked;
     private int fits;
@@ -185,6 +187,7 @@ final class CardCut implements WildCard.Asks {
         synchronized (this) {
             way = ways.get(course);
             played += finds.size();
+            first = first == 0L ? System.nanoTime() - began : first;
         }
         if (way == null) return;
         Map<List<Object>, List<WildCard.Find>> by = new HashMap<List<Object>, List<WildCard.Find>>();
@@ -363,6 +366,6 @@ final class CardCut implements WildCard.Asks {
     }
 
     synchronized String tells() {
-        return played + " shorter stretches, " + checked + " checked, " + fits + " go on, " + kept + " kept in " + routes + " routes, " + waiting.size() + " left";
+        return "first answer after " + first / 1_000_000L + " ms, " + played + " shorter stretches, " + checked + " checked, " + fits + " go on, " + kept + " kept in " + routes + " routes, " + waiting.size() + " left";
     }
 }

@@ -14,11 +14,13 @@ public final class WildCourse {
     public static final class Window {
         public final int from;
         public final int to;
+        final RouteGoal goal;
         private final AABB region;
 
         public Window(int from, int to, RouteGoal goal) {
             this.from = from;
             this.to = to;
+            this.goal = goal;
             region = goal.region();
         }
     }

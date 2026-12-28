@@ -136,6 +136,10 @@ final class WildTrim {
         }
     }
 
+    void keepsTicks() {
+        spare.clear();
+    }
+
     void adds(int[] keys, float[] yaws) {
         if (keys.length < known.size && refused.size() < MOST_REFUSED) {
             Line line = new Line();

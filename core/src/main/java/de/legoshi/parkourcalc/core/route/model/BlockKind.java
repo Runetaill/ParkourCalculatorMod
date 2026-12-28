@@ -45,6 +45,8 @@ public final class BlockKind {
     public final int meta;
     public final int flags;
     public final float slipperiness;
+    final float drag;
+    final float push;
     public final double[] boxes;
     public final int boxCount;
     public final double[] sight;
@@ -55,6 +57,8 @@ public final class BlockKind {
         this.meta = meta;
         this.flags = flags;
         this.slipperiness = slipperiness;
+        this.drag = slipperiness * MovementRules.AIR_DRAG;
+        this.push = MovementRules.GROUND_PUSH / (drag * drag * drag);
         this.boxes = boxes;
         this.boxCount = boxes.length / 6;
         this.overhangs = overhangs(boxes);
