@@ -601,6 +601,6 @@ final class StepScout {
     }
 
     static boolean far(StepMap steps, StepLand map) {
-        return map.leads() && steps.left(map.start) >= (map.doors == null ? FAR : FAR_WITH_DOORS);
+        return map.leads() && steps.left(map.start) >= (map.doors.all.isEmpty() ? FAR : FAR_WITH_DOORS);
     }
 }
