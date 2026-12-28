@@ -12,7 +12,7 @@ import java.util.stream.Collectors;
 final class StepBounces {
 
     private static final int MOST_LOOKS = 400;
-    private static final double LOST = 200.0;
+    static final double LOST = 200.0;
     private static final double ROUND = 1.0e5;
     private static final double ALIKE = 1.0e3;
     private static final int LONGEST = 120;
