@@ -1163,14 +1163,12 @@ public final class HopSearch {
             while (fine > 0 && (exact || line[fine].sides == null && !line[fine].vague)) {
                 fine--;
             }
-            int back = 1;
             while (last - fine > 1) {
-                int at = Math.max((fine + last) / 2, last - back);
-                if (!path.isBlamed(line[at], exact)) {
-                    fine = at;
+                int middle = (fine + last) / 2;
+                if (!path.isBlamed(line[middle], exact)) {
+                    fine = middle;
                 } else {
-                    last = at;
-                    back *= 2;
+                    last = middle;
                 }
             }
             return line[last];
