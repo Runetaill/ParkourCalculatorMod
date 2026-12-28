@@ -78,6 +78,7 @@ final class CardMap implements RouteCard.Work {
     private long flown;
     private long began;
     private long first;
+    private long firstFlights;
 
     CardMap(WildMap of) {
         this.of = of;
@@ -117,7 +118,7 @@ final class CardMap implements RouteCard.Work {
     private boolean ends(String why) {
         long all = flown + (flights == null ? 0L : flights.flights);
         System.out.println("[PKC-ROUTE] graphics card: flights " + why + ", " + all + " in " + rounds + " rounds"
-                + (began == 0L ? "" : " and " + (System.nanoTime() - began) / 1_000_000L + " ms") + (first == 0L ? ", no way" : ", first way after " + (first - began) / 1_000_000L + " ms, best " + best));
+                + (began == 0L ? "" : " and " + (System.nanoTime() - began) / 1_000_000L + " ms") + (first == 0L ? ", no way" : ", first way after " + (first - began) / 1_000_000L + " ms and " + firstFlights + " flights, best " + best));
         return false;
     }
 
@@ -247,7 +248,10 @@ final class CardMap implements RouteCard.Work {
             CardJumps.Rows rows = flights.rows(last.get(i));
             int ticks = of.route.ends(rows.keys, rows.yaws);
             if (ticks == 0 || ticks >= best) continue;
-            if (first == 0L) first = System.nanoTime();
+            if (first == 0L) {
+                first = System.nanoTime();
+                firstFlights = flown + flights.flights;
+            }
             sees(ticks);
         }
     }

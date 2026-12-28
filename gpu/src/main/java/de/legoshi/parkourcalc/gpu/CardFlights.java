@@ -19,17 +19,21 @@ final class CardFlights {
     static final String TEXT = CardStates.TEXT + RouteCard.resource("route_flights.cl");
     static final int LANES = 64;
     static final int NOBODY = -1;
-    private static final int SLOTS = 1 << 20;
+    private static final int SLOT_BITS = 20;
+    private static final int SLOTS = 1 << SLOT_BITS;
     private static final int MOST_NEW = 1 << 16;
     private static final int MOST_KEPT = 64;
     private static final int GATHERED = 64;
     private static final int NEW_INTS = 12;
     private static final int NEAR_INTS = 20;
     private static final int NEAR_SLOTS = 8;
-    private static final int NEAR_FAR = 255;
+    private static final int NEAR_FAR = 8191;
     private static final int TOP_INTS = 4;
     private static final int TOP_REALS = 6;
-    private static final int FLIGHT_BITS = 24;
+    private static final int FLIGHT_BITS = 19;
+    private static final int REACH_BITS = 3;
+    private static final int NOT_YET = 1 << 11;
+    static final int MOST_GROUPS = (1 << FLIGHT_BITS) / LANES;
     private static final int UNKNOWN = 1000;
     private static final int NO_FLIGHT = -1;
 
@@ -147,6 +151,7 @@ final class CardFlights {
     int[] landed;
     private cl_mem spots, topFacts, linkTop, aims, linkShare, landings, nears, nextNears, nearWins, ceilingOf, crossings, grid;
     private Map<Integer, List<Arrival>> kept;
+    private final Map<Integer, Arrival> cells = new HashMap<Integer, Arrival>();
     private long seed;
     long flights;
     int fresh;
@@ -154,7 +159,7 @@ final class CardFlights {
 
     CardFlights(RouteCard card, int places, int groups) {
         this.card = card;
-        this.groups = groups;
+        this.groups = Math.min(groups, MOST_GROUPS);
         states = new CardStates(card, TEXT, places);
         ticksOf = card.buffer(4L * places, null);
         topsOf = card.buffer(4L * places, null);
@@ -165,7 +170,7 @@ final class CardFlights {
         known = card.buffer(4L * SLOTS, null);
         wins = card.buffer(4L * SLOTS, null);
         counts = card.buffer(8L, null);
-        news = card.buffer(4L * MOST_NEW, null);
+        news = card.buffer(8L * MOST_NEW, null);
         starts = card.buffer(4L * groups, null);
         flies = card.kernel(TEXT, "fly");
         gathers = card.kernel(TEXT, "fly_gather");
@@ -223,11 +228,12 @@ final class CardFlights {
         nearWins = holds(4L * NEAR_SLOTS * to.length, null);
         card.fill(nearWins, NO_FLIGHT, 4L * NEAR_SLOTS * to.length);
         card.fill(tags, 0, 4L * SLOTS);
-        card.fill(known, UNKNOWN, 4L * SLOTS);
+        card.fill(known, NOT_YET, 4L * SLOTS);
         card.fill(wins, NO_FLIGHT, 4L * SLOTS);
         frees = free.length;
         for (int i = 0; i < frees; i++) free[i] = frees - 1 - i;
         Arrays.fill(at, null);
+        cells.clear();
         flights = 0L;
     }
 
@@ -316,14 +322,14 @@ final class CardFlights {
     private List<Arrival> keeps(Arrival[] froms, int n) {
         List<Arrival> out = new ArrayList<Arrival>();
         if (n == 0) return out;
-        int[] won = new int[Math.min(fresh, MOST_NEW)];
+        int[] won = new int[2 * Math.min(fresh, MOST_NEW)];
         card.read(news, 4L * won.length, Pointer.to(won));
-        long[] order = new long[won.length];
-        for (int i = 0; i < won.length; i++) order[i] = won[i] & 0xFFFFFFFFL;
+        long[] order = new long[won.length / 2];
+        for (int i = 0; i < order.length; i++) order[i] = (won[2 * i] & 0xFFFFFFFFL) << SLOT_BITS | won[2 * i + 1];
         Arrays.sort(order);
         int[] wanted = new int[2 * n];
         for (int i = 0; i < n; i++) {
-            wanted[2 * i] = (int) order[i] & (1 << FLIGHT_BITS) - 1;
+            wanted[2 * i] = (int) (order[i] >> SLOT_BITS) & (1 << FLIGHT_BITS) - 1;
             wanted[2 * i + 1] = free[--frees];
         }
         cl_mem asks = card.buffer(8L * n, Pointer.to(wanted)), lines = card.buffer(4L * NEW_INTS * n, null);
@@ -341,9 +347,12 @@ final class CardFlights {
         Map<Integer, List<Arrival>> per = new TreeMap<Integer, List<Arrival>>();
         for (int i = 0; i < n; i++) {
             Arrival from = at[got[NEW_INTS * i + 3]];
-            if (got[NEW_INTS * i] == NOBODY || got[NEW_INTS * i + 2] != (int) (order[i] >> FLIGHT_BITS) - from.tick) throw new IllegalStateException("a flight played again ends elsewhere");
+            if (got[NEW_INTS * i] == NOBODY || got[NEW_INTS * i + 2] != (int) (order[i] >> SLOT_BITS + FLIGHT_BITS + REACH_BITS) - from.tick) throw new IllegalStateException("a flight played again ends elsewhere");
             Arrival one = new Arrival(wanted[2 * i + 1], from, got, NEW_INTS * i);
-            per.computeIfAbsent(one.group(), k -> new ArrayList<Arrival>(kept(k))).add(one);
+            List<Arrival> all = per.computeIfAbsent(one.group(), k -> new ArrayList<Arrival>(kept(k)));
+            Arrival old = cells.put((int) order[i] & SLOTS - 1, one);
+            if (old != null && all.remove(old)) one.tries = old.tries / 2;
+            all.add(one);
         }
         for (Map.Entry<Integer, List<Arrival>> some : per.entrySet()) {
             List<Arrival> all = some.getValue();

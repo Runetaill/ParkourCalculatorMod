@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
@@ -62,7 +63,7 @@ final class StepCard implements WildMap.Route {
     private static WildMap.Top top(StepLand.Node node, StepMap map) {
         double left = map.left(node);
         boolean leads = left < StepMap.NEVER;
-        WildMap.Top out = new WildMap.Top(new WildMap.Room(node.region, node.height), leads ? left : Double.POSITIVE_INFINITY, node.stands(), node.dips(), node.aim);
+        WildMap.Top out = new WildMap.Top(new WildMap.Room(node.stands() ? HopRects.hull(node.rects) : node.region, node.height), leads ? left : Double.POSITIVE_INFINITY, node.stands(), node.dips(), node.aim);
         blocks(node, out.blocks);
         if (!leads) {
             return out;

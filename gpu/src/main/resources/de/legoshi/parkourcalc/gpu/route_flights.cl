@@ -12,17 +12,22 @@
 #define NEW_INTS 12
 #define NEAR_INTS 20
 #define NEAR_SLOTS 8
-#define NEAR_FAR 255
-#define NEAR_GRAINS 84.0f
+#define NEAR_FAR 8191
+#define NEAR_GRAINS 2700.0f
 #define NOBODY (-1)
 #define NO_FLIGHT 0xffffffffu
-#define FLIGHT_BITS 24
+#define FLIGHT_BITS 19
+#define REACH_BITS 3
+#define REACH_LEVELS 7
+#define REACH_CARRY 8.0f
+#define CELL 0.25f
+#define SPEED_CELL 0.06f
 #define PROBES 8
 
 #define MAP_ARGS __global const int* stTick, __global const int* stTop, __global const int* stMedium, __global const double* topReals, __global const int* tops, __global const int* linkTop, \
     __global const double* aims, __global const float* linkShare, __global const int* ceilings, __global const int* grid
 
-typedef struct { int kind, ticks, crossed, ceiled; float miss; } End;
+typedef struct { int kind, ticks, crossed, ceiled; float miss; double x, z; } End;
 typedef struct { int walks, stops, sneaks, swims; } Ways;
 typedef struct { int start, link, slot; ulong g, s; } Pick;
 
@@ -77,8 +82,8 @@ FN int linkOf(__global const int* tops, __global const float* linkShare, int top
     return low;
 }
 
-FN float awayFrom(const Spot* t, const P* p) {
-    float x = outside(t->x0, t->x1, p->x), z = outside(t->z0, t->z1, p->z);
+FN float awayFrom(const Spot* t, double atX, double atZ) {
+    float x = outside(t->x0, t->x1, atX), z = outside(t->z0, t->z1, atZ);
     return native_sqrt(x * x + z * z);
 }
 
@@ -144,7 +149,9 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
     e.ceiled = 0;
     e.kind = NOBODY;
     e.miss = -1.0f;
-    Spot t = topSpot(aims, k->link), whole = topSpot(topReals, linkTop[k->link]);
+    e.x = p->x;
+    e.z = p->z;
+    Spot t = topSpot(aims, k->link);
     float aim = headingTo(&t, p->x, p->z);
     Flight q;
     Ways v;
@@ -157,6 +164,8 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
         if (p->medium & IN_FLUID) keys |= v.swims;
         double by = p->ay, rise = p->my;
         int ground = p->ground;
+        e.x = p->x;
+        e.z = p->z;
         p->yaw = followYaw(p->yaw, yaw);
         if (keysOut) {
             keysOut[n] = (uchar) keys;
@@ -168,7 +177,7 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
         dry |= !p->medium;
         bumped |= p->colv && !p->ground && rise > 0.0;
         if (e.miss < 0.0f && !ground && by > t.y + 1e-3 && p->ay < t.y + 1e-3) {
-            e.miss = awayFrom(&whole, p);
+            e.miss = awayFrom(&t, e.x, e.z);
             e.crossed = air;
             e.ceiled = bumped;
         }
@@ -181,7 +190,7 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
         if (e.kind == NOBODY && ((p->ay < t.y - 6.0 && p->my < 0.0) || p->over || n >= MOST_TICKS)) e.kind = KIND_LOST;
     }
     e.ticks = n;
-    if (e.miss < 0.0f) e.miss = awayFrom(&whole, p) + 2.0f * fabs((float) (p->ay - t.y));
+    if (e.miss < 0.0f) e.miss = awayFrom(&t, p->x, p->z) + 2.0f * fabs((float) (p->ay - t.y));
     return e;
 }
 
@@ -193,28 +202,28 @@ FN int topIn(const World* w, __global const int* grid, int x, int y, int z) {
     return grid[(y * w->sz + z) * w->sx + x];
 }
 
-FN int isAt(const Spot* t, const P* p) { return fabs(t->y - p->ay) < 0.01 && isOn(t, p->x, p->z); }
+FN int isAt(const Spot* t, const P* p, const End* e) { return fabs(t->y - p->ay) < 0.01 && isOn(t, e->x, e->z); }
 
-FN int topUnder(const World* w, __global const int* grid, __global const double* topReals, const P* p, double x, double z) {
+FN int topUnder(const World* w, __global const int* grid, __global const double* topReals, const P* p, const End* e, double x, double z) {
     int y = ifloor(p->ay - 0.001);
     for (int down = 0; down < 2; down++) {
         for (int at = topIn(w, grid, ifloor(x), y - down, ifloor(z)); at != NOBODY; at = grid[at + 1]) {
             Spot t = topSpot(topReals, grid[at]);
-            if (isAt(&t, p)) return grid[at];
+            if (isAt(&t, p, e)) return grid[at];
         }
     }
     return NOBODY;
 }
 
-FN int landedOn(const World* w, __global const int* grid, __global const double* topReals, const P* p, int kind, int wanted) {
-    if (kind != KIND_GROUND) {
+FN int landedOn(const World* w, __global const int* grid, __global const double* topReals, const P* p, const End* e, int wanted) {
+    if (e->kind != KIND_GROUND) {
         int at = topIn(w, grid + w->sx * w->sy * w->sz, ifloor(p->x), ifloor(p->ay), ifloor(p->z));
         return at == NOBODY ? NOBODY : grid[at];
     }
     Spot t = topSpot(topReals, wanted);
-    if (isAt(&t, p)) return wanted;
-    int top = topUnder(w, grid, topReals, p, p->x, p->z);
-    for (int i = 0; i < 4 && top == NOBODY; i++) top = topUnder(w, grid, topReals, p, i & 1 ? p->bx : p->ax, i & 2 ? p->bz : p->az);
+    if (isAt(&t, p, e)) return wanted;
+    int top = topUnder(w, grid, topReals, p, e, e->x, e->z);
+    for (int i = 0; i < 4 && top == NOBODY; i++) top = topUnder(w, grid, topReals, p, e, e->x + (i & 1 ? 0.3 : -0.3), e->z + (i & 2 ? 0.3 : -0.3));
     return top;
 }
 
@@ -231,6 +240,16 @@ FN ulong cellOf(const P* p, int top, int loose, int kind) {
     return h ^ h >> 32;
 }
 
+FN float overCell(float v, float cell) { return v - cell * (floor(v / cell) + 0.5f); }
+
+FN int reachIn(const P* p) {
+    float mx = (float) p->mx, mz = (float) p->mz, speed = native_sqrt(mx * mx + mz * mz) + 1e-6f, dx = mx / speed, dz = mz / speed;
+    float x = (float) (p->x - floor(p->x)), z = (float) (p->z - floor(p->z));
+    float at = overCell(x, CELL) * dx + overCell(z, CELL) * dz + REACH_CARRY * (overCell(mx, SPEED_CELL) * dx + overCell(mz, SPEED_CELL) * dz);
+    float most = 0.5f * (CELL + REACH_CARRY * SPEED_CELL) * (fabs(dx) + fabs(dz));
+    return clamp((int) ((1.0f - (at + most) / (2.0f * most)) * (float) (REACH_LEVELS + 1)), 0, REACH_LEVELS);
+}
+
 FN float worthOf(const P* p, int total) { return (float) total - PACE * native_sqrt((float) (p->mx * p->mx + p->mz * p->mz)) - (p->ground ? JUMPY * max((float) p->my, 0.0f) : 0.0f); }
 
 __kernel void fly(WORLD_ARGS, STATE_ARGS, MAP_ARGS, __global const int* starts, __global const int* misses, __global volatile uint* missWins, __global volatile int* crossings, __global volatile int* tags, __global const int* known,
@@ -243,12 +262,13 @@ __kernel void fly(WORLD_ARGS, STATE_ARGS, MAP_ARGS, __global const int* starts, 
     p.medium = stMedium[k.start];
     End e = flies(&w, &p, &k, aims, topReals, linkTop, ceilings, misses, 0, 0);
     if (e.ceiled && e.crossed < ceilings[k.link]) atomic_min(crossings + k.link, e.crossed);
+    int top = e.kind == KIND_LOST ? NOBODY : landedOn(&w, grid, topReals, &p, &e, linkTop[k.link]), loose = 0, total = stTick[k.start] + e.ticks;
+    if (top == linkTop[k.link]) e.miss = 0.0f;
     if (e.miss < 3.0f) {
         int slot = NEAR_SLOTS * k.link + flight % NEAR_SLOTS, miss = (int) (e.miss * NEAR_GRAINS);
         if (miss <= misses[NEAR_INTS * slot + 19]) atomic_min(missWins + slot, (uint) miss << FLIGHT_BITS | flight);
     }
     if (e.kind == KIND_LOST) return;
-    int top = landedOn(&w, grid, topReals, &p, e.kind, linkTop[k.link]), loose = 0, total = stTick[k.start] + e.ticks;
     if (top == NOBODY && (e.kind == KIND_GROUND || (p.medium & IN_FLUID))) {
         top = stTop[k.start];
         loose = looseCell(&w, &p);
@@ -265,7 +285,8 @@ __kernel void fly(WORLD_ARGS, STATE_ARGS, MAP_ARGS, __global const int* starts, 
         int slot = (int) ((uint) h + i & slots - 1), old = tags[slot];
         if (old == 0) old = atomic_cmpxchg(tags + slot, 0, tag);
         if (old != 0 && old != tag) continue;
-        if (total < known[slot]) atomic_min(wins + slot, (uint) total << FLIGHT_BITS | flight);
+        int cost = total << REACH_BITS | reachIn(&p);
+        if (cost < known[slot]) atomic_min(wins + slot, (uint) cost << FLIGHT_BITS | flight);
         return;
     }
     atomic_inc(counts + 1);
@@ -278,7 +299,8 @@ __kernel void fly_gather(__global int* known, __global uint* wins, __global vola
     wins[slot] = NO_FLIGHT;
     int at = atomic_inc(counts);
     if (at >= most) return;
-    news[at] = win;
+    news[2 * at] = win;
+    news[2 * at + 1] = (uint) slot;
     known[slot] = (int) (win >> FLIGHT_BITS);
 }
 
@@ -295,7 +317,7 @@ __kernel void fly_again(WORLD_ARGS, STATE_ARGS, __global int* stTick, __global i
     loadState(&p, st, stYaw, stBits, stAmp, mostStates, start);
     p.medium = stMedium[start];
     End e = flies(&w, &p, &k, aims, topReals, linkTop, ceilings, misses, keysOf + to * MOST_TICKS, yawsOf + to * MOST_TICKS);
-    int top = e.kind == KIND_LOST ? NOBODY : landedOn(&w, grid, topReals, &p, e.kind, linkTop[k.link]), loose = 0;
+    int top = e.kind == KIND_LOST ? NOBODY : landedOn(&w, grid, topReals, &p, &e, linkTop[k.link]), loose = 0;
     if (top == NOBODY && (e.kind == KIND_GROUND || (p.medium & IN_FLUID))) {
         top = stTop[start];
         loose = looseCell(&w, &p);

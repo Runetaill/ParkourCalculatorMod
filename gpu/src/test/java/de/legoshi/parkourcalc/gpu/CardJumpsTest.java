@@ -108,9 +108,13 @@ public class CardJumpsTest {
     }
 
     private static void isOn(double[] spot, FastPlayer p) {
+        isOn(spot, p, p);
+    }
+
+    private static void isOn(double[] spot, FastPlayer p, FastPlayer over) {
         assertTrue("on the ground", p.onGround);
         assertEquals(spot[4], p.minY, 0.0);
-        assertTrue(p.posX + " " + p.posZ, p.maxX > spot[0] + HALF && p.minX < spot[1] - HALF && p.maxZ > spot[2] + HALF && p.minZ < spot[3] - HALF);
+        assertTrue(p.posX + " " + p.posZ, over.maxX > spot[0] + HALF && over.minX < spot[1] - HALF && over.maxZ > spot[2] + HALF && over.minZ < spot[3] - HALF);
     }
 
     private static void jumps(MovementRules rules) throws Exception {
@@ -202,7 +206,7 @@ public class CardJumpsTest {
         CardJumps.Rows rows = flights.rows(end);
         assertEquals(end.tick, rows.keys.length);
         FastPlayer p = after(w, first, rows);
-        if (end.from != null && end.loose == 0) isOn(spots[end.top], p);
+        if (end.from != null && end.loose == 0) isOn(spots[end.top], p, after(w, first, new CardJumps.Rows(Arrays.copyOf(rows.keys, end.tick - 1), rows.yaws)));
         assertEquals(end.x, (float) p.posX, 0.0F);
         assertEquals(end.motionZ, (float) p.motionZ, 0.0F);
     }
