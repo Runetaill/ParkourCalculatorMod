@@ -356,7 +356,7 @@ public final class StepWays {
             StepLand.Node to = places.get(shape.to);
             for (WayEdge edge : from == null || to == null ? Collections.<WayEdge>emptyList() : edges.getOrDefault(from, Collections.<WayEdge>emptyList())) {
                 if (edge.to == to) {
-                    edge.takes(shape);
+                    edge.learns(shape);
                     stale = true;
                 }
             }

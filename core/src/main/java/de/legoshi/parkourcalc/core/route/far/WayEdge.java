@@ -45,7 +45,7 @@ final class WayEdge {
         return shape;
     }
 
-    void takes(WayShape known) {
+    void learns(WayShape known) {
         shape = shape == WayShape.NONE ? known : shape;
     }
 

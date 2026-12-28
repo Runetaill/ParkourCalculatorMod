@@ -84,7 +84,7 @@ public class WayLinesTest {
         learned.takes(12);
         assertFalse(before.isKnown());
         for (WayShape shape : shapes.since(0)) {
-            before.takes(shape);
+            before.learns(shape);
         }
         assertEquals(12.0, before.cost(), 0.0);
         assertEquals(12.0, new WayEdge(at(second, 9.0), beside(second), 20, shapes).cost(), 0.0);
