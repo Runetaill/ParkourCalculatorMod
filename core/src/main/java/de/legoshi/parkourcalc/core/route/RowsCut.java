@@ -65,6 +65,7 @@ final class RowsCut {
     private volatile Through through;
     private volatile JoinedCut joined;
     private volatile CardCut card;
+    boolean usesCard = true;
     private Played joinedOn;
     private long joinedFor;
     private int joining;
@@ -164,7 +165,7 @@ final class RowsCut {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
-        WildCard runs = still ? WildCard.of(before[0].rules()) : null;
+        WildCard runs = still && usesCard ? WildCard.of(before[0].rules()) : null;
         CardCut asks = runs == null ? null : new CardCut(before, task.goal, RowsCut::near, now, task::over);
         card = asks != null && runs.plays(asks) ? asks : null;
         List<Thread> crew = new ArrayList<Thread>();

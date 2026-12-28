@@ -101,6 +101,8 @@ public final class RouteSearchController {
     private RouteSight sight;
     private boolean hurried;
     private LongSupplier budget = () -> DEFAULT_BUDGET_MS;
+    private BooleanSupplier card = () -> true;
+    private String cardStatus;
     private IntConsumer onWritten = ticks -> { };
 
     public RouteSearchController(InputData inputs, AngleSolverState state, Simulator simulator, MinecraftAccess mc,
@@ -126,6 +128,14 @@ public final class RouteSearchController {
 
     void setBudget(LongSupplier budgetMs) {
         budget = budgetMs;
+    }
+
+    void setUsesCard(BooleanSupplier usesCard) {
+        card = usesCard;
+    }
+
+    String cardStatus() {
+        return cardStatus;
     }
 
     public void setWaits(BooleanSupplier waits) {
@@ -320,6 +330,7 @@ public final class RouteSearchController {
         a.presses = !given && pressesButtons.getAsBoolean();
         a.hints = a.presses ? mc.runOnServerThread(() -> hints(tas.hints())) : a.hints;
         a.budget = budget.getAsLong() * NANOS_PER_MS;
+        a.card = card.getAsBoolean();
         a.most = a.alone ? a.old.size() - 1 : lands ? a.old.size() : RouteAsk.MOST_TICKS;
         a.threads = THREADS;
         Float pitch = pitchAt.apply(first);
@@ -401,6 +412,7 @@ public final class RouteSearchController {
         if (waitsUntil != 0L) waitForHelper();
         if (run == null) return;
         Progress progress = run.progress();
+        if (progress.card != null) cardStatus = progress.card;
         boolean broken = run.broken();
         if (overAt == 0L && (progress.over || broken)) overAt = System.nanoTime();
         if (isRunning()) seconds = ((overAt == 0L ? System.nanoTime() : overAt) - startedAt) / 1.0e9;
@@ -584,7 +596,7 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (mc.isReady() && !solving) RouteHelper.wanted(this::rules);
+        if (mc.isReady() && !solving) RouteHelper.wanted(this::rules, card.getAsBoolean());
     }
 
     private String rules() {

@@ -109,6 +109,7 @@ final class RouteRun implements RouteJob.Told {
         copy.rough = now.rough;
         copy.missed = now.missed;
         copy.failure = now.failure;
+        copy.card = now.card;
         progress = copy;
     }
 

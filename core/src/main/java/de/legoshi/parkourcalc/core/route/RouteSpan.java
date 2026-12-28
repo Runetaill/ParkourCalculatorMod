@@ -84,6 +84,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         this.game = game;
         search.setPressesButtons(() -> settings.routeButtons, game::pitchAt);
         search.setBudget(() -> settings.routeBudgetMs);
+        search.setUsesCard(() -> settings.routeGpu);
         search.setOnWritten(this::written);
     }
 
@@ -564,6 +565,16 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         dropResult();
         settings.routeButtons = presses;
         game.settingsChanged();
+    }
+
+    public void setUsesCard(boolean uses) {
+        if (search.isRunning() || settings.routeGpu == uses) return;
+        settings.routeGpu = uses;
+        game.settingsChanged();
+    }
+
+    public String cardStatus() {
+        return settings.routeGpu ? search.cardStatus() : null;
     }
 
     public int budgetMs() {
