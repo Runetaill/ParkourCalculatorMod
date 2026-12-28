@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,7 +14,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.concurrent.ThreadLocalRandom;
 
 final class StepScout {
 
@@ -109,6 +110,10 @@ final class StepScout {
         this.board = board;
     }
 
+    List<StepMap.Step> plan() {
+        return plan;
+    }
+
     boolean lost() {
         return leads() && (left(front.node, front.player.motionY) >= LOST || board.map.scope.tight() && plan.stream().anyMatch(StepScout::doubtful));
     }
@@ -183,7 +188,9 @@ final class StepScout {
 
     private void plansAgain() {
         long now = System.nanoTime();
-        plans();
+        try (RouteTimes.Span span = RouteTimes.span("plans the way on the map")) {
+            plans();
+        }
         plannedAt = System.nanoTime();
         plannedTook = plannedAt - now;
         changed = false;
@@ -490,6 +497,7 @@ final class StepScout {
 
     void search(StepSearch steps, Ahead ahead) {
         List<StepArrival> landings = new ArrayList<StepArrival>();
+        long began = System.nanoTime();
         try {
             StepArrival rest = stills(ahead, landings);
             if (landings.isEmpty() && ahead.step.doors.isEmpty()) {
@@ -498,6 +506,9 @@ final class StepScout {
                 presses(ahead, rest, landings);
             }
         } finally {
+            if (board.why != null) {
+                board.why.tried(ahead.step, !landings.isEmpty(), ahead.look.closest < OFF ? ahead.look.closest : Double.MAX_VALUE, System.nanoTime() - began, RouteWhy.note());
+            }
             synchronized (board) {
                 ends(ahead, landings);
             }
@@ -510,7 +521,10 @@ final class StepScout {
             return ahead.from;
         }
         StepStill still = new StepStill(board, ahead.from, ahead.landed, ahead.step);
-        StepArrival landing = still.lands(Double.NEGATIVE_INFINITY);
+        StepArrival landing;
+        try (RouteTimes.Span span = RouteTimes.span("walks to a known run-up")) {
+            landing = still.lands(Double.NEGATIVE_INFINITY);
+        }
         if (landing != null) {
             landings.add(landing);
         }
@@ -532,9 +546,8 @@ final class StepScout {
         if (!step.from.stands() || StepBounces.springs(step.from)) {
             return null;
         }
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        double[] on = step.from.rects[random.nextInt(step.from.rects.length)];
-        StepArrival out = stands(step.from, on[0] + (on[1] - on[0]) * random.nextDouble(), on[2] + (on[3] - on[2]) * random.nextDouble(), from.tick);
+        double[] on = step.from.rects[turns.nextInt(step.from.rects.length)];
+        StepArrival out = stands(step.from, on[0] + (on[1] - on[0]) * turns.nextDouble(), on[2] + (on[3] - on[2]) * turns.nextDouble(), from.tick);
         if (from.before == null) {
             return out;
         }

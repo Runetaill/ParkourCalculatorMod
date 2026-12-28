@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -682,6 +683,12 @@ final class StepMap {
     }
 
     private synchronized void spread() {
+        try (RouteTimes.Span span = RouteTimes.span("spreads the costs over the map")) {
+            spreads();
+        }
+    }
+
+    private void spreads() {
         left = spread(null);
         if (there != null) {
             late = spread(there[there.length - 1]);

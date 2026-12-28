@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -104,6 +105,9 @@ public final class PressLeg implements StepPresser {
             for (long spent = 0L; spent < GUIDE_NANOS && guides.isEmpty() && !over; spent += FIRST_NANOS) {
                 over = goes(at, guide, FIRST_NANOS);
             }
+            if (guides.isEmpty()) {
+                RouteWhy.notes(over ? "no way through even with the door open" : "ran out of time before a way through the open door");
+            }
             if (guides.isEmpty() && doors.size() == 1) {
                 return;
             }
@@ -123,6 +127,9 @@ public final class PressLeg implements StepPresser {
                     return;
                 }
                 starts.addAll(now);
+            }
+            if (!guides.isEmpty()) {
+                RouteWhy.notes(starts.isEmpty() ? "the button is never in reach and sight on the way" : "clicked, but the way after the click does not land");
             }
             starts.sort((a, b) -> Double.compare(a.rank, b.rank));
             for (int turn = 0; turn < TURNS && best == null; turn++) {

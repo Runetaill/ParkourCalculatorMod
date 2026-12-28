@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -146,6 +147,16 @@ final class StepLeaps {
     }
 
     private List<StepArrival> together(StepArrival from, StepMap.Step[] steps, int hops, double springs, long nanos) {
+        try (RouteTimes.Span span = RouteTimes.span(steps.length > 1 ? "quick tries, several jumps" : "quick tries, one jump")) {
+            List<StepArrival> out = joined(from, steps, hops, springs, nanos);
+            if (board.why != null && steps.length == 1 && out.isEmpty()) {
+                board.why.nears(steps[0], closest());
+            }
+            return out;
+        }
+    }
+
+    private List<StepArrival> joined(StepArrival from, StepMap.Step[] steps, int hops, double springs, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepMap.Step last = steps[steps.length - 1];
         boolean ends = board.ends(last);

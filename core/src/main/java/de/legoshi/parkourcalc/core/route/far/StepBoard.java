@@ -142,6 +142,10 @@ final class StepBoard {
         boolean drifts() {
             return from != null && step == null;
         }
+
+        String name() {
+            return window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
+        }
     }
 
     private final class Owed {
@@ -215,6 +219,7 @@ final class StepBoard {
     private final Deque<StepArrival> soaked = new ArrayDeque<StepArrival>();
     final StepRoom room;
     volatile StepPresses presses;
+    final StepWhy why;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
         this.task = task;
@@ -232,6 +237,7 @@ final class StepBoard {
         this.scout = StepScout.far(steps, map) ? new StepScout(this) : null;
         this.start = new StepArrival(map.start, task.origin());
         this.throwsAhead = out == null;
+        this.why = StepWhy.of(this);
         put(start);
         if (out != null) {
             put(new StepArrival(start, map.start, out.player, out.keys(new int[0]), out.yaws(new float[0])));
@@ -1137,6 +1143,10 @@ final class StepBoard {
 
     synchronized List<StepArrival> arrivals() {
         return new ArrayList<StepArrival>(arrivals);
+    }
+
+    synchronized int places() {
+        return at.size();
     }
 
     synchronized StepArrival last() {

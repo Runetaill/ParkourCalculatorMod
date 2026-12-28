@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,7 +45,10 @@ final class StepPresses {
             return null;
         }
         long until = StepClock.nanos() + (level < asks.size() ? FIRST_NANOS : LONGER_NANOS);
-        StepPresser.Leg leg = presser.press(via.player, worlds.from(via.tick), asks.get(level % asks.size()), goal(step), MOST, () -> board.task.over() || StepClock.nanos() > until);
+        StepPresser.Leg leg;
+        try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
+            leg = presser.press(via.player, worlds.from(via.tick), asks.get(level % asks.size()), goal(step), MOST, () -> board.task.over() || StepClock.nanos() > until);
+        }
         if (leg == null) {
             return null;
         }

@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.lang.ref.SoftReference;
 
@@ -63,6 +64,7 @@ final class StepSearch {
 
     void search(StepArrival via, StepMap.Step step) {
         long began = StepClock.nanos();
+        long since = System.nanoTime();
         int slot = board.slot(step);
         int level;
         synchronized (board) {
@@ -81,6 +83,9 @@ final class StepSearch {
                 via.busy.remove(slot);
                 via.levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
+                if (board.why != null) {
+                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note());
+                }
                 board.notifyAll();
             }
             board.steps.respread();

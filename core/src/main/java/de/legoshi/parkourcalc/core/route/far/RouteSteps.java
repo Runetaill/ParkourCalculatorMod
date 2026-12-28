@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
@@ -50,7 +51,13 @@ public final class RouteSteps implements RouteEngine {
                     task.tries.blocks(new StepSight(board));
                 }
                 Thread looks = task.beside(wider::looks);
+                if (board.why != null) {
+                    board.why.begins();
+                }
                 boolean lands = runs.test(board);
+                if (board.why != null) {
+                    board.why.ends();
+                }
                 wider.ends(looks);
                 if (lands) {
                     return true;
@@ -102,6 +109,12 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static StepLand land(Task task, StepScope scope, StepDoors doors) {
+        try (RouteTimes.Span span = RouteTimes.span("builds the map with doors")) {
+            return landed(task, scope, doors);
+        }
+    }
+
+    private static StepLand landed(Task task, StepScope scope, StepDoors doors) {
         return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, task::over);
     }
 
@@ -226,8 +239,10 @@ public final class RouteSteps implements RouteEngine {
 
         private void work() {
             for (StepBoard.Job job = next(); job != null; job = next()) {
-                try {
-                    kicks.searchSoaked();
+                try (RouteTimes.Span span = RouteTimes.span(job.name())) {
+                    try (RouteTimes.Span soaked = RouteTimes.span("kicks from every new place in water")) {
+                        kicks.searchSoaked();
+                    }
                     work(job);
                 } finally {
                     board.done(job);
@@ -242,7 +257,9 @@ public final class RouteSteps implements RouteEngine {
             if (ahead != null) {
                 ahead.run(() -> false);
             }
-            return board.next();
+            try (RouteTimes.Span span = RouteTimes.span("waits for work or picks it")) {
+                return board.next();
+            }
         }
 
         private void work(StepBoard.Job job) {
@@ -270,10 +287,12 @@ public final class RouteSteps implements RouteEngine {
                 if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
                     return;
                 }
-                kicks.search(job.from);
-                runs.search(job.from);
-                walks.search(job.from);
-                swims.search(job.from);
+                try (RouteTimes.Span span = RouteTimes.span("kicks, runs, walks and swims before a step")) {
+                    kicks.search(job.from);
+                    runs.search(job.from);
+                    walks.search(job.from);
+                    swims.search(job.from);
+                }
                 steps.search(job.from, job.step);
                 return;
             }
