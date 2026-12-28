@@ -65,6 +65,7 @@ final class StepDart {
     private int crossing;
     private double miss;
     private int flown;
+    private int crossed;
 
     static final class Throw implements Cloneable {
         private double toX;
@@ -108,6 +109,10 @@ final class StepDart {
         return Arrays.copyOf(keys, ticks);
     }
 
+    int crossed() {
+        return crossed;
+    }
+
     float[] yaws(int ticks) {
         return Arrays.copyOf(yaws, ticks);
     }
@@ -120,11 +125,12 @@ final class StepDart {
         one = near == null ? fresh(start, aim.to) : changed(near.how, aim.to);
         crossing = aim.crossing(random);
         miss = Double.POSITIVE_INFINITY;
+        crossed = 0;
         boolean lands = plays(start, aim);
         if (lands) {
             aim.lands(start, one, p, start.at.tick + flown);
         } else {
-            aim.nears(start, one, Math.min(miss, off(aim.to) + HIGHER * Math.abs(p.posY - aim.to.height)), random);
+            aim.nears(start, one, Math.min(miss, off(aim.to) + HIGHER * Math.abs(p.posY - aim.to.height)), this, random);
         }
     }
 
@@ -276,6 +282,7 @@ final class StepDart {
             air += flies ? 1 : 0;
             if (crosses && air > 0 && before > height + EDGE && p.posY < height + EDGE) {
                 aim.crosses(air);
+                crossed = t + 1;
                 miss = stands ? beside : off(aim.to);
                 crosses = false;
                 crossing = 0;

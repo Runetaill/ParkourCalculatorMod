@@ -58,12 +58,17 @@ public final class HopTail {
     }
 
     static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
-        HopTail first = of(scene, states, goal, over, 1);
-        return first.works() ? first : of(scene, states, goal, over, MOST);
+        return of(scene, states, goal, NEAR, over);
     }
 
-    private static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, BooleanSupplier over, int width) {
+    static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, double near, BooleanSupplier over) {
+        HopTail first = of(scene, states, goal, near, over, 1);
+        return first.works() ? first : of(scene, states, goal, near, over, MOST);
+    }
+
+    private static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, double near, BooleanSupplier over, int width) {
         FastPlayer from = states[0];
+        boolean misses = near > NEAR;
         HopTree tree = new HopTree(goal, from);
         HopNode root = tree.root(scene);
         root.home = root.home();
@@ -78,7 +83,7 @@ public final class HopTail {
         for (int i = 0; i < n; i++) {
             FastPlayer to = states[i + 1];
             boolean last = i == n - 1;
-            double beside = last && goal.climbs ? CATCH : BESIDE;
+            double beside = misses ? near : last && goal.climbs ? CATCH : BESIDE;
             boolean enters = goal.climbs && !goal.swims;
             double[] spot = {to.posX, to.posX, to.posZ, to.posZ};
             double[] was = {states[i].posX, states[i].posX, states[i].posZ, states[i].posZ};
@@ -88,7 +93,7 @@ public final class HopTail {
                 tree.slips = pass >= now.size();
                 tree.grow(node, scene, child -> {
                     if (child.ends != last && !(last && enters) || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
-                            || child.hits != to.collidedHorizontally || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, BESIDE) || isOff(child.into, spot, beside)) {
+                            || child.hits != (to.collidedHorizontally && !misses) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? near : BESIDE) || isOff(child.into, spot, beside)) {
                         return;
                     }
                     child.bumps = 0;
@@ -101,7 +106,7 @@ public final class HopTail {
             }
             tree.slips = false;
             List<HopNode> close = new ArrayList<HopNode>(next.values());
-            for (HopNode node : close.isEmpty() ? now : Collections.<HopNode>emptyList()) {
+            for (HopNode node : close.isEmpty() && !misses ? now : Collections.<HopNode>emptyList()) {
                 tree.grow(node, scene, child -> {
                     if (close.isEmpty() && (child.ends == last || last && enters) && Math.abs(child.y - to.posY) < SAME_Y && Math.abs(child.vy - to.motionY) < SAME_SPEED && child.ground == to.onGround && !isOff(child.over, was, BESIDE)) {
                         HopNode held = held(child, states[node.tick], to);
@@ -135,7 +140,7 @@ public final class HopTail {
                     for (HopNode node : open) {
                         if (kept.size() < most && path.opens(node, null)) {
                             kept.add(node);
-                        } else if (kept.size() < most && path.miss < NEAR) {
+                        } else if (kept.size() < most && path.miss < near) {
                             nearly.add(node);
                         }
                     }

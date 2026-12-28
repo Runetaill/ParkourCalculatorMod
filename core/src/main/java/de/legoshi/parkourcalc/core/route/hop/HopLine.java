@@ -19,6 +19,7 @@ public final class HopLine {
     }
 
     private static final int WIDE = 3;
+    private static final double FARTHEST = 1.0;
     private static final long MOST_SOLVES = 60L;
 
     private static final class Runs {
@@ -56,6 +57,11 @@ public final class HopLine {
     public static HopLine of(FastWorld world, FastPlayer[] states, HopGoal goal, HopLine like, BooleanSupplier stopped) {
         HopScene scene = like != null && like.line[0].scene.shows(states, WIDE) ? like.line[0].scene : HopTail.scene(new HopScenes(), world, states);
         HopTail tail = HopTail.of(scene, states, goal, stopped);
+        return tail.works() ? new HopLine(tail) : null;
+    }
+
+    public static HopLine missing(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier stopped) {
+        HopTail tail = HopTail.of(HopTail.scene(scenes, world, states), states, goal, FARTHEST, stopped);
         return tail.works() ? new HopLine(tail) : null;
     }
 
