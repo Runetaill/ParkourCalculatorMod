@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayDeque;
@@ -79,6 +80,7 @@ final class StepBlocks {
     private final List<Integer> since = new ArrayList<Integer>();
     private final List<StepWalls.Box> boxes = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
+    private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
     private final Columns<StepWalls.Box> columns;
     private final double[] rising;
     private final double[] ending;
@@ -190,7 +192,11 @@ final class StepBlocks {
             Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, flags, when, when == null ? StepDoors.NONE : doors.at(x, y, z));
             tops.add(top);
             if (top.door != StepDoors.NONE && when.get(0)) {
-                shut.add(new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, top.door));
+                StepWalls.Box box = new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, top.door);
+                shut.add(box);
+                if (PressedBlocks.isPassage(kind)) {
+                    panels.add(box);
+                }
             }
             if (when == null && !holds(top, y + b[1], origin)) {
                 StepWalls.Box box = new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, StepDoors.NONE);
@@ -273,6 +279,11 @@ final class StepBlocks {
                 if (box.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(box.rect, top.rect)) {
                     out = HopRects.without(out, box.rect);
                 }
+            }
+        }
+        for (StepWalls.Box panel : panels) {
+            if (top.when == null && !out.isEmpty() && panel.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(panel.rect, top.rect)) {
+                out = HopRects.without(out, panel.rect);
             }
         }
         return out.toArray(new double[0][]);

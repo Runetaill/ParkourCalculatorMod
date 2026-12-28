@@ -49,14 +49,27 @@ public class PressLegTest {
         }
     }
 
-    private static ConstraintGoal goal() {
-        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 5.0, 6.0, true, true), Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true),
-                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, DEEP + 1.0)), DEEP + 1.0);
+    private void door(int x) {
+        for (int y = 1; y < 5; y++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, y, z, STONE);
+            }
+        }
+        double[] panel = {0, 0, 0, 0.1875, 1, 1};
+        world.set(x, 1, 0, BlockKind.of("minecraft:wooden_door", 0, 0.6F, panel));
+        world.set(x, 2, 0, BlockKind.of("minecraft:wooden_door", 8, 0.6F, panel));
     }
+
+    private static ConstraintGoal goal(double x, double height) {
+        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x, x + 1.0, true, true), Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, height)), height);
+    }
+
+    private ConstraintGoal goal = goal(5.0, DEEP + 1.0);
 
     private boolean searches(List<RoutePresser.Pressed> seen) {
         long until = System.nanoTime() + 40_000_000_000L;
-        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal(), 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
         RouteSteps.Doors doors = RouteSteps.doors(task, new PressLeg(new HopScenes()), Collections.<ButtonHint>emptyList(), 0.0F, false, seen::add);
         if (doors != null) {
             doors.run();
@@ -76,6 +89,18 @@ public class PressLegTest {
     @Test
     public void aLongWayGoesThroughAShutHatchWithItsClick() {
         halls(true);
+        landsWithOneClick();
+    }
+
+    @Test
+    public void aShutDoorOnALevelFloorIsClickedOpen() {
+        halls(false);
+        door(END / 2);
+        goal = goal(END - 2, 1.0);
+        landsWithOneClick();
+    }
+
+    private void landsWithOneClick() {
         List<RoutePresser.Pressed> seen = Collections.synchronizedList(new ArrayList<RoutePresser.Pressed>());
         assertTrue(searches(seen));
         assertFalse(seen.isEmpty());
@@ -85,8 +110,8 @@ public class PressLegTest {
         Arrays.fill(plain, world);
         FastPlayer from = start();
         FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
-        assertTrue(GoalReach.of(goal()).reached(played[route.keys.length]));
-        assertFalse(GoalReach.of(goal()).reached(ModelReplay.states(plain, 0, from, route.keys, route.yaws)[route.keys.length]));
+        assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
+        assertFalse(GoalReach.of(goal).reached(ModelReplay.states(plain, 0, from, route.keys, route.yaws)[route.keys.length]));
     }
 
     @Test
