@@ -95,7 +95,7 @@ final class StepMend {
     private static void moves(Movement189 movement, FastPlayer p, StepLand.Node to) {
         double[] best = to.region;
         double least = Double.POSITIVE_INFINITY;
-        for (double[] rect : to.rects) {
+        for (double[] rect : to.spots(p.posY)) {
             double off = Math.hypot(within(p.posX, rect[0], rect[1]) - p.posX, within(p.posZ, rect[2], rect[3]) - p.posZ);
             if (off < least) {
                 least = off;
