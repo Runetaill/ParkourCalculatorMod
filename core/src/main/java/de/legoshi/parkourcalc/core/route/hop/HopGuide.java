@@ -1683,7 +1683,7 @@ final class HopGuide {
             int[] under = node.shade.reaches(roof.rect, LEAD[bump - 1], PUSH[bump - 1]) ? order() : NOWHERE;
             for (int i = 0; i < under.length && this.flight.least[i] < best; i++) {
                 Spot b = spots.get(under[i]);
-                if (!b.climbs && !isBeyond(node, b.id) && roof.feet >= b.low && roof.over(box, b.hull)) {
+                if (!b.climbs && roof.feet >= b.low && roof.over(box, b.hull)) {
                     best = Math.min(best, ticks(node, b, flight) + b.left);
                 }
             }
