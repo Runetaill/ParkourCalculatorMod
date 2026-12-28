@@ -66,7 +66,7 @@ final class StepSearch {
         }
         int next = level + 1;
         try {
-            next = level >= StepBoard.FIRST_PART ? part(via, step, level) : hops(via, step, level);
+            next = !step.doors.isEmpty() ? presses(via, step, level) : level >= StepBoard.FIRST_PART ? part(via, step, level) : hops(via, step, level);
         } finally {
             synchronized (board) {
                 via.busy.remove(slot);
@@ -76,6 +76,15 @@ final class StepSearch {
             }
             board.steps.respread();
         }
+    }
+
+    private int presses(StepArrival via, StepMap.Step step, int level) {
+        StepArrival next = board.presses.lands(via, step, level);
+        told(via, step, next == null ? 0 : next.tick - via.tick, 0, Math.min(level, MOST_LEVELS - 1));
+        if (next != null) {
+            takes(via, step, next);
+        }
+        return next != null || level + 1 >= StepPresses.ROUNDS ? StepBoard.DONE : level + 1;
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {

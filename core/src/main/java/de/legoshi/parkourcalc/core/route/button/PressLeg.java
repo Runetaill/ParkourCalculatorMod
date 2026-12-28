@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 public final class PressLeg implements StepPresser {
 
     private static final int LATER = 24;
-    private static final int LONGER = 12;
+    private static final int LONGER = 40;
     private static final int TURNS = 4;
     private static final int GUIDES = 3;
     private static final int WIDE = 60;

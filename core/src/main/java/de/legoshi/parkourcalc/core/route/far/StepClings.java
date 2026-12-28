@@ -46,7 +46,7 @@ final class StepClings {
 
     void search(StepArrival held) {
         StepArrival from = held.before;
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         FastPlayer p = from.player.copy();
         FastPlayer q = p.copy();
         Map<StepLand.Node, Cling> found = new HashMap<StepLand.Node, Cling>();
@@ -55,7 +55,7 @@ final class StepClings {
                 q.copyFrom(p);
                 steers(held, movement, q, tick, StepRuns.heading(i), found);
             }
-            board.worlds.tick(movement, p, from.tick + tick, held.keys[tick], held.yaws[tick]);
+            board.worlds(from).tick(movement, p, from.tick + tick, held.keys[tick], held.yaws[tick]);
         }
         for (Cling cling : found.values()) {
             plays(held, cling);
@@ -65,28 +65,28 @@ final class StepClings {
     private void steers(StepArrival held, Movement189 movement, FastPlayer p, int from, float toLadder, Map<StepLand.Node, Cling> found) {
         int start = held.before.tick;
         int tick = from;
-        while (tick < held.keys.length + LATER && !p.onGround && !StepWorlds.climbs(p, board.worlds.at(start + tick))) {
-            board.worlds.tick(movement, p, start + tick, StepRuns.RUN, toLadder);
+        while (tick < held.keys.length + LATER && !p.onGround && !StepWorlds.climbs(p, board.worlds(held.before).at(start + tick))) {
+            board.worlds(held.before).tick(movement, p, start + tick, StepRuns.RUN, toLadder);
             tick++;
         }
-        if (p.onGround || !StepWorlds.climbs(p, board.worlds.at(start + tick))) {
+        if (p.onGround || !StepWorlds.climbs(p, board.worlds(held.before).at(start + tick))) {
             return;
         }
         FastPlayer q = p.copy();
         for (int keys : new int[]{StepRuns.CREEP, StepRuns.RUN}) {
             for (int i = 0; i < StepRuns.HEADINGS; i++) {
                 q.copyFrom(p);
-                holds(start, movement, q, new Cling(from, toLadder, tick, keys, StepRuns.heading(i)), found);
+                holds(held.before, movement, q, new Cling(from, toLadder, tick, keys, StepRuns.heading(i)), found);
             }
         }
     }
 
-    private void holds(int start, Movement189 movement, FastPlayer p, Cling cling, Map<StepLand.Node, Cling> found) {
+    private void holds(StepArrival from, Movement189 movement, FastPlayer p, Cling cling, Map<StepLand.Node, Cling> found) {
         double caught = p.posY;
         boolean pressed = false;
         for (int tick = cling.caught; tick < cling.caught + LONGEST; tick++) {
-            board.worlds.tick(movement, p, start + tick, p.collidedHorizontally ? StepRuns.RUN : cling.keys, cling.yaw);
-            FastWorld world = board.worlds.at(start + tick);
+            board.worlds(from).tick(movement, p, from.tick + tick, p.collidedHorizontally ? StepRuns.RUN : cling.keys, cling.yaw);
+            FastWorld world = board.worlds(from).at(from.tick + tick);
             boolean climbs = StepWorlds.climbs(p, world);
             boolean presses = climbs && p.collidedHorizontally && !pressed;
             if (!climbs && !p.onGround && p.posY < caught - SLIPS) {
@@ -111,14 +111,14 @@ final class StepClings {
         int[] keys = Arrays.copyOf(held.keys, cling.ticks);
         float[] yaws = Arrays.copyOf(held.yaws, cling.ticks);
         FastPlayer p = from.player.copy();
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         for (int tick = 0; tick < cling.ticks; tick++) {
             if (tick >= cling.steers) {
                 boolean steers = tick < cling.caught;
                 yaws[tick] = steers ? cling.toLadder : cling.yaw;
                 keys[tick] = steers || p.collidedHorizontally ? StepRuns.RUN : cling.keys;
             }
-            board.worlds.tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
+            board.worlds(from).tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
         }
         board.plays(from, keys, yaws);
     }

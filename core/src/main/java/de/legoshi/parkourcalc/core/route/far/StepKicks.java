@@ -122,7 +122,7 @@ final class StepKicks {
     }
 
     void search(StepArrival from) {
-        if (!from.player.onGround && board.worlds.wet(from) && known.add(from)) {
+        if (!from.player.onGround && board.worlds(from).wet(from) && known.add(from)) {
             new Search(from, from.player, 0).run();
             rises(from);
         }
@@ -132,11 +132,11 @@ final class StepKicks {
         if (!from.node.dips() || from.node.height - from.player.posY < DEEP) {
             return;
         }
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         FastPlayer p = from.player.copy();
         int ticks = 0;
         do {
-            board.worlds.tick(movement, p, from.tick + ticks++, FastMovement.JUMP, from.player.yaw);
+            board.worlds(from).tick(movement, p, from.tick + ticks++, FastMovement.JUMP, from.player.yaw);
         } while (p.inWater && !p.onGround && from.node.height - p.posY > SHALLOW && ticks < MOST_RISING);
         if (p.inWater && !p.onGround) {
             new Search(from, p, ticks).run();
@@ -159,7 +159,7 @@ final class StepKicks {
             this.begin = begin;
             this.rise = rise;
             this.tick = from.tick + rise;
-            this.movement = Movement189.on(board.worlds.at(tick));
+            this.movement = Movement189.on(board.worlds(from).at(tick));
         }
 
         private void run() {
@@ -186,7 +186,7 @@ final class StepKicks {
                             swims(new Swim(0.0, new int[]{turn}, StepRuns.heading(first), StepRuns.heading(then)), p.copy(), turn, null);
                         }
                     }
-                    board.worlds.tick(movement, p, this.tick + turn, KEYS, StepRuns.heading(first) + ASIDE);
+                    board.worlds(from).tick(movement, p, this.tick + turn, KEYS, StepRuns.heading(first) + ASIDE);
                 }
             }
             flown.forEach(this::closes);
@@ -201,7 +201,7 @@ final class StepKicks {
 
         private void swims(Swim swim, FastPlayer p, int begin, StepLand.Node only) {
             for (int tick = begin; tick < LONGEST; tick++) {
-                board.worlds.tick(movement, p, this.tick + tick, KEYS, swim.yaw(tick));
+                board.worlds(from).tick(movement, p, this.tick + tick, KEYS, swim.yaw(tick));
                 if (drifts && !p.onGround && !p.inWater) {
                     leaves(swim, p, tick + 1, only);
                 }
@@ -219,7 +219,7 @@ final class StepKicks {
                 flies(swim, swim.lead, p, ticks, only);
                 return;
             }
-            StepLand.Node pool = board.ground.under(p, board.worlds.at(this.tick + ticks - 1));
+            StepLand.Node pool = board.ground.under(p, board.worlds(from).at(this.tick + ticks - 1));
             if (pool == null || !pool.swims()) {
                 return;
             }
@@ -260,8 +260,8 @@ final class StepKicks {
             double misses = Double.MAX_VALUE;
             for (int tick = 0; tick < LONGEST_FLIGHT && !p.onGround; tick++) {
                 int at = this.tick + ticks + tick;
-                board.worlds.tick(movement, p, at, KEYS, toward(p, to, lead));
-                if (to.dips() ? StepTrial.dip(board.ground.goal(to), to).soaks(p, board.worlds.at(at)) : board.ground.under(p, board.worlds.at(at)) == to) {
+                board.worlds(from).tick(movement, p, at, KEYS, toward(p, to, lead));
+                if (to.dips() ? StepTrial.dip(board.ground.goal(to), to).soaks(p, board.worlds(from).at(at)) : board.ground.under(p, board.worlds(from).at(at)) == to) {
                     own.takes(new Kick(new Swim(lead, swim.turns, swim.headings), ticks, tick + 1, p.posY), true, to.dips());
                     return;
                 }
@@ -291,7 +291,7 @@ final class StepKicks {
             FastPlayer p = begin.copy();
             for (int tick = 0; tick < kick.total(); tick++) {
                 yaws[rise + tick] = tick < kick.ticks ? kick.swim.yaw(tick) : toward(p, to, kick.swim.lead);
-                board.worlds.tick(movement, p, this.tick + tick, KEYS, yaws[rise + tick]);
+                board.worlds(from).tick(movement, p, this.tick + tick, KEYS, yaws[rise + tick]);
             }
             board.plays(from, keys, yaws);
         }
@@ -313,8 +313,8 @@ final class StepKicks {
             for (int tick = 0; tick < kick.ticks; tick++) {
                 yaws[rise + tick] = kick.swim.yaw(tick);
             }
-            FastPlayer p = board.worlds.plays(from, keys, yaws);
-            StepLand.Node pool = board.ground.under(p, board.worlds.at(this.tick + kick.ticks - 1));
+            FastPlayer p = board.worlds(from).plays(from, keys, yaws);
+            StepLand.Node pool = board.ground.under(p, board.worlds(from).at(this.tick + kick.ticks - 1));
             if (pool != null) {
                 StepArrival next = new StepArrival(from, pool, p, keys, yaws);
                 next.toward = steps;

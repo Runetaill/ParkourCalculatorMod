@@ -98,7 +98,7 @@ public final class StepDoors {
     }
 
     List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
-        List<Door> needed = doors.stream().filter(door -> !isMoved(door, world)).collect(Collectors.toList());
+        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved())).collect(Collectors.toList());
         List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
         for (Door door : between(from, to)) {
             if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {

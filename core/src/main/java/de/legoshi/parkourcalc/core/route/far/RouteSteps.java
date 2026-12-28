@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -33,6 +34,16 @@ public final class RouteSteps implements RouteEngine {
         } finally {
             task.tries.blocks(null);
         }
+    }
+
+    public static boolean pressed(Task task, StepPresser presser, int[] low, int[] high, float pitch, boolean goesOn, RoutePresser.Found found) {
+        StepLand map = new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), StepScope.FIRST, StepDoors.in(task.world, low, high), task::over);
+        if (task.over()) {
+            return false;
+        }
+        StepBoard board = new StepBoard(task, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(task));
+        board.presses = new StepPresses(board, presser, pitch, goesOn, found);
+        return run(board);
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {
@@ -74,11 +85,14 @@ public final class RouteSteps implements RouteEngine {
     }
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
-        long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
-        int workers = (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
         StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
-        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers);
+        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
+    }
+
+    private static int workers(Task task) {
+        long room = (Runtime.getRuntime().maxMemory() >> 20) - KEPT_MEGABYTES;
+        return (int) Math.max(1L, Math.min(task.threads, room / WORKER_MEGABYTES));
     }
 
     static boolean run(StepBoard board) {

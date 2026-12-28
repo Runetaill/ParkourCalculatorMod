@@ -117,7 +117,7 @@ final class StepBoard {
 
         private boolean sooner(StepArrival next) {
             for (StepArrival known = job.from; known != null; known = known.before) {
-                if (known.node == next.node && next.tick < known.tick && next.player.onGround && !worlds.wet(next)) {
+                if (known.node == next.node && next.tick < known.tick && next.player.onGround && !worlds(next).wet(next)) {
                     return true;
                 }
             }
@@ -169,6 +169,7 @@ final class StepBoard {
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
     private final Deque<StepArrival> soaked = new ArrayDeque<StepArrival>();
     final StepRoom room;
+    volatile StepPresses presses;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
         this.task = task;
@@ -192,6 +193,10 @@ final class StepBoard {
 
     int best() {
         return best;
+    }
+
+    StepWorlds worlds(StepArrival at) {
+        return at.worlds == null ? worlds : at.worlds;
     }
 
     void follows(Runnable shorter) {
@@ -262,7 +267,7 @@ final class StepBoard {
     }
 
     synchronized Job next() {
-        while (!task.over() && !rests.getAsBoolean()) {
+        while (!task.over() && !rests.getAsBoolean() && (presses == null || best == Integer.MAX_VALUE)) {
             follows();
             boolean full = active > 0 && active >= Math.min(task.hands(), room.crew());
             Job job = full ? null : chosen();
@@ -291,7 +296,7 @@ final class StepBoard {
                 }
                 renew();
             }
-            if (!full) {
+            if (!full && presses == null) {
                 active++;
                 return strays(new Job());
             }
@@ -332,7 +337,7 @@ final class StepBoard {
     }
 
     private Job chosen() {
-        if (strays()) {
+        if (presses == null && strays()) {
             return new Job();
         }
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
@@ -452,7 +457,7 @@ final class StepBoard {
         boolean patient = turn == 0;
         boolean near = turn == 1;
         for (StepArrival from : arrivals) {
-            from.sure = (near ? 0 : from.tick) + (StepWebs.near(from, worlds) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
+            from.sure = (near ? 0 : from.tick) + (StepWebs.near(from, worlds(from)) ? 0.0 : steps.left(from.node) + (patient ? EARLY * from.tick : CROWD * from.crowd + TRIED * from.tried));
         }
         List<StepArrival> order = new ArrayList<StepArrival>(arrivals);
         order.sort(Comparator.comparingDouble(from -> from.sure));
@@ -462,7 +467,7 @@ final class StepBoard {
             if (from.sure >= least(out)) {
                 break;
             }
-            if (StepWebs.near(from, worlds) && from.drifts < DRIFTS + renewed && !from.drifting) {
+            if (StepWebs.near(from, worlds(from)) && from.drifts < DRIFTS + renewed && !from.drifting) {
                 double ends = beyondWebs(from);
                 double worth = from.tick + greed * (ends - from.tick) + AGAIN * from.drifts + CROWD * from.crowd + (dry(from) ? DRY * (1 + from.drifts) + (waded * WADING > worked || crowded() ? WAITS : 0.0) : 0.0);
                 if (ends < best) {
@@ -503,7 +508,7 @@ final class StepBoard {
     }
 
     private int caught(StepArrival from, StepMap.Step step) {
-        return from.player.inWeb ? from.caught.computeIfAbsent(slot(step), k -> StepWebs.leaves(from, step.to, worlds)) : 0;
+        return from.player.inWeb ? from.caught.computeIfAbsent(slot(step), k -> StepWebs.leaves(from, step.to, worlds(from))) : 0;
     }
 
     private double left(StepArrival from, StepMap.Step step) {
@@ -537,7 +542,7 @@ final class StepBoard {
     }
 
     private boolean dry(StepArrival from) {
-        return from.player.onGround && !from.player.inWeb && !worlds.wet(from);
+        return from.player.onGround && !from.player.inWeb && !worlds(from).wet(from);
     }
 
     private int opens(StepArrival from, StepMap.Step step) {
@@ -595,7 +600,7 @@ final class StepBoard {
     }
 
     int slot(StepMap.Step step) {
-        return step.beside ? BESIDE : ends(step) ? AIM : step.to.id;
+        return !step.doors.isEmpty() ? StepPresses.SLOT - step.to.id : step.beside ? BESIDE : ends(step) ? AIM : step.to.id;
     }
 
     synchronized int soonest(StepArrival from, StepMap.Step step) {
@@ -749,14 +754,14 @@ final class StepBoard {
     }
 
     boolean plays(StepArrival from, int[] keys, float[] yaws) {
-        FastPlayer p = worlds.plays(from, keys, yaws);
-        StepLand.Node node = ground.under(p, worlds.at(from.tick + keys.length - 1));
+        FastPlayer p = worlds(from).plays(from, keys, yaws);
+        StepLand.Node node = ground.under(p, worlds(from).at(from.tick + keys.length - 1));
         StepArrival next = node == null ? null : new StepArrival(from, node, p, keys, yaws);
-        return next != null && (node != from.node || node.stands() && (!from.near(p) || worlds.wet(from) && !worlds.wet(next))) && takes(next);
+        return next != null && (node != from.node || node.stands() && (!from.near(p) || worlds(from).wet(from) && !worlds(next).wet(next))) && takes(next);
     }
 
     synchronized boolean takes(StepArrival next) {
-        if (next.node.aim && worlds.lands(next.before, next.keys, next.yaws, task.goal) != null) {
+        if (next.node.aim && worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null) {
             return finishes(next);
         }
         if (!leads(next.node, next.tick) || next.tick + steps.sure(next.node) >= best) {
@@ -767,7 +772,7 @@ final class StepBoard {
             if (known.covers(next)) {
                 return false;
             }
-            if (!next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds.wet(known) == worlds.wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
+            if (!next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds(known).wet(known) == worlds(next).wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
                 aside.add(next);
                 return false;
             }
@@ -832,7 +837,7 @@ final class StepBoard {
     }
 
     synchronized boolean ends(StepArrival from, int[] keys, float[] yaws) {
-        return finishes(new StepArrival(from, map.aims.get(0), worlds.plays(from, keys, yaws), keys, yaws));
+        return finishes(new StepArrival(from, map.aims.get(0), worlds(from).plays(from, keys, yaws), keys, yaws));
     }
 
     synchronized void joins(StepLand.Node from, StepLand.Node to, int ticks) {
@@ -888,7 +893,7 @@ final class StepBoard {
     }
 
     private boolean finishes(StepArrival last) {
-        if (last.tick >= best || !found.take(last.allKeys(), last.allYaws())) {
+        if (last.tick >= best || !(presses == null ? found.take(last.allKeys(), last.allYaws()) : presses.takes(last))) {
             return false;
         }
         ends(last);

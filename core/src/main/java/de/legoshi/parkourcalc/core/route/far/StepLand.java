@@ -83,6 +83,10 @@ final class StepLand {
             return gap;
         }
 
+        boolean moved() {
+            return when != null && !when.get(0);
+        }
+
         boolean stands() {
             return kind == Kind.STAND;
         }
@@ -229,7 +233,7 @@ final class StepLand {
                 Map<Node, Integer> closed = probed(node, origin, StepDoors.ALL);
                 Map<Integer, Map<Node, Integer>> alone = new HashMap<Integer, Map<Node, Integer>>();
                 for (Hop hop : node.hops.values()) {
-                    if (hop.to.when != null && !hop.to.when.get(0)) {
+                    if (hop.to.when != null && (hop.to.moved() || hop.to.door == node.door && node.moved())) {
                         hop.doors = Collections.singletonList(doors.all.get(hop.to.door));
                     }
                     if (closed.containsKey(hop.to) || node.part == hop.to.part) {

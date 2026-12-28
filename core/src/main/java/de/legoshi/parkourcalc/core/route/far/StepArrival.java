@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -60,6 +61,8 @@ final class StepArrival {
     final Map<StepLand.Node, Missed> missed = new ConcurrentHashMap<StepLand.Node, Missed>();
     final Map<Integer, Integer> aimed = new HashMap<Integer, Integer>();
     boolean goesOn;
+    StepWorlds worlds;
+    List<StepPresser.Click> clicks = Collections.emptyList();
     final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();
     Set<StepMap.Step> toward;
 
@@ -74,6 +77,7 @@ final class StepArrival {
         this.keys = keys;
         this.yaws = yaws;
         this.tick = before == null ? 0 : before.tick + keys.length;
+        this.worlds = before == null ? null : before.worlds;
     }
 
     void asks(StepArrival via, StepMap.Step step) {
