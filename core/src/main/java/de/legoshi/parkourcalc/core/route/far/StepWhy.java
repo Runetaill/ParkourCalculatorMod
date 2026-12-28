@@ -27,6 +27,7 @@ final class StepWhy {
     private static final int NEXT = 4;
     private static final int MOST_GAPS = 12;
     private static final int MOST_COSTS = 8;
+    private static final double BOUNCED = 0.35;
     private static final int BRIDGED = 3;
     private static final double NEARER = 1.0;
 
@@ -98,8 +99,17 @@ final class StepWhy {
         StepLand.Node before = null;
         for (int row = 0; row < states.size(); row++) {
             FastPlayer p = states.get(row);
+            if (!p.onGround && p.motionY > BOUNCED) {
+                continue;
+            }
             boolean contact = p.onGround || StepWorlds.climbs(p, world);
             StepLand.Node node = all.under(p, world);
+            if (contact && node == null && row > 0) {
+                FastPlayer landing = p.copy();
+                landing.posX = states.get(row - 1).posX;
+                landing.posZ = states.get(row - 1).posZ;
+                node = all.under(landing, world);
+            }
             if (contact && node == null) {
                 boolean lands = row == 0 || !states.get(row - 1).onGround;
                 unknown += lands ? 1 : 0;
@@ -128,7 +138,7 @@ final class StepWhy {
             boolean linked = false;
             for (int k = i + 1; k < known.size() && k <= i + BRIDGED && !linked; k++) {
                 StepLand.Node there = known.get(k).node;
-                linked = next.stream().anyMatch(node -> node == there || node.part == there.part);
+                linked = next.stream().anyMatch(node -> node == there || node.part == there.part || node.hops.keySet().stream().anyMatch(after -> after == there || after.part == there.part));
             }
             if (linked) {
                 continue;
@@ -144,7 +154,7 @@ final class StepWhy {
     private Set<StepLand.Node> reached(StepLand.Node from) {
         Set<StepLand.Node> out = new HashSet<StepLand.Node>();
         for (StepLand.Node node : board.map.nodes) {
-            if (node == from || node.part == from.part) {
+            if (node == from || node.part == from.part || node.dip == from) {
                 out.addAll(node.hops.keySet());
             }
         }
