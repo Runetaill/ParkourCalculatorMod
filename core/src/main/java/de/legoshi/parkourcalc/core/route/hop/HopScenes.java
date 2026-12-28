@@ -43,6 +43,7 @@ public final class HopScenes {
     private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
 
     final int widest;
+    final boolean seesRare;
     private volatile Cover cover;
     private volatile BooleanSupplier over = () -> false;
 
@@ -91,15 +92,20 @@ public final class HopScenes {
     }
 
     public HopScenes() {
-        this(WIDEST);
+        this(WIDEST, true);
     }
 
-    private HopScenes(int widest) {
+    private HopScenes(int widest, boolean seesRare) {
         this.widest = widest;
+        this.seesRare = seesRare;
+    }
+
+    public static HopScenes withClicks() {
+        return new HopScenes(WIDEST, false);
     }
 
     public static HopScenes narrow() {
-        return new HopScenes(1);
+        return new HopScenes(1, true);
     }
 
     private static <T> Map<Object, T> recent(int most) {
@@ -189,7 +195,7 @@ public final class HopScenes {
             low[axis] = Math.min(low[axis], even(reach[2 * axis] - BESIDE));
             high[axis] = Math.max(high[axis], even(reach[2 * axis + 1] + BESIDE) + GRID);
         }
-        low[1] = bounces(worlds, low, high);
+        low[1] = seesRare ? bounces(worlds, low, high) : low[1];
         List<Integer> place = Arrays.asList(low[0], low[1], low[2], high[0], high[1], high[2]);
         List<HopScene> all = new ArrayList<HopScene>();
         Cover around = cover;

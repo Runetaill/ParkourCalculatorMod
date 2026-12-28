@@ -154,12 +154,14 @@ final class HopScene {
     private double[] highs;
     private final Map<Double, double[][]> grips = new ConcurrentHashMap<Double, double[][]>();
     private final Map<Double, double[][]> bodies = new ConcurrentHashMap<Double, double[][]>();
+    private final boolean seesRare;
     private final Map<Double, double[][]> kerbs = new ConcurrentHashMap<Double, double[][]>();
     private final Map<List<Double>, double[][]> sweeps = new ConcurrentHashMap<List<Double>, double[][]>();
     final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
     private final TreeMap<Double, List<HopPad>> floors = new TreeMap<Double, List<HopPad>>();
 
     HopScene(HopScenes known, int id, FastWorld world, int[] low, int[] high, FastPlayer inside) {
+        seesRare = known.seesRare;
         this.joins = known.joins;
         this.world = world;
         this.low = low;
@@ -201,6 +203,7 @@ final class HopScene {
     }
 
     private HopScene(HopScene from, Set<Box> gone) {
+        seesRare = from.seesRare;
         joins = from.joins;
         world = from.world;
         id = from.id;
@@ -399,7 +402,7 @@ final class HopScene {
         return kerbs.computeIfAbsent(feet, key -> {
             List<double[]> out = new ArrayList<double[]>();
             double[][] high = body(feet + MovementRules.STEP_HEIGHT);
-            for (double[] rect : body(feet)) {
+            for (double[] rect : seesRare ? body(feet) : new double[0][]) {
                 boolean same = Arrays.stream(high).anyMatch(over -> Arrays.equals(over, rect));
                 for (int side = 0; side < 4 && !same; side++) {
                     if (isLow(rect, side, feet + MovementRules.STEP_HEIGHT)) {
