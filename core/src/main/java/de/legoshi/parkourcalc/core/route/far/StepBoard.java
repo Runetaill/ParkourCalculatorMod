@@ -811,8 +811,12 @@ final class StepBoard {
         return out;
     }
 
-    double leastBounce(StepMap.Step step) {
-        return step.to.aim || !step.to.slime ? Double.NEGATIVE_INFINITY : Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
+    synchronized double leastBounce(StepMap.Step step) {
+        if (step.to.aim || !step.to.slime) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        double least = Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
+        return StepBounces.springs(step.from) ? least : bounces.least(step.to, least, step.bounce);
     }
 
     boolean ends(StepMap.Step step) {
