@@ -12,8 +12,10 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 public final class HopScenes {
 
@@ -36,6 +38,10 @@ public final class HopScenes {
     private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
 
     private volatile Cover cover;
+    private volatile BooleanSupplier over = () -> false;
+
+    public static final class Ended extends CancellationException {
+    }
 
     private final class Cover {
         private final Map<Object, HopGuide> maps = new ConcurrentHashMap<Object, HopGuide>();
@@ -61,7 +67,7 @@ public final class HopScenes {
         }
 
         private HopGuide map(HopScene scene, double jump, double run, double past) {
-            return maps.computeIfAbsent(Arrays.<Object>asList(jump, run, past), key -> new HopGuide(leaps, Collections.singletonList(scene), next.get(), HopGoal.NOWHERE, jump, run, high[1], 0.0, past));
+            return maps.computeIfAbsent(Arrays.<Object>asList(jump, run, past), key -> new HopGuide(leaps, Collections.singletonList(scene), next.get(), HopGoal.NOWHERE, jump, run, high[1], 0.0, past, HopScenes.this::goesOn));
         }
 
         private boolean holds(int[] least, int[] most) {
@@ -85,6 +91,16 @@ public final class HopScenes {
                 return size() > most;
             }
         };
+    }
+
+    public void until(BooleanSupplier over) {
+        this.over = over;
+    }
+
+    private void goesOn() {
+        if (over.getAsBoolean()) {
+            throw new Ended();
+        }
     }
 
     public void shares(boolean shared) {
@@ -180,7 +196,7 @@ public final class HopScenes {
             out = guides.get(key);
         }
         if (out == null) {
-            out = mapped ? new HopGuide(around.map(shared, jump, run, past), goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past);
+            out = mapped ? new HopGuide(around.map(shared, jump, run, past), goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past, this::goesOn);
             synchronized (guides) {
                 guides.put(key, out);
                 shrinks(guides);

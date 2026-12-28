@@ -288,6 +288,7 @@ public final class PressSearch implements RoutePresser {
         this.goesOn = goesOn;
         this.pitch = pitch;
         this.found = found;
+        scenes.until(this::over);
         end = new Target(task.goal, null);
         region = GoalArea.closed(task.goal.region(), task.origin());
         FastWorld[] plain = new FastWorld[Math.max(MOST_TICKS, known == null ? 0 : known.keys.length) + 1];
@@ -948,6 +949,8 @@ public final class PressSearch implements RoutePresser {
                     }
                 }
             }
+        } catch (HopScenes.Ended e) {
+            return;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {

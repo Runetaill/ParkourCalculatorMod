@@ -155,6 +155,8 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
         sight.begins(this);
         try {
             return works(over, hands, threads, crew);
+        } catch (HopScenes.Ended e) {
+            return false;
         } finally {
             sight.ends(this);
         }

@@ -310,7 +310,7 @@ final class HopGuide {
         }
     }
 
-    HopGuide(Map<Object, Map<Object, Integer>> leaps, Collection<HopScene> scenes, int ids, HopGoal goal, double jump, double run, double top, double vy, double past) {
+    HopGuide(Map<Object, Map<Object, Integer>> leaps, Collection<HopScene> scenes, int ids, HopGoal goal, double jump, double run, double top, double vy, double past, Runnable goesOn) {
         this.spots = new ArrayList<Spot>();
         this.roofs = new ArrayList<Roof>();
         this.goal = goal;
@@ -327,6 +327,7 @@ final class HopGuide {
         for (HopScene scene : scenes) {
             scene.roofs.forEach((level, rects) -> Arrays.stream(rects).forEach(rect -> roofs.add(new Roof(level - HopScene.TALL, rect))));
             for (HopPad pad : scene.pads) {
+                goesOn.run();
                 if (places[pad.id] < 0) {
                     places[pad.id] = spots.size();
                     spots.add(new Spot(pad.height, pad.height, pad.rects(), false, pad.slime));
@@ -386,12 +387,15 @@ final class HopGuide {
             spot.dark = dips.isEmpty() ? 0.0 : Far.of(spot.dip[1] - spot.dip[0], spot.dip[3] - spot.dip[2]) + 2.0 * HOPPED;
         }
         spots.stream().filter(spot -> spot.swims).forEach(spot -> spot.exits = exits(spot));
-        spots.stream().filter(spot -> !spot.climbs && spot.lands == 0.0).forEach(spot -> spot.unders = unders(spot));
+        spots.stream().filter(spot -> !spot.climbs && spot.lands == 0.0).forEach(spot -> {
+            goesOn.run();
+            spot.unders = unders(spot);
+        });
         this.shared = goal == HopGoal.NOWHERE ? new Shared(spots.size()) : null;
         this.floors = new Floor[spots.size()];
         this.quicks = new int[spots.size()][];
         this.calms = new int[spots.size()][];
-        spread();
+        spread(goesOn);
         sort();
     }
 
@@ -457,7 +461,7 @@ final class HopGuide {
         this.floors = new Floor[spots.size()];
         this.quicks = new int[spots.size()][];
         this.calms = new int[spots.size()][];
-        spread();
+        spread(() -> { });
         sort();
     }
 
@@ -604,7 +608,7 @@ final class HopGuide {
         HopGuide sharp = new HopGuide(this, fresh, new Floor[n], copy(quicks), copy(calms));
         boolean sure = effort != HopLeap.Effort.QUICK;
         int[][] done = new int[2][n];
-        sharp.spread();
+        sharp.spread(() -> { });
         for (int[] vague = sharp.vague(root, done, sure); vague.length > 0 && sharp.left(root) < most && sharp.work < MOST_WORK && !stopped.getAsBoolean(); vague = sharp.vague(root, done, sure)) {
             for (int at : vague) {
                 Spot spot = sharp.spots.get(at);
@@ -627,7 +631,7 @@ final class HopGuide {
                 }
                 done[1][at] = one ? done[0][at] : done[1][at];
             }
-            sharp.spread();
+            sharp.spread(() -> { });
         }
         sharp.sort();
         return sharp.left(root) < NEVER ? sharp : this;
@@ -843,7 +847,7 @@ final class HopGuide {
         }
     }
 
-    private void spread() {
+    private void spread(Runnable goesOn) {
         int n = spots.size();
         spreads++;
         ArrayDeque<Integer> open = new ArrayDeque<Integer>();
@@ -866,6 +870,7 @@ final class HopGuide {
         while (!open.isEmpty()) {
             int to = open.poll();
             if (quicks[to] == null) {
+                goesOn.run();
                 between(to);
             }
             for (int from = 0; from < n; from++) {
