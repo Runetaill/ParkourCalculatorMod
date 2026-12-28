@@ -14,11 +14,14 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -50,15 +53,22 @@ final class StepBack {
     private static final long CHAIN_NANOS = 1_000_000_000L;
     private static final int CHAINS = 4;
     private static final int CHAINED = 3;
+    private static final double BEHIND = 0.5;
+    private static final int WAYS = 4;
+    private static final int STARTS = 2;
+    private static final int MOST_WAYS = 48;
+    private static final long WAY_NANOS = 4_000_000_000L;
     private static final int LONGER = 2;
     private static final int TURNS_PER_BACK = 1000;
 
     static final class Answer {
+        final StepArrival from;
         final List<StepArrival> landings;
         final int back;
         final double miss;
 
         private Answer(List<StepArrival> landings, int back, double miss) {
+            this.from = landings.isEmpty() ? null : landings.get(0).before;
             this.landings = landings;
             this.back = back;
             this.miss = miss;
@@ -76,6 +86,22 @@ final class StepBack {
         private End(HopLine line, List<double[]> takeoffs) {
             this.line = line;
             this.takeoffs = takeoffs;
+        }
+    }
+
+    static final class Way {
+        final StepArrival from;
+        final List<StepLand.Node> over;
+
+        Way(StepArrival from, List<StepLand.Node> over) {
+            this.from = from;
+            this.over = over;
+        }
+
+        private List<Object> key() {
+            List<Object> out = new ArrayList<Object>(over);
+            out.add(from);
+            return out;
         }
     }
 
@@ -132,6 +158,10 @@ final class StepBack {
         boolean busy;
         int longer;
         int chained;
+        int calls;
+        long flown;
+        final List<Way> ways = new ArrayList<Way>();
+        final Set<List<Object>> waysKnown = new HashSet<List<Object>>();
     }
 
     private static final class Round {
@@ -141,6 +171,7 @@ final class StepBack {
         int used;
         int cut = -1;
         boolean spent;
+        boolean looked;
         int chained;
         volatile boolean longer;
         double miss = Double.POSITIVE_INFINITY;
@@ -153,12 +184,18 @@ final class StepBack {
         Ask aiming;
         final List<HopLine> lines = new ArrayList<HopLine>();
         final List<Ask> open = new ArrayList<Ask>();
+
+        synchronized void forgets() {
+            aiming = null;
+            open.clear();
+        }
     }
 
     private final HopScenes scenes;
     private final Function<StepArrival, StepWorlds> worlds;
     private final Function<StepLand.Node, HopGoal> goals;
     private final Function<StepArrival, StepLand.Node> places;
+    private final BiFunction<StepLand.Node, StepLand.Node, List<Way>> ways;
     private final BooleanSupplier over;
     private final Map<List<Object>, Jump> jumps = new ConcurrentHashMap<List<Object>, Jump>();
 
@@ -167,16 +204,92 @@ final class StepBack {
     }
 
     StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, Function<StepArrival, StepLand.Node> places, BooleanSupplier over) {
+        this(scenes, worlds, goals, places, (at, to) -> Collections.<Way>emptyList(), over);
+    }
+
+    StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, Function<StepArrival, StepLand.Node> places, BiFunction<StepLand.Node, StepLand.Node, List<Way>> ways,
+            BooleanSupplier over) {
         this.scenes = scenes;
         this.worlds = worlds;
         this.goals = goals;
         this.places = places;
+        this.ways = ways;
         this.over = over;
     }
 
     static StepBack on(StepBoard board) {
-        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node),
-                at -> at.node.stands() ? at.node : board.ground.under(at.player, board.worlds(at).at(at.tick)), () -> board.task.over());
+        Function<StepArrival, StepLand.Node> places = at -> at.node.stands() ? at.node : board.ground.under(at.player, board.worlds(at).at(at.tick));
+        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node), places,
+                (at, to) -> ways(board, places.apply(board.start), at, to), () -> board.task.over());
+    }
+
+    static List<Way> ways(StepBoard board, StepLand.Node first, StepLand.Node at, StepLand.Node to) {
+        List<Way> near = new ArrayList<Way>();
+        List<Way> far = new ArrayList<Way>();
+        List<Way> loops = new ArrayList<Way>();
+        double[] heading = toward(at, to);
+        for (StepLand.Node before : behind(board, at, heading)) {
+            for (StepArrival from : starts(board, first, before)) {
+                near.add(new Way(from, Collections.singletonList(at)));
+            }
+            for (StepLand.Node run : behind(board, before, heading)) {
+                for (StepArrival from : starts(board, first, run)) {
+                    far.add(new Way(from, Arrays.asList(before, at)));
+                }
+                if (board.step(before, run) != null) {
+                    for (StepArrival from : starts(board, first, before)) {
+                        loops.add(new Way(from, Arrays.asList(run, before, at)));
+                    }
+                }
+            }
+        }
+        far.addAll(loops);
+        near.addAll(far);
+        return near;
+    }
+
+    private static double[] toward(StepLand.Node from, StepLand.Node to) {
+        double dx = (to.region[0] + to.region[1] - from.region[0] - from.region[1]) / 2.0;
+        double dz = (to.region[2] + to.region[3] - from.region[2] - from.region[3]) / 2.0;
+        double far = Math.max(INSIDE, Math.hypot(dx, dz));
+        return new double[]{dx / far, dz / far};
+    }
+
+    private static List<StepLand.Node> behind(StepBoard board, StepLand.Node at, double[] heading) {
+        List<StepLand.Node> out = new ArrayList<StepLand.Node>();
+        List<StepMap.Step> into;
+        synchronized (board) {
+            into = new ArrayList<StepMap.Step>(board.steps.into(at));
+        }
+        into.removeIf(step -> step.from == at || !step.from.stands() || !step.doors.isEmpty() || along(step.from, at, heading) < BEHIND);
+        into.sort((a, b) -> Double.compare(along(b.from, at, heading), along(a.from, at, heading)));
+        for (StepMap.Step step : into) {
+            if (out.size() < WAYS && !out.contains(step.from)) {
+                out.add(step.from);
+            }
+        }
+        return out;
+    }
+
+    private static double along(StepLand.Node from, StepLand.Node to, double[] heading) {
+        double[] way = toward(from, to);
+        return way[0] * heading[0] + way[1] * heading[1];
+    }
+
+    private static List<StepArrival> starts(StepBoard board, StepLand.Node first, StepLand.Node node) {
+        synchronized (board) {
+            List<StepArrival> there = board.there(node);
+            List<StepArrival> out = new ArrayList<StepArrival>();
+            if (first == node && board.start.player.onGround) {
+                out.add(board.start);
+            }
+            for (StepArrival at : there) {
+                if (out.size() < STARTS && at.player.onGround && !at.guessed) {
+                    out.add(at);
+                }
+            }
+            return out;
+        }
     }
 
     static boolean asks(StepArrival via, StepLand.Node to) {
@@ -190,6 +303,10 @@ final class StepBack {
 
     Answer lands(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
         return lands(via, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), nanos);
+    }
+
+    Answer along(StepBoard board, Way way, StepMap.Step step) {
+        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to)), way.over.size(), 0.0);
     }
 
     void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
@@ -209,6 +326,40 @@ final class StepBack {
         Round round;
         synchronized (jump) {
             round = jump.rounds.computeIfAbsent(via, k -> new Round());
+        }
+        boolean looks;
+        boolean first;
+        synchronized (jump) {
+            looks = !round.looked;
+            round.looked = true;
+            first = jump.calls++ % 2 == 0;
+        }
+        if (looks) {
+            List<Way> found = ways.apply(place(via), to);
+            synchronized (jump) {
+                for (Way way : found) {
+                    if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
+                        jump.ways.add(way);
+                    }
+                }
+            }
+        }
+        while (first && !ends.getAsBoolean()) {
+            Way way;
+            synchronized (jump) {
+                way = jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
+            }
+            if (way == null) {
+                break;
+            }
+            long began = System.nanoTime();
+            List<StepArrival> out = chained(way.from, way.over, to, goal);
+            synchronized (jump) {
+                jump.flown += System.nanoTime() - began;
+            }
+            if (!out.isEmpty()) {
+                return new Answer(out, way.over.size(), 0.0);
+            }
         }
         while (!ends.getAsBoolean()) {
             List<End> known;
@@ -240,7 +391,12 @@ final class StepBack {
                     }
                 }
                 if (chain > 0) {
-                    List<StepArrival> out = chained(via, to, goal, chain);
+                    List<StepArrival> hops = hops(via, chain);
+                    List<StepLand.Node> over = new ArrayList<StepLand.Node>();
+                    if (hops != null) {
+                        hops.forEach(hop -> over.add(hop.node));
+                    }
+                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal);
                     if (!out.isEmpty()) {
                         return new Answer(out, chain, 0.0);
                     }
@@ -292,10 +448,16 @@ final class StepBack {
                 return new Answer(out, back, 0.0);
             }
         }
+        boolean spent;
         synchronized (jump) {
             round.spent |= !ends.getAsBoolean();
-            return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
+            spent = round.spent;
         }
+        if (spent) {
+            round.runs.forgets();
+            round.jumps.forgets();
+        }
+        return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
     }
 
     Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
@@ -324,18 +486,16 @@ final class StepBack {
         }
     }
 
-    private List<StepArrival> chained(StepArrival via, StepLand.Node to, HopGoal goal, int back) {
+    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal) {
         List<StepArrival> out = new ArrayList<StepArrival>();
-        List<StepArrival> hops = hops(via, back);
-        StepArrival from = hops == null ? null : hops.get(0).before;
-        StepLand.Node first = from == null ? null : from.node.hangs() ? from.node : place(from);
-        if (first == null || hops.stream().anyMatch(hop -> !hop.node.stands() && !hop.node.hangs())) {
+        StepLand.Node first = from.node.hangs() ? from.node : place(from);
+        if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
             return out;
         }
         List<HopGoal> stops = new ArrayList<HopGoal>();
         stops.add(goals.apply(first));
-        for (StepArrival hop : hops) {
-            stops.add(goals.apply(hop.node));
+        for (StepLand.Node node : nodes) {
+            stops.add(goals.apply(node));
         }
         stops.add(goal);
         StepWorlds world = worlds.apply(from);
@@ -357,7 +517,7 @@ final class StepBack {
         }
         StepArrival at = from;
         int since = 0;
-        for (int i = 0; i < hops.size(); i++) {
+        for (int i = 0; i < nodes.size(); i++) {
             HopGoal place = stops.get(i + 1);
             int tick = since + 1;
             while (tick < keys.length && !place.reached(states[tick], world.at(from.tick + tick))) {
@@ -366,7 +526,7 @@ final class StepBack {
             if (tick >= keys.length) {
                 return new ArrayList<StepArrival>();
             }
-            at = new StepArrival(at, hops.get(i).node, states[tick], Arrays.copyOfRange(keys, since, tick), Arrays.copyOfRange(yaws, since, tick));
+            at = new StepArrival(at, nodes.get(i), states[tick], Arrays.copyOfRange(keys, since, tick), Arrays.copyOfRange(yaws, since, tick));
             out.add(at);
             since = tick;
         }
