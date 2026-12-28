@@ -71,12 +71,12 @@ final class HopLines {
         }
     }
 
-    private final HopTail root;
+    final HopTail root;
     private final int change;
     private final int width;
     private final double[][] spots;
-    private final List<Integer> landings;
-    private final LineShape shape;
+    final List<Integer> landings;
+    final LineShape shape;
     private final ConcurrentLinkedQueue<LineDesk> desks = new ConcurrentLinkedQueue<LineDesk>();
     private final ArrayDeque<Ask> asks = new ArrayDeque<Ask>();
     private final List<Shifted> best = new ArrayList<Shifted>();
@@ -91,7 +91,7 @@ final class HopLines {
         this.width = width;
         this.spots = spots;
         landings = landings(loose);
-        shape = LineShape.of(loose, landings);
+        shape = LineShape.of(loose, landings, Math.max(MOST_SHIFT - 1, change));
     }
 
     boolean isQuick() {
@@ -173,6 +173,10 @@ final class HopLines {
     private LineDesk desk() {
         LineDesk desk = desks.poll();
         return desk == null ? new LineDesk() : desk;
+    }
+
+    Line exact(int[] shift, LineDesk.Fit fit, BooleanSupplier over) {
+        return exact(new Shifted(fit, shift), over);
     }
 
     private Line exact(Shifted line, BooleanSupplier over) {

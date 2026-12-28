@@ -36,7 +36,7 @@ final class HopTree {
     private final HopGoal goal;
     private final FastPlayer start;
     private final double jump;
-    private final double run;
+    final double run;
     private final double walk;
     boolean slips;
 
