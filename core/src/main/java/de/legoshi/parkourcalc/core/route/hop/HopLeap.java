@@ -17,7 +17,7 @@ final class HopLeap {
     private static final double LANDED = 0.34;
     private static final double RUNS = 0.257;
     private static final double SLIPS = 0.6 * MovementRules.AIR_DRAG;
-    private static final int BEFORE = 2;
+    static final int BEFORE = 2;
     private static final int STAY = 3;
     private static final int GRIP = 8;
     private static final int FEW = 3;
@@ -117,7 +117,7 @@ final class HopLeap {
         open.add(lead(height, vy, tops, fastest, keeps));
         int all = 0;
         int last = Math.min(most, effort.longest);
-        for (int ticks = 1; ticks <= last && !open.isEmpty(); ticks++) {
+        for (int ticks = 1; ticks <= last && !open.isEmpty() && (effort == Effort.QUICK || ticks < lost); ticks++) {
             if (all > effort.nodes) {
                 return Math.min(lost, ticks);
             }

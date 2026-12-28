@@ -146,7 +146,7 @@ public final class HopScenes {
             out = guides.get(key);
         }
         if (out == null) {
-            out = mapped ? new HopGuide(map(jump, run, past), whole, goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past);
+            out = mapped ? new HopGuide(map(jump, run, past), goal, start, low, high, within) : new HopGuide(leaps, all, next.get(), goal, jump, run, high[1], start.motionY, past);
             synchronized (guides) {
                 guides.put(key, out);
                 shrinks(guides);
