@@ -6,6 +6,7 @@ public final class FacingTurn {
     private static final int STEPS_PER_CELL = 8;
     private static final int REACH = 3 * STEPS_PER_CELL;
     private static final int NUDGES = 3;
+    private static final double EXACT = 1L << 32;
 
     private FacingTurn() {
     }
@@ -75,7 +76,9 @@ public final class FacingTurn {
         double size = Math.abs(turn);
         if (size <= 180.0) return turn;
         if (size < 540.0) return turn > 0.0 ? turn - 360.0 : -(size - 360.0);
-        return Math.IEEEremainder(turn, 360.0);
+        if (!(size < EXACT)) return Math.IEEEremainder(turn, 360.0);
+        double left = turn - 360.0 * Math.rint(turn / 360.0);
+        return left > 180.0 ? left - 360.0 : left < -180.0 ? left + 360.0 : left;
     }
 
     public static boolean pushesAlike(float a, float b) {

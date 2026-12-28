@@ -223,7 +223,7 @@ final class WildWave {
 
     private void draws(int i, int oldKeys, float oldYaw, float yaw) {
         double way = random.nextDouble();
-        someYaws[i] = way < 0.4 ? oldYaw + 8.0F * spread() : way < 0.75 ? yaw + 6.0F * spread() : (float) (random.nextDouble() * 360.0 - 180.0);
+        someYaws[i] = way < 0.4 ? oldYaw + 8.0F * spread() : way < 0.75 ? yaw + 6.0F * spread() : yaw + (float) (random.nextDouble() * 360.0 - 180.0);
         if (random.nextBoolean()) {
             someKeys[i] = oldKeys;
         } else {
