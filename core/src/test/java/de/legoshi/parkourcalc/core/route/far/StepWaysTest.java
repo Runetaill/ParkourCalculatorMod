@@ -95,7 +95,7 @@ public class StepWaysTest {
         HopScenes scenes = new HopScenes();
         scenes.covers(world, best.get().states);
         StepWays ways = new StepWays(task, scenes, best::get, (keys, yaws) -> takes(world, best, keys, yaws), 1);
-        search.run(ways, new StepShortcuts(task, ways, best::get), task);
+        search.run(ways, new StepShortcuts(task, ways, best::get, 1), task);
         assertTrue("still " + best.get().keys.length + " ticks, " + most + " wanted", best.get().keys.length <= most);
     }
 

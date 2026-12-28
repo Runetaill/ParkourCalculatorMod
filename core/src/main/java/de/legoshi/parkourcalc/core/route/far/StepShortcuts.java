@@ -81,6 +81,7 @@ public final class StepShortcuts {
     }
 
     private final RouteEngine.Task task;
+    private final int mostKept;
     private final StepWays ways;
     private final Supplier<StepWays.Way> now;
     private final FastWorld world;
@@ -89,8 +90,9 @@ public final class StepShortcuts {
     private List<Window> windows = new ArrayList<Window>();
     private StepWays.Way way;
 
-    public StepShortcuts(RouteEngine.Task task, StepWays ways, Supplier<StepWays.Way> now) {
+    public StepShortcuts(RouteEngine.Task task, StepWays ways, Supplier<StepWays.Way> now, int sharers) {
         this.task = task;
+        mostKept = Math.max(1, MOST_KEPT / sharers);
         this.ways = ways;
         this.now = now;
         world = task.world;
@@ -128,8 +130,9 @@ public final class StepShortcuts {
                 kept.add(one);
             }
         }
-        if (kept.size() > HeapFloor.room(MOST_KEPT)) {
-            Collections.max(kept, Comparator.comparingDouble(one -> one.nanos)).forgets();
+        kept.sort(Comparator.comparingDouble(one -> one.nanos));
+        for (int i = kept.size() - 1; i >= HeapFloor.room(mostKept); i--) {
+            kept.get(i).forgets();
         }
     }
 
