@@ -393,7 +393,9 @@ final class RouteJob {
         roams = doors != null && doors.left >= LONG_TICKS;
         roamsAfter = doors == null ? Long.MAX_VALUE : LATE_NANOS;
         if (ticks == 0 && doors != null && !over()) {
+            presser.yields(() -> ticks == 0);
             doors.run();
+            presser.yields(() -> false);
             doors = null;
             if (walked != null && (roams || ticks > LONG_TICKS)) {
                 roams = true;
@@ -428,14 +430,10 @@ final class RouteJob {
         return roams;
     }
 
-    private boolean isLate() {
-        return System.nanoTime() - began > LATE_NANOS;
-    }
-
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() ? ask.threads : Math.max(1, ask.threads - 1)).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);

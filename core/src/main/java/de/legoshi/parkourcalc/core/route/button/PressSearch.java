@@ -234,6 +234,7 @@ public final class PressSearch implements RoutePresser {
     private final long mostNodes;
     private final List<ButtonHint> hints;
     private int all;
+    private volatile BooleanSupplier yields = () -> false;
     private volatile boolean timed;
     private volatile boolean leads;
     private volatile boolean tried;
@@ -371,7 +372,7 @@ public final class PressSearch implements RoutePresser {
                 List<PressWay> stood = new CopyOnWriteArrayList<PressWay>();
                 PressTimes onto = new PressTimes(start, top.goal, near, this::limit, false, way -> stood.stream().noneMatch(other -> beside(other, way)) && landed(top, way) && (climbed = stood.add(way))).on(scenes).on(spots).tells(sight);
                 crew.add(task.beside(() -> {
-                    onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), () -> rests() ? 0 : Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size()), Math.max(all, beside), task::beside);
+                    onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), () -> rests() || yields.getAsBoolean() ? 0 : Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size()), Math.max(all, beside), task::beside);
                     onto.forgets();
                     busy.decrementAndGet();
                     ends(timing);
@@ -385,7 +386,7 @@ public final class PressSearch implements RoutePresser {
                 }));
             }
             crew.add(task.beside(() -> {
-                times.run(this::over, () -> rests() ? 0 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
+                times.run(this::over, () -> rests() ? 0 : yields.getAsBoolean() ? 1 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
                 ends(timing);
             }));
         } else if (timed && !leads && task.threads > HANDS) {
@@ -421,6 +422,10 @@ public final class PressSearch implements RoutePresser {
 
     private int shared(int hands) {
         return Math.max(1, goesOnward() ? (hands + 1) / 2 : hands);
+    }
+
+    public void yields(BooleanSupplier yields) {
+        this.yields = yields;
     }
 
     private boolean rests() {
@@ -956,7 +961,7 @@ public final class PressSearch implements RoutePresser {
 
     private synchronized Job next(BooleanSupplier goesOn) throws InterruptedException {
         while (failure == null && !over() && goesOn.getAsBoolean()) {
-            Job job = lead != null && busy > all / 2 ? null : onward();
+            Job job = lead != null && busy > all / 2 || busy > 0 && yields.getAsBoolean() ? null : onward();
             if (job == null && open.isEmpty() && busy == 0) {
                 return null;
             }
