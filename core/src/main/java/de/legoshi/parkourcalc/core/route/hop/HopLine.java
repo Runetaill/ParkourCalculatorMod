@@ -61,6 +61,9 @@ public final class HopLine {
     }
 
     public static HopLine missing(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier stopped) {
+        if (states.length < 2) {
+            return null;
+        }
         HopTail tail = HopTail.of(HopTail.scene(scenes, world, states), states, goal, FARTHEST, stopped);
         return tail.works() ? new HopLine(tail) : null;
     }
