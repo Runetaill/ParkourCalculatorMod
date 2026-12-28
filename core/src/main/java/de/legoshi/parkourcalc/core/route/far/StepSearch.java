@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.lang.ref.SoftReference;
-import de.legoshi.parkourcalc.core.route.wild.WildDive;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,7 +34,6 @@ final class StepSearch {
 
     private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.5), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
-    private static final long DIVE_NANOS = 8_000_000L;
     static final int QUICK = 2;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
@@ -94,6 +92,14 @@ final class StepSearch {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
+        if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
+            List<StepArrival> quick = board.leaps.lands(via, step, Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS);
+            if (!quick.isEmpty()) {
+                told(via, step, quick.get(0).keys.length, 0, level);
+                takes(via, step, quick.get(0));
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
+        }
         StepArrival from = back(via, step, level);
         if (from == null) {
             return level + 1;
@@ -214,28 +220,6 @@ final class StepSearch {
         trial.landings.forEach(arrival -> arrival.asks(from, step));
         landings.addAll(trial.landings);
         return trial.proven();
-    }
-
-    boolean dives(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
-        if (!step.to.stands() || StepBounces.springs(step.to) || board.ends(step)) {
-            return false;
-        }
-        long until = StepClock.nanos() + DIVE_NANOS;
-        StepWorlds worlds = board.worlds(from);
-        StepArrival[] least = new StepArrival[1];
-        new WildDive(worlds.from(from.tick), from.player, goal(step), () -> least[0] == null ? Integer.MAX_VALUE : least[0].keys.length).run(() -> StepClock.nanos() > until || board.task.over(), (keys, yaws) -> {
-            FastPlayer p = worlds.plays(from, keys, yaws);
-            if (board.ground.under(p, worlds.at(from.tick + keys.length - 1)) == step.to) {
-                least[0] = new StepArrival(from, step.to, p, keys, yaws);
-            }
-            return true;
-        });
-        if (least[0] == null) {
-            return false;
-        }
-        least[0].asks(from, step);
-        landings.add(least[0]);
-        return true;
     }
 
     boolean crosses(StepArrival via, StepMap.Step step, int level) {

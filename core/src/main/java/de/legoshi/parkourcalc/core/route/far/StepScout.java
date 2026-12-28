@@ -31,6 +31,8 @@ final class StepScout {
     private static final double TALL = 1.8F;
     private static final double RESTS = -0.0784000015258789;
     private static final double SHARE = 0.1;
+    static final long LEAP_NANOS = 5_000_000L;
+    private static final int LEAP_LEVELS = 3;
 
     static final class Look {
         private final List<StepArrival> lands = new ArrayList<StepArrival>();
@@ -70,9 +72,9 @@ final class StepScout {
     }
 
     private final StepBoard board;
-    private Map<StepMap.Step, Look> looks = new IdentityHashMap<StepMap.Step, Look>();
+    private List<StepMap.Step> looked = new ArrayList<StepMap.Step>();
     private List<StepMap.Step> plan = new ArrayList<StepMap.Step>();
-    private StepMap.Reach reach;
+    private StepSpread.Reach reach;
     private StepArrival front;
     private long plannedAt;
     private long plannedTook;
@@ -94,11 +96,10 @@ final class StepScout {
     void takesOver(StepScout old) {
         Map<List<Object>, StepLand.Node> places = new HashMap<List<Object>, StepLand.Node>();
         board.map.nodes.forEach(node -> places.put(place(node), node));
-        Map<StepMap.Step, Look> known = old.looks;
-        looks = new IdentityHashMap<StepMap.Step, Look>();
-        for (Map.Entry<StepMap.Step, Look> one : known.entrySet()) {
-            StepMap.Step was = one.getKey();
-            Look look = one.getValue();
+        List<StepMap.Step> known = old.looked;
+        looked = new ArrayList<StepMap.Step>();
+        for (StepMap.Step was : known) {
+            Look look = was.look;
             StepLand.Node from = places.get(place(was.from));
             StepLand.Node to = places.get(place(was.to));
             StepMap.Step now = from == null || to == null || was.beside ? null : board.steps.known(from).stream().filter(step -> step.to == to && !step.beside && step.doors.equals(was.doors)).findFirst().orElse(null);
@@ -106,7 +107,8 @@ final class StepScout {
                 continue;
             }
             look.nearer = nearer(now);
-            looks.put(now, look);
+            now.look = look;
+            looked.add(now);
             look.lands.replaceAll(landing -> lands(landing, from, to));
             if (!look.lands.isEmpty()) {
                 now.lands(look.least());
@@ -219,25 +221,25 @@ final class StepScout {
             return 0.0;
         }
         Look look = look(step);
-        if (look.nearer != step && look(look.nearer).level != look.doubted) {
-            look.doubted = look(look.nearer).level;
-            look.nearer = nearer(step);
-        }
         if (look.nearer != step) {
-            return look.nearer.cost() + risks(look.nearer) - look.nearer.ticks;
+            int level = look(look.nearer).level;
+            if (level != look.doubted) {
+                look.doubted = level;
+                look.nearer = nearer(step);
+            }
+            return look.nearer == step ? risks(step) : look.nearer.cost() + risks(look.nearer) - look.nearer.ticks;
         }
         double risk = look.level > 0 ? 0.0 : RISKS[Math.min(RISKS.length - 1, step.ticks / RISK_TICKS)];
         return look.busy && look.level < LEVELS ? doubts(look.level) : risk;
     }
 
     private Look look(StepMap.Step step) {
-        Look out = looks.get(step);
-        if (out == null) {
-            out = new Look();
-            out.nearer = nearer(step);
-            looks.put(step, out);
+        if (step.look == null) {
+            step.look = new Look();
+            step.look.nearer = nearer(step);
+            looked.add(step);
         }
-        return out;
+        return step.look;
     }
 
     StepLand.Node walks(StepMap.Step step) {
@@ -314,7 +316,7 @@ final class StepScout {
     }
 
     private void plans() {
-        reach = board.steps.reach(null, this::risks);
+        reach = board.steps.reach(this::risks, null, 0.0);
         front = board.front();
         plan = new ArrayList<StepMap.Step>();
         StepLand.Node at = front.node;
@@ -337,7 +339,7 @@ final class StepScout {
                 return;
             }
             plan.add(next);
-            Look look = looks.get(next);
+            Look look = next.look;
             vy = look == null || look.lands.isEmpty() || opens(next, look) ? next.bounce : look.strongest();
             at = next.to;
         }
@@ -369,15 +371,20 @@ final class StepScout {
         }
     }
 
-    private static void jumps(StepSearch steps, Ahead ahead, List<StepArrival> landings) {
+    private void jumps(StepSearch steps, Ahead ahead, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
         double springs = !StepBounces.springs(step.to) ? Double.NEGATIVE_INFINITY : ahead.look.lands.isEmpty() ? SPRINGS * step.bounce : ahead.look.strongest() + StepMap.STRONGER;
+        if (StepLeaps.asks(step)) {
+            List<StepArrival> quick = board.leaps.lands(ahead.from, step, springs, LEAP_NANOS << Math.min(LEAP_LEVELS, ahead.level));
+            if (!quick.isEmpty()) {
+                quick.get(0).asks(ahead.from, step);
+                landings.add(quick.get(0));
+                return;
+            }
+        }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
         boolean together = StepBounces.springs(step.from) ? ahead.level > 0 && steps.bounces(ahead.from, step, nanos, ahead.level - 1, landings)
                 : ahead.level > STANDING && steps.together(ahead.from, step, nanos, landings);
-        if (ahead.level == 0 && steps.dives(ahead.from, step, landings)) {
-            return;
-        }
         if (!together || landings.isEmpty()) {
             steps.tries(ahead.from, step, steps.goal(step), Integer.MAX_VALUE, nanos, springs, landings);
         }
