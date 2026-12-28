@@ -21,6 +21,7 @@ public class HopChainTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 40, 30, 10);
@@ -73,6 +74,16 @@ public class HopChainTest {
         Movement189.on(world).setPosition(in, 1.5, 0.9, 0.5);
         in.inWater = true;
         assertTrue(lands(in, HopGoal.dip(-OVER, 3.0 + OVER, -OVER, 1.0 + OVER, 0, 1), top(3, 1, 0), top(7, 1, 0)));
+    }
+
+    @Test
+    public void aBlockUnderACobwebIsReachedBySinkingThroughIt() {
+        block(0, 0, 0, STONE);
+        block(3, 0, 0, STONE);
+        for (int at = 0; at < 9; at++) {
+            block(2 + at / 3, 1, at % 3 - 1, WEB);
+        }
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(3, 0, 0)));
     }
 
     @Test
