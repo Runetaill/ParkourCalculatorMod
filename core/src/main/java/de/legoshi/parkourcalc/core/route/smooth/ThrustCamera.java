@@ -25,6 +25,8 @@ final class ThrustCamera {
     private static final int MOST_ROWS = 100;
     private static final int ALL_ROWS = 1200;
     private static final int BINS = 256;
+    private static final int WIDEST = 64;
+    private static final int BEFORE = 10;
 
     static final class Grid {
         final int around;
@@ -144,9 +146,11 @@ final class ThrustCamera {
     private final int[] count;
     private final int[][] parent;
     private final int[][] state;
-    private int[] begins = new int[0];
-    private int[] mode = new int[0];
-    private long[] worth = new long[0];
+    private final int[][] begins;
+    private final int[][] mode;
+    private final long[][] worth;
+    private int[] cell = new int[0];
+    private int[] cellMode = new int[0];
     private long[] later = new long[0];
     private final int[] goes;
     private final int[] ends;
@@ -169,7 +173,8 @@ final class ThrustCamera {
     final int[] keys;
     final double[][] thrust;
     double after = Double.NaN;
-    private int wide;
+    private final int[] wide;
+    private int done;
 
     ThrustCamera(PlanCalmModel model, double start, double[][] place) {
         around = grid.around;
@@ -195,12 +200,16 @@ final class ThrustCamera {
         slow = new long[n][];
         fast = new long[n][];
         parent = new int[n][];
+        begins = new int[n][];
+        mode = new int[n][];
+        worth = new long[n][];
         state = new int[n][];
         away = new double[n][];
         ready = new boolean[n];
         kind = new int[n];
         thrustX = new double[n][][];
         thrustZ = new double[n][][];
+        wide = new int[n];
         yaw = new double[n];
         keys = new int[n];
         thrust = new double[2][n];
@@ -302,7 +311,7 @@ final class ThrustCamera {
             }
             least = low < least ? low : least;
         }
-        double open = OPEN * wide;
+        double open = OPEN * wide[t];
         int near = near(least + open);
         Arrays.fill(bins, 0);
         for (int c = 0; c < near; c++) {
@@ -310,7 +319,7 @@ final class ThrustCamera {
         }
         int kept = bins[0];
         int bin = 1;
-        while (bin < BINS && kept + bins[bin] <= Math.min(ALL_ROWS, MOST_ROWS * wide)) {
+        while (bin < BINS && kept + bins[bin] <= Math.min(ALL_ROWS, MOST_ROWS * wide[t])) {
             kept += bins[bin++];
         }
         near = near(least + open * bin * bin / (BINS * BINS));
@@ -379,21 +388,37 @@ final class ThrustCamera {
         for (int t = from; t < to; t++) {
             turn(t);
         }
-        for (wide = 1; wide <= 64; wide *= 4) {
-            boolean reaches = true;
-            for (int t = from; t < to && reaches; t++) {
-                list(t, pull, aim, weight, stiff);
-                reaches = reaches(t);
+        Arrays.fill(wide, 1);
+        for (int t = from; t < to; t++) {
+            list(t, pull, aim, weight, stiff);
+        }
+        done = from;
+        while (true) {
+            int stuck = search();
+            if (stuck < 0) {
+                return trail();
             }
-            if (reaches && search()) {
-                return true;
+            if (wide[stuck] == WIDEST) {
+                return false;
+            }
+            int more = 4 * wide[stuck];
+            for (int t = Math.min(to, stuck + 2) - 1; t >= Math.max(from, stuck - BEFORE); t--) {
+                if (wide[t] < more) {
+                    wide[t] = more;
+                    list(t, pull, aim, weight, stiff);
+                    done = Math.min(done, t);
+                }
             }
         }
-        return false;
     }
 
-    private boolean search() {
+    private int search() {
         for (int t = from; t < to; t++) {
+            if (!reaches(t)) {
+                return t;
+            }
+        }
+        for (int t = done; t < to; t++, done++) {
             int size = count[t] * states;
             later = later.length < size ? new long[size + 64 * states] : later;
             Arrays.fill(later, 0, size, NEVER);
@@ -406,10 +431,10 @@ final class ThrustCamera {
                 seam();
             }
             if (!keep(t)) {
-                return false;
+                return t;
             }
         }
-        return trail();
+        return -1;
     }
 
     private void begin(int t) {
@@ -432,6 +457,9 @@ final class ThrustCamera {
         }
         int[] targets = flicks[t] ? grid.all : grid.plain;
         int[] from = angle[t - 1];
+        int[] begins = this.begins[t - 1];
+        int[] mode = this.mode[t - 1];
+        long[] worth = this.worth[t - 1];
         for (int p = 0, until; p < count[t - 1]; p = until) {
             until = p + 1;
             while (until < count[t - 1] && from[until] == from[p]) {
@@ -444,9 +472,9 @@ final class ThrustCamera {
             int spots = spots(most, first[t]);
             for (int q = p; q < until; q++) {
                 if (begins[q] < begins[q + 1]) {
-                    rest(from[q], first[t], worths[set[t - 1][q]], begins[q], begins[q + 1]);
+                    rest(from[q], first[t], worths[set[t - 1][q]], worth, mode, begins[q], begins[q + 1]);
                     for (int i = 0; i < most; i++) {
-                        lows[i] = cheapest(grid.into[goes[i]], begins[q], begins[q + 1]);
+                        lows[i] = cheapest(grid.into[goes[i]], worth, mode, begins[q], begins[q + 1]);
                     }
                     push(worths[set[t - 1][q]], spots);
                 }
@@ -487,7 +515,7 @@ final class ThrustCamera {
         }
     }
 
-    private void rest(int a, int[] first, long[] more, int begin, int end) {
+    private void rest(int a, int[] first, long[] more, long[] worth, int[] mode, int begin, int end) {
         for (int e = begin; e < end && mode[e] < TURN; e++) {
             for (int r = first[a]; r < first[a + 1] && mode[e] > 0; r++) {
                 int at = r * states + grid.older[mode[e]];
@@ -496,7 +524,7 @@ final class ThrustCamera {
         }
     }
 
-    private long cheapest(long[] into, int begin, int end) {
+    private static long cheapest(long[] into, long[] worth, int[] mode, int begin, int end) {
         long low = NEVER;
         for (int e = begin; e < end; e++) {
             long now = worth[e] + into[mode[e]];
@@ -526,30 +554,35 @@ final class ThrustCamera {
         if (least >= NEVER) {
             return false;
         }
-        if (worth.length < size) {
-            worth = new long[size + 64 * states];
-            mode = new int[worth.length];
+        if (cell.length <= size) {
+            cell = new int[size + 64 * states];
+            cellMode = new int[cell.length];
         }
-        begins = begins.length <= count[t] ? new int[count[t] + 33] : begins;
-        if (parent[t] == null || parent[t].length < size) {
-            parent[t] = new int[size + 32 * states];
-            state[t] = new int[parent[t].length];
+        if (begins[t] == null || begins[t].length <= count[t]) {
+            begins[t] = new int[count[t] + 33];
         }
-        long bar = (least | SPOT) + units(ALIVE * wide);
-        int[] states = state[t];
+        long bar = (least | SPOT) + units(ALIVE * wide[t]);
         int kept = 0;
         for (int r = 0, at = 0; r < count[t]; r++) {
-            begins[r] = kept;
-            for (int s = 0; s < this.states; s++, at++) {
-                states[kept] = at;
-                mode[kept] = s;
+            begins[t][r] = kept;
+            for (int s = 0; s < states; s++, at++) {
+                cell[kept] = at;
+                cellMode[kept] = s;
                 kept += later[at] - bar - 1L >>> 63;
             }
         }
-        begins[count[t]] = kept;
+        begins[t][count[t]] = kept;
+        if (worth[t] == null || worth[t].length < kept) {
+            worth[t] = new long[kept + kept / 4 + 64];
+            mode[t] = new int[worth[t].length];
+            state[t] = new int[worth[t].length];
+            parent[t] = new int[worth[t].length];
+        }
+        System.arraycopy(cellMode, 0, mode[t], 0, kept);
+        System.arraycopy(cell, 0, state[t], 0, kept);
         for (int e = 0; e < kept; e++) {
-            long now = later[states[e]];
-            worth[e] = now & ~SPOT | e;
+            long now = later[cell[e]];
+            worth[t][e] = now & ~SPOT | e;
             parent[t][e] = (int) (now & SPOT);
         }
         return true;
@@ -557,8 +590,9 @@ final class ThrustCamera {
 
     private boolean trail() {
         int at = 0;
-        for (int e = 1; e < begins[count[to - 1]]; e++) {
-            at = worth[e] >> SPOTS < worth[at] >> SPOTS ? e : at;
+        long[] ends = worth[to - 1];
+        for (int e = 1; e < begins[to - 1][count[to - 1]]; e++) {
+            at = ends[e] >> SPOTS < ends[at] >> SPOTS ? e : at;
         }
         double[] turn = new double[n];
         for (int t = to - 1; t >= from; t--) {
