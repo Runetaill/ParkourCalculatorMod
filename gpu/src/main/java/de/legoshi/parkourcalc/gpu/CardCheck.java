@@ -86,12 +86,12 @@ final class CardCheck {
             if (i % WALK == 0) p = start(w, m, r);
             keys[i] = r.nextInt(3) == 0 ? r.nextInt(128) : 1 | 64 | r.nextInt(2) << 4;
             p.yaw += (r.nextFloat() - 0.5F) * 40F;
-            put(p, in, i);
+            put(p, in, i, EACH);
             yaw[i] = p.yaw;
             bits[i] = bits(p);
             amp[i] = p.speed | p.slowness << 8 | p.jumpBoost << 16;
             m.tick(p, keys[i]);
-            put(p, want, i);
+            put(p, want, i, EACH);
             wantBits[i] = bits(p);
             wantMedium[i] = p.medium;
         }
@@ -119,9 +119,9 @@ final class CardCheck {
         return wrong;
     }
 
-    private static void put(FastPlayer p, double[] to, int i) {
+    static void put(FastPlayer p, double[] to, int i, int count) {
         double[] all = {p.posX, p.posZ, p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ, p.motionX, p.motionY, p.motionZ};
-        for (int f = 0; f < FIELDS; f++) to[f * EACH + i] = all[f];
+        for (int f = 0; f < FIELDS; f++) to[f * count + i] = all[f];
     }
 
     static int bits(FastPlayer p) {

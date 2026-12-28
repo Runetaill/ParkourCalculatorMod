@@ -297,6 +297,11 @@ public final class RouteCard {
         return k;
     }
 
+    public Kernel arg(Kernel k, long value) {
+        clSetKernelArg(k.kernel, k.next++, Sizeof.cl_long, Pointer.to(new long[]{value}));
+        return k;
+    }
+
     public Kernel again(Kernel k) {
         k.next = 0;
         return k;
@@ -321,6 +326,10 @@ public final class RouteCard {
 
     public void read(cl_mem from, long size, Pointer to) {
         calls(() -> clEnqueueReadBuffer(queue, from, true, 0, size, to, 0, null, null));
+    }
+
+    public void write(cl_mem to, long size, Pointer from) {
+        calls(() -> clEnqueueWriteBuffer(queue, to, true, 0, size, from, 0, null, null));
     }
 
     public void launch(Kernel k, long items, int local) {

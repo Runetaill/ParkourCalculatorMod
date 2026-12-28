@@ -60,6 +60,14 @@ final class CardWorld {
             return (int) Math.floor(v);
         }
 
+        boolean holds(Box other) {
+            return other.minX >= minX && other.minY >= minY && other.minZ >= minZ && other.maxX <= maxX && other.maxY <= maxY && other.maxZ <= maxZ;
+        }
+
+        int[] dims() {
+            return new int[]{minX, minY, minZ, maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1};
+        }
+
         long cells() {
             return maxX < minX || maxY < minY || maxZ < minZ ? 0L : (maxX - minX + 1L) * (maxY - minY + 1L) * (maxZ - minZ + 1L);
         }
