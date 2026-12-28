@@ -45,6 +45,7 @@ public final class RouteCard {
         private final cl_kernel kernel;
         private int next;
         private long slice = FIRST_SLICE;
+        private int turns = 1;
         private double best;
         private int launches;
         private int slow;
@@ -73,6 +74,7 @@ public final class RouteCard {
     private static final long FIRST_SLICE = 1024;
     private static final double TOO_LONG_MILLIS = 250.0;
     private static final int COLD_LAUNCHES = 2;
+    private static final long GROWS = 4L;
     private static final int MOST_SLOW = 3;
     private static final double SLOWER = 4.0;
     private static final long MOST_REST_MILLIS = 50L;
@@ -300,6 +302,11 @@ public final class RouteCard {
         return k;
     }
 
+    public Kernel arg(Kernel k, long value) {
+        clSetKernelArg(k.kernel, k.next++, Sizeof.cl_long, Pointer.to(new long[]{value}));
+        return k;
+    }
+
     public Kernel again(Kernel k) {
         k.next = 0;
         return k;
@@ -331,26 +338,56 @@ public final class RouteCard {
         while (at < items && !over) {
             long left = (items - at + local - 1) / local * local;
             long n = Math.min(left, Math.max(local, k.slice / local * local));
-            long[] from = {at}, size = {n}, group = {local};
-            long t = System.nanoTime();
-            calls(() -> {
-                clEnqueueNDRangeKernel(queue, k.kernel, 1, from, size, group, 0, null, null);
-                clFinish(queue);
-            });
-            slices(k, n, local, Math.max(0.01, (System.nanoTime() - t) / 1e6));
+            slices(k, n, local, plays(k, at, n, local));
             at += n;
         }
     }
 
+    public int turns(Kernel k, int least, int most) {
+        return Math.max(least, Math.min(most, k.turns));
+    }
+
+    public void launch(Kernel k, long items, int local, int turns, int least) {
+        if (over) return;
+        double millis = plays(k, 0L, (items + local - 1) / local * local, local);
+        if (isCold(k)) return;
+        judges(k, millis, turns <= least);
+        double rate = turns / millis;
+        k.turns = (int) Math.max(1L, Math.min(GROWS * turns, (long) (rate * setup.sliceMillis)));
+        rests(k, rate, millis, true);
+    }
+
+    private double plays(Kernel k, long at, long n, int local) {
+        long[] from = {at}, size = {n}, group = {local};
+        long t = System.nanoTime();
+        calls(() -> {
+            clEnqueueNDRangeKernel(queue, k.kernel, 1, from, size, group, 0, null, null);
+            clFinish(queue);
+        });
+        return Math.max(0.01, (System.nanoTime() - t) / 1e6);
+    }
+
     private void slices(Kernel k, long n, int local, double millis) {
-        if (++k.launches <= COLD_LAUNCHES) return;
-        k.slow = millis > TOO_LONG_MILLIS && n <= local ? k.slow + 1 : 0;
-        if (k.slow >= MOST_SLOW) throw new IllegalStateException("one step takes " + Math.round(millis) + " ms");
+        if (isCold(k)) return;
+        judges(k, millis, n <= local);
         double rate = n / millis;
         long wanted = (long) (rate * setup.sliceMillis);
         if (wanted < k.slice) k.slice = Math.max(local, wanted);
-        else if (n >= k.slice / local * local) k.slice = Math.min(wanted, 4L * k.slice);
-        if (n >= FIRST_SLICE) k.best = Math.max(rate, k.best);
+        else if (n >= k.slice / local * local) k.slice = Math.min(wanted, GROWS * k.slice);
+        rests(k, rate, millis, n >= FIRST_SLICE);
+    }
+
+    private static boolean isCold(Kernel k) {
+        return ++k.launches <= COLD_LAUNCHES;
+    }
+
+    private static void judges(Kernel k, double millis, boolean smallest) {
+        k.slow = millis > TOO_LONG_MILLIS && smallest ? k.slow + 1 : 0;
+        if (k.slow >= MOST_SLOW) throw new IllegalStateException("one step takes " + Math.round(millis) + " ms");
+    }
+
+    private void rests(Kernel k, double rate, double millis, boolean counts) {
+        if (counts) k.best = Math.max(rate, k.best);
         if (rate * SLOWER < k.best) rests(Math.min(MOST_REST_MILLIS, (long) millis + 1L));
     }
 

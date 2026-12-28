@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.jocl.CL;
 import org.jocl.CLException;
+import org.jocl.Pointer;
 import org.jocl.cl_mem;
 import org.junit.Assume;
 import org.junit.Test;
@@ -137,6 +138,45 @@ public class RouteCardTest {
             done.countDown();
             return false;
         }
+    }
+
+    @Test
+    public void aLongLaunchGivesEveryRunFewerTurnsAndLosesNone() throws Exception {
+        OnAny slow = new OnAny("", "");
+        slow.sliceMillis = 3.0;
+        RouteCard card = ready(slow);
+        int items = 256, most = 1 << 20;
+        long[] played = new long[1];
+        int[] last = new int[1], got = new int[items];
+        Rounds work = new Rounds(30) {
+            RouteCard.Kernel k;
+            cl_mem out;
+
+            @Override
+            public void open(RouteCard on, double share) {
+                super.open(on, share);
+                k = on.kernel("__kernel void adds(__global int* out, int turns, ulong mix) { int i = (int) get_global_id(0); uint v = i + (uint) (mix >> 32); "
+                        + "for (int t = 0; t < turns * 64; t++) v = v * 1664525u + 1013904223u; out[i] += v == 7u ? 0 : turns; }", "adds");
+                out = on.buffer(4L * items, Pointer.to(new int[items]));
+            }
+
+            @Override
+            public boolean round(RouteCard on) {
+                int turns = on.turns(k, 1, most);
+                on.arg(on.arg(on.arg(on.again(k), out), turns), 5L << 32);
+                on.launch(k, items, 1, turns, 1);
+                played[0] += turns;
+                last[0] = turns;
+                on.read(out, 4L * items, Pointer.to(got));
+                return super.round(on);
+            }
+        };
+        assertTrue(card.offer(work));
+        assertTrue(work.done.await(20, TimeUnit.SECONDS));
+        for (int v : got) assertEquals(played[0], v);
+        assertTrue("turns " + last[0], last[0] > 1 && last[0] < most);
+        assertTrue(card.isReady());
+        card.close();
     }
 
     @Test
