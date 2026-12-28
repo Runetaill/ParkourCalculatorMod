@@ -500,6 +500,7 @@ final class StepScout {
     void search(StepSearch steps, Ahead ahead) {
         List<StepArrival> landings = new ArrayList<StepArrival>();
         long began = System.nanoTime();
+        long worked = StepClock.nanos();
         try {
             StepArrival rest = stills(ahead, landings);
             if (landings.isEmpty() && ahead.step.doors.isEmpty()) {
@@ -512,7 +513,7 @@ final class StepScout {
                 board.why.tried(ahead.step, !landings.isEmpty(), ahead.look.closest < OFF ? ahead.look.closest : Double.MAX_VALUE, System.nanoTime() - began, RouteWhy.note());
             }
             synchronized (board) {
-                ahead.look.spent += System.nanoTime() - began;
+                ahead.look.spent += StepClock.nanos() - worked;
                 ends(ahead, landings);
             }
             board.steps.respread();
