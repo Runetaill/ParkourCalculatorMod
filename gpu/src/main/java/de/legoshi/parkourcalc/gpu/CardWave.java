@@ -55,7 +55,7 @@ final class CardWave {
         most = Math.max(1, (int) (WINDOWS * share));
         states = (long) most * WIDTH;
         for (int i = 0; i < 2; i++) {
-            own[i] = new cl_mem[]{card.buffer(88L * states, null), card.buffer(4L * states, null), card.buffer(4L * states, null), card.buffer(4L * states, null), card.buffer(8L * states, null)};
+            own[i] = new cl_mem[]{card.buffer(8L * CardCheck.FIELDS * states, null), card.buffer(4L * states, null), card.buffer(4L * states, null), card.buffer(4L * states, null), card.buffer(8L * states, null)};
         }
         slots = card.buffer(32L * most, null);
         count = card.buffer(4L * most, null);

@@ -12,7 +12,7 @@ import java.util.List;
 
 final class CardCourse {
 
-    private static final int FIELDS = 11;
+    private static final int FIELDS = CardCheck.FIELDS;
 
     final List<LongBuffer> windows = new ArrayList<LongBuffer>();
     WildCourse of;
@@ -59,9 +59,9 @@ final class CardCourse {
         int[] levels = new int[n];
         for (int i = 0; i < n; i++) {
             FastPlayer p = next.states[i];
-            CardCheck.put(p, states, i, n);
+            CardCheck.put(p, next.world.rules(), states, i, n);
             faced[i] = p.yaw;
-            bits[i] = CardCheck.bits(p);
+            bits[i] = CardCheck.bits(p, next.world.rules());
             levels[i] = p.speed | p.slowness << 8 | p.jumpBoost << 16;
         }
         int[] route = Arrays.copyOf(box.dims(), 16);

@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.Movement263;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.wild.WildCard;
 import de.legoshi.parkourcalc.core.route.wild.WildCourse;
@@ -97,7 +98,8 @@ public class RouteRunsTest {
 
     private static WildCourse course(MovementRules rules) {
         FastWorld w = new FastWorld(-8, 60, -8, 24, 80, 24).play(rules);
-        BlockKind stone = BlockKind.of("stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+        double[] cube = {0, 0, 0, 1, 1, 1};
+        BlockKind stone = rules.longAxisFirst ? Movement263.kind("minecraft:stone", 0, 0.6F, cube, false) : BlockKind.of("stone", 0, 0.6F, cube);
         for (int x = -8; x <= 24; x++) for (int z = -8; z <= 24; z++) w.set(x, 63, z, stone);
         FastPlayer p = new FastPlayer();
         p.posX = 0.5;
@@ -170,6 +172,13 @@ public class RouteRunsTest {
     @Test
     public void everyFindLandsInTheLaterGame() throws Exception {
         plays(MovementRules.V1_12_2, "");
+    }
+
+    @Test
+    public void everyFindLandsInTheCrouchingGames() throws Exception {
+        plays(MovementRules.V1_20_4, "");
+        plays(MovementRules.V1_21_3, "");
+        plays(MovementRules.V26_3, "");
     }
 
     @Test

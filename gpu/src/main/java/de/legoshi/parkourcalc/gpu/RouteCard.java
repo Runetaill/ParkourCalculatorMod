@@ -189,7 +189,6 @@ public final class RouteCard {
     static RouteCard start(MovementRules rules, Setup setup, String... soon) {
         RouteCard card = new RouteCard(rules, setup, soon);
         if ("false".equals(System.getProperty(ON))) card.end("off");
-        else if (!knows(rules)) card.end("off, the card does not know the rules of " + rules.version);
         else {
             Thread t = new Thread(card::lives, "pkc-route-card");
             t.setDaemon(true);
@@ -199,8 +198,11 @@ public final class RouteCard {
         return card;
     }
 
-    static boolean knows(MovementRules rules) {
-        return rules == MovementRules.V1_8_9 || rules == MovementRules.V1_12_2;
+    static String flags(MovementRules rules) {
+        if (rules == MovementRules.V1_8_9) return "";
+        if (rules == MovementRules.V1_12_2) return " -DLATER";
+        if (rules == MovementRules.V1_20_4) return " -DLATER -DCROUCH -DV1213 -DV1204";
+        return " -DLATER -DCROUCH" + (rules == MovementRules.V1_21_3 ? " -DV1213" : " -DV263");
     }
 
     public boolean isReady() {
@@ -269,7 +271,7 @@ public final class RouteCard {
         boolean rounds = (OpenClContext.deviceLong(device, CL_DEVICE_SINGLE_FP_CONFIG) & CL_FP_CORRECTLY_ROUNDED_DIVIDE_SQRT) != 0;
         int wrong = 0;
         for (int i = rounds ? 0 : 1; i < VARIANTS.length && !over; i++) {
-            options = "-cl-std=CL1.2" + (rounds ? EXACT : "") + VARIANTS[i] + (rules == MovementRules.V1_8_9 ? "" : " -DLATER");
+            options = "-cl-std=CL1.2" + (rounds ? EXACT : "") + VARIANTS[i] + flags(rules);
             for (String more : soon) builds(more);
             wrong = CardCheck.wrong(this, rules);
             clears();

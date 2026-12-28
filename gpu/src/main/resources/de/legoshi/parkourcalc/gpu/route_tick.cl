@@ -63,6 +63,7 @@
 #define F_COLV (1 << 27)
 #define F_OVER (1 << 28)
 #define F_LOW (1 << 30)
+#define F_SLOWF (1 << 12)
 
 #define SIGN64 (-9223372036854775807L - 1L)
 #define MANT 0xfffffffffffffL
@@ -112,6 +113,11 @@ typedef struct {
     int lx, ly, lz, hx, hy, hz;
     int seen;
     ulong2 near;
+#ifdef CROUCH
+    int stand, known, gx, gy, gz, eyes, slides, crossed, slowf;
+    float fall, ms, mf;
+    double depth;
+#endif
 } P;
 
 FN WorldR rareWorld(const World* w) {
@@ -206,6 +212,10 @@ FN int cellAt(const World* w, int x, int y, int z) {
 
 FN int flagsAt(const World* w, int x, int y, int z) { return w->kflags[cellAt(w, x, y, z)]; }
 FN int flagsAtR(const WorldR* w, int x, int y, int z) { return w->kflags[cellAtR(w, x, y, z)]; }
+
+#define real double
+#define LE(a, b) (dkey(a) <= dkey(b))
+FN double dabs(double v) { return as_double(DBITS(v) & 0x7fffffffffffffffL); }
 
 FN ulong2 nearAt(const World* w, int x, int y, int z) {
     int i = cellIndex(x - w->x0 + 2, y - w->y0 + 4, z - w->z0 + 2, w->sx + 2, w->sy + 5, w->sz + 2);
@@ -679,6 +689,886 @@ FN void place(P* p) {
     p->z = halve(p->az + p->bz);
 }
 
+#ifdef CROUCH
+#define SOFT_COS 0.9902680688920994
+#ifdef V263
+__constant float INPUT_[36] = {-0x1.6a09e4p-1F, -0x1.6a09e4p-1F, 0x0.0p0F, -0x1.f5c29p-1F, 0x1.6a09e4p-1F, -0x1.6a09e4p-1F, -0x1.f5c29p-1F, 0x0.0p0F, 0x0.0p0F, 0x0.0p0F, 0x1.f5c29p-1F, 0x0.0p0F, -0x1.6a09e4p-1F, 0x1.6a09e4p-1F, 0x0.0p0F, 0x1.f5c29p-1F, 0x1.6a09e4p-1F, 0x1.6a09e4p-1F, -0x1.2d0e58p-2F, -0x1.2d0e58p-2F, 0x0.0p0F, -0x1.2d0e58p-2F, 0x1.2d0e58p-2F, -0x1.2d0e58p-2F, -0x1.2d0e58p-2F, 0x0.0p0F, 0x0.0p0F, 0x0.0p0F, 0x1.2d0e58p-2F, 0x0.0p0F, -0x1.2d0e58p-2F, 0x1.2d0e58p-2F, 0x0.0p0F, 0x1.2d0e58p-2F, 0x1.2d0e58p-2F, 0x1.2d0e58p-2F, };
+#else
+__constant float INPUT_[36] = {-0x1.f5c29p-1F, -0x1.f5c29p-1F, 0x0.0p0F, -0x1.f5c29p-1F, 0x1.f5c29p-1F, -0x1.f5c29p-1F, -0x1.f5c29p-1F, 0x0.0p0F, 0x0.0p0F, 0x0.0p0F, 0x1.f5c29p-1F, 0x0.0p0F, -0x1.f5c29p-1F, 0x1.f5c29p-1F, 0x0.0p0F, 0x1.f5c29p-1F, 0x1.f5c29p-1F, 0x1.f5c29p-1F, -0x1.2d0e58p-2F, -0x1.2d0e58p-2F, 0x0.0p0F, -0x1.2d0e58p-2F, 0x1.2d0e58p-2F, -0x1.2d0e58p-2F, -0x1.2d0e58p-2F, 0x0.0p0F, 0x0.0p0F, 0x0.0p0F, 0x1.2d0e58p-2F, 0x0.0p0F, -0x1.2d0e58p-2F, 0x1.2d0e58p-2F, 0x0.0p0F, 0x1.2d0e58p-2F, 0x1.2d0e58p-2F, 0x1.2d0e58p-2F, };
+#endif
+
+#define K_OTHER (1 << 14)
+#define K_PLAINWATER (1 << 15)
+#define K_STURDY_N (1 << 16)
+#define K_HONEY (1 << 20)
+#define SH_GRAIN 21
+#define K_CUBE (1 << 26)
+
+#define M_WEB 1
+#define M_WATER 2
+#define M_LADDER 8
+#define M_SOUL 16
+#define M_SOFT (1 << 8)
+#define M_REFUSED (1 << 9)
+
+#define REFUSE(p) (p)->medium |= M_REFUSED, (p)->over = 1
+#define M_LEFT (1 << 10)
+#define SH_LX 11
+#define SH_LZ 14
+#define SH_LY 17
+#define M_EYES (1 << 20)
+#define M_STAND (1 << 21)
+#define M_STANDS (1 << 22)
+
+#define EPS7 1.0E-7
+#define SAME5 ((real) 1.0E-5F)
+#define STEPF 0.6F
+#define DEG 0.017453292F
+#define HALFW ((real) 0.3F)
+#define LADDERV ((real) 0.15F)
+#define GRAV 0.08
+#define DRAGF ((real) 0.98F)
+#define BELOW_PUSH ((real) 0.500001F)
+#define BELOW_LEGACY ((real) 0.2F)
+
+#define GT(a, b) LT(b, a)
+#define GE(a, b) LE(b, a)
+#define AGE(a, b) (!ABSLT(a, b))
+FN real rmin(real a, real b) { return LT(b, a) ? b : a; }
+FN real rmax(real a, real b) { return LT(a, b) ? b : a; }
+
+#ifdef V263
+FN float sinC(const World* w, float rad) { return w->sine[(int) ((long) ((double) rad * 10430.378350470453) & 65535L)]; }
+FN float cosC(const World* w, float rad) { return w->sine[(int) ((long) ((double) rad * 10430.378350470453 + 16384.0) & 65535L)]; }
+#else
+#define sinC sinRad
+#define cosC cosRad
+#endif
+
+FN int marksOf(ulong2 n);
+#define N_ALL -1
+FN int nearBox(const World* w, int x0, int y0, int z0, int x1, int y1, int z1) {
+    if (x1 - x0 > 2 || z1 - z0 > 2 || y1 - y0 > 4) return N_ALL;
+    return marksOf(nearAt(w, x0, y0, z0));
+}
+FN int nearPlayer(const World* w, const P* p) { return nearBox(w, ifloor(p->ax), ifloor(p->ay) - 1, ifloor(p->az), ifloor(p->bx), ifloor(p->by), ifloor(p->bz)); }
+
+FN void placeC(P* p, real x, real y, real z) {
+    p->x = x; p->z = z;
+    p->ax = x - HALFW; p->ay = y; p->az = z - HALFW;
+    p->bx = x + HALFW; p->by = y + (real) (p->low ? 1.5F : 1.8F); p->bz = z + HALFW;
+}
+
+#define N_BOXED 2048
+#define N_HATCH 8
+#define LO7(v) low64((v) + EPS7)
+#define HI7(v) (low64((v) - EPS7) + 1)
+#define UP7(v) high64((v) - EPS7)
+
+FN int marksOf(ulong2 n) {
+    uint u = around(n);
+    return (int) ((u >> 22 & 7u) | (u >> 21 & 48u) | (u >> 27 & 8u)) | ((n.x & CELLS54) ? N_BOXED : 0);
+}
+FN Box boxOf(ulong b, int x, int y, int z) { return unfold(b, x * 64 - 64, y * 64 - 64, z * 64 - 64); }
+
+typedef struct { int x0, y0, z0, x1, y1, z1, lx, ly, lz, hx, hy, hz; } Grid;
+FN Grid gridOf(real ax, real ay, real az, real bx, real by, real bz) {
+    Grid g;
+    g.x0 = low64(ax); g.y0 = low64(ay); g.z0 = low64(az); g.x1 = high64(bx); g.y1 = high64(by); g.z1 = high64(bz);
+    g.lx = LO7(ax); g.ly = LO7(ay); g.lz = LO7(az); g.hx = UP7(bx); g.hy = UP7(by); g.hz = UP7(bz);
+    return g;
+}
+
+FN int touchesC(const World* w, const Grid* g, int c, int x, int y, int z) {
+    ulong b = w->kinds[c];
+    if (b == 0UL) return 0;
+    if (w->kflags[c] & K_CUBE)
+        return x * 64 < g->x1 && g->x0 < x * 64 + 64 && y * 64 < g->y1 && g->y0 < y * 64 + 64 && z * 64 < g->z1 && g->z0 < z * 64 + 64;
+    int more = (int) (b >> 48) & 15, at = (int) (b >> 52);
+    for (;;) {
+        Box q = boxOf(b, x, y, z);
+        if (q.x0 < g->hx && g->lx < q.x1 && q.y0 < g->hy && g->ly < q.y1 && q.z0 < g->hz && g->lz < q.z1) return 1;
+        if (more-- == 0) return 0;
+        b = w->kinds[at++];
+    }
+}
+
+#define MAXB 40
+typedef struct { int n, near; Box b[MAXB]; char g[MAXB]; } List;
+
+FN int gatherC(const World* w, P* p, List* o, real ax, real ay, real az, real bx, real by, real bz, int onlyAny) {
+    int x0 = ifloor(ax), y0 = ifloor(ay), z0 = ifloor(az), x1 = ifloor(bx), y1 = ifloor(by), z1 = ifloor(bz);
+    int near = nearBox(w, x0, y0, z0, x1, y1, z1);
+    if (!onlyAny) { o->n = 0; o->near = near; }
+    if ((near & N_BOXED) == 0) return 0;
+    Grid g = gridOf(ax, ay, az, bx, by, bz);
+    for (int z = z0; z <= z1; z++)
+        for (int x = x0; x <= x1; x++)
+            for (int y = y0 - 1; y <= y1; y++) {
+                int c = cellAt(w, x, y, z);
+                if (!touchesC(w, &g, c, x, y, z)) continue;
+                if (onlyAny) return 1;
+                ulong b = w->kinds[c];
+                int more = (int) (b >> 48) & 15, at = (int) (b >> 52);
+                for (int q = 0; ; q++) {
+                    if (o->n < MAXB) {
+                        o->b[o->n] = boxOf(b, x, y, z);
+                        o->g[o->n] = q > 0 ? -1 : (char) (w->kflags[c] >> SH_GRAIN & 15);
+                        o->n++;
+                    } else p->over = 1;
+                    if (q == more) break;
+                    b = w->kinds[at++];
+                }
+            }
+    return onlyAny ? 0 : o->n > 0;
+}
+
+FN int clearC(const World* w, P* p, real ax, real ay, real az, real bx, real by, real bz) {
+    Grid g = gridOf(ax, ay, az, bx, by, bz);
+    Cell c;
+    c.x = g.x0 >> 6; c.y = g.y0 >> 6; c.z = g.z0 >> 6;
+    ulong2 n = nearAt(w, c.x, c.y, c.z);
+    if ((around(n) & NOVER) || ((g.x1 - 1) >> 6) - c.x > 2 || ((g.z1 - 1) >> 6) - c.z > 2 || ((g.y1 - 1) >> 6) - c.y > 4) return !gatherC(w, p, 0, ax, ay, az, bx, by, bz, 1);
+    if ((n.x & CELLS54) == 0UL) return 1;
+    uint cols = columns(span(0, ((g.x1 - 1) >> 6) - c.x), span(0, ((g.z1 - 1) >> 6) - c.z));
+    ulong all = stack(cols, 0, ((g.y1 - 1) >> 6) - c.y + 1);
+    if (n.y & all) return 0;
+    ulong o = n.x & all;
+    int hit = 0;
+    EACH_BOX(o, c)
+        if (q.x0 < g.hx && g.lx < q.x1 && q.y0 < g.hy && g.ly < q.y1 && q.z0 < g.hz && g.lz < q.z1) hit = 1;
+    END_BOX
+    return !hit;
+}
+
+#define OFFSET(name, LO, HI, ALO, AHI, BLO, BHI) \
+FN real name(const World* w, const List* o, real lo, real hi, real alo, real ahi, real blo, real bhi, real d) { \
+    int al = LO7(alo), ah = HI7(ahi), bl = LO7(blo), bh = HI7(bhi), from = HI7(hi), to = LO7(lo); \
+    for (int i = 0; i < o->n; i++) { \
+        if (ABSLT(d, EPS7) && o->g[i] >= 0) return 0.0; \
+        Box q = o->b[i]; \
+        if (!(al < q.AHI && q.ALO < ah && bl < q.BHI && q.BLO < bh)) continue; \
+        if (POS(d)) { if (q.LO >= from) d = rmin(d, edge(q.LO) - hi); } \
+        else if (q.HI <= to) d = rmax(d, edge(q.HI) - lo); \
+    } \
+    return d; \
+}
+OFFSET(offY, y0, y1, x0, x1, z0, z1)
+OFFSET(offZ, z0, z1, x0, x1, y0, y1)
+OFFSET(offX, x0, x1, y0, y1, z0, z1)
+
+FN void slideC(const World* w, const List* o, real ax, real ay, real az, real bx, real by, real bz, real x, real y, real z, real* r) {
+    r[0] = x; r[1] = y; r[2] = z;
+    if (o->n == 0) return;
+    if (NONZERO(y)) { r[1] = offY(w, o, ay, by, ax, bx, az, bz, y); ay += r[1]; by += r[1]; }
+    if (LT(dabs(x), dabs(z))) {
+        r[2] = offZ(w, o, az, bz, ax, bx, ay, by, z);
+        if (NONZERO(x)) r[0] = offX(w, o, ax, bx, ay, by, az + r[2], bz + r[2], x);
+    } else if (NONZERO(x)) {
+        r[0] = offX(w, o, ax, bx, ay, by, az, bz, x);
+        if (NONZERO(z)) r[2] = offZ(w, o, az, bz, ax + r[0], bx + r[0], ay, by, z);
+    }
+}
+
+FN real stopC(int f, real lead, real d, int* odd) {
+    if (f == NONE) return d;
+    real e = edge(f) - lead;
+    if (POS(d) ? !LT(e, d) : !LT(d, e)) return d;
+    if ((NONZERO(e) && ABSLT(e, EPS7)) || ABSLT(d - e, 2.0E-7)) *odd = 1;
+    return e;
+}
+
+FN real wallC64(const World* w, ulong2 n, Cell c, int alongZ, real a, real b, real across0, real across1, int ly, int hy, real d, int* odd) {
+    int up = POS(d);
+    int from = up ? HI7(b) : LO7(a), to = up ? high64(b + d) : low64(a + d);
+    return stopC(wallAhead(w, n, c, alongZ, up, LO7(across0), HI7(across1), ly, hy, from, to), up ? b : a, d, odd);
+}
+
+#define TINY(d) (NONZERO(d) && ABSLT(d, EPS7))
+
+FN int quickC(const World* w, P* p, real x, real y, real z, real* r) {
+    int x0 = low64(NEG(x) ? p->ax + x : p->ax), y0 = low64(NEG(y) ? p->ay + y : p->ay), z0 = low64(NEG(z) ? p->az + z : p->az);
+    int x1 = ifloor(POS(x) ? p->bx + x : p->bx), y1 = ifloor(POS(y) ? p->by + y : p->by), z1 = ifloor(POS(z) ? p->bz + z : p->bz);
+    Cell c;
+    c.x = x0 >> 6; c.y = y0 >> 6; c.z = z0 >> 6;
+    if (x1 - c.x > 2 || z1 - c.z > 2 || y1 - c.y > 4) return 0;
+    ulong2 n = nearAt(w, c.x, c.y, c.z);
+    if (around(n) & NOVER) return 0;
+    p->crossed = marksOf(n);
+    if ((n.x & stack(columns(span(0, x1 - c.x), span(0, z1 - c.z)), 0, y1 - c.y + 1)) == 0UL) return 1;
+    if (TINY(x) || TINY(y) || TINY(z)) return 0;
+    real ay = p->ay, by = p->by;
+    int odd = 0;
+    if (NONZERO(y)) {
+        int lx = LO7(p->ax), hx = HI7(p->bx), lz = LO7(p->az), hz = HI7(p->bz);
+        uint cols = footprint(c, lx, hx, lz, hz);
+        if (POS(y)) r[1] = stopC(roofOver(w, n, c, cols, lx, hx, lz, hz, HI7(by), high64(by + y)), by, y, &odd);
+        else r[1] = stopC(floorUnder(w, n, c, cols, lx, hx, lz, hz, LO7(ay), low64(ay + y)), ay, y, &odd);
+        ay += r[1]; by += r[1];
+    }
+    int ly = LO7(ay), hy = HI7(by);
+    if (LT(dabs(x), dabs(z))) {
+        r[2] = wallC64(w, n, c, 1, p->az, p->bz, p->ax, p->bx, ly, hy, z, &odd);
+        if (NONZERO(x)) r[0] = wallC64(w, n, c, 0, p->ax, p->bx, p->az + r[2], p->bz + r[2], ly, hy, x, &odd);
+    } else if (NONZERO(x)) {
+        r[0] = wallC64(w, n, c, 0, p->ax, p->bx, p->az, p->bz, ly, hy, x, &odd);
+        if (NONZERO(z)) r[2] = wallC64(w, n, c, 1, p->az, p->bz, p->ax + r[0], p->bx + r[0], ly, hy, z, &odd);
+    }
+    if (!odd && ((x == r[0] && z == r[2]) || !(p->ground || (NE(y, r[1]) && NEG(y))))) return 1;
+    r[0] = x; r[1] = y; r[2] = z;
+    return 0;
+}
+
+FN int supportUnder(const World* w, P* p, real sx, real sz) {
+    real ax = p->ax + sx, ay = p->ay - 1.0E-6, az = p->az + sz, bx = p->bx + sx, by = p->ay, bz = p->bz + sz;
+    Grid g = gridOf(ax, ay, az, bx, by, bz);
+    int x0 = g.x0 >> 6, y0 = g.y0 >> 6, z0 = g.z0 >> 6, x1 = ifloor(bx), y1 = ifloor(by), z1 = ifloor(bz), found = 0;
+    ulong2 n = nearAt(w, x0, y0, z0);
+    real best = 0.0;
+    for (ulong o = (around(n) & NOVER) ? stack(columns(span(0, x1 - x0), span(0, z1 - z0)), 0, y1 - y0 + 1) : n.x & stack(columns(span(0, x1 - x0), span(0, z1 - z0)), 0, y1 - y0 + 1); o; o &= o - 1UL) {
+        int bit = 63 - (int) clz(o & (0UL - o)), layer = bit / 9, flat = bit - layer * 9, row = (flat * 11) >> 5;
+        int x = x0 + flat - row * 3, y = y0 + layer - 1, z = z0 + row;
+        if (!touchesC(w, &g, cellAt(w, x, y, z), x, y, z)) continue;
+        real cx = (real) x + 0.5 - p->x, cy = (real) y + 0.5 - p->ay, cz = (real) z + 0.5 - p->z;
+        real d = cx * cx + cy * cy + cz * cz;
+        if (!found || LE(d, best)) { best = d; found = 1; p->gx = x; p->gy = y; p->gz = z; }
+    }
+    return found;
+}
+
+#ifdef V1204
+FN void boxC(const World* w, P* p, List* o, real ax, real ay, real az, real bx, real by, real bz, real x, real y, real z, real* r) {
+    gatherC(w, p, o, ax + rmin(x, 0.0), ay + rmin(y, 0.0), az + rmin(z, 0.0), bx + rmax(x, 0.0), by + rmax(y, 0.0), bz + rmax(z, 0.0), 0);
+    p->crossed |= o->near;
+    slideC(w, o, ax, ay, az, bx, by, bz, x, y, z, r);
+}
+FN void pushC(const World* w, P* p, List* o, real atX, real atY, real atZ, real x, real y, real z, real* r) {
+    boxC(w, p, o, p->ax + atX, p->ay + atY, p->az + atZ, p->bx + atX, p->by + atY, p->bz + atZ, x, y, z, r);
+}
+FN void collideC(const World* w, P* p, real x, real y, real z, real* r) {
+    List o;
+    r[0] = x; r[1] = y; r[2] = z;
+    p->crossed = -1;
+    if (x * x + y * y + z * z == 0.0 || quickC(w, p, x, y, z, r)) return;
+    p->crossed = 0;
+    pushC(w, p, &o, 0.0, 0.0, 0.0, x, y, z, r);
+    if ((x == r[0] && z == r[2]) || !(p->ground || (NE(y, r[1]) && NEG(y)))) return;
+    real was[3] = {r[0], r[1], r[2]};
+    real step = (real) STEPF;
+    pushC(w, p, &o, 0.0, 0.0, 0.0, x, step, z, r);
+    real best[3] = {r[0], r[1], r[2]};
+    boxC(w, p, &o, p->ax + rmin(x, 0.0), p->ay, p->az + rmin(z, 0.0), p->bx + rmax(x, 0.0), p->by, p->bz + rmax(z, 0.0), 0.0, step, 0.0, r);
+    real up = r[1];
+    if (LT(up, step)) {
+        pushC(w, p, &o, 0.0, up, 0.0, x, 0.0, z, r);
+        if (r[0] * r[0] + r[2] * r[2] > best[0] * best[0] + best[2] * best[2]) { best[0] = r[0]; best[1] = r[1] + up; best[2] = r[2]; }
+    }
+    if (best[0] * best[0] + best[2] * best[2] > was[0] * was[0] + was[2] * was[2]) {
+        pushC(w, p, &o, best[0], best[1], best[2], 0.0, -best[1] + y, 0.0, r);
+        r[0] += best[0]; r[1] += best[1]; r[2] += best[2];
+        return;
+    }
+    r[0] = was[0]; r[1] = was[1]; r[2] = was[2];
+}
+#else
+
+FN float nextHeight(const World* w, const List* o, real ay, float taken, float last) {
+    float best = -1.0F;
+    for (int q = 0; q < o->n; q++) {
+        real y0 = edge(o->b[q].y0), y1 = edge(o->b[q].y1);
+        int grain = o->g[q];
+        real bottom = grain > 0 ? (real) ifloor(y0) : 0.0;
+        for (int e = -2; e <= (grain > 0 ? grain : -1); e++) {
+            real top = e < 0 ? (e == -2 ? y0 : y1) : bottom + (real) e / (real) grain;
+            float f = (float) (top - ay);
+            if (f < 0.0F || f == taken || f > STEPF || f <= last) continue;
+            if (best < 0.0F || f < best) best = f;
+        }
+    }
+    return best;
+}
+FN void collideC(const World* w, P* p, real x, real y, real z, real* r) {
+    List o;
+    r[0] = x; r[1] = y; r[2] = z;
+    p->crossed = -1;
+    if (x * x + y * y + z * z == 0.0 || quickC(w, p, x, y, z, r)) return;
+    gatherC(w, p, &o, p->ax + rmin(x, 0.0), p->ay + rmin(y, 0.0), p->az + rmin(z, 0.0), p->bx + rmax(x, 0.0), p->by + rmax(y, 0.0), p->bz + rmax(z, 0.0), 0);
+    p->crossed = o.near;
+    slideC(w, &o, p->ax, p->ay, p->az, p->bx, p->by, p->bz, x, y, z, r);
+    int landed = NE(y, r[1]) && NEG(y);
+    if (!(landed || p->ground) || (x == r[0] && z == r[2])) return;
+    real f[3] = {r[0], r[1], r[2]};
+    real ay = p->ay, by = p->by;
+    if (landed) { ay += f[1]; by += f[1]; }
+    gatherC(w, p, &o, p->ax + rmin(x, 0.0), landed ? ay : ay + (real) -1.0E-5F, p->az + rmin(z, 0.0), p->bx + rmax(x, 0.0), by + (real) STEPF, p->bz + rmax(z, 0.0), 0);
+    p->crossed |= o.near;
+    real reach = f[0] * f[0] + f[2] * f[2];
+    for (float h = nextHeight(w, &o, ay, (float) f[1], -1.0F); h >= 0.0F; h = nextHeight(w, &o, ay, (float) f[1], h)) {
+        slideC(w, &o, p->ax, ay, p->az, p->bx, by, p->bz, x, (real) h, z, r);
+        if (r[0] * r[0] + r[2] * r[2] > reach) { r[1] -= p->ay - ay; return; }
+    }
+    r[0] = f[0]; r[1] = f[1]; r[2] = f[2];
+}
+#endif
+
+FN real ownHeight(const World* w, int c) {
+    int m = w->kmeta[c];
+    int amount = w->kinds[c] != 0UL || m == 0 || m >= 8 ? 8 : 8 - m;
+    return (real) fdivide((float) amount, 9.0F);
+}
+FN real fluidHeight(const World* w, int c, int above) { return (w->kflags[above] & w->kflags[c] & (K_WATER | K_LAVA)) ? 1.0 : ownHeight(w, c); }
+FN real topOf(const World* w, int c, int x, int y, int z) {
+    real h = fluidHeight(w, c, cellAt(w, x, y + 1, z));
+#ifdef V263
+    return (real) y + h;
+#else
+    return (real) ((float) y + (float) h);
+#endif
+}
+
+FN int touchesLava(const World* w, const P* p) {
+    int x0 = ifloor(p->ax + 0.001), y0 = ifloor(p->ay + 0.001), z0 = ifloor(p->az + 0.001), x1 = iceil(p->bx - 0.001), y1 = iceil(p->by - 0.001), z1 = iceil(p->bz - 0.001);
+    for (int x = x0; x < x1; x++) for (int y = y0; y < y1; y++) for (int z = z0; z < z1; z++) {
+        int c = cellAt(w, x, y, z);
+        if ((w->kflags[c] & K_LAVA) && GE((real) y + fluidHeight(w, c, cellAt(w, x, y + 1, z)), p->ay)) return 1;
+    }
+    return 0;
+}
+
+#ifdef V263
+#define LEAST_FLOW SAME5
+#define LEAST_LENGTH SAME5
+#else
+#define LEAST_FLOW 4.9406564584124654e-324
+#ifdef V1204
+#define LEAST_LENGTH 1.0E-4
+#else
+#define LEAST_LENGTH SAME5
+#endif
+#endif
+
+FN void unitFlow(real* f) {
+    real length = sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (length < LEAST_LENGTH) { f[0] = 0.0; f[1] = 0.0; f[2] = 0.0; }
+    else { f[0] /= length; f[1] /= length; f[2] /= length; }
+}
+FN int wallC(const World* w, int x, int y, int z, int side) { int f = flagsAt(w, x, y, z); return (f & K_STURDY_N << side) != 0 && !(f & K_WATER); }
+
+FN void flowC(const World* w, int c, int x, int y, int z, real* f) {
+    real sx = 0.0, sz = 0.0;
+    float own = (float) ownHeight(w, c);
+    for (int i = 0; i < 4; i++) {
+        int hx = i == 1 ? 1 : (i == 3 ? -1 : 0), hz = i == 0 ? -1 : (i == 2 ? 1 : 0);
+        int b = cellAt(w, x + hx, y, z + hz), bf = w->kflags[b];
+        if (bf & K_LAVA) continue;
+        float drop = 0.0F;
+        if (bf & K_WATER) drop = own - (float) ownHeight(w, b);
+        else if (!(bf & K_BLOCKS)) {
+            int l = cellAt(w, x + hx, y - 1, z + hz);
+            if (w->kflags[l] & K_WATER) { float lower = (float) ownHeight(w, l) - 0.8888889F; drop = own - lower; }
+        }
+        if (drop != 0.0F) { sx += (real) ((float) hx * drop); sz += (real) ((float) hz * drop); }
+    }
+    f[0] = sx; f[1] = 0.0; f[2] = sz;
+    if ((w->kflags[c] & K_PLAINWATER) && w->kmeta[c] >= 8) {
+        for (int i = 0; i < 4; i++) {
+            int hx = i == 1 ? 1 : (i == 3 ? -1 : 0), hz = i == 0 ? -1 : (i == 2 ? 1 : 0);
+            if (wallC(w, x + hx, y, z + hz, i) || wallC(w, x + hx, y + 1, z + hz, i)) { unitFlow(f); f[1] -= 6.0; break; }
+        }
+    }
+    unitFlow(f);
+}
+
+FN real eyesC(const P* p) {
+    real e = p->ay + (real) (p->low ? 1.27F : 1.62F);
+#ifdef V1204
+    e -= (real) 0.11111111F;
+#endif
+    return e;
+}
+
+FN int wadeC(const World* w, P* p, int near) {
+    p->water = 0;
+    p->depth = 0.0;
+    if (!(near & K_WATER)) return 0;
+    real ay = p->ay + 0.001;
+#ifdef V263
+    real feet = p->ay;
+#else
+    real feet = p->ay + 0.001;
+#endif
+    real eyes = eyesC(p);
+    int wet = 0, count = 0;
+    int x0 = ifloor(p->ax + 0.001), y0 = ifloor(ay), z0 = ifloor(p->az + 0.001), x1 = iceil(p->bx - 0.001), y1 = iceil(p->by - 0.001), z1 = iceil(p->bz - 0.001);
+    int fxc = ifloor(p->x), fzc = ifloor(p->z);
+    real fx = 0.0, fy = 0.0, fz = 0.0;
+    for (int x = x0; x < x1; x++) for (int y = y0; y < y1; y++) for (int z = z0; z < z1; z++) {
+        int c = cellAt(w, x, y, z);
+        if (!(w->kflags[c] & K_WATER)) continue;
+        real top = topOf(w, c, x, y, z);
+        if (top < ay) continue;
+        if (x == fxc && z == fzc && eyes >= (real) y && eyes <= top) wet = 1;
+        p->depth = rmax(top - feet, p->depth);
+        real f[3];
+        flowC(w, c, x, y, z, f);
+        if (p->depth < 0.4) { f[0] *= p->depth; f[1] *= p->depth; f[2] *= p->depth; }
+        fx += f[0]; fy += f[1]; fz += f[2];
+        count++;
+    }
+    if (count == 0) return 0;
+    p->water = 1;
+    p->fall = 0.0F;
+    if (fx * fx + fy * fy + fz * fz < LEAST_FLOW) return wet;
+    real share = 1.0 / (real) count;
+    fx = fx * share * 0.014; fy = fy * share * 0.014; fz = fz * share * 0.014;
+    real length = sqrt(fx * fx + fy * fy + fz * fz);
+    if (dabs(p->mx) < 0.003 && dabs(p->mz) < 0.003 && length < 0.0045000000000000005) {
+        if (length < LEAST_LENGTH) { fx = 0.0; fy = 0.0; fz = 0.0; }
+        else { fx = fx / length * 0.0045000000000000005; fy = fy / length * 0.0045000000000000005; fz = fz / length * 0.0045000000000000005; }
+    }
+    p->mx += fx; p->my += fy; p->mz += fz;
+    return wet;
+}
+
+FN void soakC(const World* w, P* p, int near) {
+#ifdef V263
+    p->eyes = wadeC(w, p, near);
+#else
+    p->eyes = 0;
+    wadeC(w, p, near);
+    if (!(near & K_WATER)) return;
+    real eye = eyesC(p);
+    int x = ifloor(p->x), y = ifloor(eye), z = ifloor(p->z), c = cellAt(w, x, y, z);
+    p->eyes = (w->kflags[c] & K_WATER) && topOf(w, c, x, y, z) > eye;
+#endif
+}
+
+FN void groundC(P* p) { p->gx = ifloor(p->x); p->gy = ifloor(p->ay - BELOW_LEGACY); p->gz = ifloor(p->z); }
+FN void findGround(const World* w, P* p) {
+    int m = p->medium;
+    if (m & M_LEFT) { p->gx = ifloor(p->x) + (m >> SH_LX & 7) - 3; p->gy = ifloor(p->ay) + (m >> SH_LY & 7) - 3; p->gz = ifloor(p->z) + (m >> SH_LZ & 7) - 3; return; }
+    if (p->known) return;
+    if (!supportUnder(w, p, 0.0, 0.0)) groundC(p);
+}
+FN void supportC(const World* w, P* p, real dx, real dz) {
+    p->known = supportUnder(w, p, 0.0, 0.0);
+    if (p->known) return;
+    int x = ifloor(p->x), y = ifloor(p->ay), z = ifloor(p->z);
+    if (supportUnder(w, p, -dx, -dz)) {
+        int ox = p->gx - x + 3, oy = p->gy - y + 3, oz = p->gz - z + 3;
+        if (((ox | oy | oz) & ~7) == 0) p->medium |= M_LEFT | ox << SH_LX | oz << SH_LZ | oy << SH_LY;
+        return;
+    }
+    groundC(p);
+}
+
+FN int belowC(const World* w, const P* p) {
+    int y = ifloor(p->ay - BELOW_LEGACY);
+    if (!p->ground) return flagsAt(w, ifloor(p->x), y, ifloor(p->z));
+    int g = flagsAt(w, p->gx, p->gy, p->gz);
+    return (g & K_FENCE) ? g : flagsAt(w, p->gx, y, p->gz);
+}
+
+FN int climbsC(const World* w, const P* p) {
+    int x = ifloor(p->x), y = ifloor(p->ay), z = ifloor(p->z), c = cellAt(w, x, y, z), f = w->kflags[c];
+    if (f & K_LADDER) return 1;
+    if (!(f & K_HATCH)) return 0;
+    int under = cellAt(w, x, y - 1, z);
+    return (w->kflags[under] & K_RUNGS) && w->kmeta[under] == (w->kmeta[c] & 3) + 2;
+}
+
+FN int touchesOther(const World* w, P* p) {
+    int x1 = ifloor(p->bx), y1 = ifloor(p->by), z1 = ifloor(p->bz);
+    for (int x = ifloor(p->ax); x <= x1; x++) for (int y = ifloor(p->ay); y <= y1; y++) for (int z = ifloor(p->az); z <= z1; z++)
+        if (flagsAt(w, x, y, z) & K_OTHER) return 1;
+    if (!p->ground) return 0;
+    findGround(w, p);
+    return ((flagsAt(w, p->gx, p->gy, p->gz) | flagsAt(w, p->gx, ifloor(p->ay - BELOW_PUSH), p->gz)) & K_OTHER) != 0;
+}
+
+FN void cellsC(const World* w, P* p, int x0, int y0, int z0, int x1, int y1, int z1) {
+    for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) {
+        int f = flagsAt(w, x, y, z);
+        if (f & K_OTHER) REFUSE(p);
+        else if (f & K_HONEY) {
+            p->slides |= p->ay <= (real) y + 0.9375 - EPS7
+                    && (dabs((real) x + 0.5 - p->x) + EPS7 > 0.4375 + HALFW || dabs((real) z + 0.5 - p->z) + EPS7 > 0.4375 + HALFW);
+        } else if (f & K_WEB) { p->web = 1; p->fall = 0.0F; }
+    }
+}
+FN void crossesC(const World* w, P* p, real ax, real ay, real az, real bx, real by, real bz) {
+    cellsC(w, p, ifloor(ax + SAME5), ifloor(ay + SAME5), ifloor(az + SAME5), ifloor(bx - SAME5), ifloor(by - SAME5), ifloor(bz - SAME5));
+}
+
+FN void slowDownC(const World* w, P* p) {
+    int slow = flagsAt(w, ifloor(p->x), ifloor(p->ay), ifloor(p->z));
+    if (!(slow & (K_SOUL | K_HONEY | K_PLAINWATER)))
+        slow = p->ground ? flagsAt(w, p->gx, ifloor(p->ay - BELOW_PUSH), p->gz) : flagsAt(w, ifloor(p->x), ifloor(p->ay - BELOW_PUSH), ifloor(p->z));
+    if (slow & K_OTHER) REFUSE(p);
+    if (slow & (K_SOUL | K_HONEY)) { p->medium |= M_SOUL; p->mx *= (real) 0.4F; p->mz *= (real) 0.4F; }
+}
+
+FN void dragC(const World* w, P* p) {
+    if (p->ground && !p->sneak && ABSLT(p->my, 0.1) && (belowC(w, p) & K_SLIME)) {
+        real slow = 0.4 + dabs(p->my) * 0.2;
+        p->mx *= slow; p->mz *= slow;
+    }
+}
+
+FN void honeySlide(P* p) {
+#ifdef V1204
+    if (p->my >= -0.08) return;
+    if (p->my < -0.13) { real slow = -0.05 / p->my; p->mx *= slow; p->mz *= slow; }
+    p->my = -0.05;
+#else
+    real fall = p->my / DRAGF + 0.08;
+    if (fall >= -0.08) return;
+    if (fall < -0.13) { real slow = -0.05 / fall; p->mx *= slow; p->mz *= slow; }
+    p->my = (-0.05 - 0.08) * DRAGF;
+#endif
+    p->fall = 0.0F;
+}
+
+FN int softC(const World* w, const P* p, real dx, real dz) {
+    float rad = p->yaw * DEG;
+    real s = sinC(w, rad), c = cosC(w, rad);
+    real gx = (real) p->ms * c - (real) p->mf * s, gz = (real) p->mf * c + (real) p->ms * s;
+    real a = gx * gx + gz * gz, b = dx * dx + dz * dz;
+    if (a < SAME5 || b < SAME5) return 0;
+    real q = (gx * dx + gz * dz) / sqrt(a * b);
+    return q > SOFT_COS && q <= 1.0;
+}
+
+FN int dropsC(const World* w, P* p, real x, real down, real z) {
+#if defined(V263)
+    return clearC(w, p, p->ax + EPS7 + x, p->ay + down - EPS7, p->az + EPS7 + z, p->bx - EPS7 + x, p->ay, p->bz - EPS7 + z);
+#elif defined(V1204)
+    return clearC(w, p, p->ax + x, p->ay + down, p->az + z, p->bx + x, p->by + down, p->bz + z);
+#else
+    return clearC(w, p, p->ax + x, p->ay + down - SAME5, p->az + z, p->bx + x, p->ay, p->bz + z);
+#endif
+}
+
+FN int fitsC(const World* w, P* p, float height) {
+    return clearC(w, p, p->ax + EPS7, p->ay + EPS7, p->az + EPS7, p->bx - EPS7, p->ay + (real) height - EPS7, p->bz - EPS7);
+}
+
+FN int differs(real a, real b) { return !ABSLT(b - a, SAME5); }
+
+FN void moveC(const World* w, P* p, real x, real y, real z) {
+    if (p->web) {
+        p->web = 0;
+        x *= 0.25; y *= (real) 0.05F; z *= 0.25;
+        p->mx = 0.0; p->my = 0.0; p->mz = 0.0;
+    }
+    if (p->sneak && !(y > 0.0) && (p->ground || (p->fall < STEPF && !dropsC(w, p, 0.0, (real) (p->fall - STEPF), 0.0)))) {
+        const real down = (real) -STEPF;
+        while (NONZERO(x) && dropsC(w, p, x, down, 0.0)) x = sneakStep(x);
+        while (NONZERO(z) && dropsC(w, p, 0.0, down, z)) z = sneakStep(z);
+        while (NONZERO(x) && NONZERO(z) && dropsC(w, p, x, down, z)) { x = sneakStep(x); z = sneakStep(z); }
+    }
+    real r[3];
+    collideC(w, p, x, y, z, r);
+    real dx = r[0], dy = r[1], dz = r[2];
+    real ax = p->ax, ay = p->ay, az = p->az, bx = p->bx, by = p->by, bz = p->bz;
+    real moved = dx * dx + dy * dy + dz * dz;
+#ifdef V1204
+    int arrives = moved > EPS7;
+#else
+    int arrives = moved > EPS7 || x * x + y * y + z * z - moved < EPS7;
+#endif
+    if (arrives) placeC(p, p->x + dx, p->ay + dy, p->z + dz);
+    int wallX = differs(x, dx), wallZ = differs(z, dz);
+    p->colh = wallX || wallZ;
+    p->colv = NE(y, dy);
+    p->ground = p->colv && NEG(y);
+    if (p->colh && softC(w, p, dx, dz)) p->medium |= M_SOFT;
+    p->known = 0;
+    if (p->ground) supportC(w, p, dx, dz);
+    if (!p->water && (p->crossed & K_WATER)) {
+#ifdef V263
+        soakC(w, p, p->crossed);
+#else
+        wadeC(w, p, p->crossed);
+#endif
+    }
+    if ((p->crossed & K_LAVA) && touchesLava(w, p)) REFUSE(p);
+#ifdef V263
+    if (NEG(dy) && !p->water) p->fall = (float) ((real) p->fall - dy);
+#else
+    if (NEG(dy)) p->fall -= (float) dy;
+#endif
+    if (p->ground) p->fall = 0.0F;
+    if (wallX) p->mx = -p->mx * 0.0;
+    if (wallZ) p->mz = -p->mz * 0.0;
+    if (p->colv) {
+#ifdef V263
+        real bounce = 0.0;
+        if (p->ground && !p->sneak && -p->my > GRAV) { int k = belowC(w, p); bounce = (k & K_SLIME) ? 1.0 : (k & K_BED) ? 0.75 : 0.0; }
+        if (bounce > 0.0) { real share = dy / p->my; p->my = (share * GRAV - p->my) * (1.0 + share * (DRAGF - 1.0)) * bounce; }
+        else p->my = 0.0;
+#else
+        int k = p->sneak ? 0 : belowC(w, p);
+        if (!(k & (K_SLIME | K_BED))) p->my = 0.0;
+        else if (NEG(p->my)) p->my = (k & K_SLIME) ? -p->my : -p->my * (real) 0.66F;
+#endif
+    }
+#ifdef V1204
+    dragC(w, p);
+    if (p->crossed & K_WEB) {
+        cellsC(w, p, ifloor(p->ax + EPS7), ifloor(p->ay + EPS7), ifloor(p->az + EPS7), ifloor(p->bx - EPS7), ifloor(p->by - EPS7), ifloor(p->bz - EPS7));
+        if (p->slides && !p->ground) honeySlide(p);
+    }
+#endif
+    slowDownC(w, p);
+#ifdef V263
+    if (p->crossed & K_WEB) {
+        int zFirst = LT(dabs(x), dabs(z));
+        crossesC(w, p, ax, ay + rmin(dy, 0.0), az, bx, by + rmax(dy, 0.0), bz);
+        ay += dy; by += dy;
+        real x0 = ax + rmin(dx, 0.0), x1 = bx + rmax(dx, 0.0), z0 = az + rmin(dz, 0.0), z1 = bz + rmax(dz, 0.0);
+        if (zFirst) { crossesC(w, p, ax, ay, z0, bx, by, z1); crossesC(w, p, x0, ay, az + dz, x1, by, bz + dz); }
+        else { crossesC(w, p, x0, ay, az, x1, by, bz); crossesC(w, p, ax + dx, ay, z0, bx + dx, by, z1); }
+    }
+#endif
+}
+
+#if !defined(V263) && !defined(V1204)
+FN real inCell(real v, int cell) { real lo = (real) ((float) cell + 1.0E-5F); return v < lo ? lo : rmin(v, (real) cell + 1.0 - SAME5); }
+FN real frac(real v) { return v - floor(v); }
+FN int faceC(real* at, real d, int cell, real a, real db, real b, int cellB, real dc, real c, int cellC) {
+    if (!(d > EPS7 || d < -EPS7)) return 0;
+    real t = ((real) (d > 0.0 ? cell : cell + 1) - a) / d;
+    real atB = b + t * db, atC = c + t * dc;
+    if (!(0.0 < t && t < *at && (real) cellB - EPS7 < atB && atB < (real) (cellB + 1) + EPS7 && (real) cellC - EPS7 < atC && atC < (real) (cellC + 1) + EPS7)) return 0;
+    *at = t;
+    return 1;
+}
+FN void passC(const World* w, P* p, real dx, real dy, real dz) {
+    real length = sqrt(dx * dx + dy * dy + dz * dz);
+    real ux = dx / length * 1.0E-7, uy = dy / length * 1.0E-7, uz = dz / length * 1.0E-7;
+    real lowX = p->ax + SAME5, lowY = p->ay + SAME5, lowZ = p->az + SAME5;
+    real wide = p->bx - SAME5 - lowX, high = p->by - SAME5 - lowY, deep = p->bz - SAME5 - lowZ;
+    real ax = lowX - dx - ux, ay = lowY - dy - uy, az = lowZ - dz - uz;
+    real wayX = lowX + ux - ax, wayY = lowY + uy - ay, wayZ = lowZ + uz - az;
+    int x = ifloor(ax), y = ifloor(ay), z = ifloor(az);
+    int sx = wayX == 0.0 ? 0 : wayX > 0.0 ? 1 : -1, sy = wayY == 0.0 ? 0 : wayY > 0.0 ? 1 : -1, sz = wayZ == 0.0 ? 0 : wayZ > 0.0 ? 1 : -1;
+    const real MOST = 1.7976931348623157e308;
+    real stepX = sx == 0 ? MOST : (real) sx / wayX, stepY = sy == 0 ? MOST : (real) sy / wayY, stepZ = sz == 0 ? MOST : (real) sz / wayZ;
+    real atX = stepX * (sx > 0 ? 1.0 - frac(ax) : frac(ax)), atY = stepY * (sy > 0 ? 1.0 - frac(ay) : frac(ay)), atZ = stepZ * (sz > 0 ? 1.0 - frac(az) : frac(az));
+    for (int n = 0; n <= 16 && (atX <= 1.0 || atY <= 1.0 || atZ <= 1.0); n++) {
+        if (atX < atY && atX < atZ) { x += sx; atX += stepX; }
+        else if (atX >= atY && atY < atZ) { y += sy; atY += stepY; }
+        else { z += sz; atZ += stepZ; }
+        real at = 1.0;
+        int hit = faceC(&at, wayX, x, ax, wayY, ay, y, wayZ, az, z);
+        hit |= faceC(&at, wayY, y, ay, wayZ, az, z, wayX, ax, x);
+        hit |= faceC(&at, wayZ, z, az, wayX, ax, x, wayY, ay, y);
+        if (!hit) continue;
+        cellsC(w, p, x, y, z, ifloor(inCell(ax + at * wayX, x) + wide), ifloor(inCell(ay + at * wayY, y) + high), ifloor(inCell(az + at * wayZ, z) + deep));
+    }
+}
+#endif
+
+FN void touchC(const World* w, P* p, real fx, real fy, real fz) {
+#ifdef V263
+    dragC(w, p);
+    if (p->slides && !p->ground) honeySlide(p);
+#elif !defined(V1204)
+    dragC(w, p);
+    real dx = p->x - fx, dy = p->ay - fy, dz = p->z - fz;
+    int near = nearBox(w, ifloor(p->ax - rmax(dx, 0.0)), ifloor(p->ay - rmax(dy, 0.0)), ifloor(p->az - rmax(dz, 0.0)),
+            ifloor(p->bx - rmin(dx, 0.0)), ifloor(p->by - rmin(dy, 0.0)), ifloor(p->bz - rmin(dz, 0.0)));
+    if (!(near & K_WEB)) return;
+    crossesC(w, p, p->ax, p->ay, p->az, p->bx, p->by, p->bz);
+    if (dx * dx + dy * dy + dz * dz >= (real) (0.99999F * 0.99999F)) passC(w, p, dx, dy, dz);
+    if (p->slides && !p->ground) honeySlide(p);
+#endif
+}
+
+FN void thrustC(const World* w, P* p, float speed) {
+    real sx = p->ms, sz = p->mf, length = sx * sx + sz * sz;
+    if (length < EPS7) return;
+    if (length > 1.0) { length = sqrt(length); sx /= length; sz /= length; }
+    sx *= (real) speed; sz *= (real) speed;
+    float rad = p->yaw * DEG;
+    real s = sinC(w, rad), c = cosC(w, rad);
+    p->mx += sx * c - sz * s;
+    p->mz += sz * c + sx * s;
+}
+
+FN int freeC(const World* w, P* p, real dx, real dy, real dz) {
+    real ax = p->ax + dx, ay = p->ay + dy, az = p->az + dz, bx = p->bx + dx, by = p->by + dy, bz = p->bz + dz;
+    if (!clearC(w, p, ax, ay, az, bx, by, bz)) return 0;
+#ifdef V263
+    int x1 = ifloor(bx), y1 = ifloor(by), z1 = ifloor(bz);
+#else
+    int x1 = iceil(bx) - 1, y1 = iceil(by) - 1, z1 = iceil(bz) - 1;
+#endif
+    for (int x = ifloor(ax); x <= x1; x++) for (int y = ifloor(ay); y <= y1; y++) for (int z = ifloor(az); z <= z1; z++)
+        if (flagsAt(w, x, y, z) & (K_WATER | K_LAVA)) return 0;
+    return 1;
+}
+
+FN void swimC(const World* w, P* p) {
+    int falling = p->my <= 0.0;
+    real oldY = p->ay;
+    p->medium = M_WATER | (p->web ? M_WEB : 0);
+    thrustC(w, p, 0.02F);
+    moveC(w, p, p->mx, p->my, p->mz);
+    if (p->colh && climbsC(w, p)) p->my = 0.2;
+    real drag = p->sprint ? (real) 0.9F : (real) 0.8F;
+    p->mx *= drag; p->my *= (real) 0.8F; p->mz *= drag;
+    if (!p->sprint) {
+        real sink = 0.08 / 16.0;
+        if (falling && dabs(p->my - 0.005) >= 0.003 && dabs(p->my - sink) < 0.003) p->my = -0.003;
+        else p->my -= sink;
+    }
+    if (p->colh && freeC(w, p, p->mx, p->my + (real) 0.6F - p->ay + oldY, p->mz)) p->my = (real) 0.3F;
+}
+
+FN void travelC(const World* w, P* p, int jumping, int near) {
+    int medium = p->web ? M_WEB : 0;
+    float speed, drag;
+    if (p->ground) {
+        findGround(w, p);
+        float slip = w->kslip[cellAt(w, p->gx, ifloor(p->ay - BELOW_PUSH), p->gz)];
+        int sp = p->amp & 255, sl = p->amp >> 8 & 255;
+        if (sp > 15) sp = 15;
+        if (sl > 15) sl = 15;
+        drag = slip * 0.91F;
+        float cube = slip * slip;
+        cube = cube * slip;
+        speed = w->speed[(p->sprint * 16 + sp) * 16 + sl] * fdivide(0.21600002F, cube);
+    } else {
+        drag = 0.91F;
+        speed = p->sprint ? w->speed[512] : 0.02F;
+    }
+    thrustC(w, p, speed);
+    if ((near & (K_LADDER | N_HATCH)) && climbsC(w, p)) {
+        medium |= M_LADDER;
+        p->fall = 0.0F;
+        p->mx = rmax(-LADDERV, rmin(LADDERV, p->mx));
+        p->mz = rmax(-LADDERV, rmin(LADDERV, p->mz));
+        p->my = rmax(p->my, -LADDERV);
+        if (NEG(p->my) && p->sneak) p->my = 0.0;
+    }
+    p->medium = medium;
+    moveC(w, p, p->mx, p->my, p->mz);
+    if ((p->colh || jumping) && climbsC(w, p)) p->my = 0.2;
+    p->my = (p->my - GRAV) * DRAGF;
+    p->mx *= (real) drag;
+    p->mz *= (real) drag;
+}
+
+FN int stickyC(const World* w, P* p) {
+    if (flagsAt(w, ifloor(p->x), ifloor(p->ay), ifloor(p->z)) & K_HONEY) return 1;
+    if (p->ground) { findGround(w, p); return (flagsAt(w, p->gx, ifloor(p->ay - BELOW_PUSH), p->gz) & K_HONEY) != 0; }
+    return (flagsAt(w, ifloor(p->x), ifloor(p->ay - BELOW_PUSH), ifloor(p->z)) & K_HONEY) != 0;
+}
+FN void jumpC(const World* w, P* p) {
+    float power = 0.42F;
+    if (stickyC(w, p)) power *= 0.5F;
+    int boost = p->amp >> 16 & 255;
+    if (boost > 0) { float more = 0.1F * (float) boost; power += more; }
+#ifdef V1204
+    p->my = (real) power;
+#else
+    p->my = rmax((real) power, p->my);
+#endif
+    if (p->sprint) {
+        float rad = p->yaw * DEG;
+#ifdef V1204
+        float a = -sinC(w, rad) * 0.2F, b = cosC(w, rad) * 0.2F;
+        p->mx += (real) a; p->mz += (real) b;
+#else
+        p->mx += (real) -sinC(w, rad) * 0.2;
+        p->mz += (real) cosC(w, rad) * 0.2;
+#endif
+    }
+}
+
+FN void sprintC(P* p, int keys, int forward, int wasSneak, int wasForward, int crouching, int under) {
+    int window = p->toggle > 0 ? p->toggle - 1 : 0, key = (keys & SPRINT_) != 0;
+#ifdef V263
+    int shallow = p->water && !under;
+    if (wasSneak || (keys & S_)) window = 0;
+    if (!p->sprint && forward > 0 && !shallow && (!crouching || under)) {
+        if (!wasForward) { if (window > 0) p->sprint = 1; else window = 7; }
+        if (key) p->sprint = 1;
+    }
+    if (p->sprint && (forward <= 0 || shallow || (p->colh && !(p->medium & M_SOFT)))) p->sprint = 0;
+#else
+
+    int able = !p->sprint && (under ? forward > 0 : forward > 0 && !crouching);
+    if (wasSneak) window = 0;
+    if (able) {
+        if ((p->ground || under) && !wasSneak && !wasForward) { if (window <= 0 && !key) window = 7; else p->sprint = 1; }
+        if ((!p->water || under) && key) p->sprint = 1;
+    }
+    if (p->sprint && (forward <= 0 || (p->water && !under) || (p->colh && !(p->medium & M_SOFT)))) p->sprint = 0;
+#endif
+    p->toggle = window;
+    p->left = 0;
+}
+
+FN void refuseC(P* p) { REFUSE(p); p->mx = 0.0; p->my = 0.0; p->mz = 0.0; p->sprint = 0; p->ground = 0; }
+
+FN void tick(const World* w, P* p, int keys) {
+    int near = nearPlayer(w, p);
+    if ((p->medium & M_REFUSED) || ((near & K_LAVA) && touchesLava(w, p)) || ((near & K_WEB) && touchesOther(w, p))) { refuseC(p); return; }
+    int under = (p->medium & M_EYES) != 0;
+    soakC(w, p, near);
+    if (p->sprint && under && (flagsAt(w, ifloor(p->x), ifloor(p->ay), ifloor(p->z)) & K_WATER)) { refuseC(p); return; }
+    int wasSneak = p->psneak;
+    if (p->stand < 0) p->stand = fitsC(w, p, 1.8F);
+    int stands = p->stand;
+    int crouching = (wasSneak || !stands) && (stands || fitsC(w, p, 1.5F));
+    int forward = ((keys & W_) != 0) - ((keys & S_) != 0), strafe = ((keys & A_) != 0) - ((keys & D_) != 0);
+
+    int wasForward = p->pfwd;
+#ifndef V263
+    if (!under && p->slowf) wasForward = 0;
+#endif
+    sprintC(p, keys, forward, wasSneak, wasForward, crouching, under);
+    p->psneak = (keys & SNEAK_) != 0;
+    p->sneak = p->psneak;
+    p->pfwd = forward > 0;
+#ifndef V263
+    p->slowf = crouching && forward > 0;
+#endif
+    int in = ((crouching ? 9 : 0) + (forward + 1) * 3 + strafe + 1) * 2;
+    p->ms = INPUT_[in]; p->mf = INPUT_[in + 1];
+    if (p->water && p->sneak) p->my += (real) -0.04F;
+    if (p->jump > 0) p->jump--;
+#ifdef V263
+    if (p->mx * p->mx + p->mz * p->mz < 9.0E-6) { p->mx = 0.0; p->mz = 0.0; }
+#else
+    if (ABSLT(p->mx, 0.003)) p->mx = 0.0;
+    if (ABSLT(p->mz, 0.003)) p->mz = 0.0;
+#endif
+    if (ABSLT(p->my, 0.003)) p->my = 0.0;
+    int jumping = (keys & JUMP_) != 0;
+    if (jumping) {
+        if (p->water && (!p->ground || p->depth > 0.4)) p->my += (real) 0.04F;
+        else if (p->ground && p->jump == 0) { jumpC(w, p); p->jump = 10; }
+    } else p->jump = 0;
+    p->slides = 0;
+    real fx = p->x, fy = p->ay, fz = p->z;
+    if (p->water) swimC(w, p); else travelC(w, p, jumping, near);
+    touchC(w, p, fx, fy, fz);
+    if (p->eyes) p->medium |= M_EYES;
+    int stand = (stands && !p->low) || fitsC(w, p, 1.8F);
+    p->stand = stand;
+    int low = p->low;
+    if (stand) low = p->sneak;
+    else if (fitsC(w, p, 1.5F)) low = 1;
+    else if (fitsC(w, p, 0.6F)) REFUSE(p);
+    if (low != p->low) { p->low = low; placeC(p, p->x, p->ay, p->z); }
+    p->jmf = p->sprint;
+    if ((nearPlayer(w, p) & K_LAVA) && touchesLava(w, p)) REFUSE(p);
+}
+#else
 FN void moveEntity(const World* w, P* p, int* soul) {
     double x = p->mx, y = p->my, z = p->mz;
     if (p->web) {
@@ -934,18 +1824,27 @@ FN void tick(const World* w, P* p, int keys) {
 #endif
 }
 
+#endif
+
 FN void unpackBits(P* p, int b) {
     p->ground = (b & F_GROUND) != 0; p->colh = (b & F_COLH) != 0; p->water = (b & F_WATER) != 0; p->web = (b & F_WEB) != 0;
     p->sprint = (b & F_SPRINT) != 0; p->sneak = (b & F_SNEAK) != 0; p->psneak = (b & F_PSNEAK) != 0; p->pfwd = (b & F_PFWD) != 0;
     p->toggle = b >> SH_TOGGLE & 15; p->left = b >> SH_LEFT & 1023; p->jump = b >> SH_JUMP & 15;
     p->jmf = (b & F_JMF) != 0; p->colv = (b & F_COLV) != 0; p->over = 0; p->medium = 0; p->low = (b & F_LOW) != 0;
+#ifdef CROUCH
+    p->slowf = (b & F_SLOWF) != 0; p->stand = -1; p->known = 0; p->fall = 0.0F; p->eyes = 0; p->slides = 0; p->crossed = 0; p->depth = 0.0; p->left = 0;
+#endif
 }
 
 FN int packBits(const P* p) {
     return (p->ground ? F_GROUND : 0) | (p->colh ? F_COLH : 0) | (p->water ? F_WATER : 0) | (p->web ? F_WEB : 0)
             | (p->sprint ? F_SPRINT : 0) | (p->sneak ? F_SNEAK : 0) | (p->psneak ? F_PSNEAK : 0) | (p->pfwd ? F_PFWD : 0)
             | p->toggle << SH_TOGGLE | p->left << SH_LEFT | p->jump << SH_JUMP
-            | (p->jmf ? F_JMF : 0) | (p->colv ? F_COLV : 0) | (p->over ? F_OVER : 0) | (p->low ? F_LOW : 0);
+            | (p->jmf ? F_JMF : 0) | (p->colv ? F_COLV : 0) | (p->over ? F_OVER : 0) | (p->low ? F_LOW : 0)
+#ifdef CROUCH
+            | (p->slowf ? F_SLOWF : 0)
+#endif
+            ;
 }
 
 FN void settle(P* p) {
@@ -963,6 +1862,13 @@ FN void loadState(P* p, GLOBAL const double* d, GLOBAL const float* yaw, GLOBAL 
     p->yaw = yaw[i];
     p->amp = amp[i];
     unpackBits(p, bits[i]);
+#ifdef CROUCH
+    ulong rest = as_ulong(d[11 * n + i]);
+    int medium = (int) (rest >> 32);
+    p->medium = medium & ~(M_STAND | M_STANDS);
+    p->stand = (medium & M_STAND) ? (medium & M_STANDS) != 0 : -1;
+    p->fall = as_float((uint) rest);
+#endif
     settle(p);
 }
 
@@ -972,6 +1878,9 @@ FN void storeState(const P* p, GLOBAL double* d, GLOBAL int* bits, long n, long 
     d[5 * n + i] = p->bx; d[6 * n + i] = p->by; d[7 * n + i] = p->bz;
     d[8 * n + i] = p->mx; d[9 * n + i] = p->my; d[10 * n + i] = p->mz;
     bits[i] = packBits(p);
+#ifdef CROUCH
+    d[11 * n + i] = as_double((ulong) (uint) (p->medium | (p->stand < 0 ? 0 : M_STAND | (p->stand ? M_STANDS : 0))) << 32 | as_uint(p->fall));
+#endif
 }
 
 #define WORLD_ARGS __global const int* dims, __global const ushort* cells, __global const ulong2* nears, __global const int* kflags, \
@@ -986,10 +1895,6 @@ FN void storeState(const P* p, GLOBAL double* d, GLOBAL int* bits, long n, long 
     w.cells = cells; w.near = nears; w.kflags = kflags; w.kmeta = kmeta; w.kslip = kslip; w.kinds = kinds; \
     w.sine = sine; w.speed = speed;
 
-#define real double
-#define LE(a, b) (dkey(a) <= dkey(b))
-FN double dabs(double v) { return as_double(DBITS(v) & 0x7fffffffffffffffL); }
-
 __kernel void tick_one(WORLD_ARGS, __global const double* in, __global const float* yaw, __global const int* bits, __global const int* amp,
         __global const int* keys, __global double* out, __global int* outBits, __global int* outMedium, int n) {
     WORLD_INIT
@@ -1001,6 +1906,7 @@ __kernel void tick_one(WORLD_ARGS, __global const double* in, __global const flo
     storeState(&p, out, outBits, n, i);
     outMedium[i] = p.medium;
 }
+
 FN float followYaw(float facing, float target) {
     float turn = target - facing;
     double t = (double) turn;

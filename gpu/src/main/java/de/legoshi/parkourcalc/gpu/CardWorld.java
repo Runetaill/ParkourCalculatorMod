@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.gpu;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Constants;
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -36,6 +37,7 @@ final class CardWorld {
     private static final int MOST_GRAIN = 255;
     private static final int MOST_BOXES = 16;
     private static final int RUNGS = 1 << 25;
+    private static final int CUBE = 1 << 26;
     private static final int MOST_SHAPES = 1 << 12;
     private static final long MOST_CELLS = 1L << 22;
     private static final int SPEEDS = 516;
@@ -125,12 +127,13 @@ final class CardWorld {
         float[] slip = new float[n];
         for (int i = 0; i < n; i++) {
             BlockKind k = kinds.get(i);
-            flags[i] = k.flags | (k.id.endsWith("ladder") ? RUNGS : 0);
+            flags[i] = k.flags | (k.id.endsWith("ladder") ? RUNGS : 0) | (w.rules().longAxisFirst && k.boxCount == 1 && isFull(k) ? CUBE : 0);
             meta[i] = k.meta;
             slip[i] = k.slipperiness;
         }
         long[] shapes = shapes(kinds), near = near(kinds, cell, sx, sy, sz);
         int[] dims = {part.minX, part.minY, part.minZ, sx, sy, sz, w.overhanging() ? 1 : 0};
+        float[] sine = w.rules() == MovementRules.V26_3 ? McSineTable.TABLE_262 : McSineTable.TABLE;
         parts = new cl_mem[]{
                 card.buffer(4L * dims.length, Pointer.to(dims)),
                 card.buffer(2L * cells, Pointer.to(cell)),
@@ -140,8 +143,8 @@ final class CardWorld {
                 card.buffer(4L * n, Pointer.to(slip)),
                 card.buffer(8L * shapes.length, Pointer.to(shapes)),
                 card.buffer(8L * 6, Pointer.to(new double[6])),
-                card.buffer(4L * McSineTable.TABLE.length, Pointer.to(McSineTable.TABLE)),
-                card.buffer(4L * SPEEDS, Pointer.to(speeds()))
+                card.buffer(4L * sine.length, Pointer.to(sine)),
+                card.buffer(4L * SPEEDS, Pointer.to(speeds(w.rules())))
         };
     }
 
@@ -234,10 +237,14 @@ final class CardWorld {
         return out;
     }
 
-    private static float[] speeds() {
+    private static float[] speeds(MovementRules rules) {
         float[] out = new float[SPEEDS];
-        for (int i = 0; i < 512; i++) out[i] = Movement189.attributeSpeed(i >= 256, i >> 4 & 15, i & 15);
-        out[512] = MovementRules.SPRINT_AIR_PUSH;
+        for (int i = 0; i < 512; i++) {
+            boolean sprints = i >= 256;
+            int speed = i >> 4 & 15, slowness = i & 15;
+            out[i] = rules.longAxisFirst ? Constants.attrValueF(speed, slowness, sprints) : Movement189.attributeSpeed(sprints, speed, slowness);
+        }
+        out[512] = rules.longAxisFirst ? Constants.AIR_SPEED_F : MovementRules.SPRINT_AIR_PUSH;
         return out;
     }
 

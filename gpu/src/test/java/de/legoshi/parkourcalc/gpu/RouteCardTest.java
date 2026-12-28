@@ -72,19 +72,14 @@ public class RouteCardTest {
     }
 
     @Test
-    public void versionsItDoesNotKnowStayOnTheProcessor() {
-        RouteCard card = RouteCard.start(MovementRules.V1_21_3, new OnAny("", ""));
-        assertTrue(card.isOver());
-        assertTrue(card.status(), card.status().contains("1.21.3"));
-    }
-
-    @Test
     public void theTicksOfTheCardAreTheOnesOfTheGame() throws Exception {
         ready().close();
-        RouteCard later = RouteCard.start(MovementRules.V1_12_2, new OnAny("", ""));
-        assertTrue(waits(() -> later.isReady() || later.isOver()));
-        assertTrue(later.status(), later.isReady());
-        later.close();
+        for (MovementRules rules : new MovementRules[]{MovementRules.V1_12_2, MovementRules.V1_20_4, MovementRules.V1_21_3, MovementRules.V26_3}) {
+            RouteCard later = RouteCard.start(rules, new OnAny("", ""));
+            assertTrue(waits(() -> later.isReady() || later.isOver()));
+            assertTrue(rules.version + " " + later.status(), later.isReady());
+            later.close();
+        }
     }
 
     @Test
