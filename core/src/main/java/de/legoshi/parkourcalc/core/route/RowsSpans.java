@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.far.StepWorlds;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 
@@ -158,6 +159,7 @@ final class RowsSpans {
     private List<Integer> joints;
     private List<Pair> pairs;
     boolean keepsEnd;
+    int sharers = 1;
 
     RowsSpans(FastWorld[] worlds) {
         this.worlds = worlds;
@@ -249,7 +251,7 @@ final class RowsSpans {
         ranks(known);
         resting.add(known);
         long nodes = resting.stream().mapToLong(one -> one.search == null ? 0 : one.search.size()).sum();
-        while (resting.size() > MOST_RESTING || nodes > MOST_NODES) {
+        while (resting.size() > MOST_RESTING / sharers || nodes > HeapFloor.room(MOST_NODES / sharers)) {
             Known one = Collections.max(resting, Comparator.comparingDouble(rest -> rest.due));
             nodes -= one.search == null ? 0 : one.search.size();
             one.forgets();

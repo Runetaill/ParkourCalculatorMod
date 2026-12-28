@@ -81,7 +81,7 @@ public class StepWaysTest {
         RouteEngine.Task task = new RouteEngine.Task(world, null, origin(world), goal(), 2, () -> best.get().keys.length, () -> best.get().keys.length <= most || System.nanoTime() > until, Thread::new);
         HopScenes scenes = new HopScenes();
         scenes.covers(world, best.get().states);
-        new StepWays(task, scenes, best::get, (keys, yaws) -> takes(world, best, keys, yaws)).search();
+        new StepWays(task, scenes, best::get, (keys, yaws) -> takes(world, best, keys, yaws), 1).search();
         assertTrue("still " + best.get().keys.length + " ticks, " + most + " wanted", best.get().keys.length <= most);
     }
 
