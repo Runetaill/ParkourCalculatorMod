@@ -557,19 +557,25 @@ final class StepBoard {
         if (halfway != null && !halfway.from.drifting) {
             return new Job(halfway.from, null, 0, 0.0);
         }
+        StepArrival front = front();
+        boolean fresh = front != null && StepWebs.near(front, worlds(front)) && again(front.player) == 0;
         Job out = null;
-        for (StepArrival from : arrivals) {
+        for (StepArrival from : fresh ? there(front.node) : arrivals) {
             if (from.drifting || from.drifts >= DRIFTS + renewed || !StepWebs.near(from, worlds(from))) {
                 continue;
             }
             double left = drifted.size() % 2 == 0 ? beyondWebs(from) - from.tick : ahead(from);
             double worth = left + WEBS_AWAY * StepWebs.away(from, worlds(from)) + CROWD * from.crowd;
             if (left < StepMap.NEVER && (out == null || worth < out.worth)) {
-                worth += AGAIN_WEBS * drifted.stream().filter(one -> Far.of(one.posX - from.player.posX, one.posZ - from.player.posZ) < SAME_WEBS && Math.abs(one.posY - from.player.posY) < SAME_WEBS).count();
+                worth += AGAIN_WEBS * again(from.player);
                 out = out == null || worth < out.worth ? new Job(from, null, 0, worth) : out;
             }
         }
         return out;
+    }
+
+    private long again(FastPlayer p) {
+        return drifted.stream().filter(one -> Far.of(one.posX - p.posX, one.posZ - p.posZ) < SAME_WEBS && Math.abs(one.posY - p.posY) < SAME_WEBS).count();
     }
 
     private Job runs() {
