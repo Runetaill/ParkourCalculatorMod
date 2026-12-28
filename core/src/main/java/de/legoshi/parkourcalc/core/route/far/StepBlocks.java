@@ -32,6 +32,7 @@ final class StepBlocks {
     private static final double SIDE = 14.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
+    private static final int OVER = 24;
     private static final double EDGE = 1.0e-7;
     private static final int[][] SIDES = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
     private static final int WIDEST = 6;
@@ -107,7 +108,7 @@ final class StepBlocks {
             low[i] = Math.min(low[i], Math.max(low[i] - room, first[i]));
             high[i] = Math.max(high[i], Math.min(high[i] + room, last[i]));
         }
-        grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0);
+        grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0, 1.0);
         columns = new Columns<StepWalls.Box>();
         Set<List<Integer>> changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
         seen = last[1] + 1.0 - TALL;
@@ -118,6 +119,11 @@ final class StepBlocks {
                     boolean changes = !changing.isEmpty() && changing.contains(Arrays.asList(x, y, z));
                     if (changes || world.at(x, y, z) != BlockKind.EMPTY) {
                         block(x, y, z, changes, origin, tops);
+                    }
+                }
+                for (int y = high[1] + 3; y <= Math.min(last[1], high[1] + OVER); y++) {
+                    if (world.at(x, y, z) != BlockKind.EMPTY) {
+                        boxes(world.at(x, y, z), null, x, y, z, origin, tops);
                     }
                 }
             }

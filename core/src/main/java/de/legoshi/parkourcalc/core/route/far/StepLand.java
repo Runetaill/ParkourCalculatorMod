@@ -336,7 +336,11 @@ final class StepLand {
     }
 
     boolean leadsFurtherThan(StepLand other) {
-        return leads() && (!other.leads() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count());
+        return leads() && (!other.leads() || way() < other.way() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count());
+    }
+
+    private double way() {
+        return ends.stream().mapToDouble(node -> node.there).min().orElse(Double.POSITIVE_INFINITY);
     }
 
     boolean leads() {
