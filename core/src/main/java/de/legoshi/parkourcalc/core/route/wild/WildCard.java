@@ -12,6 +12,12 @@ public interface WildCard {
         void finds(WildCourse course, List<Find> finds);
     }
 
+    interface Grounds {
+        WildGround ground(int most);
+
+        void finds(WildGround ground, List<Find> finds);
+    }
+
     final class Find {
         public final int window;
         public final int[] keys;
@@ -27,6 +33,8 @@ public interface WildCard {
     }
 
     boolean plays(Asks asks);
+
+    boolean searches(Grounds grounds);
 
     String tells();
 

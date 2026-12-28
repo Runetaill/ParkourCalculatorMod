@@ -26,6 +26,11 @@ public final class RouteRuns implements WildCard {
     }
 
     @Override
+    public boolean searches(Grounds grounds) {
+        return false;
+    }
+
+    @Override
     public String tells() {
         return card.status();
     }

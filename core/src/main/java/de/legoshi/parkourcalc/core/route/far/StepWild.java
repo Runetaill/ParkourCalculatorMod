@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.wild.WildArrival;
+import de.legoshi.parkourcalc.core.route.wild.WildCard;
 import de.legoshi.parkourcalc.core.route.wild.WildRuns;
 import de.legoshi.parkourcalc.core.route.wild.WildSearch;
 
@@ -14,6 +15,7 @@ final class StepWild implements WildSearch.Route {
     private static final long NANOS = 10_000_000L;
     private static final int MOST_GIVEN = 24;
     private static final int MOST_JOINS = 12;
+    private static final boolean CARD = Boolean.getBoolean("pkc.route.cardSearch");
 
     private static final class Given {
         private volatile int count;
@@ -51,6 +53,8 @@ final class StepWild implements WildSearch.Route {
                 search = new WildSearch(board.worlds.from(0), board.task.origin(), board.task.goal, board.map.scope.room, this, board::best, board.task::over);
                 board.arrivals().forEach(this::starts);
                 ends(board.last());
+                WildCard card = CARD ? WildCard.of(board.worlds.from(0)[0].rules()) : null;
+                if (card != null) card.searches(search);
             }
         }
     }

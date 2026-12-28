@@ -68,7 +68,12 @@ public final class WildRuns {
         while (System.nanoTime() < until && !search.over()) {
             WildArrival given = search.given();
             if (given != null) {
-                replays(given);
+                replays(given.before, given.keys, given.yaws);
+                continue;
+            }
+            WildSearch.Offer offer = search.offered();
+            if (offer != null) {
+                replays(offer.from, offer.keys, offer.yaws);
                 continue;
             }
             WildArrival passed = search.knows && random.nextDouble() < TRIMS ? search.passes(random) : null;
@@ -113,11 +118,11 @@ public final class WildRuns {
         movement.tick(p, way.keys[i]);
     }
 
-    private void replays(WildArrival given) {
-        p.copyFrom(given.before.player);
+    private void replays(WildArrival from, int[] keys, float[] yaws) {
+        p.copyFrom(from.player);
         next.size = 0;
-        next.adds(given.keys, given.yaws, given.keys.length);
-        for (int i = 0; i < next.size && plays(given.before, i); ) {
+        next.adds(keys, yaws, keys.length);
+        for (int i = 0; i < next.size && plays(from, i); ) {
             i++;
         }
     }

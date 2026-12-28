@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -25,7 +26,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
-public final class WildSearch {
+public final class WildSearch implements WildCard.Grounds {
 
     public interface Route {
         double left(FastPlayer p);
@@ -48,6 +49,18 @@ public final class WildSearch {
     private static final double VISITS = 3.0;
     private static final int LANES = 2;
     private static final int MOST_OPEN = 60000;
+
+    static final class Offer {
+        final WildArrival from;
+        final int[] keys;
+        final float[] yaws;
+
+        private Offer(WildArrival from, int[] keys, float[] yaws) {
+            this.from = from;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+    }
 
     private static final class Turn {
         private final WildArrival at;
@@ -89,6 +102,7 @@ public final class WildSearch {
     final boolean knows;
     private volatile Map<WildPlace, Integer> passed = Collections.emptyMap();
     private final Queue<WildArrival> given = new ConcurrentLinkedQueue<WildArrival>();
+    private final Queue<Offer> offered = new ConcurrentLinkedQueue<Offer>();
     private final List<WildClimb> climbs = new ArrayList<WildClimb>();
     private WildWay whole = new WildWay();
     private int picks;
@@ -271,6 +285,31 @@ public final class WildSearch {
 
     WildArrival given() {
         return given.poll();
+    }
+
+    Offer offered() {
+        return offered.poll();
+    }
+
+    @Override
+    public WildGround ground(int most) {
+        if (over() || !still()) return null;
+        Map<WildArrival, Boolean> starts = new LinkedHashMap<WildArrival, Boolean>();
+        double[] rects;
+        synchronized (this) {
+            for (int i = 0; i < most; i++) {
+                WildArrival next = next();
+                if (next == null) break;
+                starts.put(next, true);
+            }
+            rects = tops.open();
+        }
+        return new WildGround(world(0), low, high, most(), rects, new ArrayList<WildArrival>(starts.keySet()));
+    }
+
+    @Override
+    public void finds(WildGround ground, List<WildCard.Find> finds) {
+        for (WildCard.Find find : finds) offered.add(new Offer(ground.starts.get(find.window), find.keys, find.yaws));
     }
 
     synchronized WildArrival next() {
