@@ -396,7 +396,7 @@ final class StepBoard {
         }
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
         Job job = narrow ? window() : null;
-        job = job == null ? overdue(from -> true) : job;
+        job = job == null ? overdue(due -> true) : job;
         job = job == null ? untried() : job;
         job = job == null ? pick() : job;
         return job == null && !narrow ? window() : job;
@@ -415,7 +415,7 @@ final class StepBoard {
 
     private Job runs() {
         double least = ahead(front()) + AROUND;
-        Job out = overdue(from -> ahead(from) <= least + AROUND);
+        Job out = overdue(job -> ahead(job.from) <= least + AROUND && (job.step.landed() || !scout.asks(job.step)));
         if (out != null) {
             out.runs = true;
             out.walks = scout.walks(out.step);
@@ -459,10 +459,10 @@ final class StepBoard {
         }
     }
 
-    private Job overdue(Predicate<StepArrival> wanted) {
+    private Job overdue(Predicate<Job> wanted) {
         for (Iterator<Job> all = due.iterator(); all.hasNext(); ) {
             Job job = all.next();
-            if (wanted.test(job.from) && !job.from.busy.contains(slot(job.step))) {
+            if (wanted.test(job) && !job.from.busy.contains(slot(job.step))) {
                 all.remove();
                 int level = job.from.levels.getOrDefault(slot(job.step), 0);
                 if (!open(job.step, level)) {
