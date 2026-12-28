@@ -25,7 +25,7 @@ final class CardFlights {
     private static final int MOST_KEPT = 64;
     private static final int GATHERED = 64;
     private static final int NEW_INTS = 12;
-    private static final int NEAR_INTS = 20;
+    private static final int NEAR_INTS = 22;
     private static final int NEAR_SLOTS = 8;
     private static final int NEAR_FAR = 8191;
     private static final int TOP_INTS = 4;

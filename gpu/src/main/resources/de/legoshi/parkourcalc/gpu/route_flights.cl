@@ -25,6 +25,8 @@
 #define SPEED_CELL 0.06f
 #define PROBES 8
 #define NEARLY 10.0f
+#define HOPPING 15
+#define MOST_HOPS 18
 
 #define MAP_ARGS __global const int* stTick, __global const int* stTop, __global const int* stMedium, __global const double* topReals, __global const int* tops, __global const int* linkTop, \
     __global const double* aims, __global const float* linkShare, __global const int* ceilings, __global const int* grid
@@ -57,6 +59,8 @@ FN void flightDraws(Flight* q, Ways* v, const P* p, float aim, int ceiling, ulon
         v->swims = (p->medium & IN_FLUID) && rndInt(g, 4) ? JUMP_ : 0;
         q->run = (rnd(s) & 1 ? 90.0f * (float) rndInt(s, 4) : 360.0f * rndFloat(s)) - aim;
     }
+    q->hops = p->ground && !up && rndInt(g, 100) < HOPPING ? 1 + rndInt(g, MOST_HOPS) : 0;
+    q->hop = wide * spreads(s);
     q->start = 0;
     q->after = rndInt(s, 3) ? KEEPS_ON : rnd(s) & 1 ? KEEPS_LEFT : KEEPS_RIGHT;
     q->before = q->after;
@@ -107,7 +111,7 @@ FN Pick picks(__global const int* starts, __global const int* stTop, __global co
 FN void flightChanged(Flight* q, ulong* s) {
     for (int more = 1 + rndInt(s, 3); more > 0; more--) {
         float turn = 30.0f * native_exp(-7.0f * rndFloat(s)) * spreads(s);
-        int what = rndInt(s, 9), step = rnd(s) & 1 ? 1 : -1;
+        int what = rndInt(s, q->hops ? 11 : 9), step = rnd(s) & 1 ? 1 : -1;
         if (what == 0) q->run += turn;
         if (what == 1) q->off += turn;
         if (what == 2) q->turn += turn;
@@ -123,6 +127,8 @@ FN void flightChanged(Flight* q, ulong* s) {
             q->pz = rndFloat(s);
         }
         if (what == 7) q->rests = !q->rests;
+        if (what == 9) q->hop += turn;
+        if (what == 10) q->hops = max(q->hops + 3 * step, 0);
         if (what == 8) q->after = rnd(s) & 1 ? KEEPS_ON : rnd(s) & 1 ? KEEPS_LEFT : KEEPS_RIGHT;
     }
 }
@@ -163,11 +169,20 @@ FN End flies(const World* w, P* p, Pick* k, __global const double* aims, __globa
     Flight q;
     Ways v;
     flightOf(&q, &v, k, p, aim, ceilings[k->link], misses);
-    int n = 0, air = 0, left = UNKNOWN, bumped = 0, dry = p->ground || !p->medium;
+    int n = 0, air = 0, hops = q.hops, left = UNKNOWN, bumped = 0, dry = p->ground || !p->medium;
     while (e.kind == NOBODY) {
         int keys;
-        float yaw = flightSteer(&q, p, &t, aim, n, air, &left, &keys);
-        if (v.sneaks && n < q.runs) keys |= SNEAK_;
+        float yaw;
+        int hopping = hops && (n < hops || !p->ground);
+        if (hopping) {
+            yaw = aim + q.hop;
+            keys = KEEPS_ON | (p->ground ? JUMP_ : 0);
+            q.runs++;
+        } else {
+            hops = 0;
+            yaw = flightSteer(&q, p, &t, aim, n, air, &left, &keys);
+        }
+        if (v.sneaks && !hopping && n < q.runs) keys |= SNEAK_;
         if (p->medium & IN_FLUID) keys |= v.swims;
         double by = p->ay, rise = p->my;
         int ground = p->ground;

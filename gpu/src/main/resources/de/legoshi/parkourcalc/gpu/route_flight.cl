@@ -1,5 +1,5 @@
 #define MOST_TICKS 60
-#define FLIGHT_INTS 15
+#define FLIGHT_INTS 17
 #define UNKNOWN 1000
 #define KEEPS_ON 65
 #define KEEPS_LEFT 69
@@ -9,7 +9,7 @@
 #define STATE_ARGS __global double* st, __global float* stYaw, __global int* stBits, __global int* stAmp, int mostStates
 
 typedef struct { double x0, x1, z0, z1, y, tall; } Spot;
-typedef struct { int start, runs, before, after, jump, bent, side, rests; float run, off, turn, share, px, pz; int cap; } Flight;
+typedef struct { int start, runs, before, after, jump, bent, side, rests; float run, off, turn, share, px, pz; int cap, hops; float hop; } Flight;
 
 FN ulong rndSeed(ulong a, ulong b) { ulong h = (a + 0x9E3779B97F4A7C15UL) * 0xBF58476D1CE4E5B9UL ^ (b + 0x94D049BB133111EBUL) * 0x9E3779B97F4A7C15UL; h ^= h >> 30; h *= 0xBF58476D1CE4E5B9UL; h ^= h >> 27; h *= 0x94D049BB133111EBUL; return h ^ h >> 31; }
 FN uint rnd(ulong* s) { *s += 0x9E3779B97F4A7C15UL; ulong z = *s; z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9UL; z = (z ^ z >> 27) * 0x94D049BB133111EBUL; return (uint) (z >> 32); }
@@ -34,13 +34,13 @@ FN int movesUntil(float height, float rise) {
 
 FN void flightKeep(__global int* o, const Flight* q) {
     o[0] = q->start; o[1] = q->runs; o[2] = q->before; o[3] = q->after; o[4] = q->jump; o[5] = q->bent; o[6] = q->side; o[7] = q->rests;
-    o[8] = as_int(q->run); o[9] = as_int(q->off); o[10] = as_int(q->turn); o[11] = as_int(q->share); o[12] = as_int(q->px); o[13] = as_int(q->pz); o[14] = q->cap;
+    o[8] = as_int(q->run); o[9] = as_int(q->off); o[10] = as_int(q->turn); o[11] = as_int(q->share); o[12] = as_int(q->px); o[13] = as_int(q->pz); o[14] = q->cap; o[15] = q->hops; o[16] = as_int(q->hop);
 }
 
 FN void flightTake(__global const int* o, Flight* q) {
     q->start = o[0]; q->runs = o[1]; q->before = o[2]; q->after = o[3]; q->jump = o[4]; q->bent = o[5]; q->side = o[6]; q->rests = o[7];
     q->run = as_float(o[8]); q->off = as_float(o[9]); q->turn = as_float(o[10]); q->share = as_float(o[11]); q->px = as_float(o[12]); q->pz = as_float(o[13]);
-    q->cap = o[14];
+    q->cap = o[14]; q->hops = o[15]; q->hop = as_float(o[16]);
 }
 
 FN float flightSteer(const Flight* q, const P* p, const Spot* t, float aim, int n, int air, int* left, int* keys) {
