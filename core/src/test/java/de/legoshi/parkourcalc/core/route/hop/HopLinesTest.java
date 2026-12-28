@@ -10,8 +10,12 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -21,6 +25,8 @@ public class HopLinesTest {
     private static final long MOST_NANOS = 20_000_000_000L;
     private static final double SHARP = 1.0e-4;
     private static final double LANDS = 1.0e-5;
+    private static final double NEARLY = 1.0e-3;
+    private static final int COLD_STEPS = 1000;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind EDGE = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0.65, 0, 0, 1, 1, 1});
 
@@ -54,24 +60,69 @@ public class HopLinesTest {
     @Test
     public void aKnownWayOverALadderIsALineToo() {
         for (String name : Arrays.asList("ladder-front", "ladder-over", "ladder-side", "ladder-to-ladder")) {
-            RouteCourseFile course = RouteCourseFile.named(name);
-            RouteEngine.Task task = course.task(() -> 0, () -> false);
-            FastPlayer player = task.origin();
-            player.follows = false;
-            FastPlayer[] states = new FastPlayer[course.keys.length + 1];
-            states[0] = player.copy();
-            for (int i = 0; i < course.keys.length; i++) {
-                player.yaw = course.yaws[i];
-                Movement189.on(task.world).tick(player, course.keys[i]);
-                states[i + 1] = player.copy();
-            }
-            AABB pad = task.goal.region();
-            HopTail tail = HopTail.of(new HopScenes(), task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), over);
+            FastPlayer[] states = played(name);
+            HopTail tail = known(name, states);
             HopLines lines = new HopLines(tail.eased(0.3), spots(states), -1, 12);
             assertTrue(name + " has no shape", lines.isQuick());
             lines.next(over);
             assertTrue(name + " does not fit", lines.isReady());
         }
+    }
+
+    @Test
+    public void theSolverFindsKnownWaysWithoutBeingShownThem() {
+        findsKnownWays(false);
+    }
+
+    @Test
+    public void theSolverFindsKnownWaysWhoseEndIsHeld() {
+        findsKnownWays(true);
+    }
+
+    private void findsKnownWays(boolean held) {
+        List<String> missed = new ArrayList<String>();
+        int solved = 0;
+        for (String name : RouteCourseFile.names()) {
+            FastPlayer[] states = played(name);
+            HopTail whole = known(name, states);
+            HopTail tail = whole != null && whole.works() && held ? whole.pinned(states) : whole;
+            LineShape shape = tail == null || !tail.works() ? null : LineShape.of(tail, landings(tail));
+            if (shape != null) {
+                LineDesk.Fit fit = new LineDesk().fit(shape, new int[landings(tail).size()], null, null, 1.0, COLD_STEPS);
+                solved++;
+                if (fit == null || fit.miss > NEARLY) {
+                    missed.add(name + " " + (fit == null ? "refused" : fit.miss));
+                }
+            }
+        }
+        assertTrue("only " + solved + " ways have a shape", solved > 20);
+        assertEquals(new ArrayList<String>(), missed);
+    }
+
+    private static FastPlayer[] played(String name) {
+        RouteCourseFile course = RouteCourseFile.named(name);
+        RouteEngine.Task task = course.task(() -> 0, () -> false);
+        FastPlayer player = task.origin();
+        player.follows = false;
+        FastPlayer[] states = new FastPlayer[course.keys.length + 1];
+        states[0] = player.copy();
+        for (int i = 0; i < course.keys.length; i++) {
+            player.yaw = course.yaws[i];
+            Movement189.on(task.world).tick(player, course.keys[i]);
+            states[i + 1] = player.copy();
+        }
+        return states;
+    }
+
+    private HopTail known(String name, FastPlayer[] states) {
+        RouteEngine.Task task = RouteCourseFile.named(name).task(() -> 0, () -> false);
+        AABB pad = task.goal.region();
+        return HopTail.of(new HopScenes(), task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), over);
+    }
+
+    private static List<Integer> landings(HopTail tail) {
+        HopNode[] line = tail.end().line();
+        return IntStream.range(0, line.length - 1).filter(i -> line[i].ground && (i == 0 || !line[i - 1].ground)).boxed().collect(Collectors.toList());
     }
 
     private static double[][] spots(FastPlayer[] states) {
