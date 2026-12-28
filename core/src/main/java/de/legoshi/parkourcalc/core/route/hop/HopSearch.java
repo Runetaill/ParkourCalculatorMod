@@ -30,7 +30,6 @@ import java.util.stream.Stream;
 public final class HopSearch {
 
     private static final int TIGHT = 6;
-    private static final int MOST_TIMES = 4;
     private static final int TWINS = 2;
     private static final int MOST_TWINS = 4;
     private static final int WIDE_TWINS = 12;
@@ -319,7 +318,7 @@ public final class HopSearch {
         this.tree = new HopTree(goal, start);
         HopGuide best = null;
         int width = 1;
-        for (int times = 1; times <= MOST_TIMES && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
+        for (int times = 1; times <= known.widest && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
             best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within, reach);
             width = times;

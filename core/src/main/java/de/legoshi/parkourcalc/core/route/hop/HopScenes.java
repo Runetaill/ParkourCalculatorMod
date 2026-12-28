@@ -23,6 +23,7 @@ public final class HopScenes {
     private static final double DEEP = 3.0;
     private static final int GRID = 2;
     private static final double BESIDE = 2.0;
+    private static final int WIDEST = 4;
     private static final int LEAST_SHARE = 6;
     private static final int MOST = 400;
     private static final int MOST_LEAPS = 2000;
@@ -37,6 +38,7 @@ public final class HopScenes {
     private final Map<Object, HopGuide> guides = recent(MOST);
     private final Map<Object, Map<Object, Integer>> leaps = Collections.synchronizedMap(HopScenes.<Map<Object, Integer>>recent(MOST_LEAPS));
 
+    final int widest;
     private volatile Cover cover;
     private volatile BooleanSupplier over = () -> false;
 
@@ -82,6 +84,18 @@ public final class HopScenes {
             HopScene scene = whole;
             return scene != null && Arrays.stream(worlds).allMatch(some -> some == world) && holds(least, most) && !scene.around(start) ? scene : null;
         }
+    }
+
+    public HopScenes() {
+        this(WIDEST);
+    }
+
+    private HopScenes(int widest) {
+        this.widest = widest;
+    }
+
+    public static HopScenes narrow() {
+        return new HopScenes(1);
     }
 
     private static <T> Map<Object, T> recent(int most) {

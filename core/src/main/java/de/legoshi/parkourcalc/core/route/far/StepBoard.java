@@ -167,7 +167,7 @@ final class StepBoard {
     final StepWorlds worlds;
     volatile boolean spreads = true;
     volatile BooleanSupplier rests = () -> false;
-    final HopScenes scenes = new HopScenes();
+    final HopScenes scenes = HopScenes.narrow();
     final StepWindows windows;
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
