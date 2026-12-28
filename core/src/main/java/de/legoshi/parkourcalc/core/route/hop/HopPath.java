@@ -148,6 +148,7 @@ final class HopPath {
     private int ticks;
     double miss;
     double margin;
+    boolean told;
     private double nearly = NEARLY;
     private double almost = ALMOST;
     private boolean eased;
@@ -329,7 +330,7 @@ final class HopPath {
         Arrays.fill(flowed, null);
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> closest == null ? 0.0 : -way.bound).thenComparingDouble(way -> way.hope));
         open.add(new Way(known, 0.0));
-        if (known != base) {
+        if (known != base && !told) {
             open.add(new Way(base, 1.0));
         }
         began = solves;
@@ -402,6 +403,7 @@ final class HopPath {
             miss = 0.0;
             margin = desk.margin;
             if (closes == closes) {
+                end.sides = way.sides;
                 if (!closes(open)) {
                     return true;
                 }

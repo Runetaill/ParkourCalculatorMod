@@ -21,7 +21,7 @@ public class JoinedCutTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final int HOPS = 60;
-    private static final int TURNS = 12;
+    private static final int TURNS = 400;
     private static final long MOST_NANOS = 20_000_000_000L;
 
     @Test
