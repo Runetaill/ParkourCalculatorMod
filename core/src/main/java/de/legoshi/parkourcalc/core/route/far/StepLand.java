@@ -59,6 +59,7 @@ final class StepLand {
         Node dip;
         private double there = Double.POSITIVE_INFINITY;
         private double launched = Double.NaN;
+        private double entry = Double.NaN;
         private Gap gap;
         private Launch launch;
 
@@ -193,6 +194,7 @@ final class StepLand {
     private static final double TILE = 3.0;
     private static final double WALKING = 0.3;
     private static final double HIGHER = 0.05;
+    private static final double ENTERS = 1.0e-4;
     private static final double OVER = 0.3;
     private static final double SAME = 1.0e-6;
     private static final int SWIM_GAIN = 12;
@@ -379,9 +381,17 @@ final class StepLand {
         return node;
     }
 
+    boolean enters(Node from, Node to, double y) {
+        if (Double.isNaN(to.entry)) {
+            to.entry = blocks.entry(to.rects, to.height);
+        }
+        return y <= to.entry + ENTERS || blocks.webs(HopRects.hull(from.rects), HopRects.hull(to.rects), to.height, from.height + apex + StepBlocks.TALL);
+    }
+
     private Node air() {
         double[] rect = {goal.min.x, goal.max.x, goal.min.z, goal.max.z};
         Node node = add(Kind.STAND, (goal.min.y + goal.max.y) / 2.0, new double[][]{rect}, rect);
+        node.entry = Double.POSITIVE_INFINITY;
         node.cells = new StepPatch(blocks.grid).add(rect, false).packed();
         floors.computeIfAbsent(node.height, k -> new ArrayList<Node>()).add(node);
         heights = null;

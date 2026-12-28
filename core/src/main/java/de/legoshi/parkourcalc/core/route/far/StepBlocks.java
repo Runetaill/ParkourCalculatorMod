@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,6 +35,7 @@ final class StepBlocks {
     private static final double ABOVE = 6.0;
     private static final int OVER = 24;
     private static final double EDGE = 1.0e-7;
+    private static final double ENTRY = 4.0;
     private static final int[][] SIDES = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
     private static final int WIDEST = 6;
     private static final int SHALLOW = 2;
@@ -324,6 +326,39 @@ final class StepBlocks {
             top.when.set(1);
         }
         return out.toArray(new double[0][]);
+    }
+
+    double entry(double[][] rects, double height) {
+        double[] hull = HopRects.hull(rects);
+        List<StepWalls.Box> over = new ArrayList<StepWalls.Box>();
+        for (int x = (int) Math.floor(hull[0]) - 1; x <= (int) Math.floor(hull[1]) + 1; x++) {
+            for (int z = (int) Math.floor(hull[2]) - 1; z <= (int) Math.floor(hull[3]) + 1; z++) {
+                columns.at(x, z).stream().filter(box -> box.low >= height + TALL - EDGE && box.low < height + TALL + ENTRY && box.door == StepDoors.NONE && HopRects.touch(box.rect, hull)).forEach(over::add);
+            }
+        }
+        over.sort(Comparator.comparingDouble(box -> box.low));
+        List<double[]> open = new ArrayList<double[]>(Arrays.asList(rects));
+        for (StepWalls.Box box : over) {
+            open = HopRects.without(open, box.rect);
+            if (open.isEmpty()) {
+                return box.low - TALL;
+            }
+        }
+        return Double.POSITIVE_INFINITY;
+    }
+
+    boolean webs(double[] a, double[] b, double low, double high) {
+        double[] hull = HopRects.hull(new double[][]{a, b});
+        for (int x = Math.max(this.low[0], (int) Math.floor(hull[0]) - 1); x <= Math.min(this.high[0], (int) Math.floor(hull[1]) + 1); x++) {
+            for (int z = Math.max(this.low[2], (int) Math.floor(hull[2]) - 1); z <= Math.min(this.high[2], (int) Math.floor(hull[3]) + 1); z++) {
+                for (int y = Math.max(this.low[1], (int) Math.floor(low)); y <= Math.min(this.high[1], (int) Math.floor(high)); y++) {
+                    if (worlds.get(0).at(x, y, z).has(BlockKind.WEB)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     StepWalls walls(double from, double to) {

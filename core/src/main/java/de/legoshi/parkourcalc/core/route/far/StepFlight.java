@@ -54,6 +54,7 @@ final class StepFlight {
         private boolean runs;
         private boolean wet;
         private boolean swims;
+        private boolean exact;
         private double soaked = Double.NEGATIVE_INFINITY;
         private double least = Double.NEGATIVE_INFINITY;
         private double stop = Double.NEGATIVE_INFINITY;
@@ -79,6 +80,7 @@ final class StepFlight {
             out.runs = runs;
             out.wet = wet;
             out.swims = swims;
+            out.exact = exact;
             out.soaked = soaked;
             out.least = least;
             out.clear = clear;
@@ -202,6 +204,7 @@ final class StepFlight {
         Leg leg = new Leg(cells);
         leg.y = y;
         leg.vy = DROP;
+        leg.exact = true;
         leg.runs = true;
         leg.speed = run + push;
         leg.drag = GRIP;
@@ -213,6 +216,7 @@ final class StepFlight {
         Leg leg = new Leg(cells);
         leg.y = y;
         leg.vy = jump;
+        leg.exact = true;
         leg.runs = true;
         leg.speed = run;
         leg.drag = 1.0;
@@ -302,7 +306,7 @@ final class StepFlight {
         int runup = 0;
         for (int i = 0; i < floor.nodes.length; i++) {
             StepLand.Node to = leg.cells.near(floor.boxes, i) ? floor.nodes[i] : null;
-            if (to == null || !leg.cells.meets(to.cells)) {
+            if (to == null || !leg.cells.meets(to.cells) || leg.exact && to != from && !land.enters(from, to, leg.y)) {
                 continue;
             }
             if (to != from && to.part != from.part && leg.far + SPARE >= to.gap(this, rects)) {
@@ -335,6 +339,7 @@ final class StepFlight {
             up.speed = Math.max(leg.speed, run) + MovementRules.SPRINT_JUMP_PUSH;
             up.drag = GRIP;
             up.runs = false;
+            up.exact = false;
             up.least = low;
             due.add(up);
         }
@@ -395,6 +400,7 @@ final class StepFlight {
             Leg in = leg.with(leg.cells.copy().keep(water));
             leg.cells.drop(water);
             in.wet = true;
+            in.exact = false;
             in.soaked = leg.swims ? leg.soaked : leg.y - StepBlocks.SOAKED - 1.0 + StepBlocks.WET;
             in.swims = true;
             in.speed = Math.min(in.speed, SWUM);

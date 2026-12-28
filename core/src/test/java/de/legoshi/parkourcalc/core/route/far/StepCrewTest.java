@@ -110,4 +110,27 @@ public class StepCrewTest {
         assertEquals(doors.at(3, 2, 0), edge.door);
         assertTrue(edge.moved());
     }
+
+    @Test
+    public void anOpeningIsOnlyEnteredFromAHeightWhereThePlayerFitsUnderItsCeiling() {
+        world.set(0, 15, 0, STONE);
+        for (int z = -20; z <= 20; z++) {
+            for (int y = 0; y <= 19; y++) {
+                world.set(4, y, z, STONE);
+            }
+        }
+        world.set(4, 6, 0, BlockKind.EMPTY);
+        world.set(4, 7, 0, BlockKind.EMPTY);
+        assertFalse(fallsIntoTheOpening());
+        world.set(4, 8, 0, BlockKind.EMPTY);
+        assertTrue(fallsIntoTheOpening());
+    }
+
+    private boolean fallsIntoTheOpening() {
+        FastPlayer player = new FastPlayer();
+        Movement189.on(world).reset(player, 0.5, 16.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        StepLand map = new StepLand(world, null, player.following(), on(4, 5, 0).region(), StepScope.FIRST.wider().wider(), StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        return map.nodes.stream().flatMap(node -> node.hops.values().stream()).anyMatch(hop -> hop.from.height == 16.0 && hop.to.height == 6.0);
+    }
 }
