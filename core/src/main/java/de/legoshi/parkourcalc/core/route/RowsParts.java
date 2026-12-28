@@ -161,6 +161,10 @@ final class RowsParts {
     private List<Part> parts;
     private int next;
 
+    RowsParts(Whole whole, RouteGoal goal, Taker taker) {
+        this(whole, goal, taker, () -> null);
+    }
+
     RowsParts(Whole whole, RouteGoal goal, Taker taker, Supplier<Whole> newest) {
         this.newest = newest;
         this.whole = whole;
