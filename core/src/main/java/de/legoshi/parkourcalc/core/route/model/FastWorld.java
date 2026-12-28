@@ -31,6 +31,7 @@ public final class FastWorld {
     private volatile boolean flagsShared;
     private volatile boolean boxesShared;
     private volatile boolean roomsShared;
+    private final int tilesX, tilesZ;
     private Room[][] rooms;
     private int version;
     private boolean overhanging;
@@ -39,6 +40,8 @@ public final class FastWorld {
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
     public static final int NEAR_BOXED = 1 << 6;
     public static final int NEAR_HATCH = 1 << 3;
+    private static final int TILE = 4;
+    private static final int TILE_HIGH = 3;
 
     public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.x0 = minX;
@@ -47,6 +50,8 @@ public final class FastWorld {
         this.sx = maxX - minX + 1;
         this.sy = maxY - minY + 1;
         this.sz = maxZ - minZ + 1;
+        this.tilesX = (sx - 1 >> TILE) + 1;
+        this.tilesZ = (sz - 1 >> TILE) + 1;
         this.layers = new char[sy][];
         this.blank = new char[sx * sz];
         Arrays.fill(layers, blank);
@@ -76,6 +81,8 @@ public final class FastWorld {
         this.sx = o.sx;
         this.sy = o.sy;
         this.sz = o.sz;
+        this.tilesX = o.tilesX;
+        this.tilesZ = o.tilesZ;
         o.share();
         share();
         this.layers = o.layers;
@@ -245,22 +252,28 @@ public final class FastWorld {
     Room room(int x, int y, int z) {
         int dx = x - x0, dy = y - y0, dz = z - z0;
         if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return null;
+        int tile = tile(dx >> TILE, dy >> TILE_HIGH, dz >> TILE);
+        int cell = (dy & (1 << TILE_HIGH) - 1) << TILE + TILE | (dz & (1 << TILE) - 1) << TILE | dx & (1 << TILE) - 1;
         Room[][] all = rooms;
-        Room[] layer = all == null ? null : all[dy];
-        Room room = layer == null ? null : layer[dz * sx + dx];
-        return room == null ? furnished(x, y, z, dy, dz * sx + dx) : room;
+        Room[] in = all == null ? null : all[tile];
+        Room room = in == null ? null : in[cell];
+        return room == null ? furnished(x, y, z, tile, cell) : room;
     }
 
-    private Room furnished(int x, int y, int z, int layer, int cell) {
+    private int tile(int tx, int ty, int tz) {
+        return (ty * tilesZ + tz) * tilesX + tx;
+    }
+
+    private Room furnished(int x, int y, int z, int tile, int cell) {
         Room[][] all = rooms;
         if (all == null) {
-            all = new Room[sy][];
+            all = new Room[((sy - 1 >> TILE_HIGH) + 1) * tilesZ * tilesX][];
             rooms = all;
         }
-        Room[] in = all[layer];
+        Room[] in = all[tile];
         if (in == null) {
-            in = new Room[sx * sz];
-            all[layer] = in;
+            in = new Room[1 << TILE + TILE + TILE_HIGH];
+            all[tile] = in;
         }
         Room room = Room.of(this, x, y, z);
         in[cell] = room;
@@ -268,16 +281,18 @@ public final class FastWorld {
     }
 
     private void forgets(int dx, int dy, int dz) {
-        Room[][] all = rooms;
-        if (all == null || roomsShared) {
-            rooms = null;
+        if (rooms == null) {
             roomsShared = false;
             return;
         }
-        for (int y = Math.max(0, dy - Room.ABOVE); y <= Math.min(sy - 1, dy + Room.BELOW + 1); y++) {
-            for (int z = Math.max(0, dz - Room.WIDE + 1); z <= dz && all[y] != null; z++) {
-                for (int x = Math.max(0, dx - Room.WIDE + 1); x <= dx; x++) {
-                    all[y][z * sx + x] = null;
+        if (roomsShared) {
+            rooms = rooms.clone();
+            roomsShared = false;
+        }
+        for (int ty = Math.max(0, dy - Room.ABOVE) >> TILE_HIGH; ty <= Math.min(sy - 1, dy + Room.BELOW + 1) >> TILE_HIGH; ty++) {
+            for (int tz = Math.max(0, dz - Room.WIDE + 1) >> TILE; tz <= dz >> TILE; tz++) {
+                for (int tx = Math.max(0, dx - Room.WIDE + 1) >> TILE; tx <= dx >> TILE; tx++) {
+                    rooms[tile(tx, ty, tz)] = null;
                 }
             }
         }
