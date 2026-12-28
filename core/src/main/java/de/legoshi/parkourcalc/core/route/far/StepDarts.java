@@ -275,6 +275,8 @@ final class StepDarts {
         }
     }
 
+    private static final double HOPS = 0.05;
+    private static final int HOPS_LATER = 100;
     private static final double PER_SPEED = 40.0;
     private static final double PER_BOUNCE = 20.0;
     private static final double PER_DOUBLING = 8.0;
@@ -395,6 +397,9 @@ final class StepDarts {
             if (to != null && step.doors.isEmpty()) {
                 out.add(new Aim(from.node, step.to, to, Math.exp((from.left - step.ticks - to.left) / SPREADS) + EVENLY / steps.size()));
             }
+        }
+        if (!out.isEmpty() && from.node.stands() && !from.node.slime) {
+            out.add(new Aim(from.node, from.node, from, HOPS));
         }
         return out.toArray(new Aim[0]);
     }
@@ -597,7 +602,7 @@ final class StepDarts {
         double sum = 0.0;
         for (int i = 0; i < aims.length; i++) {
             Aim aim = aims[i];
-            sum += aim.weight / (Math.sqrt(1 + aim.place.landings) * (1.0 + aim.thrown / TIRES));
+            sum += aim.place.aims == aims && aim.place.rounds < HOPS_LATER ? 0.0 : aim.weight / (Math.sqrt(1 + aim.place.landings) * (1.0 + aim.thrown / TIRES));
             upTo[i] = sum;
         }
         for (int n = 0; n < out.length; n++) {
