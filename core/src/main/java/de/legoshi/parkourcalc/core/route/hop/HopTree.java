@@ -310,7 +310,7 @@ final class HopTree {
         private void gaps(double[] box, HopBrood out) {
             for (List<HopPad> level : scene.floors(node.y - LEVEL, node.y + LEVEL)) {
                 for (HopPad pad : level.size() < 2 || level.stream().anyMatch(other -> other.surely(box)) ? Collections.<HopPad>emptyList() : level) {
-                    HopShade after = pad.past != null || scene.isGone(pad) ? null : shade.moved(wide(), drag).within(HopRects.hull(pad.rects()));
+                    HopShade after = pad.id == node.pad.id || pad.past != null || scene.isGone(pad) ? null : shade.moved(wide(), drag).within(HopRects.hull(pad.rects()));
                     if (after != null) {
                         HopNode next = next(HopNode.Kind.STEP, pad.height, fall(0.0), true, pad, after);
                         next.into = pad.rects();
