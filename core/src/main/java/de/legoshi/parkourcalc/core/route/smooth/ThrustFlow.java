@@ -8,6 +8,8 @@ final class ThrustFlow {
     private static final int SWEEPS = 60;
     private static final int LOOK_ALL = 6;
     private static final double SETTLED = 1.0e-7;
+    private static final double SURE = 1.0 + 1.0e-9;
+    private static final double CLEAR = 1.0e-9;
 
     final int n;
     final double[][] weight;
@@ -20,6 +22,10 @@ final class ThrustFlow {
     private final double[][] length = new double[2][];
     private final double[][][] line = new double[2][][];
     private final double[][] pull = new double[2][];
+    private final double[][] reach = new double[2][];
+    private final double[][] peak = new double[2][];
+    private double[] slack = new double[0];
+    private int[] live = new int[0];
     private final int[][] model = new int[2][];
 
     private final boolean through;
@@ -35,16 +41,12 @@ final class ThrustFlow {
     }
 
     void lean(PlanCalmModel model, PlanCalmModel.Path path) {
-        lean(model, path, null);
-    }
-
-    void lean(PlanCalmModel model, PlanCalmModel.Path path, boolean[] wants) {
         for (int i = 0; i < 2; i++) {
             System.arraycopy(path.keeps[i], 0, keeps[i], 0, n);
             System.arraycopy(path.clamped[i], 0, clamped[i], 0, n);
             rows[i] = 0;
             weights(model, path, i);
-            gather(model, path, i, wants);
+            gather(model, path, i);
         }
     }
 
@@ -65,10 +67,10 @@ final class ThrustFlow {
         }
     }
 
-    private void gather(PlanCalmModel model, PlanCalmModel.Path path, int i, boolean[] wants) {
+    private void gather(PlanCalmModel model, PlanCalmModel.Path path, int i) {
         int most = 0;
         for (int k = 0; k < model.count; k++) {
-            most += model.axis[k] == i && (wants == null || wants[k]) ? 1 : 0;
+            most += model.axis[k] == i ? 1 : 0;
         }
         from[i] = new int[most];
         end[i] = new int[most];
@@ -76,19 +78,26 @@ final class ThrustFlow {
         length[i] = new double[most];
         line[i] = new double[most][];
         pull[i] = new double[most];
+        reach[i] = new double[most];
+        peak[i] = new double[most];
         this.model[i] = new int[most];
         double[] gain = new double[n];
         for (int k = 0; k < model.count; k++) {
-            if (model.axis[k] != i || wants != null && !wants[k]) {
+            if (model.axis[k] != i) {
                 continue;
             }
             Arrays.fill(gain, 0.0);
             int until = model.end(k);
-            int first = gains(model, path, k, i, gain);
+            int first = gains(model, path, through, k, i, gain);
             double sum = 0.0;
             double at = 0.0;
+            double wide = 0.0;
+            double high = 0.0;
             for (int t = first; t < until; t++) {
                 gain[t] *= model.sign[k];
+                double size = Math.abs(gain[t]);
+                wide += size;
+                high = Math.max(high, size / weight[i][t]);
                 sum += gain[t] * gain[t] / weight[i][t];
                 at += gain[t] * path.thrust[i][t];
             }
@@ -99,10 +108,12 @@ final class ThrustFlow {
             line[i][row] = Arrays.copyOfRange(gain, first, until);
             bound[i][row] = at - path.miss[k];
             length[i][row] = Math.max(1.0e-12, sum);
+            reach[i][row] = wide * SURE;
+            peak[i][row] = high * SURE;
         }
     }
 
-    private int gains(PlanCalmModel model, PlanCalmModel.Path path, int k, int i, double[] gain) {
+    static int gains(PlanCalmModel model, PlanCalmModel.Path path, boolean through, int k, int i, double[] gain) {
         int what = model.kind[k];
         double position = what == PlanCalmModel.MOVE ? 0.0 : 1.0;
         double moving = 0.0;
@@ -179,12 +190,22 @@ final class ThrustFlow {
                 shift(i, k, pulls[k], out, heavy);
             }
         }
+        if (live.length < rows[i]) {
+            live = new int[rows[i] + 32];
+            slack = new double[rows[i] + 32];
+        }
+        Arrays.fill(slack, 0, rows[i], Double.MAX_VALUE);
+        double moved = 0.0;
         double worst = 0.0;
+        int alive = 0;
         for (int sweep = 0; sweep < SWEEPS; sweep++) {
             boolean all = sweep % LOOK_ALL == 0;
             worst = 0.0;
-            for (int k = 0; k < rows[i]; k++) {
-                if (!all && pulls[k] == 0.0) {
+            int looks = all ? rows[i] : alive;
+            alive = all ? 0 : alive;
+            for (int look = 0; look < looks; look++) {
+                int k = all ? look : live[look];
+                if (pulls[k] == 0.0 && (!all || slack[k] + reach[i][k] * moved < -CLEAR)) {
                     continue;
                 }
                 double[] gain = line[i][k];
@@ -193,12 +214,17 @@ final class ThrustFlow {
                 for (int t = 0; t < gain.length; t++) {
                     at += gain[t] * out[first + t];
                 }
+                slack[k] = at - reach[i][k] * moved;
                 double next = Math.max(0.0, pulls[k] + at / length[i][k]);
                 double step = next - pulls[k];
                 if (step != 0.0) {
                     pulls[k] = next;
                     shift(i, k, step, out, heavy);
+                    moved += Math.abs(step) * peak[i][k];
                     worst = Math.max(worst, Math.abs(step) * length[i][k]);
+                }
+                if (all && next > 0.0) {
+                    live[alive++] = k;
                 }
             }
             if (worst < SETTLED && all) {
