@@ -128,4 +128,17 @@ public class StepWebsTest {
         world.play(MovementRules.V1_8_9);
         lands("1.8.9", 0, 5, 1.625, 200);
     }
+
+    @Test
+    public void aCobwebHighOverAGapIsEnteredHighEnoughToCreepAroundTheCorner() {
+        fill(STONE, 0, 4, -7, 1, 4, 0);
+        fill(STONE, -1, 0, 1, -1, 7, 9);
+        fill(STONE, 2, 0, 1, 2, 7, 9);
+        fill(WEB, 0, 3, 6, 0, 3, 6);
+        fill(STONE, 0, 5, 6, 1, 7, 8);
+        fill(STONE, 0, 0, 7, 0, 4, 7);
+        fill(STONE, 1, 0, 7, 1, 0, 7);
+        stands(1.0, 5.0, -1.5, true);
+        lands(1, 7, 1.0, 400);
+    }
 }
