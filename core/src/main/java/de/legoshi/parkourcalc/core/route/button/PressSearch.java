@@ -706,7 +706,7 @@ public final class PressSearch implements RoutePresser {
         FastPlayer[] states = states(at);
         double most = Math.max(ahead(at.player), ahead(start.player));
         for (Target top : tops(new PressTimes(at, task.goal, near, this::limit, false, way -> false).shut(), world, near, at.player)) {
-            if (ahead(top) <= most && !stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
+            if ((ahead(top) <= most || top.goal.region().max.y > start.player.posY) && !stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
                 Job job = new Job(at, null, null, top, at.keys.length + PER_PRESS * at.presses() + ahead(at.player) - HOPS * LATER, 0);
                 job.hops = true;
                 job.onward = nearer(at, spot);
@@ -923,7 +923,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private Object nearer(PressWay at, Object spot) {
-        return ahead(at.player) > ahead(start.player) ? null : spot;
+        return ahead(at.player) > ahead(start.player) && at.player.posY <= start.player.posY ? null : spot;
     }
 
     private static void sharesTime(List<Job> more, PressedBlocks press, Target end, List<?> spot) {
