@@ -45,6 +45,8 @@ final class StepBack {
     private static final double FLOWN = 0.24;
     private static final double SPARE = 0.03;
     private static final int AIMS = 2;
+    private static final long LONG_NANOS = 3_000_000_000L;
+    private static final int LONGER = 2;
     private static final int TURNS_PER_BACK = 1000;
 
     static final class Answer {
@@ -82,6 +84,7 @@ final class StepBack {
         private BooleanSupplier stops = () -> true;
         private long left;
         private boolean done;
+        private boolean longer;
 
         private Ask(StepWorlds world, int tick, FastPlayer from, HopGoal goal, long nanos) {
             this.world = world;
@@ -123,6 +126,7 @@ final class StepBack {
         int landed;
         StepArrival kept;
         boolean busy;
+        int longer;
     }
 
     private static final class Round {
@@ -132,6 +136,7 @@ final class StepBack {
         int used;
         int cut = -1;
         boolean spent;
+        volatile boolean longer;
         double miss = Double.POSITIVE_INFINITY;
         final Aims runs = new Aims();
         final Aims jumps = new Aims();
@@ -141,6 +146,7 @@ final class StepBack {
         int aimed;
         Ask aiming;
         final List<HopLine> lines = new ArrayList<HopLine>();
+        final List<Ask> open = new ArrayList<Ask>();
     }
 
     private final HopScenes scenes;
@@ -206,6 +212,9 @@ final class StepBack {
                 landed = jump.landed;
             }
             if (known.isEmpty() || back > DEEPEST) {
+                if (!known.isEmpty() && longer(jump, round)) {
+                    continue;
+                }
                 if (!known.isEmpty() && landed >= ENDS || !flies(jump, via, to, goal, ends)) {
                     break;
                 }
@@ -275,6 +284,27 @@ final class StepBack {
             synchronized (jump) {
                 jump.busy = false;
             }
+        }
+    }
+
+    private static boolean longer(Jump jump, Round round) {
+        boolean open;
+        synchronized (round.runs) {
+            open = !round.runs.open.isEmpty();
+        }
+        synchronized (round.jumps) {
+            open |= !round.jumps.open.isEmpty();
+        }
+        synchronized (jump) {
+            if (!open || round.longer || jump.longer >= LONGER) {
+                return false;
+            }
+            jump.longer++;
+            round.longer = true;
+            round.back = 0;
+            round.turn = 0;
+            round.first = 0;
+            return true;
         }
     }
 
@@ -411,8 +441,8 @@ final class StepBack {
     }
 
     private List<List<HopLine>> tails(Round round, StepArrival via, int back, List<End> known, BooleanSupplier ends) {
-        List<HopLine> runs = aims(round.runs, via, via, known, ends);
-        List<HopLine> jumps = runs == null || back == 0 ? runs : aims(round.jumps, via.before, via, known, ends);
+        List<HopLine> runs = aims(round.runs, via, via, known, round.longer, ends);
+        List<HopLine> jumps = runs == null || back == 0 ? runs : aims(round.jumps, via.before, via, known, round.longer, ends);
         if (jumps == null) {
             return null;
         }
@@ -438,7 +468,7 @@ final class StepBack {
         return out;
     }
 
-    private List<HopLine> aims(Aims aims, StepArrival from, StepArrival via, List<End> known, BooleanSupplier ends) {
+    private List<HopLine> aims(Aims aims, StepArrival from, StepArrival via, List<End> known, boolean longer, BooleanSupplier ends) {
         synchronized (aims) {
             while (aims.aimed < AIMS && !ends.getAsBoolean()) {
                 if (aims.aiming == null) {
@@ -448,13 +478,31 @@ final class StepBack {
                     break;
                 }
                 HopLine line = aims.aiming.line(goals.apply(via.node), ends);
+                if (aims.aiming.got[0] == null) {
+                    aims.open.add(0, aims.aiming);
+                }
                 aims.aiming = null;
                 aims.aimed++;
                 if (line != null && aims.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
                     aims.lines.add(line);
                 }
             }
-            return aims.aimed < AIMS ? null : new ArrayList<HopLine>(aims.lines);
+            while (aims.aimed >= AIMS && longer && !aims.open.isEmpty() && !ends.getAsBoolean()) {
+                Ask ask = aims.open.get(0);
+                if (!ask.longer) {
+                    ask.longer = true;
+                    ask.left = LONG_NANOS;
+                }
+                if (!ask.run(ends)) {
+                    break;
+                }
+                aims.open.remove(0);
+                HopLine line = ask.line(goals.apply(via.node), ends);
+                if (line != null && aims.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
+                    aims.lines.add(line);
+                }
+            }
+            return aims.aimed < AIMS || longer && !aims.open.isEmpty() ? null : new ArrayList<HopLine>(aims.lines);
         }
     }
 
