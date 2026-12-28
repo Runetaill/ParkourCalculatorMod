@@ -53,6 +53,7 @@ final class StepScout {
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
     private static final int LEAP_LEVELS = 3;
+    private static final long BACK_NANOS = 300_000_000L;
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
     private static final long PRESS_NANOS = 125_000_000L;
@@ -678,6 +679,9 @@ final class StepScout {
         StepArrival running = ahead.running == null ? from : ahead.running;
         double chased = steps.bouncesQuick(running, step, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings);
         if (hopeless) {
+            return;
+        }
+        if (landings.isEmpty() && ahead.level >= STANDING && steps.backs(from, step, BACK_NANOS, landings)) {
             return;
         }
         if (landings.isEmpty() && ahead.level >= STANDING && chased < CLOSE) {

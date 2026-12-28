@@ -1,0 +1,510 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.hop.HopCarry;
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopLine;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.hop.HopSearch;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+
+final class StepBack {
+
+    static final int DEEPEST = 6;
+    private static final int ENDS = 2;
+    private static final long END_NANOS = 50_000_000L;
+    private static final long AIM_NANOS = 300_000_000L;
+    private static final long JOIN_NANOS = 60_000_000L;
+    private static final int LONGEST = 90;
+    private static final int[] LATER = {0, 1, 2, 3, 4, 5, 6, 8};
+    private static final int TRIES = 12;
+    private static final double TOP_SPEED = 0.33;
+    private static final double[] SLOWER = {0.29, 0.26, 0.23, 0.2, 0.17};
+    private static final double SLOWEST = 0.05;
+    private static final double[] BACK = {0.05, 0.25, 0.5, 0.9};
+    private static final double[] TURNS = {0.0, 0.0, 15.0, -15.0, 30.0, -30.0};
+    private static final double[] ASIDE = {0.5, 0.1, 0.9, 0.3, 0.7};
+    private static final int OWN = 2;
+    private static final int TAKEOFFS = 42;
+    private static final double INSIDE = 0.02;
+    private static final double BOX = 0.2;
+    private static final double CARRIED = 1000.0;
+    private static final double FLOWN = 0.24;
+    private static final double SPARE = 0.03;
+    private static final int AIMS = 2;
+    private static final int TURNS_PER_BACK = 1000;
+
+    static final class Answer {
+        final List<StepArrival> landings;
+        final int back;
+        final double miss;
+
+        private Answer(List<StepArrival> landings, int back, double miss) {
+            this.landings = landings;
+            this.back = back;
+            this.miss = miss;
+        }
+
+        boolean lands() {
+            return !landings.isEmpty();
+        }
+    }
+
+    private static final class End {
+        final HopLine line;
+        final List<double[]> takeoffs;
+
+        private End(HopLine line, List<double[]> takeoffs) {
+            this.line = line;
+            this.takeoffs = takeoffs;
+        }
+    }
+
+    private final class Ask {
+        final StepWorlds world;
+        final int tick;
+        final FastPlayer from;
+        private final HopSearch search;
+        private final Object[] got = {null, null};
+        private BooleanSupplier stops = () -> true;
+        private long left;
+        private boolean done;
+
+        private Ask(StepWorlds world, int tick, FastPlayer from, HopGoal goal, long nanos) {
+            this.world = world;
+            this.tick = tick;
+            this.from = from;
+            this.left = nanos;
+            search = new HopSearch(scenes, true, world.from(tick), from.copy(), goal, () -> stops.getAsBoolean(), (keys, yaws, end) -> {
+                if (got[0] == null) {
+                    got[0] = keys.clone();
+                    got[1] = yaws.clone();
+                }
+                return true;
+            });
+            search.shorterThan(LONGEST);
+        }
+
+        boolean run(BooleanSupplier ends) {
+            long began = System.nanoTime();
+            boolean[] cut = {false};
+            stops = () -> got[0] != null || System.nanoTime() - began > left || (cut[0] |= ends.getAsBoolean());
+            search.run(stops);
+            left -= System.nanoTime() - began;
+            done = got[0] != null || left <= 0L || !cut[0];
+            return done;
+        }
+
+        HopLine line(HopGoal goal, BooleanSupplier ends) {
+            return got[0] == null || ((int[]) got[0]).length == 0 ? null : HopLine.of(world.at(tick), ModelReplay.states(world.from(tick), 0, from.copy(), (int[]) got[0], (float[]) got[1]), goal, null, ends);
+        }
+    }
+
+    private static final class Jump {
+        final Object flight = new Object();
+        Ask flying;
+        final List<End> ends = new ArrayList<End>();
+        final List<FastPlayer> shown = new ArrayList<FastPlayer>();
+        final Map<StepArrival, Round> rounds = new WeakHashMap<StepArrival, Round>();
+        int asked;
+        int landed;
+    }
+
+    private static final class Round {
+        int back;
+        int turn;
+        int first;
+        int used;
+        int cut = -1;
+        double miss = Double.POSITIVE_INFINITY;
+        final Aims runs = new Aims();
+        final Aims jumps = new Aims();
+    }
+
+    private static final class Aims {
+        int aimed;
+        Ask aiming;
+        final List<HopLine> lines = new ArrayList<HopLine>();
+    }
+
+    private final HopScenes scenes;
+    private final Function<StepArrival, StepWorlds> worlds;
+    private final Function<StepLand.Node, HopGoal> goals;
+    private final BooleanSupplier over;
+    private final Map<List<Object>, Jump> jumps = new ConcurrentHashMap<List<Object>, Jump>();
+
+    StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, BooleanSupplier over) {
+        this.scenes = scenes;
+        this.worlds = worlds;
+        this.goals = goals;
+        this.over = over;
+    }
+
+    static StepBack on(StepBoard board) {
+        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node), () -> board.task.over());
+    }
+
+    static boolean asks(StepArrival via, StepLand.Node to) {
+        return via.node.stands() && via.player.onGround && (to.stands() || to.hangs());
+    }
+
+    Answer lands(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
+        return lands(via, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), nanos);
+    }
+
+    void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            jump.shown.add(takeoff.copy());
+        }
+    }
+
+    Answer lands(StepArrival via, StepLand.Node to, HopGoal goal, long nanos) {
+        if (!asks(via, to)) {
+            return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
+        }
+        long until = System.nanoTime() + nanos;
+        BooleanSupplier ends = () -> System.nanoTime() > until || over.getAsBoolean();
+        Jump jump = jump(via, to);
+        Round round;
+        synchronized (jump) {
+            round = jump.rounds.computeIfAbsent(via, k -> new Round());
+        }
+        while (!ends.getAsBoolean()) {
+            List<End> known;
+            int back;
+            int turn;
+            int landed;
+            synchronized (jump) {
+                if (round.back > DEEPEST && round.first + round.used < jump.ends.size()) {
+                    round.first += round.used;
+                    round.back = 0;
+                    round.turn = 0;
+                }
+                if (round.back == 0 && round.turn == 0) {
+                    round.used = jump.ends.size() - round.first;
+                }
+                known = new ArrayList<End>(jump.ends.subList(round.first, round.first + round.used));
+                back = round.back;
+                turn = round.turn;
+                landed = jump.landed;
+            }
+            if (known.isEmpty() || back > DEEPEST) {
+                if (!known.isEmpty() && landed >= ENDS || !flies(jump, via, to, goal, ends)) {
+                    break;
+                }
+                continue;
+            }
+            List<StepArrival> hops = hops(via, back);
+            List<List<HopLine>> tails = hops == null ? Collections.<List<HopLine>>emptyList() : tails(round, via, back, known, ends);
+            if (tails == null || ends.getAsBoolean()) {
+                break;
+            }
+            synchronized (jump) {
+                if (round.back != back || round.turn != turn) {
+                    continue;
+                }
+                if (turn >= tails.size() * known.size() * LATER.length) {
+                    round.back = hops == null ? DEEPEST + 1 : back + 1;
+                    round.turn = 0;
+                    continue;
+                }
+                round.turn++;
+            }
+            List<HopLine> tail = tails.get(turn / LATER.length / known.size());
+            HopLine whole = joined(hops, tail, known.get(turn / LATER.length % known.size()).line, ends);
+            if (whole == null) {
+                synchronized (jump) {
+                    if (round.back == back && round.turn == turn + 1 && !ends.getAsBoolean()) {
+                        round.turn = (turn / LATER.length + 1) * LATER.length;
+                    }
+                }
+                continue;
+            }
+            List<StepArrival> out = solves(via, hops, tail, to, goal, whole, whole.ticks() + LATER[turn % LATER.length], ends);
+            synchronized (jump) {
+                round.miss = Math.min(round.miss, whole.miss());
+                if (out.isEmpty() && ends.getAsBoolean() && round.back == back && round.cut < back * TURNS_PER_BACK + turn) {
+                    round.cut = back * TURNS_PER_BACK + turn;
+                    round.turn = Math.min(round.turn, turn);
+                }
+            }
+            if (!out.isEmpty()) {
+                return new Answer(out, back, 0.0);
+            }
+        }
+        synchronized (jump) {
+            return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
+        }
+    }
+
+    private Jump jump(StepArrival via, StepLand.Node to) {
+        return jumps.computeIfAbsent(Arrays.<Object>asList(via.node, to, via.worlds), k -> new Jump());
+    }
+
+    private static List<StepArrival> hops(StepArrival via, int back) {
+        List<StepArrival> hops = new ArrayList<StepArrival>();
+        for (StepArrival one = via; hops.size() < back; one = one.before) {
+            if (one.before == null || via.tick - one.before.tick > LONGEST) {
+                return null;
+            }
+            hops.add(0, one);
+        }
+        return hops;
+    }
+
+    private boolean flies(Jump jump, StepArrival via, StepLand.Node to, HopGoal goal, BooleanSupplier ends) {
+        synchronized (jump.flight) {
+            if (jump.flying == null) {
+                FastPlayer next;
+                synchronized (jump) {
+                    next = jump.shown.isEmpty() ? takeoff(via, to, jump.asked++) : jump.shown.remove(jump.shown.size() - 1);
+                }
+                if (next == null) {
+                    return false;
+                }
+                jump.flying = new Ask(worlds.apply(via), via.tick, next, goal, END_NANOS);
+            }
+            Ask ask = jump.flying;
+            if (!ask.run(ends)) {
+                return true;
+            }
+            jump.flying = null;
+            HopLine first = ask.line(goal, ends);
+            if (first != null) {
+                keeps(jump, ask.world, ask.tick, ask.from, first, goal, ends);
+            }
+            return true;
+        }
+    }
+
+    private void keeps(Jump jump, StepWorlds world, int tick, FastPlayer takeoff, HopLine first, HopGoal goal, BooleanSupplier ends) {
+        HopLine found = first;
+        FastPlayer slowest = takeoff;
+        double speed = Math.hypot(takeoff.motionX, takeoff.motionZ);
+        for (int i = 0; i < SLOWER.length && speed > SLOWER[i] && !ends.getAsBoolean(); i++) {
+            FastPlayer slower = takeoff.copy();
+            slower.motionX *= SLOWER[i] / speed;
+            slower.motionZ *= SLOWER[i] / speed;
+            HopLine next = flown(world, tick, slower, goal, ends);
+            if (next == null) {
+                break;
+            }
+            found = next;
+            slowest = slower;
+        }
+        HopLine line = found;
+        double[] landing = {slowest.posX, slowest.posZ, slowest.motionX, slowest.motionZ};
+        synchronized (jump) {
+            jump.landed++;
+            End same = jump.ends.stream().filter(end -> end.line.text().equals(line.text())).findFirst().orElse(null);
+            if (same == null) {
+                jump.ends.add(new End(line, new CopyOnWriteArrayList<double[]>(Collections.singletonList(landing))));
+            } else {
+                same.takeoffs.add(landing);
+            }
+        }
+    }
+
+    private HopLine flown(StepWorlds world, int tick, FastPlayer takeoff, HopGoal goal, BooleanSupplier ends) {
+        Ask ask = new Ask(world, tick, takeoff, goal, END_NANOS);
+        ask.run(ends);
+        return ask.line(goal, ends);
+    }
+
+    private FastPlayer takeoff(StepArrival via, StepLand.Node to, int index) {
+        StepLand.Node from = via.node;
+        double dx = to.x - from.x;
+        double dz = to.z - from.z;
+        double far = Math.max(INSIDE, Math.hypot(dx, dz));
+        double[] way = {dx / far, dz / far};
+        FastPlayer p = via.player.copy();
+        if (index < OWN) {
+            double had = Math.hypot(p.motionX, p.motionZ);
+            double[] turn = index == 0 && had > SLOWEST ? new double[]{p.motionX / had, p.motionZ / had} : way;
+            return fresh(p, TOP_SPEED * turn[0], TOP_SPEED * turn[1]);
+        }
+        int grid = index - OWN;
+        if (index >= TAKEOFFS) {
+            return null;
+        }
+        double back = BACK[grid / ASIDE.length % BACK.length];
+        double had = Math.hypot(p.motionX, p.motionZ);
+        int turned = grid / (ASIDE.length * BACK.length);
+        double angle = turned == 0 && had > SLOWEST ? Math.atan2(p.motionZ, p.motionX) : Math.atan2(way[1], way[0]) + Math.toRadians(TURNS[turned]);
+        double aside = ASIDE[grid % ASIDE.length];
+        double[] r = from.region;
+        boolean alongX = Math.abs(dx) > Math.abs(dz);
+        double x = alongX ? rim(r[0], r[1], dx, back) : across(r[0], r[1], aside);
+        double z = alongX ? across(r[2], r[3], aside) : rim(r[2], r[3], dz, back);
+        Movement189.on(worlds.apply(via).at(via.tick)).setPosition(p, x, from.height, z);
+        return fresh(p, TOP_SPEED * Math.cos(angle), TOP_SPEED * Math.sin(angle));
+    }
+
+    private static double rim(double low, double high, double toward, double back) {
+        return toward > 0.0 ? Math.max(low + INSIDE, high - back) : Math.min(high - INSIDE, low + back);
+    }
+
+    private static double across(double low, double high, double share) {
+        return low + INSIDE + (high - low - 2.0 * INSIDE) * share;
+    }
+
+    private static FastPlayer fresh(FastPlayer p, double vx, double vz) {
+        p.motionX = vx;
+        p.motionZ = vz;
+        p.collidedHorizontally = false;
+        p.inWater = false;
+        p.inWeb = false;
+        p.onGround = true;
+        p.sprinting = true;
+        p.jumpTicks = 0;
+        p.yaw = (float) Math.toDegrees(Math.atan2(-vx, vz));
+        return p;
+    }
+
+    private List<List<HopLine>> tails(Round round, StepArrival via, int back, List<End> known, BooleanSupplier ends) {
+        List<HopLine> runs = aims(round.runs, via, via, known, ends);
+        List<HopLine> jumps = runs == null || back == 0 ? runs : aims(round.jumps, via.before, via, known, ends);
+        if (jumps == null) {
+            return null;
+        }
+        List<List<HopLine>> out = new ArrayList<List<HopLine>>();
+        HopLine own = back == 0 ? null : line(via);
+        if (back == 0) {
+            out.add(Collections.<HopLine>emptyList());
+        } else {
+            for (HopLine jump : jumps) {
+                out.add(Collections.singletonList(jump));
+            }
+            if (own != null && jumps.stream().noneMatch(one -> one.text().equals(own.text()))) {
+                out.add(Collections.singletonList(own));
+            }
+        }
+        for (HopLine run : runs) {
+            if (back == 0) {
+                out.add(Collections.singletonList(run));
+            } else if (own != null) {
+                out.add(Arrays.asList(own, run));
+            }
+        }
+        return out;
+    }
+
+    private List<HopLine> aims(Aims aims, StepArrival from, StepArrival via, List<End> known, BooleanSupplier ends) {
+        synchronized (aims) {
+            while (aims.aimed < AIMS && !ends.getAsBoolean()) {
+                if (aims.aiming == null) {
+                    aims.aiming = new Ask(worlds.apply(from), from.tick, from.player, aimed(via.node, known, aims.aimed == 0), AIM_NANOS);
+                }
+                if (!aims.aiming.run(ends)) {
+                    break;
+                }
+                HopLine line = aims.aiming.line(goals.apply(via.node), ends);
+                aims.aiming = null;
+                aims.aimed++;
+                if (line != null && aims.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
+                    aims.lines.add(line);
+                }
+            }
+            return aims.aimed < AIMS ? null : new ArrayList<HopLine>(aims.lines);
+        }
+    }
+
+    private static HopGoal aimed(StepLand.Node node, List<End> known, boolean flown) {
+        double[] r = node.region;
+        double[] box = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        List<double[]> takeoffs = new ArrayList<double[]>();
+        double east = 0.0;
+        double south = 0.0;
+        for (End end : known) {
+            for (double[] t : end.takeoffs) {
+                double speed = Math.max(SLOWEST, Math.hypot(t[2], t[3]));
+                double least = Math.min(FLOWN, speed);
+                takeoffs.add(new double[]{t[0], t[1], least * t[2] / speed, least * t[3] / speed});
+                box[0] = Math.min(box[0], t[0]);
+                box[1] = Math.max(box[1], t[0]);
+                box[2] = Math.min(box[2], t[1]);
+                box[3] = Math.max(box[3], t[1]);
+                east += t[2];
+                south += t[3];
+            }
+        }
+        HopGoal out = HopGoal.stand(Math.max(r[0], box[0] - BOX), Math.min(r[1], box[1] + BOX), Math.max(r[2], box[2] - BOX), Math.min(r[3], box[3] + BOX), node.height);
+        return flown ? out.carrying(HopCarry.around(new double[]{CARRIED}, takeoffs.toArray(new double[0][]), east > 0.0, south > 0.0, SPARE)) : out;
+    }
+
+    private HopLine line(StepArrival hop) {
+        if (hop.line == null) {
+            StepWorlds world = worlds.apply(hop.before);
+            hop.line = HopLine.of(world.at(hop.before.tick), ModelReplay.states(world.from(hop.before.tick), 0, hop.before.player.copy(), hop.keys, hop.yaws), goals.apply(hop.node), null, over);
+        }
+        return hop.line;
+    }
+
+    private HopLine joined(List<StepArrival> hops, List<HopLine> tail, HopLine end, BooleanSupplier ends) {
+        HopLine out = null;
+        for (int i = 0; i < hops.size() - 1 && !ends.getAsBoolean(); i++) {
+            HopLine line = line(hops.get(i));
+            out = line == null ? null : i == 0 ? line : out.then(line);
+            if (out == null) {
+                return null;
+            }
+        }
+        for (HopLine part : tail) {
+            out = out == null ? part : out.then(part);
+            if (out == null) {
+                return null;
+            }
+        }
+        return ends.getAsBoolean() ? null : out == null ? end : out.then(end);
+    }
+
+    private List<StepArrival> solves(StepArrival via, List<StepArrival> hops, List<HopLine> tail, StepLand.Node to, HopGoal goal, HopLine whole, int ticks, BooleanSupplier ends) {
+        StepArrival from = hops.isEmpty() ? via : hops.get(0).before;
+        StepWorlds world = worlds.apply(from);
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        Object[] won = {null, null};
+        long until = System.nanoTime() + JOIN_NANOS;
+        int[] runs = whole.lands(from.player.copy(), goal, ticks, TRIES, () -> System.nanoTime() > until || ends.getAsBoolean(), (keys, yaws, end) -> {
+            won[0] = keys.clone();
+            won[1] = yaws.clone();
+            return true;
+        });
+        if (runs == null || won[0] == null) {
+            return out;
+        }
+        int[] keys = (int[]) won[0];
+        float[] yaws = (float[]) won[1];
+        FastPlayer[] states = ModelReplay.states(world.from(from.tick), 0, from.player.copy(), keys, yaws);
+        if (!goal.reached(states[keys.length], world.at(from.tick + keys.length))) {
+            return out;
+        }
+        StepArrival at = from;
+        int since = 0;
+        int cut = 0;
+        for (int i = 0; i < hops.size(); i++) {
+            cut += i == hops.size() - 1 ? tail.stream().mapToInt(HopLine::ticks).sum() : line(hops.get(i)).ticks();
+            int tick = Math.min(keys.length - 1, whole.shifted(cut, runs));
+            if (tick > since) {
+                at = new StepArrival(at, hops.get(i).node, states[tick], Arrays.copyOfRange(keys, since, tick), Arrays.copyOfRange(yaws, since, tick));
+                out.add(at);
+                since = tick;
+            }
+        }
+        out.add(new StepArrival(at, to, states[keys.length], Arrays.copyOfRange(keys, since, keys.length), Arrays.copyOfRange(yaws, since, keys.length)));
+        return out;
+    }
+}
