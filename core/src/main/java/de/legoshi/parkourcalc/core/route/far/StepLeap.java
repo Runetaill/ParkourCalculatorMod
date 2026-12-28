@@ -44,6 +44,7 @@ final class StepLeap {
         private int jumps;
         private final int[] flies = new int[MOST_LEGS];
         private final int[] spans = new int[MOST_LEGS];
+        private final int[] stays = new int[MOST_LEGS];
         private boolean leaps;
         private boolean edge;
         private boolean climbs;
@@ -56,6 +57,7 @@ final class StepLeap {
             jumps = other.jumps;
             System.arraycopy(other.flies, 0, flies, 0, MOST_LEGS);
             System.arraycopy(other.spans, 0, spans, 0, MOST_LEGS);
+            System.arraycopy(other.stays, 0, stays, 0, MOST_LEGS);
             leaps = other.leaps;
             edge = other.edge;
             climbs = other.climbs;
@@ -236,7 +238,10 @@ final class StepLeap {
         for (int i = 1; i < legs.length; i++) {
             double[] next = on(legs[i].pads);
             double rise = legs[i].to.height - legs[i - 1].to.height;
-            speed = StepBounces.strength(speed, legs[i - 1].to.height - (i == 1 ? ready.posY : legs[i - 2].to.height));
+            boolean springy = StepBounces.springs(legs[i - 1].to);
+            speed = springy ? StepBounces.strength(speed, legs[i - 1].to.height - (i == 1 ? ready.posY : legs[i - 2].to.height)) : StepLand.JUMP;
+            plan.stays[i] = springy || random.nextInt(8) > 0 ? 0 : 1 + random.nextInt(4);
+            plan.flies[i] = !springy && random.nextInt(4) > 0 ? FORWARD : plan.flies[i];
             plan.spans[i] = flight(rise, speed) / FLIGHT + 1;
             turns(i, toward(at[0], at[1], next));
             at = next;
@@ -356,7 +361,7 @@ final class StepLeap {
             if (caught) {
                 yaw = Math.hypot(p.motionX, p.motionZ) < 0.01 ? yaw : toward(p.motionX, p.motionZ, 0.0, 0.0);
             }
-            int key = caught ? FastMovement.W | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && leg == 0 && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies[leg];
+            int key = caught ? FastMovement.W | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && leg == 0 && plan.leaps ? plan.jumps | FastMovement.JUMP : n == left && leg > 0 && p.onGround && !StepBounces.springs(legs[leg - 1].to) ? plan.flies[leg] | FastMovement.JUMP : plan.flies[leg];
             double x = p.posX;
             double y = p.posY;
             double z = p.posZ;
@@ -396,7 +401,7 @@ final class StepLeap {
                     bounced[leg] = p.copy();
                     landed[leg] = walked + n + 1;
                     leg++;
-                    left = n + 1;
+                    left = n + 1 + plan.stays[leg];
                     low = Math.min(low, legs[leg].to.height - 3.0);
                     next = legs[leg];
                     miss = Double.MAX_VALUE;

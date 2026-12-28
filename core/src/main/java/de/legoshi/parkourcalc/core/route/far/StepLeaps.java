@@ -66,7 +66,7 @@ final class StepLeaps {
         StepLeap.Leg[] legs = new StepLeap.Leg[steps.length];
         for (int i = 0; i < legs.length; i++) {
             StepLand.Node to = steps[i].to;
-            legs[i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), lifts(steps[i + 1].to.height - to.height));
+            legs[i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), StepBounces.springs(to) ? lifts(steps[i + 1].to.height - to.height) : Double.NEGATIVE_INFINITY);
         }
         StepWorlds worlds = board.worlds(from);
         StepLeap leap = leaps.get();
@@ -108,7 +108,7 @@ final class StepLeaps {
         return at;
     }
 
-    private boolean lands(StepWorlds worlds, StepArrival from, StepMap.Step step, FastPlayer p, int ticks, double springs, boolean ends) {
+    boolean lands(StepWorlds worlds, StepArrival from, StepMap.Step step, FastPlayer p, int ticks, double springs, boolean ends) {
         if (ends && StepWorlds.on(p, board.task.goal)) {
             return true;
         }
