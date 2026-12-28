@@ -41,6 +41,7 @@ final class StepSearch {
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     private static final long FIRST_NANOS = 8_000_000L;
+    private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
@@ -149,6 +150,9 @@ final class StepSearch {
                 return level + 1;
             }
         }
+        if (level >= QUICK && backs(via, step, level)) {
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         StepArrival from = back(via, step, level);
         if (from == null) {
             return level + 1;
@@ -189,6 +193,35 @@ final class StepSearch {
             }
         }
         return level + 1;
+    }
+
+    private boolean backs(StepArrival via, StepMap.Step step, int level) {
+        List<StepArrival> landings = new ArrayList<StepArrival>();
+        if (!backs(via, step, BACK_NANOS, landings)) {
+            return false;
+        }
+        StepArrival landing = landings.get(0);
+        told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        between(via, landing);
+        return takes(landing.before, step, landing);
+    }
+
+    boolean backs(StepArrival via, StepMap.Step step, long nanos, List<StepArrival> landings) {
+        if (!StepBack.asks(via, step.to)) {
+            return false;
+        }
+        StepBack.Answer got = board.back.lands(board, via, step, nanos);
+        if (!got.lands()) {
+            return false;
+        }
+        StepArrival landing = got.landings.get(got.landings.size() - 1);
+        for (StepArrival leg : got.landings) {
+            StepMap.Step into = leg == landing ? step : board.step(leg.before.node, leg.node);
+            leg.asks(leg.before, into == null ? step : into);
+            leg.further = leg != landing;
+        }
+        landings.add(landing);
+        return true;
     }
 
     private StepTrial bouncesOnce(StepArrival via, StepMap.Step step, int level) {
