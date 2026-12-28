@@ -157,7 +157,7 @@ final class StepSearch {
                 return via.vain.contains(step.to.id) ? StepBoard.DONE : level + 1;
             }
         }
-        if (level >= QUICK && backs(via, step, level)) {
+        if (level >= QUICK && unreached(step) && backs(via, step, level)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
         StepArrival from = back(via, step, level);
@@ -200,6 +200,12 @@ final class StepSearch {
             }
         }
         return level + 1;
+    }
+
+    private boolean unreached(StepMap.Step step) {
+        synchronized (board) {
+            return board.there(step.to).isEmpty();
+        }
     }
 
     private boolean backs(StepArrival via, StepMap.Step step, int level) {
