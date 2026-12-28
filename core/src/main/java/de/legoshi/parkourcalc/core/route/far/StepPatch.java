@@ -6,13 +6,13 @@ final class StepPatch {
 
     static final double SIZE = 0.2;
     private static final double EDGE = 1.0e-6;
-    private static final int ROOM = 12;
+    private static final long[] NOTHING = new long[0];
 
     static final class Grid {
-        private final double west;
-        private final double north;
-        private final int rows;
-        private final int words;
+        final double west;
+        final double north;
+        final int rows;
+        final int words;
 
         Grid(double west, double east, double north, double south) {
             this.west = west;
@@ -22,15 +22,13 @@ final class StepPatch {
         }
     }
 
-    private static final long[] NOTHING = new long[0];
-
     private final Grid grid;
     private long[] bits = NOTHING;
-    private long[] spare;
-    private int row;
-    private int word;
-    private int rows;
-    private int words;
+    private long[] spare = NOTHING;
+    private int firstRow;
+    private int tall;
+    private int firstWord;
+    private int wide;
     private int top;
     private int bottom = -1;
     private int left;
@@ -42,124 +40,113 @@ final class StepPatch {
         this.left = grid.words;
     }
 
-    StepPatch packed() {
-        StepPatch out = new StepPatch(grid);
-        if (!empty()) {
-            out.takes(this, 0);
+    private int at(int row, int word) {
+        return (row - firstRow) * wide + word - firstWord;
+    }
+
+    private boolean holds(int north, int south, int west, int east) {
+        return north >= firstRow && south < firstRow + tall && west >= firstWord && east < firstWord + wide;
+    }
+
+    private void room(int north, int south, int west, int east) {
+        if (holds(north, south, west, east)) {
+            return;
         }
-        return out;
+        int up = Math.min(north, top);
+        int down = Math.max(south, bottom);
+        int low = Math.min(west, left);
+        int high = Math.max(east, right);
+        long[] out = new long[(down - up + 1) * (high - low + 1)];
+        for (int row = top; row <= bottom; row++) {
+            System.arraycopy(bits, at(row, left), out, (row - up) * (high - low + 1) + left - low, right - left + 1);
+        }
+        bits = out;
+        firstRow = up;
+        tall = down - up + 1;
+        firstWord = low;
+        wide = high - low + 1;
+    }
+
+    StepPatch packed() {
+        return empty() ? new StepPatch(grid) : copy();
     }
 
     StepPatch copy() {
         StepPatch out = new StepPatch(grid);
         if (top <= bottom) {
-            out.takes(this, ROOM);
+            out.room(top, bottom, left, right);
+            for (int row = top; row <= bottom; row++) {
+                System.arraycopy(bits, at(row, left), out.bits, (row - top) * out.wide, out.wide);
+            }
+            out.bounds(top, bottom, left, right);
         }
         return out;
     }
 
-    private void takes(StepPatch from, int room) {
-        window(from.top, from.bottom, from.left, from.right, room);
-        from.into(this, bits);
-        top = from.top;
-        bottom = from.bottom;
-        left = from.left;
-        right = from.right;
-    }
-
-    private void window(int top, int bottom, int left, int right, int room) {
-        row = Math.max(0, top - room);
-        rows = Math.min(grid.rows - 1, bottom + room) - row + 1;
-        word = room == 0 ? left : Math.max(0, left - 1);
-        words = (room == 0 ? right : Math.min(grid.words - 1, right + 1)) - word + 1;
-        bits = new long[rows * words];
-        spare = null;
-    }
-
-    private void into(StepPatch out, long[] to) {
-        for (int y = top; y <= bottom; y++) {
-            System.arraycopy(bits, at(y, left), to, out.at(y, left), right - left + 1);
+    StepPatch around(StepWalls walls) {
+        StepPatch out = new StepPatch(grid);
+        if (top <= bottom) {
+            int north = Math.max(0, top - 1);
+            int south = Math.min(grid.rows - 1, bottom + 1);
+            int low = Math.max(0, left - 1);
+            int high = Math.min(grid.words - 1, right + 1);
+            out.room(north, south, low, high);
+            out.bounds(north, south, low, high);
+            Arrays.fill(out.bits, -1L);
+            out.keep(walls);
         }
+        return out;
     }
 
-    private void holds(int north, int south, int west, int east) {
-        if (north >= row && south < row + rows && west >= word && east < word + words) {
-            return;
-        }
-        if (top > bottom) {
-            window(north, south, west, east, ROOM);
-            return;
-        }
-        StepPatch old = new StepPatch(grid);
-        old.bits = bits;
-        old.row = row;
-        old.word = word;
-        old.rows = rows;
-        old.words = words;
-        old.top = top;
-        old.bottom = bottom;
-        old.left = left;
-        old.right = right;
-        window(Math.min(north, top), Math.max(south, bottom), Math.min(west, left), Math.max(east, right), ROOM);
-        old.into(this, bits);
+    private void bounds(int north, int south, int west, int east) {
+        top = north;
+        bottom = south;
+        left = west;
+        right = east;
     }
 
-    private int at(int y, int x) {
-        return (y - row) * words + x - word;
-    }
-
-    private long mask(int word, int from, int to) {
+    static long mask(int word, int from, int to) {
         return -1L << Math.max(0, from - word * 64) & -1L >>> 63 - Math.min(63, to - word * 64);
     }
 
     StepPatch add(double[] rect, boolean whole) {
-        int[] box = box(rect, whole);
-        if (box[0] > box[1] || box[2] > box[3]) {
+        int west = Math.max(0, first(rect[0], grid.west, whole));
+        int north = Math.max(0, first(rect[2], grid.north, whole));
+        int east = Math.min(grid.words * 64 - 1, last(rect[0], rect[1], grid.west, whole));
+        int south = Math.min(grid.rows - 1, last(rect[2], rect[3], grid.north, whole));
+        if (west > east || north > south) {
             return this;
         }
-        int west = box[0] >> 6;
-        int east = box[1] >> 6;
-        holds(box[2], box[3], west, east);
-        for (int y = box[2]; y <= box[3]; y++) {
-            for (int x = west; x <= east; x++) {
-                bits[at(y, x)] |= mask(x, box[0], box[1]);
+        room(north, south, west >> 6, east >> 6);
+        for (int word = west >> 6; word <= east >> 6; word++) {
+            long mask = mask(word, west, east);
+            for (int i = at(north, word), end = at(south, word); i <= end; i += wide) {
+                bits[i] |= mask;
             }
         }
-        spans(box[2], box[3], west, east);
+        bounds(Math.min(top, north), Math.max(bottom, south), Math.min(left, west >> 6), Math.max(right, east >> 6));
         return this;
     }
 
-    private void spans(int north, int south, int west, int east) {
-        top = Math.min(top, north);
-        bottom = Math.max(bottom, south);
-        left = Math.min(left, west);
-        right = Math.max(right, east);
-    }
-
-    private int[] box(double[] rect, boolean whole) {
-        int west = first(rect[0], grid.west, whole);
-        int north = first(rect[2], grid.north, whole);
-        return new int[]{Math.max(0, west), Math.min(grid.words * 64 - 1, last(rect[1], grid.west, whole, west)),
-                Math.max(0, north), Math.min(grid.rows - 1, last(rect[3], grid.north, whole, north))};
-    }
-
-    private static int first(double from, double origin, boolean whole) {
+    static int first(double from, double origin, boolean whole) {
         double at = (from - origin) / SIZE;
         return (int) (whole ? Math.ceil(at - EDGE) : Math.floor(at + EDGE));
     }
 
-    private static int last(double to, double origin, boolean whole, int first) {
+    static int last(double from, double to, double origin, boolean whole) {
         double at = (to - origin) / SIZE;
-        return whole ? (int) Math.floor(at + EDGE) - 1 : Math.max(first, (int) Math.ceil(at - EDGE) - 1);
+        return whole ? (int) Math.floor(at + EDGE) - 1 : Math.max(first(from, origin, false), (int) Math.ceil(at - EDGE) - 1);
     }
 
     boolean meets(double[] rect) {
-        int[] box = box(rect, false);
-        int west = Math.max(left, box[0] >> 6);
-        int east = Math.min(right, box[1] >> 6);
-        for (int y = Math.max(top, box[2]); y <= Math.min(bottom, box[3]) && box[0] <= box[1]; y++) {
-            for (int x = west; x <= east; x++) {
-                if ((bits[at(y, x)] & mask(x, box[0], box[1])) != 0L) {
+        int west = Math.max(0, first(rect[0], grid.west, false));
+        int east = Math.min(grid.words * 64 - 1, last(rect[0], rect[1], grid.west, false));
+        int north = Math.max(top, first(rect[2], grid.north, false));
+        int south = Math.min(bottom, last(rect[2], rect[3], grid.north, false));
+        for (int word = Math.max(left, west >> 6); word <= Math.min(right, east >> 6) && west <= east && north <= south; word++) {
+            long mask = mask(word, west, east);
+            for (int i = at(north, word), end = at(south, word); i <= end; i += wide) {
+                if ((bits[i] & mask) != 0L) {
                     return true;
                 }
             }
@@ -167,16 +154,36 @@ final class StepPatch {
         return false;
     }
 
+    void box(int[] out, int at) {
+        out[at] = top;
+        out[at + 1] = bottom;
+        out[at + 2] = left;
+        out[at + 3] = right;
+    }
+
+    void lowers(StepLows lows, double height) {
+        lows.lowers(top, bottom, left, right, height);
+    }
+
+    double lowest(StepLows lows, int grown) {
+        int words = (grown + 63) / 64;
+        return lows.lowest(top - grown, bottom + grown, left - words, right + words);
+    }
+
+    boolean near(int[] boxes, int i) {
+        return boxes[4 * i] <= bottom && boxes[4 * i + 1] >= top && boxes[4 * i + 2] <= right && boxes[4 * i + 3] >= left;
+    }
+
     boolean meets(StepPatch other) {
-        int west = Math.max(left, other.left);
-        int east = Math.min(right, other.right);
-        for (int y = Math.max(top, other.top); y <= Math.min(bottom, other.bottom); y++) {
-            int here = at(y, west);
-            int there = other.at(y, west);
-            for (int i = 0; i <= east - west; i++) {
-                if ((bits[here + i] & other.bits[there + i]) != 0L) {
+        int north = Math.max(top, other.top);
+        int south = Math.min(bottom, other.bottom);
+        for (int word = Math.max(left, other.left); word <= Math.min(right, other.right) && north <= south; word++) {
+            int there = other.at(north, word);
+            for (int i = at(north, word), end = at(south, word); i <= end; i += wide) {
+                if ((bits[i] & other.bits[there]) != 0L) {
                     return true;
                 }
+                there += other.wide;
             }
         }
         return false;
@@ -186,50 +193,75 @@ final class StepPatch {
         if (other.top > other.bottom) {
             return this;
         }
-        holds(other.top, other.bottom, other.left, other.right);
-        for (int y = other.top; y <= other.bottom; y++) {
-            int here = at(y, other.left);
-            int there = other.at(y, other.left);
-            for (int i = 0; i <= other.right - other.left; i++) {
-                bits[here + i] |= other.bits[there + i];
+        room(other.top, other.bottom, other.left, other.right);
+        for (int word = other.left; word <= other.right; word++) {
+            int there = other.at(other.top, word);
+            for (int i = at(other.top, word), end = at(other.bottom, word); i <= end; i += wide) {
+                bits[i] |= other.bits[there];
+                there += other.wide;
             }
         }
-        spans(other.top, other.bottom, other.left, other.right);
+        bounds(Math.min(top, other.top), Math.max(bottom, other.bottom), Math.min(left, other.left), Math.max(right, other.right));
         return this;
     }
 
     StepPatch keep(StepPatch other) {
-        for (int y = top; y <= bottom; y++) {
-            boolean beside = y < other.top || y > other.bottom;
-            for (int x = left; x <= right; x++) {
-                bits[at(y, x)] &= beside || x < other.left || x > other.right ? 0L : other.bits[other.at(y, x)];
+        for (int row = top; row <= bottom; row++) {
+            boolean beside = row < other.top || row > other.bottom;
+            for (int word = left; word <= right; word++) {
+                bits[at(row, word)] &= beside || word < other.left || word > other.right ? 0L : other.bits[other.at(row, word)];
             }
         }
         return this;
     }
 
     StepPatch drop(StepPatch other) {
-        int west = Math.max(left, other.left);
-        int east = Math.min(right, other.right);
-        for (int y = Math.max(top, other.top); y <= Math.min(bottom, other.bottom); y++) {
-            int here = at(y, west);
-            int there = other.at(y, west);
-            for (int i = 0; i <= east - west; i++) {
-                bits[here + i] &= ~other.bits[there + i];
+        int north = Math.max(top, other.top);
+        int south = Math.min(bottom, other.bottom);
+        for (int word = Math.max(left, other.left); word <= Math.min(right, other.right) && north <= south; word++) {
+            int there = other.at(north, word);
+            for (int i = at(north, word), end = at(south, word); i <= end; i += wide) {
+                bits[i] &= ~other.bits[there];
+                there += other.wide;
             }
         }
         return this;
     }
 
     void drop(double[] rect) {
-        int[] box = box(rect, false);
-        int west = Math.max(left, box[0] >> 6);
-        int east = Math.min(right, box[1] >> 6);
-        for (int y = Math.max(top, box[2]); y <= Math.min(bottom, box[3]) && box[0] <= box[1]; y++) {
-            for (int x = west; x <= east; x++) {
-                bits[at(y, x)] &= ~mask(x, box[0], box[1]);
+        drop(new StepPatch(grid).add(rect, false));
+    }
+
+    StepPatch drop(StepWalls walls) {
+        return cut(walls, false);
+    }
+
+    StepPatch keep(StepWalls walls) {
+        return cut(walls, true);
+    }
+
+    private StepPatch cut(StepWalls walls, boolean kept) {
+        for (int word = left; word <= right; word++) {
+            int i = at(top, word);
+            for (int row = top; row <= bottom; ) {
+                long[] tile = walls.tile(word, row);
+                int end = Math.min(bottom, row | 63);
+                if (tile.length > 0) {
+                    for (; row <= end; row++) {
+                        bits[i] &= kept ? tile[row & 63] : ~tile[row & 63];
+                        i += wide;
+                    }
+                } else {
+                    for (; row <= end && kept; row++) {
+                        bits[i] = 0L;
+                        i += wide;
+                    }
+                    i += (end + 1 - row) * wide;
+                    row = end + 1;
+                }
             }
         }
+        return this;
     }
 
     boolean empty() {
@@ -242,9 +274,8 @@ final class StepPatch {
         return top > bottom;
     }
 
-    private boolean blank(int y) {
-        int from = at(y, left);
-        for (int i = from; i <= from + right - left; i++) {
+    private boolean blank(int row) {
+        for (int i = at(row, left), end = at(row, right); i <= end; i++) {
             if (bits[i] != 0L) {
                 return false;
             }
@@ -252,55 +283,63 @@ final class StepPatch {
         return true;
     }
 
-    void widen(boolean corners, StepPatch walls) {
+    void widen(boolean corners, StepWalls walls) {
         if (top > bottom) {
             return;
         }
-        int first = Math.max(0, top - 1);
-        int last = Math.min(grid.rows - 1, bottom + 1);
-        long low = 0L;
-        long high = 0L;
-        for (int y = top; y <= bottom; y++) {
-            low |= bits[at(y, left)];
-            high |= bits[at(y, right)];
+        long west = 0L;
+        long east = 0L;
+        for (int i = at(top, left), end = at(bottom, left); i <= end; i += wide) {
+            west |= bits[i];
+            east |= bits[i + right - left];
         }
-        int west = left > 0 && (low & 1L) != 0L ? left - 1 : left;
-        int east = right + 1 < grid.words && high < 0L ? right + 1 : right;
-        holds(first, last, west, east);
-        if (spare == null) {
-            spare = new long[bits.length];
+        int north = Math.max(0, top - 1);
+        int south = Math.min(grid.rows - 1, bottom + 1);
+        int low = left > 0 && (west & 1L) != 0L ? left - 1 : left;
+        int high = right + 1 < grid.words && east < 0L ? right + 1 : right;
+        int span = high - low + 1;
+        int size = (south - north + 1) * span;
+        long[] out = spare.length < size ? new long[size + size / 2] : spare;
+        for (int word = low; word <= high; word++) {
+            column(out, word - low, span, north, south, word, corners);
         }
-        for (int y = first; y <= last; y++) {
-            Arrays.fill(spare, at(y, west), at(y, east) + 1, 0L);
-        }
-        for (int y = top; y <= bottom; y++) {
-            int from = at(y, west);
-            for (int i = from; i <= from + east - west; i++) {
-                int x = west + i - from;
-                long here = x < left || x > right ? 0L : bits[i];
-                long wide = here | here << 1 | here >>> 1 | (x > left ? bits[i - 1] >>> 63 : 0L) | (x < right ? bits[i + 1] << 63 : 0L);
-                if (wide == 0L) {
-                    continue;
-                }
-                spare[i] |= wide;
-                long beside = corners ? wide : here;
-                if (y > 0) {
-                    spare[i - words] |= beside;
-                }
-                if (y + 1 < grid.rows) {
-                    spare[i + words] |= beside;
-                }
-            }
-        }
-        long[] old = bits;
-        bits = spare;
-        spare = old;
-        top = first;
-        bottom = last;
-        left = west;
-        right = east;
+        spare = bits;
+        bits = out;
+        firstRow = north;
+        tall = south - north + 1;
+        firstWord = low;
+        wide = span;
+        bounds(north, south, low, high);
         if (walls != null) {
             drop(walls);
+        }
+    }
+
+    private void column(long[] out, int to, int span, int north, int south, int word, boolean corners) {
+        long[] from = bits;
+        int step = wide;
+        int next = at(top, word);
+        boolean here = word >= left && word <= right;
+        boolean before = word > left;
+        boolean after = word < right;
+        long last = 0L;
+        long now = 0L;
+        long beside = 0L;
+        for (int row = top - 1; row <= south; row++) {
+            long coming = 0L;
+            long grown = 0L;
+            if (row < bottom) {
+                coming = here ? from[next] : 0L;
+                grown = coming | coming << 1 | coming >>> 1 | (before ? from[next - 1] >>> 63 : 0L) | (after ? from[next + 1] << 63 : 0L);
+                next += step;
+            }
+            if (row >= north) {
+                out[to] = last | now | (corners ? grown : coming);
+                to += span;
+            }
+            last = corners ? now : beside;
+            beside = coming;
+            now = grown;
         }
     }
 }
