@@ -272,7 +272,7 @@ final class StepBack {
                 return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
             }
             Round round = jump.kept == null ? null : jump.rounds.get(jump.kept);
-            if (jump.kept == null || round != null && round.spent || jump.kept.before == null && via.before != null) {
+            if (jump.kept == null || round != null && round.spent || jump.kept.before == null && via.before != null || jump.kept.guessed && !via.guessed) {
                 jump.kept = via;
             }
             kept = jump.kept;
