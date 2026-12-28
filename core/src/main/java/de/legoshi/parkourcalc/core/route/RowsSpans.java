@@ -166,7 +166,7 @@ final class RowsSpans {
     }
 
     private final FastWorld[] worlds;
-    private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
+    private Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new HashSet<Known>();
     private final Set<Known> running = new HashSet<Known>();
     private final RowsYield runs = new RowsYield();
@@ -180,9 +180,26 @@ final class RowsSpans {
     private List<Pair> pairs;
     boolean keepsEnd;
     int sharers = 1;
+    private boolean rests;
 
     RowsSpans(FastWorld[] worlds) {
         this.worlds = worlds;
+    }
+
+    double rank() {
+        Least seen = least;
+        return seen == null ? 0.0 : seen.rank;
+    }
+
+    void remembers(Map<List<Object>, Known> all) {
+        this.all = all;
+    }
+
+    synchronized void rests() {
+        rests = true;
+        spans.forEach(span -> span.known.spans.clear());
+        resting.forEach(Known::forgets);
+        resting.clear();
     }
 
     synchronized Span next(Played now) {
@@ -269,6 +286,10 @@ final class RowsSpans {
         span.asked.done |= done;
         if (known.hops.done) known.search = null;
         if (known.wild.level >= WILD_ROUNDS) known.runs = null;
+        if (rests) {
+            known.forgets();
+            return;
+        }
         known.due = span.isWild() ? known.due : span.rank();
         ranks(known);
         resting.add(known);
