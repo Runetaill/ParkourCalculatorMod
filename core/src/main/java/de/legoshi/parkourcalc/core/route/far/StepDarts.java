@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -59,7 +60,9 @@ final class StepDarts {
         private int crossings;
         private long thrown;
         private volatile long mends = MENDS;
-        private final Near[] nearest = new Near[NEAREST];
+        private volatile long arrived;
+        private volatile double least = FARTHEST;
+        private final Map<Place, Source> sources = new ConcurrentHashMap<Place, Source>();
         private final Near[] farthest = new Near[2 * DIRECTIONS];
         private final int direction;
         private final Map<Held, Near> hopes = new IdentityHashMap<Held, Near>();
@@ -67,6 +70,21 @@ final class StepDarts {
         private HopGoal pad;
         private volatile boolean landed;
         private volatile int hits;
+
+        private boolean isStuck() {
+            return !landed && thrown > STUCK && least < WIDE_MISS;
+        }
+
+        private Source source(Held from) {
+            return sources.computeIfAbsent(from.source(), key -> new Source());
+        }
+
+        private Place next(Collection<Place> all) {
+            return Collections.min(all, Comparator.comparingDouble((Place one) -> {
+                Source known = sources.get(one);
+                return known == null ? 0.0 : known.least * (1.0 + known.thrown / TIRES);
+            }));
+        }
 
         private boolean wants() {
             return hits < ENOUGH;
@@ -103,9 +121,9 @@ final class StepDarts {
             this.weight = weight;
         }
 
-        Near near(SplittableRandom random) {
+        Near near(Held from, SplittableRandom random) {
             if (!landed || random.nextInt(4) == 0) {
-                return nearest[random.nextInt(NEAREST)];
+                return source(from).nearest[random.nextInt(NEAREST)];
             }
             return farthest[random.nextBoolean() ? random.nextInt(farthest.length) : 2 * place.onward(random) + random.nextInt(2)];
         }
@@ -125,12 +143,16 @@ final class StepDarts {
 
         void nears(Held from, StepDart.Throw how, double miss, StepDart dart, SplittableRandom random) {
             from.nears(this, how, miss, random);
+            Source source = source(from);
+            source.thrown++;
+            source.least = Math.min(source.least, miss);
+            least = Math.min(least, miss);
             int at = how.kind() % NEAREST;
-            Near old = nearest[at];
+            Near old = source.nearest[at];
             if (miss < FARTHEST && (old == null || miss <= old.miss)) {
-                nearest[at] = new Near(from, how, miss);
+                source.nearest[at] = new Near(from, how, miss);
             }
-            if (wants() && miss < (to.hangs() ? HANG_MISS : MOST_MISS)) {
+            if (wants() && miss < (to.hangs() || isStuck() ? WIDE_MISS : MOST_MISS)) {
                 hopes(from, how, miss, dart);
             }
         }
@@ -157,7 +179,8 @@ final class StepDarts {
             if (hopes.isEmpty()) {
                 return;
             }
-            Near best = Collections.min(hopes.values(), Comparator.comparingDouble(near -> near.miss));
+            Near best = Collections.min(hopes.values(), Comparator.comparingDouble(near -> near.miss * (1 + source(near.from).mended)));
+            source(best.from).mended++;
             hopes.remove(best.from);
             best.from.mended = this;
             best.from.missed = best.miss;
@@ -176,6 +199,13 @@ final class StepDarts {
             int known = Math.min(crossings, SEEN);
             return known == 0 || random.nextInt(4) == 0 ? 0 : crossed[random.nextInt(known)];
         }
+    }
+
+    private static final class Source {
+        private final Near[] nearest = new Near[Aim.NEAREST];
+        private double least = Aim.FARTHEST;
+        private long thrown;
+        private int mended;
     }
 
     static final class Held {
@@ -202,6 +232,10 @@ final class StepDarts {
 
         FastPlayer[] states(StepDarts darts, int[] keys, float[] yaws) {
             return at.worlds == null ? ModelReplay.states(darts.worlds, at.tick, at.player, keys, yaws) : ModelReplay.states(at.worlds.from(at.tick), 0, at.player, keys, yaws);
+        }
+
+        Place source() {
+            return before == null ? place : before.place;
         }
 
         Held beside(SplittableRandom random) {
@@ -307,6 +341,15 @@ final class StepDarts {
             cost = open.isEmpty() ? Double.POSITIVE_INFINITY : soonest + PER_DOUBLING * Math.log(1 + rounds) / LOG_2;
         }
 
+        private Aim stuck() {
+            for (Aim aim : aims) {
+                if (aim.place.left < left && aim.isStuck()) {
+                    return aim;
+                }
+            }
+            return null;
+        }
+
         private int onward(SplittableRandom random) {
             Aim out = null;
             for (int i = 0; i < 3 && aims.length > 0; i++) {
@@ -400,7 +443,9 @@ final class StepDarts {
     private static final double PER_TRY = 1.5;
     private static final double SPREADS = 4.0;
     private static final double MOST_MISS = 0.5;
-    private static final double HANG_MISS = 1.5;
+    private static final double WIDE_MISS = 1.5;
+    private static final int STUCK = 4000;
+    private static final double ASKED = 1.0;
     private static final int MENDS = 150;
     private static final int MENDS_LATER = 50;
     private static final long THROW_NANOS = 27_000L;
@@ -532,7 +577,7 @@ final class StepDarts {
             if (place.furthers(next.player, next.tick)) {
                 place.furthers(out);
             }
-            if (place.rounds >= LATER && place.kept.wants(next.player, next.tick, next.worlds)) {
+            if (place.rounds >= LATER && place.kept.wants(next.player, next.tick, next.worlds, from.place)) {
                 place.kept.takes(out);
             }
         }
@@ -748,7 +793,8 @@ final class StepDarts {
                     place.widens();
                 }
                 if (place.kept.count() > 0 && random.nextDouble() < WIDER) {
-                    one = place.kept.pick(random, best);
+                    Aim stuck = place.stuck();
+                    one = stuck == null ? place.kept.pick(random, best) : place.kept.from(stuck.next(place.kept.sources()), random);
                     if (one.at.tick + LEAST_SHARE * one.left < best) {
                         one.picks++;
                         place.weighs();
@@ -784,7 +830,8 @@ final class StepDarts {
     private static void suits(Held one, Aim[] aims, Held[] out, SplittableRandom random) {
         for (int n = 0; n < out.length; n++) {
             Held far = one.place.far[2 * aims[n].direction + random.nextInt(2)];
-            out[n] = random.nextDouble() < SUITED && aims[n].carried(far.at.player) ? far : one;
+            boolean keeps = one.slots > 0 && aims[n].isStuck();
+            out[n] = !keeps && random.nextDouble() < SUITED && aims[n].carried(far.at.player) ? far : one;
         }
     }
 
@@ -799,7 +846,9 @@ final class StepDarts {
         double sum = 0.0;
         for (int i = 0; i < aims.length; i++) {
             Aim aim = aims[i];
-            sum += aim.weight(one) / (Math.sqrt(1 + aim.place.landings) * (1.0 + aim.thrown / TIRES));
+            boolean asked = aim.place != one.place && aim.place.stuck() != null;
+            double weight = asked ? Math.max(aim.weight(one), ASKED) : aim.weight(one);
+            sum += weight / (Math.sqrt(1 + (asked ? aim.arrived : aim.place.landings)) * (1.0 + aim.thrown / TIRES));
             upTo[i] = sum;
         }
         for (int n = 0; n < out.length; n++) {
@@ -848,6 +897,7 @@ final class StepDarts {
             return node;
         }
         place.landings++;
+        by(from, aim, place).arrived++;
         if (place.aims.length == 0) {
             return node;
         }
@@ -862,7 +912,7 @@ final class StepDarts {
         }
         boolean wider;
         synchronized (place) {
-            wider = place.rounds >= LATER && place.kept.wants(p, tick, from.at.worlds);
+            wider = place.rounds >= LATER && place.kept.wants(p, tick, from.at.worlds, from.place);
         }
         if (!keeps && !further && !wider) {
             return node;

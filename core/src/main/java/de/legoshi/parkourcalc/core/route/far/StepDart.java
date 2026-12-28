@@ -126,7 +126,7 @@ final class StepDart {
 
     void flies(StepDarts.Held from, StepDarts.Aim aim) {
         StepDarts.Near own = random.nextDouble() < OWN ? from.near(aim, random) : null;
-        StepDarts.Near near = own != null ? own : random.nextDouble() < AGAIN ? aim.near(random) : null;
+        StepDarts.Near near = own != null ? own : random.nextDouble() < AGAIN ? aim.near(from, random) : null;
         StepDarts.Held start = near == null || own != null || random.nextInt(4) < (darts.best() < Integer.MAX_VALUE ? STAYS : 1) ? from : near.from;
         p.copyFrom(start.at.player);
         one = near == null ? fresh(start, aim.to) : changed(near.how, aim.to);
