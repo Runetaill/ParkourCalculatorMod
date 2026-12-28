@@ -11,6 +11,10 @@ abstract class WildAim extends WildTops.Top {
         this.tries = tries;
     }
 
+    boolean isTired() {
+        return false;
+    }
+
     abstract boolean same(WildAim other);
 
     abstract WildTops.Top onto(WildTops tops);

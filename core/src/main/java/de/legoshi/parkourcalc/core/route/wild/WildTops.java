@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.SplittableRandom;
 
 final class WildTops {
 
@@ -24,6 +25,10 @@ final class WildTops {
     private static final int MOST_AIMS = 128;
     private static final int BESIDE = 3;
     private static final int MISSES = 6;
+    private static final int LOOKS = 8;
+    private static final double REACH = 6.0;
+    private static final double UP = 1.3;
+    private static final double DOWN = 4.0;
 
     static final class Miss {
         final WildArrival from;
@@ -276,6 +281,19 @@ final class WildTops {
         int i = WildPlace.floor(x) - low[0];
         int k = WildPlace.floor(z) - low[2];
         return i < 0 || k < 0 || i >= wide || k >= deep ? Cell.NONE : cells[i * deep + k];
+    }
+
+    Top within(FastPlayer p, SplittableRandom random) {
+        for (int i = 0; i < LOOKS; i++) {
+            double way = random.nextDouble() * Math.PI * 2.0;
+            double far = REACH * Math.sqrt(random.nextDouble());
+            Top[] all = around(p.posX + far * StrictMath.cos(way), p.posZ + far * StrictMath.sin(way));
+            Top top = all.length == 0 ? null : all[random.nextInt(all.length)];
+            if (top != null && !top.reached && top.height < p.posY + UP && top.height > p.posY - DOWN) {
+                return top;
+            }
+        }
+        return null;
     }
 
     boolean lifts(Top floor, double to) {

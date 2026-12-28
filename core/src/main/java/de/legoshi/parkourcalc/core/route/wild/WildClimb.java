@@ -64,7 +64,7 @@ final class WildClimb {
     }
 
     boolean isLost() {
-        return aim instanceof WildBlip && least > LOST && runs >= SOON * aim.tries;
+        return !(aim instanceof WildWeb) && least > LOST && runs >= SOON * aim.tries;
     }
 
     boolean takes(double off, SplittableRandom random) {
