@@ -137,12 +137,6 @@ final class StepKept {
         return out;
     }
 
-    StepDarts.Held ahead(StepDarts.Held one, int way, SplittableRandom random) {
-        Side side = sides.get(one.at.worlds);
-        Row row = side == null ? null : side.rows[way * CARRIES.length + random.nextInt(CARRIES.length)];
-        return row == null || row.count == 0 ? one : row.held[random.nextInt(row.count)];
-    }
-
     StepDarts.Held beside(StepDarts.Held one, SplittableRandom random) {
         Side side = sides.get(one.at.worlds);
         Row row = side == null ? null : side.rows[random.nextInt(side.rows.length)];
