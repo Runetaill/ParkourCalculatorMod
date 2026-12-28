@@ -220,6 +220,8 @@ final class StepWhy {
             Known at = known.get(i);
             if (!board.there(at.node).isEmpty()) {
                 Known next = i + 1 < known.size() ? known.get(i + 1) : null;
+                List<Known> skipped = known.subList(0, i).stream().filter(place -> board.there(place.node).isEmpty()).collect(Collectors.toList());
+                RouteWhy.says("  KNOWN WAY %d places before that never reached%s", skipped.size(), skipped.isEmpty() ? "" : ", the last ones " + skipped.stream().skip(Math.max(0, skipped.size() - NEXT)).map(place -> "row " + place.row + " " + name(place.node)).collect(Collectors.joining(", ")));
                 RouteWhy.says("  KNOWN WAY followed to row %d %s, next there %s", at.row, name(at.node), next == null ? "the goal" : "row " + next.row + " " + name(next.node));
                 if (next != null) {
                     List<StepMap.Step> steps = board.steps.known(at.node).stream().filter(step -> step.to == next.node).collect(Collectors.toList());
@@ -246,8 +248,10 @@ final class StepWhy {
             reasons = new HashMap<String, Integer>(at.reasons);
         }
         String doors = step.doors.isEmpty() ? "" : " through doors " + step.doors.stream().map(door -> "" + door.id).collect(Collectors.joining(","));
+        String speeds = !StepBounces.springs(step.from) ? "" : board.there(step.from).stream().map(landing -> String.format(Locale.ROOT, "%.2f up %.2f along", landing.player.motionY, Math.hypot(landing.player.motionX, landing.player.motionZ))).distinct().sorted(Comparator.reverseOrder()).limit(NEXT)
+                .collect(Collectors.joining(", ", " bounces with ", ""));
         String closest = at.closest == Double.MAX_VALUE ? "" : String.format(Locale.ROOT, " closest %.3f b", at.closest);
-        return String.format(Locale.ROOT, "%s to %s %d ticks%s costs %.0f: %d tries %d landed %.1f s%s%s", name(step.from), name(step.to), step.ticks, step.legs.isEmpty() ? doors : doors + " over " + step.legs.size() + " steps", step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, reasons.isEmpty() ? "" : " " + reasons);
+        return String.format(Locale.ROOT, "%s to %s %d ticks%s costs %.0f: %d tries %d landed %.1f s%s%s%s", name(step.from), name(step.to), step.ticks, step.legs.isEmpty() ? doors : doors + " over " + step.legs.size() + " steps", step.cost(), at.tries, at.lands, at.nanos / 1.0e9, closest, speeds, reasons.isEmpty() ? "" : " " + reasons);
     }
 
     private String name(StepLand.Node node) {
