@@ -13,7 +13,7 @@ public class StepPatchTest {
     private static final double WIDE = 40.0;
 
     private final Random random = new Random(7L);
-    private final StepPatch.Grid grid = new StepPatch.Grid(0.0, WIDE, 0.0, WIDE);
+    private final StepPatch.Grid grid = new StepPatch.Grid(0.0, WIDE, 0.0, WIDE, 0.0);
 
     @Test
     public void aPackedPatchAnswersLikeTheWholeOne() {

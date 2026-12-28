@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -258,6 +259,12 @@ final class RowsParts {
         }
 
         private void presses(RouteEngine.Task task, int hands, List<ButtonHint> hints, long millis) {
+            try (RouteTimes.Span span = RouteTimes.span("shortens: clicks")) {
+                pressed(task, hands, hints, millis);
+            }
+        }
+
+        private void pressed(RouteEngine.Task task, int hands, List<ButtonHint> hints, long millis) {
             Piece old = now;
             FastWorld[] plain = RouteWorld.stretched(worlds, old.way.keys.length);
             long until = System.currentTimeMillis() + millis;
@@ -278,6 +285,12 @@ final class RowsParts {
         }
 
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
+            try (RouteTimes.Span span = RouteTimes.span("shortens: pieces")) {
+                cuts(task, hands, sharers, nanos);
+            }
+        }
+
+        private void cuts(RouteEngine.Task task, int hands, int sharers, double nanos) {
             swaps(task);
             FastPlayer from = now.way.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);

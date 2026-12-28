@@ -24,6 +24,8 @@ final class StepGoals {
     private static final double FASTEST_FALL = 0.29;
     static final int LANDING = 2;
     private static final double SHORT = 0.3;
+    private static final double MOST_HELD = 4.0;
+    private static final double HELD = 0.25;
 
     private StepGoals() {
     }
@@ -64,6 +66,40 @@ final class StepGoals {
         double x = p.posX + off[0] * p.motionX;
         double z = p.posZ + off[0] * p.motionZ;
         return gap(new double[]{x, x, z, z}, next.to.region) - off[1] > SHORT;
+    }
+
+    static boolean hopeless(StepArrival landed, StepMap.Step into, StepMap.Step next, double pace) {
+        StepArrival before = landed.before;
+        if (tooFar(next, landed.player.motionY, pace)) {
+            return true;
+        }
+        if (into == null || !StepBounces.springs(before.node) || !tooSlow(next, landed.player, pace)) {
+            return false;
+        }
+        int first = flies(into, before.player.motionY);
+        int then = flies(next, landed.player.motionY);
+        if (first <= 0 || then <= 0) {
+            return false;
+        }
+        double x = next.to.x - landed.player.posX;
+        double z = next.to.z - landed.player.posZ;
+        double far = Math.max(1.0e-9, Math.hypot(x, z));
+        double[] toward = {x / far, z / far};
+        double[] off = StepFlight.offSlime(then, pace);
+        double missing = 0.0;
+        for (double held = 0.0; held <= MOST_HELD; held += HELD) {
+            double most = StepFlight.most(first, pace, 1.0 - held, off[0], along(toward, before.player.posX, before.player.posZ), along(toward, before.player.motionX, before.player.motionZ));
+            missing = Math.max(missing, -along(new double[]{-toward[0], -toward[1]}, next.to.region) - most - held * along(toward, into.to.region) - off[1]);
+        }
+        return missing > SHORT;
+    }
+
+    private static double along(double[] way, double x, double z) {
+        return way[0] * x + way[1] * z;
+    }
+
+    private static double along(double[] way, double[] region) {
+        return Math.max(way[0] * region[0], way[0] * region[1]) + Math.max(way[1] * region[2], way[1] * region[3]);
     }
 
     static boolean reaches(StepMap.Step next, double vy, double pace) {

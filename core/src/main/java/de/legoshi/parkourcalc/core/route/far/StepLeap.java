@@ -7,12 +7,17 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 final class StepLeap {
 
@@ -23,6 +28,7 @@ final class StepLeap {
     static final int MOST_LEGS = 4;
     private static final int KNOTS = 6;
     static final int MOST = 140;
+    private static final int STOPS = 3;
     private static final int FLIGHT = KNOTS - 3;
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
     private static final int LEFT = FORWARD | FastMovement.A;
@@ -190,6 +196,7 @@ final class StepLeap {
     long played;
     final List<Near> nears = new ArrayList<Near>();
     double closest;
+    private Map<String, Integer> stops;
     int landedAt;
 
     private static Plan[] plans() {
@@ -214,6 +221,7 @@ final class StepLeap {
         this.longest = longest;
         long until = played + ticks;
         misses(Double.MAX_VALUE);
+        stops = RouteWhy.on() ? new HashMap<String, Integer>() : null;
         double last = Double.MAX_VALUE;
         int corrects = 0;
         leg = 0;
@@ -252,6 +260,9 @@ final class StepLeap {
                 corrects = 0;
                 continue;
             }
+            if (stops != null) {
+                stops.merge(stopped(), 1, Integer::sum);
+            }
             corrects++;
             stale++;
             double off = legs[leg].to.boosts() && legs[leg].onward != null && !slow ? OUTSIDE + pace + miss : miss;
@@ -268,6 +279,17 @@ final class StepLeap {
             misses();
         }
         return false;
+    }
+
+    private String stopped() {
+        return p.onGround ? String.format(Locale.ROOT, "on (%d %.2f %d)", (int) Math.floor(p.posX), p.posY, (int) Math.floor(p.posZ))
+                : p.inWeb ? "in a cobweb" : p.inWater ? "in water" : p.collidedHorizontally ? "falling past along a wall" : "falling past";
+    }
+
+    String stops() {
+        int all = stops.values().stream().mapToInt(Integer::intValue).sum();
+        return stops.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(STOPS)
+                .map(end -> end.getValue() * 100 / all + " % " + end.getKey()).collect(Collectors.joining(", ", all + " tries end ", ""));
     }
 
     void misses(double closest) {

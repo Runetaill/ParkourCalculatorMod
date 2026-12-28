@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.far.RouteSteps;
+import de.legoshi.parkourcalc.core.route.far.StepPresser;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
@@ -11,6 +13,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import org.junit.Test;
@@ -22,6 +25,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class PressLegTest {
@@ -98,6 +102,37 @@ public class PressLegTest {
         door(END / 2);
         goal = goal(END - 2, 1.0);
         landsWithOneClick();
+    }
+
+    @Test
+    public void anOpenHatchAboveALadderIsClosedAroundThePlayerToStandOnIt() {
+        halls(false);
+        for (int y = 1; y < 5; y++) {
+            world.set(END, y, 1, STONE);
+            world.set(END, y, 0, BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1}));
+        }
+        world.set(END, 5, 0, BlockKind.of("minecraft:trapdoor", 4, 0.6F, new double[]{0, 0, 0.8125, 1, 1, 1}));
+        goal = goal(END - 6, 6.0);
+        landsWithOneClick();
+    }
+
+    @Test
+    public void anOpenHatchInTheWayIsClosedAroundThePlayerToGetThrough() {
+        halls(false);
+        for (int y = 1; y < 5; y++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(4, y, z, z == 0 && y < 3 ? BlockKind.EMPTY : STONE);
+            }
+        }
+        world.set(4, 2, 0, BlockKind.of("minecraft:trapdoor", 6, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1}));
+        int[] at = {4, 2, 0};
+        FastWorld[] plain = new FastWorld[60];
+        Arrays.fill(plain, world);
+        long until = System.nanoTime() + 5_000_000_000L;
+        StepPresser.Leg leg = new PressLeg(new HopScenes()).press(start(), plain, Collections.singletonList(PressedBlocks.findByHand(world, at, at)), HopGoal.stand(6.0, 7.0, 0.0, 1.0, 1.0), 60, null, 4, () -> System.nanoTime() > until);
+        assertNotNull(leg);
+        assertEquals(1, leg.clicks.size());
+        assertTrue(leg.player.posX > 5.7);
     }
 
     private void landsWithOneClick() {
