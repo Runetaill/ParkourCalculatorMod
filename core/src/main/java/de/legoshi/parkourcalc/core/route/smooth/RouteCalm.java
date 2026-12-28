@@ -44,6 +44,7 @@ public final class RouteCalm implements RouteSmoother {
     private static final double HOPEFUL = 1.1;
     private static final double TIRES = 0.05;
     private static final double SWITCHING = 0.8;
+    private static final int MANY = 5;
     private static final double SURVEYS = 16.0;
     private static final int TIDY_STEPS = 25;
     private static final int REACH = 16;
@@ -618,7 +619,7 @@ public final class RouteCalm implements RouteSmoother {
         run = Math.min((long) (RUN * 1.0e9 * n / 50.0), task.coreNanos / PARTS);
         held = best;
         gained = 0L;
-        if (turn % LANES > (ladders ? 1 : 0)) {
+        if (turn % LANES > (ladders && flights(start).size() < MANY ? 1 : 0)) {
             sides(start);
         }
         for (int epoch = 0; !over(); epoch++) {
