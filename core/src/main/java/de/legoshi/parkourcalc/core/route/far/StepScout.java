@@ -32,6 +32,8 @@ final class StepScout {
     private static final double RESTS = -0.0784000015258789;
     private static final double SHARE = 0.1;
     static final double OFF = 1.0;
+    private static final double VAIN = 50.0;
+    private static final int[] NONE = new int[1];
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
     private static final int LEAP_LEVELS = 3;
@@ -47,6 +49,7 @@ final class StepScout {
         private int doubted;
         private final Map<StepArrival, Integer> asked = new IdentityHashMap<StepArrival, Integer>();
         private StepMap.Step nearer;
+        private int[] vain;
 
         private double strongest() {
             return lands.stream().mapToDouble(landing -> landing.player.motionY).max().getAsDouble();
@@ -81,6 +84,7 @@ final class StepScout {
     private long plannedAt;
     private long plannedTook;
     private StepLand.Node stuck;
+    private final Map<List<Object>, int[]> vain = new HashMap<List<Object>, int[]>();
     private boolean idle;
     private boolean changed = true;
 
@@ -97,6 +101,7 @@ final class StepScout {
     }
 
     void takesOver(StepScout old) {
+        vain.putAll(old.vain);
         Map<List<Object>, StepLand.Node> places = new HashMap<List<Object>, StepLand.Node>();
         board.map.nodes.forEach(node -> places.put(place(node), node));
         List<StepMap.Step> known = old.looked;
@@ -240,7 +245,7 @@ final class StepScout {
             }
             return look.nearer == step ? risks(step) : look.nearer.cost() + risks(look.nearer) - look.nearer.ticks;
         }
-        double risk = look.level > 0 ? 0.0 : RISKS[Math.min(RISKS.length - 1, step.ticks / RISK_TICKS)];
+        double risk = VAIN * look.vain[0] + (look.level > 0 ? 0.0 : RISKS[Math.min(RISKS.length - 1, step.ticks / RISK_TICKS)]);
         return look.busy && look.level < LEVELS ? doubts(look.level) : risk;
     }
 
@@ -248,6 +253,7 @@ final class StepScout {
         if (step.look == null) {
             step.look = new Look();
             step.look.nearer = nearer(step);
+            step.look.vain = step.doors.isEmpty() ? NONE : vain.computeIfAbsent(Arrays.asList(place(step.to), step.doors), k -> new int[1]);
             looked.add(step);
         }
         return step.look;
@@ -443,6 +449,7 @@ final class StepScout {
             springs(ahead.step, look);
             return;
         }
+        look.vain[0] += ahead.step.doors.isEmpty() ? 0 : 1;
         boolean hangs = !ahead.step.from.stands() || StepBounces.springs(ahead.step.from);
         if (!hangs || look.tries % GUESSES == 0) {
             look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, ahead.from.player.motionY);
