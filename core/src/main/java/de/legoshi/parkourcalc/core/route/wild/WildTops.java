@@ -48,6 +48,7 @@ final class WildTops {
         private static final Miss[] NONE = {};
         final double height;
         final double[] rect;
+        private double[] stands;
         final boolean goal;
         volatile Miss[] misses = NONE;
         int index;
@@ -61,11 +62,12 @@ final class WildTops {
         Top(double height, double[] rect, boolean goal) {
             this.height = height;
             this.rect = rect;
+            this.stands = rect;
             this.goal = goal;
         }
 
         double off(double x, double z) {
-            return Far.of(Math.max(0.0, Math.max(rect[0] - x, x - rect[1])), Math.max(0.0, Math.max(rect[2] - z, z - rect[3])));
+            return Far.of(Math.max(0.0, Math.max(stands[0] - x, x - stands[1])), Math.max(0.0, Math.max(stands[2] - z, z - stands[3])));
         }
 
         double off(double x, double z, FastPlayer p) {
@@ -74,8 +76,8 @@ final class WildTops {
 
         double misses(double[] at, double[] off, double x, double z, FastPlayer p, FastPlayer free) {
             boolean over = off(x, z) > 0.0;
-            off[0] = over || goal ? outside(over ? x : p.posX, rect[0], rect[1]) : 0.0;
-            off[1] = over || goal ? outside(over ? z : p.posZ, rect[2], rect[3]) : 0.0;
+            off[0] = over || goal ? outside(over ? x : p.posX, stands[0], stands[1]) : 0.0;
+            off[1] = over || goal ? outside(over ? z : p.posZ, stands[2], stands[3]) : 0.0;
             off[2] = off[3] = 0.0;
             System.arraycopy(off, 0, at, 0, AXES);
             return off(x, z, p);
@@ -163,6 +165,9 @@ final class WildTops {
             add(new Top((goal.min.y + goal.max.y) / 2.0, new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z}, true));
         }
         webs.forEach(web -> webs(worlds[0], web));
+        if (!knows) {
+            all.forEach(top -> stands(worlds, top));
+        }
     }
 
     private boolean top(FastWorld world, double[] box, int at, int x, int y, int z, AABB goal) {
@@ -181,22 +186,37 @@ final class WildTops {
         return ends;
     }
 
+    private static void stands(FastWorld[] worlds, Top top) {
+        List<double[]> free = free(worlds, top);
+        if (free.isEmpty()) {
+            top.reached = !top.goal;
+            return;
+        }
+        double[] hull = HopRects.hull(free.toArray(new double[0][]));
+        for (int side = 0; side < hull.length; side += 2) {
+            hull[side] = Math.max(top.rect[side], hull[side] - INSIDE);
+            hull[side + 1] = Math.min(top.rect[side + 1], hull[side + 1] + INSIDE);
+        }
+        top.stands = hull;
+    }
+
     private void webs(FastWorld world, int[] web) {
         for (Top top : around(web[0] + 0.5, web[2] + 0.5)) {
             if (top.webs.length == 0 && web[1] + 1.0 > top.height && web[1] < top.height + MovementRules.HEIGHT && apart(top.rect, WildWeb.around(web[0], web[2])) == 0.0) {
-                top.webs = WildWeb.all(top, free(world, top).toArray(new double[0][]));
+                top.webs = WildWeb.all(top, free(new FastWorld[]{world}, top).toArray(new double[0][]));
             }
         }
     }
 
-    private static List<double[]> free(FastWorld world, Top top) {
+    private static List<double[]> free(FastWorld[] worlds, Top top) {
         List<double[]> out = new ArrayList<double[]>(Collections.singletonList(top.rect));
         double wide = MovementRules.HALF_WIDTH;
         for (int x = (int) Math.floor(top.rect[0] - wide); x <= Math.floor(top.rect[1] + wide); x++) {
             for (int z = (int) Math.floor(top.rect[2] - wide); z <= Math.floor(top.rect[3] + wide); z++) {
                 for (int y = (int) Math.floor(top.height) - 1; y <= Math.floor(top.height + MovementRules.HEIGHT); y++) {
-                    BlockKind kind = world.at(x, y, z);
-                    for (int box = 0; box < kind.boxCount; box++) {
+                    BlockKind kind = worlds[0].at(x, y, z);
+                    boolean stays = kind.equals(worlds[worlds.length - 1].at(x, y, z));
+                    for (int box = 0; stays && box < kind.boxCount; box++) {
                         if (y + kind.boxes[box * 6 + 4] > top.height + SAME && y + kind.boxes[box * 6 + 1] < top.height + MovementRules.HEIGHT - SAME && HopRects.touch(kind.grown(box, x, z), top.rect)) {
                             out = HopRects.without(out, kind.grown(box, x, z));
                         }
@@ -361,6 +381,14 @@ final class WildTops {
         top.worst = most;
         if (old.length == 0 && !(top instanceof WildAim)) {
             near.add(top);
+        }
+    }
+
+    void drops(Top top, Miss miss) {
+        top.misses = Arrays.stream(top.misses).filter(one -> one != miss).toArray(Miss[]::new);
+        top.worst = NEAR;
+        if (top.misses.length == 0) {
+            near.remove(top);
         }
     }
 
