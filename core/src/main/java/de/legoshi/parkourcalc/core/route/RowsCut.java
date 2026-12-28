@@ -18,6 +18,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
+import de.legoshi.parkourcalc.core.route.wild.WildCard;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
@@ -63,6 +64,7 @@ final class RowsCut {
     private volatile Through asked;
     private volatile Through through;
     private volatile JoinedCut joined;
+    private volatile CardCut card;
     private Played joinedOn;
     private long joinedFor;
     private int joining;
@@ -162,6 +164,9 @@ final class RowsCut {
         joined = JoinedCut.fits(task.goal, before) ? new JoinedCut(before[0], task.goal) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
+        WildCard runs = still ? WildCard.of(before[0].rules()) : null;
+        CardCut asks = runs == null ? null : new CardCut(before, task.goal, RowsCut::near, now, task::over);
+        card = asks != null && runs.plays(asks) ? asks : null;
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads >= MANY && i == 1;
@@ -177,6 +182,7 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        if (card != null) System.out.println("[PKC-ROUTE] graphics card: " + card.tells());
     }
 
     private static void waits(List<Thread> crew, RouteEngine.Task task) throws InterruptedException {
@@ -193,6 +199,9 @@ final class RowsCut {
         while (!task.over() && !ends.getAsBoolean()) {
             Played way = now.get();
             looks(way);
+            if (way != null && checks(now, found)) {
+                continue;
+            }
             if (way != null && (joins || spans.isThrough(way, joinedRank(way))) && joins(way, now, task, found)) {
                 continue;
             }
@@ -217,6 +226,16 @@ final class RowsCut {
                 busy.decrementAndGet();
             }
         }
+    }
+
+    private boolean checks(Supplier<Played> now, RouteEngine.Found found) {
+        CardCut from = card;
+        CardCut.Found next = from == null ? null : from.next();
+        if (next == null) return false;
+        Piece piece = new Piece(next.way, next.from, next.to);
+        piece.quick = true;
+        from.ends(next, takes(piece, next.keys, next.yaws, now, found));
+        return true;
     }
 
     private boolean asks(Piece piece, Span span, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -334,6 +353,7 @@ final class RowsCut {
         private final List<Arrival> arrivals = new ArrayList<Arrival>();
         private boolean taken;
         private boolean lets = true;
+        private boolean quick;
         private volatile boolean gone;
         private Played seen;
 
@@ -420,6 +440,7 @@ final class RowsCut {
             }
             if (!p.isLevelWith(way.states[piece.to])) return false;
             back = returns(way, at, p, piece.to);
+            if (piece.quick && back.keys == null) return false;
             for (int late = 0; back.keys == null && piece.lets && p.sprinting && !way.states[piece.to].sprinting && late < Math.min(LATE, 2 * keys.length); late++) {
                 some = lets(keys, late / 2 + 1, late % 2 == 1);
                 FastPlayer q = played(piece, some, yaws);
