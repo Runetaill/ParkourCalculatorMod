@@ -46,6 +46,9 @@ public final class HopNear {
     private static final double BESIDE = 0.01;
     private static final double SHIFTED = 0.25;
     private static final int PAIRS = 30;
+    private static final int LOOPS = 60;
+    private static final double CARRIES = 5.0;
+    private static final int LANDED = 3;
     private static final long MOST_SOLVES = 20L;
     private static final long MORE_SOLVES = 40L;
     private static final int LONGEST = 64;
@@ -123,7 +126,8 @@ public final class HopNear {
     private volatile boolean won;
     private volatile int parts = 1;
     private final HopTail loose;
-    private int drop = 1;
+    private final List<int[]> cuts;
+    private int cut;
 
     public HopNear(HopScenes scenes, FastWorld world, HopTail tail, FastPlayer[] states) {
         this.scenes = scenes;
@@ -137,6 +141,7 @@ public final class HopNear {
         }
         old = new Way(tail, 0.0, spots, null);
         loose = tail.eased(FARTHEST);
+        cuts = cuts(old);
         scenes.covers(world, states);
         List<Integer> joints = joints(old.line);
         for (int from : joints) {
@@ -282,13 +287,67 @@ public final class HopNear {
             return false;
         }
         climb.failed = way.miss;
+        List<Way> shorter = shorter(way, over);
+        for (int i = shorter.size() - 1; i >= Math.max(0, shorter.size() - LANDED); i--) {
+            if (lands(shorter.get(i), over, taken)) {
+                return true;
+            }
+        }
         return lands(way, over, taken);
+    }
+
+    private static List<int[]> cuts(Way way) {
+        List<int[]> out = new ArrayList<int[]>();
+        List<int[]> loops = new ArrayList<int[]>();
+        Map<int[], Double> apart = new HashMap<int[], Double>();
+        int n = way.line.length - 1;
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                if (!HopTail.isLevel(way.line[i], way.line[j])) {
+                    continue;
+                }
+                int[] cut = {i, j};
+                if (j == i + 1) {
+                    out.add(cut);
+                    continue;
+                }
+                double[] off = new double[2];
+                for (int kind = 0; kind < 2; kind++) {
+                    double x = way.spots[kind][0][i] - way.spots[kind][0][j];
+                    double z = way.spots[kind][1][i] - way.spots[kind][1][j];
+                    off[kind] = Math.sqrt(x * x + z * z);
+                }
+                loops.add(cut);
+                apart.put(cut, (off[0] + CARRIES * off[1]) / (j - i));
+            }
+        }
+        loops.sort(Comparator.comparingDouble(apart::get));
+        out.addAll(loops.subList(0, Math.min(LOOPS, loops.size())));
+        return out;
     }
 
     private synchronized HopNode less() {
         HopNode out = null;
-        while (out == null && loose != null && drop < old.line.length) {
-            out = less(loose, drop++);
+        while (out == null && loose != null && cut < cuts.size()) {
+            int[] next = cuts.get(cut++);
+            out = loose.after(loose.end().line()[next[0]], next[1]);
+        }
+        return out;
+    }
+
+    private List<Way> shorter(Way way, BooleanSupplier over) {
+        List<Way> out = new ArrayList<Way>();
+        HopTail tail = way.tail.eased(FARTHEST);
+        int n = way.line.length;
+        for (int i = 1; tail != null && i < n - 1 && !over.getAsBoolean(); ) {
+            Way next = measure(old.tail, tail.after(tail.end().line()[i - 1], i), FARTHEST, 0L, over);
+            if (next == null || next.miss >= DUE) {
+                i++;
+                continue;
+            }
+            out.add(next);
+            tail = next.tail.eased(FARTHEST);
+            n = next.line.length;
         }
         return out;
     }

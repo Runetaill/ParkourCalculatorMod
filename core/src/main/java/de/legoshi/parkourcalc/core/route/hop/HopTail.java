@@ -341,10 +341,13 @@ public final class HopTail {
         return a == b || a != null && b != null && a.slip == b.slip && a.slime == b.slime && a.slows == b.slows;
     }
 
+    static boolean isLevel(HopNode a, HopNode b) {
+        return a.ground == b.ground && Math.abs(a.y - b.y) <= SAME_Y && Math.abs(a.vy - b.vy) <= SAME_SPEED;
+    }
+
     HopNode after(HopNode node, int from) {
         HopNode old = line[from];
-        if (node.hits != old.hits || node.slow != old.slow || node.ground != old.ground || node.caught != old.caught
-                || Math.abs(node.y - old.y) > SAME_Y || Math.abs(node.vy - old.vy) > SAME_SPEED || node.ground && !isLike(node.pad, old.pad)) {
+        if (node.hits != old.hits || node.slow != old.slow || node.caught != old.caught || !isLevel(node, old) || node.ground && !isLike(node.pad, old.pad)) {
             return null;
         }
         HopNode at = node.copy(node.shade);
