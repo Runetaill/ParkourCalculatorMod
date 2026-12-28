@@ -34,6 +34,9 @@ final class StepLeap {
     private static final double CURVE = 40.0;
     private static final double CURVES = 0.4;
     private static final double EDGES = 0.4;
+    private static final double SWIMS = 0.6;
+    private static final int SWIM_TICKS = 16;
+    private static final double SWIM_SPREAD = 10.0;
     private static final double CLIMBS = 0.5;
     private static final double FARTHEST = 3.0;
     private static final double MOST_TURN = 60.0;
@@ -389,6 +392,10 @@ final class StepLeap {
         plan.edge = !springs && random.nextDouble() < EDGES;
         plan.ahead = 0.5 + 1.5 * random.nextDouble();
         plan.leaves = springs ? random.nextInt(4) > 0 ? 0 : random.nextInt(3) : random.nextInt(3) > 0 ? random.nextInt(4) : random.nextInt(13);
+        boolean rises = stand.boosts() && random.nextDouble() < SWIMS;
+        if (rises) {
+            plan.leaves = random.nextInt(SWIM_TICKS);
+        }
         plan.leaps = springs ? random.nextInt(8) == 0 : random.nextInt(6) > 0;
         plan.runs = RUNS[random.nextInt(RUNS.length)];
         plan.flies = FLIES[random.nextInt(FLIES.length)];
@@ -403,6 +410,10 @@ final class StepLeap {
         plan.span = span;
         turns(aim);
         plan.turns[0] += random.nextInt(6) > 0 ? 0.0 : 180.0;
+        if (rises && random.nextDouble() < SWIMS) {
+            plan.turns[0] = 90.0 * random.nextInt(4) + SWIM_SPREAD * spread();
+            plan.runs = FORWARD;
+        }
         if (hanging()) {
             if (legs[leg].to.height > ready.posY && random.nextInt(4) > 0) {
                 climbs(aim);
