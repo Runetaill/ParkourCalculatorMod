@@ -93,7 +93,6 @@ final class StepFlight {
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
     private final int shut;
-    private boolean carried;
 
     StepFlight(StepLand land, StepLand.Launch launch, double[][] rects) {
         this.launch = launch;
@@ -291,7 +290,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, carried);
+                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0);
                 }
             }
             blips(leg, to);
@@ -323,7 +322,6 @@ final class StepFlight {
     }
 
     private int runup(Leg leg, StepLand.Node to) {
-        carried = false;
         if (!leg.runs || leg.wet) {
             return 0;
         }
@@ -331,8 +329,7 @@ final class StepFlight {
         double reach = leg.far + SPARE - run * leg.lead;
         int calm = HopShade.runup(from.floor, to.floor, lead, reach, STEADY, push);
         int fast = calm < HopRunup.NEVER ? calm : HopShade.runup(from.floor, to.floor, lead, reach, run, push);
-        carried = calm >= HopRunup.NEVER;
-        return !carried ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
+        return calm < HopRunup.NEVER ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
     }
 
     private void drifts(Leg leg) {
@@ -354,7 +351,7 @@ final class StepFlight {
             int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, carried);
+                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0);
                 }
                 if (from.bounce <= 0.0 || leg.vy <= 0.0) {
                     leg.cells.drop(rung.rects[0]);

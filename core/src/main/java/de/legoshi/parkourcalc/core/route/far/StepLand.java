@@ -133,11 +133,7 @@ final class StepLand {
         }
 
         void hop(Node to, int ticks, boolean swims, double bounce) {
-            hop(to, ticks, swims, bounce, false);
-        }
-
-        void hop(Node to, int ticks, boolean swims, double bounce, boolean carried) {
-            seen.add(new Seen(to, ticks, swims, bounce, carried));
+            seen.add(new Seen(to, ticks, swims, bounce));
         }
     }
 
@@ -146,14 +142,12 @@ final class StepLand {
         private final int ticks;
         private final boolean swims;
         private final double bounce;
-        private final boolean carried;
 
-        private Seen(Node to, int ticks, boolean swims, double bounce, boolean carried) {
+        private Seen(Node to, int ticks, boolean swims, double bounce) {
             this.to = to;
             this.ticks = ticks;
             this.swims = swims;
             this.bounce = bounce;
-            this.carried = carried;
         }
     }
 
@@ -162,7 +156,6 @@ final class StepLand {
         final Node to;
         int ticks;
         boolean swims;
-        boolean carried;
         double bounce;
         final int needs;
         List<StepDoors.Door> doors = Collections.emptyList();
@@ -517,10 +510,6 @@ final class StepLand {
     }
 
     private void hop(Node from, Node to, int ticks, boolean swims, double bounce) {
-        hop(from, to, ticks, swims, bounce, false);
-    }
-
-    private void hop(Node from, Node to, int ticks, boolean swims, double bounce, boolean carried) {
         known(to);
         if (dives(from, to)) {
             known(to.dip);
@@ -535,14 +524,12 @@ final class StepLand {
             hop = new Hop(from, to, from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0);
             hop.ticks = ticks;
             hop.swims = swims;
-            hop.carried = carried;
             from.hops.put(to, hop);
             to.back.add(hop);
         } else if (hop.swims == swims ? ticks < hop.ticks : swims ? ticks + SWIM_GAIN < hop.ticks : ticks <= hop.ticks + SWIM_GAIN) {
             hop.ticks = ticks;
             hop.swims = swims;
         }
-        hop.carried &= carried;
         if (from.bounce > JUMP && !swims) {
             hop.ticks = Math.min(hop.ticks, soonest(hop));
         }
@@ -671,7 +658,7 @@ final class StepLand {
 
     private void takes(Launch launch) {
         for (Seen seen : launch.seen) {
-            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.carried);
+            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce);
         }
     }
 

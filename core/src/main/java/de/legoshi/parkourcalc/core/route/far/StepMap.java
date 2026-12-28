@@ -18,7 +18,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.ToDoubleFunction;
-import java.util.stream.Stream;
 
 final class StepMap {
 
@@ -48,7 +47,6 @@ final class StepMap {
     private static final double PERHAPS = 60.0;
     private static final int ONE_JUMP = 14;
     private static final int SURE_AFTER = 3;
-    private static final int[] NOTHING = new int[0];
     static final int GONE = 1 << 20;
     private static final double QUIET = 10.0;
     private static final double TOO_LATE = 30.0;
@@ -67,10 +65,8 @@ final class StepMap {
         private final Alike rung;
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
-        final StepLand.Node through;
         private final Way way;
         List<Step> legs = Collections.emptyList();
-        private int[] first = NOTHING;
         StepScout.Look look;
         private volatile double carrying = Double.MAX_VALUE;
         private volatile double weakest = -1.0;
@@ -104,7 +100,6 @@ final class StepMap {
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
-            this.through = way.doors.isEmpty() ? way.through : null;
             this.cost = this.ticks;
         }
 
@@ -244,10 +239,6 @@ final class StepMap {
             return id;
         }
 
-        int[] first() {
-            return first;
-        }
-
         double after() {
             return after;
         }
@@ -364,12 +355,9 @@ final class StepMap {
         private final StepLand.Node at;
         private final boolean swims;
         private final List<StepLand.Hop> springs;
-        private final double speed;
-        private final boolean over;
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
         private final boolean left;
-        private final StepLand.Node through;
 
         private Way(StepLand.Node at, double ticks) {
             this(at, ticks, Collections.<StepDoors.Door>emptyList());
@@ -381,11 +369,8 @@ final class StepMap {
             this.at = at;
             this.swims = false;
             this.springs = Collections.emptyList();
-            this.speed = 0.0;
-            this.over = false;
             this.edge = null;
             this.left = false;
-            this.through = null;
         }
 
         private Way(Way shut) {
@@ -394,24 +379,18 @@ final class StepMap {
             this.at = shut.at;
             this.swims = shut.swims;
             this.springs = shut.springs;
-            this.speed = shut.speed;
-            this.over = shut.over;
             this.edge = shut.edge;
             this.left = shut.left;
-            this.through = shut.through;
         }
 
-        private Way(Way before, StepLand.Hop hop, boolean over) {
+        private Way(Way before, StepLand.Hop hop) {
             this.ticks = before.ticks + hop.ticks;
             this.at = hop.to;
             this.swims = before.swims || hop.swims;
-            this.speed = hop.bounce;
-            this.over = over;
             this.doors = joined(before.doors, hop.doors);
             this.edge = before.left ? before.edge : hop.from;
             this.left = before.left || !alongside(hop.from, hop.to);
-            this.through = before.through == null && before.left && !hop.from.aim && (hop.from.hangs() || hop.from.stands()) ? hop.from : before.through;
-            if (before.at.bounce > 0.0 && !hop.swims && !over) {
+            if (before.at.bounce > 0.0 && !hop.swims) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
             } else {
@@ -720,27 +699,19 @@ final class StepMap {
             if (at != from && at.dips()) {
                 continue;
             }
-            boolean over = at.stands() && !same;
-            if (over && (way.over || way.swims)) {
+            if ((at.stands() || at.hangs()) && !same) {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
                 if (!opened && !hop.doors.isEmpty()) {
                     continue;
                 }
-                Way next = new Way(way, hop, over || way.over);
-                if (over && (springs(at) ? hop.swims || !StepLand.carries(way.speed, hop) : !hop.carried)) {
-                    continue;
-                }
+                Way next = new Way(way, hop);
                 if (next.ticks <= WIDEST && hop.to != map.start && next.ticks < known.getOrDefault(hop.to, Double.MAX_VALUE)) {
                     known.put(hop.to, next.ticks);
                     open.add(next);
                 }
             }
-        }
-        for (Step step : out) {
-            StepLand.Node by = step.through;
-            step.first = by == null ? step.first : Stream.of(by, by.below, by.above).filter(to -> to != null && to != from && to != step.to && known.containsKey(to) && (to.hangs() || !alongside(to, from))).mapToInt(to -> to.id).toArray();
         }
         return out;
     }

@@ -44,7 +44,7 @@ public class StepCrewTest {
         List<String> out = new ArrayList<String>();
         for (StepLand.Node node : map.nodes) {
             for (StepLand.Hop hop : node.hops.values()) {
-                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.ticks + " " + hop.swims + " " + hop.carried + " " + hop.bounce + " " + node.near);
+                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.ticks + " " + hop.swims + " " + hop.bounce + " " + node.near);
             }
         }
         return out;

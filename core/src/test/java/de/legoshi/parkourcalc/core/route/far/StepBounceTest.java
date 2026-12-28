@@ -255,11 +255,18 @@ public class StepBounceTest {
     }
 
     @Test
+    public void noStepLeadsOverAnotherSlime() {
+        StepBoard board = stairs();
+        StepLand.Node slime = at(board.map, 24.0);
+        assertTrue(board.steps.from(slime).stream().noneMatch(step -> step.to == at(board.map, 14.0)));
+    }
+
+    @Test
     public void aJumpOutOfReachDoesNotReplaceTheMissedOneThatCanBeReached() {
         StepBoard board = stairs();
         StepLand.Node slime = at(board.map, 24.0);
         StepMap.Step near = step(board.steps, slime, at(board.map, 11.0));
-        StepMap.Step far = step(board.steps, slime, at(board.map, 14.0));
+        StepMap.Step far = step(board.steps, slime, at(board.map, 30.0));
         StepArrival before = lands(board.start, at(board.map, 30.0), 30, 1.0);
         board.needsParts(lands(before, slime, 30, 1.09), near);
         assertSame(near, before.missed(slime));
