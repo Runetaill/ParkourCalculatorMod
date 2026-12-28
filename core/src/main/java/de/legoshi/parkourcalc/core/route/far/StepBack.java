@@ -182,6 +182,11 @@ final class StepBack {
         Ask aiming;
         final List<HopLine> lines = new ArrayList<HopLine>();
         final List<Ask> open = new ArrayList<Ask>();
+
+        synchronized void forgets() {
+            aiming = null;
+            open.clear();
+        }
     }
 
     private final HopScenes scenes;
@@ -437,10 +442,16 @@ final class StepBack {
                 return new Answer(out, back, 0.0);
             }
         }
+        boolean spent;
         synchronized (jump) {
             round.spent |= !ends.getAsBoolean();
-            return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
+            spent = round.spent;
         }
+        if (spent) {
+            round.runs.forgets();
+            round.jumps.forgets();
+        }
+        return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
     }
 
     Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
