@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 public final class StepDoors {
 
@@ -24,6 +25,7 @@ public final class StepDoors {
     private static final double AROUND = 12.0;
     private static final double BELOW = 1.0;
     private static final double ABOVE = 3.1;
+    private static final int MOST_MORE = 4;
 
     static final class Door {
         final int id;
@@ -36,6 +38,7 @@ public final class StepDoors {
         }
     }
 
+    private final FastWorld start;
     final FastWorld moved;
     final List<Door> all = new ArrayList<Door>();
     private final Map<List<Integer>, Door> cells = new HashMap<List<Integer>, Door>();
@@ -53,6 +56,7 @@ public final class StepDoors {
                 door.switches.add(press);
             }
         }
+        this.start = world;
         this.moved = out;
     }
 
@@ -86,6 +90,24 @@ public final class StepDoors {
 
     private static boolean within(double at, double a, double b, double c, double d) {
         return at >= Math.min(a, c) - SIDE && at <= Math.max(b, d) + SIDE;
+    }
+
+    boolean isMoved(Door door, FastWorld world) {
+        int[] at = door.at;
+        return world.at(at[0], at[1], at[2]) != start.at(at[0], at[1], at[2]);
+    }
+
+    List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
+        List<Door> needed = doors.stream().filter(door -> !isMoved(door, world)).collect(Collectors.toList());
+        List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
+        for (Door door : between(from, to)) {
+            if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {
+                List<Door> more = new ArrayList<Door>(needed);
+                more.add(door);
+                out.add(more);
+            }
+        }
+        return out.stream().map(all -> all.stream().map(door -> door.switches).collect(Collectors.toList())).collect(Collectors.toList());
     }
 
     synchronized BitSet seen(StepLand.Node node) {
