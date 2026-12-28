@@ -496,8 +496,15 @@ final class HopPath {
         }
     }
 
+    private boolean isLaterStart(int i) {
+        return i > 0 && line[i].anchor != null;
+    }
+
     private void keep(HopProof by) {
         HopNode at = line[by.home];
+        if (isLaterStart(by.home)) {
+            return;
+        }
         boolean kid = by.push < Double.POSITIVE_INFINITY;
         HopProof[] had = kid ? at.kids : at.proofs;
         HopProof[] out = had == null ? new HopProof[1] : Arrays.copyOf(had, had.length + 1);
@@ -511,6 +518,9 @@ final class HopPath {
 
     private HopProof proven(double[] room) {
         for (int i = ticks; i >= 0; i--) {
+            if (isLaterStart(i)) {
+                continue;
+            }
             HopProof[] known = line[i].proofs;
             for (int k = known == null ? -1 : known.length - 1; k >= 0; k--) {
                 if (known[k].least <= almost && known[k].holds(room, ticks + 1)) {
