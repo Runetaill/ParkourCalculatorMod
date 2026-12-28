@@ -413,7 +413,7 @@ final class Front {
                                 new Aim(
                                         s.to,
                                         to,
-                                        Math.exp((p.left - s.ticks - to.left) / 4.0) + 0.02));
+                                        Math.min(1.0, Math.exp((p.left - s.ticks - to.left) / 4.0)) + 0.02));
                 }
                 p.aims = out.toArray(new Aim[0]);
             }
