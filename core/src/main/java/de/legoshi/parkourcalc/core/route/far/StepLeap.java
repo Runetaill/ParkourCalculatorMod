@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
 import java.util.SplittableRandom;
@@ -40,6 +41,9 @@ final class StepLeap {
     private static final int CLIMBS_MOST = 40;
     private static final int WALKS = 60;
     private static final double WEAK = 0.5;
+    private static final double KICK = 0.3F;
+    private static final double FASTEST = 0.28;
+    private static final double PACES = 0.01;
     private static final double STEPS = 0.6;
     private static final double NEAR = 1.0;
     private static final int STROLLS = 8;
@@ -80,6 +84,8 @@ final class StepLeap {
         final StepLand.Node to;
         final double[][] pads;
         final double springs;
+        double[] onward;
+        double pace;
 
         Leg(StepLand.Node to, double[][] pads, double springs) {
             this.to = to;
@@ -251,11 +257,18 @@ final class StepLeap {
 
     private int reaches(Leg next, double x, double z, int ticks) {
         boolean bounces = next.to.slime;
-        if (next.to.hangs() ? !grips(next.to) : !p.onGround || p.posY != next.to.height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
+        if (next.to.boosts() ? !kicked(next.to) : next.to.hangs() ? !grips(next.to) : !p.onGround || p.posY != next.to.height || !inside(next.to, bounces ? p.posX : x, bounces ? p.posZ : z)) {
             return MISSED;
         }
-        if (!next.to.hangs() && p.motionY < next.springs) {
+        if (!next.to.hangs() && !next.to.boosts() && p.motionY < next.springs) {
             miss = Math.max(miss, WEAK);
+            return MISSED;
+        }
+        double slow = next.onward == null ? 0.0 : next.pace - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
+        if (slow > 0.0) {
+            miss = OUTSIDE + slow;
+            offX = 0.0;
+            offZ = 0.0;
             return MISSED;
         }
         bounced[leg] = p.copy();
@@ -313,7 +326,7 @@ final class StepLeap {
     }
 
     private void aims() {
-        boolean springs = ready.onGround && ready.motionY > 0.1;
+        boolean springs = (ready.onGround || stand.boosts()) && ready.motionY > 0.1;
         double[] at = on(legs[leg].pads);
         double aim = toward(ready.posX, ready.posZ, at);
         plan.climbs = false;
@@ -410,6 +423,24 @@ final class StepLeap {
         }
     }
 
+    static double pace(double gap, double rise) {
+        int ticks = flight(rise, KICK) - 2;
+        double out = 0.0;
+        while (out < FASTEST && carries(out, ticks) < gap) {
+            out += PACES;
+        }
+        return out;
+    }
+
+    private static double carries(double speed, int ticks) {
+        double out = 0.0;
+        for (int i = 0; i < ticks; i++) {
+            speed = speed * MovementRules.AIR_DRAG + MovementRules.SPRINT_AIR_PUSH;
+            out += speed;
+        }
+        return out;
+    }
+
     private static int flight(double rise, double speed) {
         double y = 0.0;
         double vy = speed;
@@ -427,6 +458,8 @@ final class StepLeap {
         keeps(0);
         miss = Double.MAX_VALUE;
         Leg next = legs[leg];
+        boolean kicks = next.to.boosts();
+        boolean wet = kicks || stand.boosts();
         double low = Math.min(p.posY, next.to.height) - 3.0;
         boolean waits = plan.edge;
         for (int n = 0; walked + n < longest; n++) {
@@ -450,6 +483,7 @@ final class StepLeap {
                 yaw = clings();
             }
             int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
+            key |= wet && p.inWater ? FastMovement.JUMP : 0;
             double x = p.posX;
             double y = p.posY;
             double z = p.posZ;
@@ -461,18 +495,18 @@ final class StepLeap {
             worlds.tick(movement, p, from.tick + walked + n, key, yaw);
             keeps(n + 1);
             played++;
-            if (p.posY < low || p.inWeb || p.inWater) {
+            if (p.posY < low || p.inWeb || p.inWater && !wet) {
                 return MISSED;
             }
             double height = next.to.height;
             boolean hangs = next.to.hangs();
             boolean bounces = next.to.slime;
-            if (hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
+            if (kicks ? p.posY > height - StepBlocks.SOAKED && p.posY < height + 1.0 - StepBlocks.WET : hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
                 for (double[] pad : next.pads) {
-                    misses(pad, bounces ? p.posX : x, bounces ? p.posZ : z, bounces ? n + 1 : n, hangs);
+                    misses(pad, bounces || kicks ? p.posX : x, bounces || kicks ? p.posZ : z, bounces || kicks ? n + 1 : n, hangs);
                 }
             }
-            if (p.onGround ? !waits && (!ground || n > left) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
+            if (p.onGround ? !waits && (!ground || n > left) : kicks ? kicked(next.to) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
                 if (leg < legs.length - 1) {
                     return reaches(next, x, z, walked + n + 1);
                 }
@@ -485,7 +519,7 @@ final class StepLeap {
                     return MISSED;
                 }
             }
-            if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - STEPS && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
+            if (!p.onGround && !waits && !hangs && !hanging() && p.motionY < 0.0 && p.posY < height - (kicks ? StepBlocks.SOAKED : STEPS) && (p.medium & Movement189.MEDIUM_LADDER) == 0) {
                 return MISSED;
             }
         }
@@ -555,6 +589,10 @@ final class StepLeap {
 
     private boolean grips(StepLand.Node to) {
         return to.hangs() && inside(to, p.posX, p.posZ) && p.posY >= to.height && p.posY < to.height + 1.0;
+    }
+
+    private boolean kicked(StepLand.Node to) {
+        return p.inWater && p.motionY >= KICK && p.posX >= to.floor[0] && p.posX <= to.floor[1] && p.posZ >= to.floor[2] && p.posZ <= to.floor[3];
     }
 
     private boolean leaves() {
