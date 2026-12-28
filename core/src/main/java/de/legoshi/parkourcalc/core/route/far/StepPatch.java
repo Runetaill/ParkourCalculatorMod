@@ -142,11 +142,20 @@ final class StepPatch {
         return whole ? (int) Math.floor(at + EDGE) - 1 : Math.max(first(from, origin, false), (int) Math.ceil(at - EDGE) - 1);
     }
 
+    static int[] box(Grid grid, double[] rect) {
+        return new int[]{Math.max(0, first(rect[0], grid.west, false)), Math.min(grid.words * 64 - 1, last(rect[0], rect[1], grid.west, false)),
+                first(rect[2], grid.north, false), last(rect[2], rect[3], grid.north, false)};
+    }
+
     boolean meets(double[] rect) {
-        int west = Math.max(0, first(rect[0], grid.west, false));
-        int east = Math.min(grid.words * 64 - 1, last(rect[0], rect[1], grid.west, false));
-        int north = Math.max(top, first(rect[2], grid.north, false));
-        int south = Math.min(bottom, last(rect[2], rect[3], grid.north, false));
+        return meets(box(grid, rect));
+    }
+
+    boolean meets(int[] box) {
+        int west = box[0];
+        int east = box[1];
+        int north = Math.max(top, box[2]);
+        int south = Math.min(bottom, box[3]);
         for (int word = Math.max(left, west >> 6); word <= Math.min(right, east >> 6) && west <= east && north <= south; word++) {
             long mask = mask(word, west, east);
             for (int i = at(north, word), end = at(south, word); i <= end; i += wide) {
