@@ -1064,7 +1064,7 @@ final class StepBoard {
         if (!turns(next)) {
             return false;
         }
-        boolean ends = next.node.aim && worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null;
+        boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
         return (ends || wants(next)) && takes(next, ends);
     }
 
