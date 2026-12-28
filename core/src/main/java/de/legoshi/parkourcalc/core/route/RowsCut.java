@@ -232,6 +232,14 @@ final class RowsCut {
         return firstWay != 0L && System.nanoTime() - firstWay > nanos;
     }
 
+    void knows(Map<List<Object>, RowsSpans.Known> known) {
+        spans.knows(known);
+    }
+
+    void closes() {
+        spans.closes();
+    }
+
     void ways(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         while (now.get() == null) {
             if (task.over()) {

@@ -20,8 +20,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -168,11 +170,13 @@ final class RowsParts {
         private volatile Piece now;
         private Piece taken;
         private volatile int refused;
+        private final Map<List<Object>, RowsSpans.Known> asked;
         private final Set<Long> swapped = new HashSet<Long>();
         private int times;
         private boolean busy;
 
-        private Part(Whole whole, int from, int to, RouteGoal goal) {
+        private Part(Whole whole, int from, int to, RouteGoal goal, Map<List<Object>, RowsSpans.Known> asked) {
+            this.asked = asked;
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
             FastWorld[] seen = IntStream.rangeClosed(from, to).mapToObj(i -> ModelReplay.at(whole.worlds, i)).toArray(FastWorld[]::new);
             this.from = from;
@@ -282,11 +286,13 @@ final class RowsParts {
             FastPlayer from = now.way.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
             if (!last) cut.keepsEnd();
+            cut.knows(asked);
             cut.shares(sharers);
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
             cut.waysUntil(during(task, hands, millis + millis / WAYS_SHARE, () -> false));
             cut.spans(() -> now.way, during(task, hands, millis, () -> cut.isThrough(now.way, nanos)), this::takes, () -> {
             });
+            cut.closes();
             RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
             if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
             else cut.ways(() -> now.way, others, this::takes);
@@ -298,6 +304,7 @@ final class RowsParts {
         }
     }
 
+    private final Map<List<Object>, RowsSpans.Known> asked = new ConcurrentHashMap<List<Object>, RowsSpans.Known>();
     private final Taker taker;
     private final Supplier<Whole> newest;
     private final RouteGoal goal;
@@ -471,7 +478,7 @@ final class RowsParts {
 
     private void add(int from, int to, List<Part> out) {
         FastPlayer p = whole.played.states[to];
-        out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME)));
+        out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME), asked));
     }
 
     private List<Part> parts(int first) {
