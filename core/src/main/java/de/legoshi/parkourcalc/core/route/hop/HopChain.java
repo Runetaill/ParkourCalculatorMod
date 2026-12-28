@@ -317,9 +317,14 @@ public final class HopChain {
 
     private HopNode anywhere(HopNode at) {
         double[] hull = HopRects.hull(at.flow != null ? at.over : at.into != null ? at.into : at.pad.rects());
+        double[] ends = at.flow == null && at.ground && at.pad != null ? HopRects.hull(at.pad.rects()) : at.shade.box();
         double fastest = fastest(at);
         double past = fastest / PAST;
-        return at.copy(new HopShade(new double[]{hull[0] - past, hull[1] + past, hull[2] - past, hull[3] + past}, fastest));
+        double[] box = new double[4];
+        for (int side = 0; side < 4; side++) {
+            box[side] = (Double.isInfinite(hull[side]) ? ends[side] : hull[side]) + (side % 2 == 0 ? -past : past);
+        }
+        return at.copy(new HopShade(box, fastest));
     }
 
     private void measures() {
