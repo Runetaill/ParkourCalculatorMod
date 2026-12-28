@@ -117,10 +117,11 @@ final class StepSearch {
     }
 
     private int presses(StepArrival via, StepMap.Step step, int level) {
-        StepArrival next = board.presses.lands(via, step, level);
-        told(via, step, next == null ? 0 : next.tick - via.tick, 0, Math.min(level, MOST_LEVELS - 1));
+        StepArrival next = board.presses.lands(this, via, via, step, level);
+        told(via, step, next == null ? 0 : next.keys.length, 0, Math.min(level, MOST_LEVELS - 1));
         if (next != null) {
-            takes(via, step, next);
+            between(via, next);
+            takes(next.before, step, next);
         }
         return next != null || level + 1 >= StepPresses.ROUNDS ? StepBoard.DONE : level + 1;
     }
@@ -138,11 +139,7 @@ final class StepSearch {
             if (!quick.isEmpty()) {
                 StepArrival landing = quick.get(0);
                 told(via, step, landing.keys.length, 0, level);
-                Deque<StepArrival> between = new ArrayDeque<StepArrival>();
-                for (StepArrival leg = landing.before; !isBefore(leg, via); leg = leg.before) {
-                    between.push(leg);
-                }
-                between.forEach(board::takes);
+                between(via, landing);
                 takes(landing.before, step, landing);
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
@@ -300,6 +297,14 @@ final class StepSearch {
             board.steps.respread();
         }
         return true;
+    }
+
+    private void between(StepArrival via, StepArrival landing) {
+        Deque<StepArrival> between = new ArrayDeque<StepArrival>();
+        for (StepArrival leg = landing.before; !isBefore(leg, via); leg = leg.before) {
+            between.push(leg);
+        }
+        between.forEach(board::takes);
     }
 
     private static boolean isBefore(StepArrival at, StepArrival via) {

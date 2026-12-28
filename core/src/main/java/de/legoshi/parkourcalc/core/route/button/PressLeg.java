@@ -91,16 +91,16 @@ public final class PressLeg implements StepPresser {
             return new HopSearch(scenes, true, from.worlds, from.player.copy(), goal, this::over, (keys, yaws, end) -> lands(from.walk(keys, yaws)));
         }
 
-        private void solves(PressWay at, List<List<PressedBlocks>> doors) {
+        private void solves(PressWay at, List<List<PressedBlocks>> doors, Guide known) {
             if (doors.isEmpty()) {
                 goes(at, last(at), GUIDE_NANOS);
                 return;
             }
-            FastWorld[] opened = at.worlds;
-            for (List<PressedBlocks> door : doors) {
-                opened = now(door.get(0), at).openFrom(opened, 0);
-            }
+            FastWorld[] opened = PressLeg.opened(at, doors);
             List<PressWay> guides = new ArrayList<PressWay>();
+            if (known != null) {
+                guides.add(at.walk(known.keys, known.yaws));
+            }
             HopSearch guide = new HopSearch(scenes, true, opened, at.player.copy(), goal, this::over, (keys, yaws, end) -> guides.add(at.walk(keys, yaws)) && guides.size() >= GUIDES);
             boolean over = false;
             for (long spent = 0L; spent < GUIDE_NANOS && guides.isEmpty() && !over; spent += FIRST_NANOS) {
@@ -226,14 +226,31 @@ public final class PressLeg implements StepPresser {
         return found.isEmpty() ? press : found.get(0);
     }
 
-    @Override
-    public Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, BooleanSupplier stopped) {
+    private static FastWorld[] opened(PressWay at, List<List<PressedBlocks>> doors) {
+        FastWorld[] out = at.worlds;
+        for (List<PressedBlocks> door : doors) {
+            out = now(door.get(0), at).openFrom(out, 0);
+        }
+        return out;
+    }
+
+    private static PressWay start(FastPlayer from, FastWorld[] worlds, int most) {
         FastWorld[] plain = new FastWorld[Math.max(most, worlds.length) + LONGER];
         for (int i = 0; i < plain.length; i++) {
             plain[i] = ModelReplay.at(worlds[0], worlds, i);
         }
+        return new PressWay(from.copy(), plain);
+    }
+
+    @Override
+    public FastWorld[] opened(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most) {
+        return opened(start(from, worlds, most), doors);
+    }
+
+    @Override
+    public Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, Guide guide, BooleanSupplier stopped) {
         Work work = new Work(goal, most, stopped);
-        work.solves(new PressWay(from.copy(), plain), doors);
+        work.solves(start(from, worlds, most), doors, guide);
         PressWay way = work.best;
         return way == null ? null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);
     }

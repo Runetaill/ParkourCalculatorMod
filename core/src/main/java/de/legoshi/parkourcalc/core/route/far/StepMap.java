@@ -67,6 +67,7 @@ final class StepMap {
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
         final StepLand.Node through;
+        private final Way way;
         List<Step> legs = Collections.emptyList();
         private int[] first = NOTHING;
         StepScout.Look look;
@@ -89,6 +90,7 @@ final class StepMap {
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
             this.beside = beside;
+            this.way = way;
             this.from = from;
             this.to = to;
             this.ticks = Math.max(1, (int) way.ticks);
@@ -101,6 +103,10 @@ final class StepMap {
             this.edge = way.edge == null ? from : way.edge;
             this.through = way.doors.isEmpty() ? way.through : null;
             this.cost = this.ticks;
+        }
+
+        Step opened() {
+            return new Step(from, to, new Way(way), new Alike(), beside);
         }
 
         private double strongest(StepLand.Node from, StepLand.Node to, boolean swims) {
@@ -353,6 +359,19 @@ final class StepMap {
             this.edge = null;
             this.left = false;
             this.through = null;
+        }
+
+        private Way(Way shut) {
+            this.doors = Collections.emptyList();
+            this.ticks = shut.ticks;
+            this.at = shut.at;
+            this.swims = shut.swims;
+            this.springs = shut.springs;
+            this.speed = shut.speed;
+            this.over = shut.over;
+            this.edge = shut.edge;
+            this.left = shut.left;
+            this.through = shut.through;
         }
 
         private Way(Way before, StepLand.Hop hop, boolean over) {
