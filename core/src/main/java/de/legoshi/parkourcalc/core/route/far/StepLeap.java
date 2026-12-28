@@ -635,6 +635,7 @@ final class StepLeap {
         p.copyFrom(ready);
         keeps(0);
         miss = Double.MAX_VALUE;
+        missed = 0;
         slow = false;
         Leg next = legs[leg];
         boolean kicks = next.to.boosts();
