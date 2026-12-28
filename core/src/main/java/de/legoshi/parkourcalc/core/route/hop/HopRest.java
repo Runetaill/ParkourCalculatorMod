@@ -15,7 +15,7 @@ public final class HopRest {
     }
 
     private static final int MOST = 50;
-    private static final int LONGEST = 90;
+    public static final int LONGEST = 90;
     private static final double NEAR = 0.05;
     private static final double HELD = 0.005;
     private static final double CLOSE = 2.0e-4;

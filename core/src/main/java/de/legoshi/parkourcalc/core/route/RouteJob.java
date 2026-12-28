@@ -18,6 +18,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.HeldViews;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
@@ -142,7 +143,7 @@ final class RouteJob {
         this.told = told;
         goal = ask.goal();
         presser = new PressSearch(ask.threads - 1, ask.hints);
-        worlds = RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : seen.search.timeline();
+        worlds = ModelReplay.until(RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : seen.search.timeline(), Math.max(ask.most, ask.old.size()) + 1);
         origin = ask.start.player(worlds[0], ask.template).following();
         viewer = new RouteViewer(goal.region(), origin, worlds[0]);
         if (!views()) viewer.ends();
