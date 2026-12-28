@@ -293,6 +293,20 @@ public final class PressSearch implements RoutePresser {
         return way == null ? null : way.pressed(pitch, goesOn);
     }
 
+    @Override
+    public void hears(Pressed route) {
+        if (start == null || rows > 0 && route.keys.length >= rows) return;
+        double[] pitches = new double[route.keys.length];
+        for (int click : route.clicks) pitches[click] = route.pitches[click];
+        PressWay way = way(new Known(route.keys, route.yaws, pitches, route.clicks));
+        synchronized (this) {
+            if (way == null || best != null && best.keys.length <= way.keys.length) return;
+            best = way;
+            alike.clear();
+            gainedAt = System.nanoTime();
+        }
+    }
+
     private FastWorld[] begins(RouteEngine.Task task, float pitch, boolean goesOn, Known known) {
         this.task = task;
         this.goesOn = goesOn;

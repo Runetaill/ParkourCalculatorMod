@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 final class RowsParts {
@@ -154,12 +155,14 @@ final class RowsParts {
     }
 
     private final Taker taker;
+    private final Supplier<Whole> newest;
     private final RouteGoal goal;
     private Whole whole;
     private List<Part> parts;
     private int next;
 
-    RowsParts(Whole whole, RouteGoal goal, Taker taker) {
+    RowsParts(Whole whole, RouteGoal goal, Taker taker, Supplier<Whole> newest) {
+        this.newest = newest;
         this.whole = whole;
         this.goal = goal;
         this.taker = taker;
@@ -167,6 +170,8 @@ final class RowsParts {
 
     void shorten(RouteEngine.Task task) {
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
+            Whole other = newest.get();
+            whole = other == null ? whole : other;
             double nanos = round < SWAPS ? 0.0 : FIRST_NANOS * Math.pow(LONGER, round - SWAPS);
             parts = parts(round % 2 == 0 ? SIZE : SIZE / 2);
             next = 0;

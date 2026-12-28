@@ -12,6 +12,8 @@ public interface RoutePresser {
 
     Pressed pressed(RouteEngine.Task task, float pitch, boolean goesOn, Known known);
 
+    void hears(Pressed route);
+
     interface Found {
         boolean take(Pressed route);
     }

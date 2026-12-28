@@ -75,7 +75,7 @@ public class RowsPartsTest {
                 out.add(one);
             }
             return new RowsParts.Whole(out, start, clicks, worlds);
-        }).shorten(task);
+        }, () -> null).shorten(task);
         assertTrue("click still at " + now[0][1], now[0][1] < CLICK);
         assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
     }

@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
@@ -127,6 +128,7 @@ final class RouteJob {
     private long searchedUntil;
     private volatile RowsBack.Fit fit;
     private volatile boolean pressed;
+    private volatile RoutePresser.Pressed newest;
     private volatile boolean pressEnds;
     private volatile boolean roams;
     private volatile long roamsAfter = Long.MAX_VALUE;
@@ -352,16 +354,18 @@ final class RouteJob {
             if (ticks > 0 || over()) return;
             roams = false;
         }
-        if (isKnownWithClicks() && (ask.old.size() > LONG_TICKS || spins.length > 0)) {
+        Thread parts = null;
+        if (isKnownWithClicks()) {
             FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
             RoutePresser.Pressed known = presser.pressed(pressing(1, free(), plain, this::over), ask.pitch, back != null, known());
-            if (known != null) {
+            if (known != null && (ask.old.size() > LONG_TICKS || spins.length > 0)) {
                 walks(known);
                 shorten(known);
                 if (ticks > 0 || over()) return;
-            }
+            } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
         }
-        Thread press = ask.presses ? task(1, this::over).beside(this::press) : null;
+        int taken = parts == null ? 0 : partsThreads();
+        Thread press = ask.presses ? task(1, this::over).beside(() -> press(taken)) : null;
         if (ask.known != null) {
             Played known = RouteRows.play(ask.known, origin, worlds);
             if (goal.reached(known.probe(known.keys.length, worlds[0]))) lands(known.keys, known.yaws);
@@ -406,6 +410,7 @@ final class RouteJob {
         first.join();
         if (steps != null) steps.join();
         if (press != null) press.join();
+        if (parts != null) parts.join();
     }
 
     private boolean isApart() {
@@ -441,15 +446,30 @@ final class RouteJob {
         walked = walked == null || found.keys.length < walked.keys.length ? found : walked;
     }
 
+    private int partsThreads() {
+        return Math.max(1, ask.threads / 2);
+    }
+
     private void shorten(RoutePresser.Pressed way) {
+        shorten(way, ask.threads, found -> {
+        });
+    }
+
+    private void shorten(RoutePresser.Pressed way, int threads, Consumer<RoutePresser.Pressed> tells) {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = pressing(ask.threads, plain, this::over);
+        RouteEngine.Task task = pressing(threads, plain, this::over);
         RoutePresser.Pressed[] now = {way};
         new RowsParts(whole(way, plain), goal, (keys, yaws, clicks) -> {
             RoutePresser.Pressed next = now[0].worlds.moved(free(), plain, keys, spins.length == 0 ? yaws : FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()), clicks);
             if (next == null || !takes(next, plain)) return null;
             now[0] = next;
+            tells.accept(next);
             return whole(next, plain);
+        }, () -> {
+            RoutePresser.Pressed other = newest;
+            if (other == null || other.keys.length >= now[0].keys.length) return null;
+            now[0] = other;
+            return whole(other, plain);
         }).shorten(task);
     }
 
@@ -539,9 +559,9 @@ final class RouteJob {
         return ask.presses && ask.most < ask.old.size();
     }
 
-    private void press() {
+    private void press(int taken) {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1) : (ask.threads + 1) / PRESS_SHARE;
+        int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1 - taken) : (ask.threads + 1) / PRESS_SHARE;
         RouteEngine.Task task = pressing(threads, plain, () -> over() || roams() || !pressed && settled());
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         long found = System.nanoTime();
@@ -586,6 +606,7 @@ final class RouteJob {
         synchronized (this) {
             if (isBeaten(found) || offer.isOutdone()) return false;
             pressed = true;
+            newest = found;
             gains(size);
             shows(offer);
         }
