@@ -56,6 +56,9 @@ final class StepBoard {
     private static final double WAITS = 1000.0;
     private static final int MOST_RENEWED = 4;
     private static final double DRY = 12.0;
+    private static final double AGAIN_WEBS = 100.0;
+    private static final double WEBS_AWAY = 20.0;
+    private static final double SAME_WEBS = 6.0;
     private static final double DRIFT_SIDE = 10.0;
     private static final double DRIFT_ABOVE = 1.3;
     private static final double DRIFT_BELOW = 12.0;
@@ -199,6 +202,9 @@ final class StepBoard {
     private long worked;
     private long scouted;
     private long waded;
+    private long webbed;
+    private int soaking;
+    private final List<FastPlayer> drifted = new ArrayList<FastPlayer>();
     private int wading;
     private int turns;
     private boolean mended;
@@ -386,6 +392,8 @@ final class StepBoard {
                     return strays(job);
                 } else if (job.drifts()) {
                     job.from.drifting = true;
+                    drifted.add(job.from.player);
+                    soaking++;
                     wading += dry(job.from) ? 1 : 0;
                 } else if (job.first) {
                     firsts++;
@@ -457,6 +465,10 @@ final class StepBoard {
             trying--;
             triedNew += nanos;
         }
+        if (job.drifts()) {
+            soaking--;
+            webbed += nanos;
+        }
         if (job.drifts() && dry(job.from)) {
             waded += nanos;
             wading--;
@@ -468,6 +480,10 @@ final class StepBoard {
         Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers ? null : first();
         if (first != null) {
             return first;
+        }
+        Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || webbed * WADING > worked + scouted || !scout.leads() ? null : webs();
+        if (web != null) {
+            return web;
         }
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
@@ -526,6 +542,22 @@ final class StepBoard {
         }
         if (out != null) {
             out.first = true;
+        }
+        return out;
+    }
+
+    private Job webs() {
+        Job out = null;
+        for (StepArrival from : arrivals) {
+            if (from.drifting || from.drifts >= DRIFTS + renewed || !StepWebs.near(from, worlds(from))) {
+                continue;
+            }
+            double left = beyondWebs(from) - from.tick;
+            double worth = left + WEBS_AWAY * StepWebs.away(from, worlds(from)) + CROWD * from.crowd;
+            if (left < StepMap.NEVER && (out == null || worth < out.worth)) {
+                worth += AGAIN_WEBS * drifted.stream().filter(one -> Far.of(one.posX - from.player.posX, one.posZ - from.player.posZ) < SAME_WEBS && Math.abs(one.posY - from.player.posY) < SAME_WEBS).count();
+                out = out == null || worth < out.worth ? new Job(from, null, 0, worth) : out;
+            }
         }
         return out;
     }
