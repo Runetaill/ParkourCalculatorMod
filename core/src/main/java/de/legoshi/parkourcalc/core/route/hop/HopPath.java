@@ -109,6 +109,7 @@ final class HopPath {
         }
     }
 
+    private static final int SPARE = 16;
     private static final List<List<Hit>> NO_HITS = Collections.emptyList();
 
     interface Landed {
@@ -123,7 +124,7 @@ final class HopPath {
     boolean anchors;
     private final HopGoal goal;
     private final BooleanSupplier stopped;
-    private final HopDesk desk = new HopDesk();
+    private HopDesk desk;
     private final int[] keys = new int[HopDesk.MOST];
     private final float[] yaws = new float[HopDesk.MOST];
     private final double[][] error = new double[2][HopDesk.MOST];
@@ -315,6 +316,7 @@ final class HopPath {
         if (ticks > HopDesk.MOST) {
             return false;
         }
+        desk = desk == null || desk.most < ticks ? new HopDesk(Math.min(HopDesk.MOST, ticks + SPARE)) : desk;
         desk.warm = 0;
         for (HopNode at = end.before; at != null && desk.warm == 0 && anchor == origin; at = at.before) {
             if (at.inputs != null) {
