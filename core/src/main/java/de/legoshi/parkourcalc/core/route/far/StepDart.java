@@ -23,6 +23,11 @@ final class StepDart {
     private static final double BENT = 0.35;
     private static final int LONGEST_BEND = 9;
     private static final double RUN_UP = 3.5;
+    private static final double BACK = 0.25;
+    private static final int LONGEST_BACK = 10;
+    private static final int LONGEST_RUN = 12;
+    private static final double EDGES = 0.4;
+    private static final int MORE = 6;
     private static final int LONGEST_CLIMB = 24;
     private static final double SPRINGS = 0.1;
     private static final double RESTS = 0.8;
@@ -38,6 +43,7 @@ final class StepDart {
     private static final double ASIDE_1 = -12.153;
     private static final double ASIDE_2 = 4.2549;
     private static final double ASIDE_3 = -1.0731;
+    private static final double SLIDES = 0.15;
     private static final double EDGE = 1.0e-3;
     private static final double[] CARRY = new double[LONGEST_FALL + 1];
     private static final double[] PUSH = new double[LONGEST_FALL + 1];
@@ -53,6 +59,7 @@ final class StepDart {
     private final SplittableRandom random;
     private final Movement189 movement;
     private final FastPlayer p = new FastPlayer();
+    private final FastPlayer stood = new FastPlayer();
     private final int[] keys = new int[LONGEST];
     private final float[] yaws = new float[LONGEST];
     private double spread;
@@ -69,6 +76,9 @@ final class StepDart {
         private double curve;
         private int run;
         private int bent;
+        private int back;
+        private double away;
+        private boolean edges;
         private int stops;
         private boolean walks;
         private boolean rests;
@@ -122,6 +132,14 @@ final class StepDart {
         out.bends = way + BENDS * off();
         out.bent = random.nextDouble() < BENT ? 1 + random.nextInt(LONGEST_BEND) : 0;
         out.run = random.nextInt(5) < 2 ? 0 : 1 + (int) (-Math.log(1.0 - random.nextDouble()) * RUN_UP);
+        if (p.onGround && p.motionY <= SPRINGS && !out.walks && random.nextDouble() < BACK) {
+            out.back = 1 + random.nextInt(LONGEST_BACK);
+            out.away = out.jumps + 180.0 + off();
+            out.runs = out.jumps + off();
+            out.run = out.back + 1 + random.nextInt(LONGEST_RUN);
+        }
+        out.edges = !hangs && !out.walks && out.run > 0 && random.nextDouble() < EDGES;
+        out.run += out.edges ? MORE : 0;
         if (hangs) {
             out.runs = random.nextBoolean() ? 90 * random.nextInt(4) : random.nextInt(360);
             out.run = random.nextInt(4) == 0 ? 0 : random.nextInt(LONGEST_CLIMB);
@@ -141,7 +159,7 @@ final class StepDart {
         Throw out = of.copy();
         spread = CHANGE * Math.exp(-NARROWER * random.nextDouble());
         for (int n = 1 + random.nextInt(3); n > 0; n--) {
-            switch (random.nextInt(10)) {
+            switch (random.nextInt(out.back > 0 ? 12 : 10)) {
                 case 0:
                     out.runs += off();
                     break;
@@ -168,6 +186,14 @@ final class StepDart {
                     break;
                 case 8:
                     out.strafes = strafe();
+                    break;
+                case 10:
+                    out.away += off();
+                    break;
+                case 11:
+                    int more = out.back > 1 && random.nextBoolean() ? -1 : 1;
+                    out.back += more;
+                    out.run += more;
                     break;
                 default:
                     out.rests ^= random.nextInt(3) == 0;
@@ -206,13 +232,16 @@ final class StepDart {
                     }
                 }
             } else if (hangs || p.onGround) {
-                yaw = t < one.run ? one.runs : one.jumps;
+                yaw = t < one.back ? one.away : t < one.run ? one.runs : one.jumps;
                 k |= t < one.run && one.sneaks ? FastMovement.SNEAK : 0;
                 k |= t >= one.run && !one.walks && !hangs ? FastMovement.JUMP : 0;
                 leaves = t >= one.run && (hangs || !one.walks);
             } else {
                 yaw = one.jumps;
                 leaves = true;
+            }
+            if (leaves && aim.to.hangs() && grabs(aim.to)) {
+                k |= FastMovement.SNEAK;
             }
             if (one.swims && (p.medium & SOAKED) != 0) {
                 k |= FastMovement.JUMP;
@@ -223,16 +252,33 @@ final class StepDart {
             }
             boolean aloft = !p.onGround;
             double before = p.posY;
+            double beforeX = p.posX;
+            double beforeZ = p.posZ;
             keys[t] = k;
             yaws[t] = wrapped(yaw);
             p.yaw = yaws[t];
             movement.world(darts.world(start + t));
+            boolean near = !leaves && !hangs && !aloft && t < one.run && (one.edges || t < one.back);
+            if (near) {
+                stood.copyFrom(p);
+            }
             movement.tick(p, k);
+            if (near && !p.onGround) {
+                p.copyFrom(stood);
+                if (t < one.back) {
+                    one.run -= one.back - t;
+                    one.back = t;
+                } else {
+                    one.run = t;
+                }
+                t--;
+                continue;
+            }
             dry |= p.medium == 0;
             air += flies ? 1 : 0;
             if (crosses && air > 0 && before > height + EDGE && p.posY < height + EDGE) {
                 aim.crosses(air);
-                miss = off(aim.to);
+                miss = off(aim.to, beforeX, beforeZ);
                 crosses = false;
                 crossing = 0;
             }
@@ -251,6 +297,11 @@ final class StepDart {
         return false;
     }
 
+    private boolean grabs(StepLand.Node to) {
+        double[] in = to.region;
+        return !p.onGround && p.motionY < 0.0 && p.posY >= to.height && p.posY - SLIDES < to.height && p.posX >= in[0] && p.posX < in[1] && p.posZ >= in[2] && p.posZ < in[3];
+    }
+
     private void aims(Throw out, StepLand.Node to) {
         double[] rect = to.rects.length > 0 ? to.rects[random.nextInt(to.rects.length)] : to.region;
         out.toX = rect[0] + random.nextDouble() * (rect[1] - rect[0]);
@@ -258,17 +309,21 @@ final class StepDart {
     }
 
     private double off(StepLand.Node to) {
-        double out = gap(to.region);
+        return off(to, p.posX, p.posZ);
+    }
+
+    private static double off(StepLand.Node to, double x, double z) {
+        double out = gap(to.region, x, z);
         for (double[] rect : to.rects) {
-            out = rect == to.rects[0] ? gap(rect) : Math.min(out, gap(rect));
+            out = rect == to.rects[0] ? gap(rect, x, z) : Math.min(out, gap(rect, x, z));
         }
         return out;
     }
 
-    private double gap(double[] rect) {
-        double x = Math.max(0.0, Math.max(rect[0] - p.posX, p.posX - rect[1]));
-        double z = Math.max(0.0, Math.max(rect[2] - p.posZ, p.posZ - rect[3]));
-        return Math.sqrt(x * x + z * z);
+    private static double gap(double[] rect, double x, double z) {
+        double offX = Math.max(0.0, Math.max(rect[0] - x, x - rect[1]));
+        double offZ = Math.max(0.0, Math.max(rect[2] - z, z - rect[3]));
+        return Math.sqrt(offX * offX + offZ * offZ);
     }
 
     private double steers(int fall) {

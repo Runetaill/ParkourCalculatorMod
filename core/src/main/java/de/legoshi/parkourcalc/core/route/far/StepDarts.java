@@ -165,7 +165,7 @@ final class StepDarts {
             cells[at] = cell;
             held[at] = next;
             open.add(next);
-            soonest = Math.min(soonest, next.rank - HURRIES * next.at.tick);
+            soonest = Math.min(soonest, next.rank);
             if (count > KEPT) {
                 int out = last();
                 held[out].dropped = true;
@@ -181,15 +181,16 @@ final class StepDarts {
         }
     }
 
+    private static final double PER_TICK = 0.5;
     private static final double PER_SPEED = 40.0;
     private static final double PER_BOUNCE = 20.0;
     private static final double PER_DOUBLING = 8.0;
     private static final double LOG_2 = Math.log(2.0);
     private static final double PER_TRY = 1.5;
     private static final double SPREADS = 4.0;
-    private static final double HURRIES = 0.5;
     private static final double TIRES = 200.0;
     private static final double EVENLY = 0.1;
+    private static final double HOPS = 0.1;
     private static final double AT_RANDOM = 0.3;
     private static final double ONWARD = 0.8;
     private static final double LEAST_SHARE = 0.5;
@@ -253,6 +254,9 @@ final class StepDarts {
             if (to != null) {
                 out.add(new Aim(step.to, to, Math.exp((from.left - step.ticks - to.left) / SPREADS) + EVENLY / steps.size()));
             }
+        }
+        if (from.node.stands() && !from.node.slime) {
+            out.add(new Aim(from.node, from, HOPS));
         }
         return out.toArray(new Aim[0]);
     }
@@ -454,7 +458,7 @@ final class StepDarts {
     }
 
     private static double rank(FastPlayer p, int tick, double left) {
-        return tick + left - PER_SPEED * Math.sqrt(p.motionX * p.motionX + p.motionZ * p.motionZ) - (p.onGround ? PER_BOUNCE * Math.max(0.0, p.motionY) : 0.0);
+        return PER_TICK * tick + left - PER_SPEED * Math.sqrt(p.motionX * p.motionX + p.motionZ * p.motionZ) - (p.onGround ? PER_BOUNCE * Math.max(0.0, p.motionY) : 0.0);
     }
 
     private static long cell(FastPlayer p) {
