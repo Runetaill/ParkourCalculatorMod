@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.function.BooleanSupplier;
 
 final class StepAhead implements StepDarts.Taker {
 
@@ -15,6 +16,7 @@ final class StepAhead implements StepDarts.Taker {
     private final StepBoard board;
     private StepDarts darts;
     private boolean opening;
+    private volatile boolean spent;
     private long thrown;
     private long searched;
     private long slices;
@@ -23,14 +25,15 @@ final class StepAhead implements StepDarts.Taker {
         this.board = board;
     }
 
-    void run() {
-        while (!isOver() && begins()) {
+    void run(BooleanSupplier alone) {
+        while (!isOver() && begins(alone.getAsBoolean())) {
             long began = StepClock.nanos();
             if (darts == null) {
                 opens();
             } else {
                 StepClock clock = StepClock.after(SLICE);
                 darts.run(slices, () -> isOver() || clock.over());
+                spent = !isOver() && !clock.over();
             }
             ends(StepClock.nanos() - began);
         }
@@ -41,11 +44,11 @@ final class StepAhead implements StepDarts.Taker {
     }
 
     private boolean isOver() {
-        return board.task.over() || board.best() < Integer.MAX_VALUE;
+        return spent || board.task.over() || board.best() < Integer.MAX_VALUE;
     }
 
-    private synchronized boolean begins() {
-        if (opening || thrown + SLICE > HEAD_START + SHARE * searched) {
+    private synchronized boolean begins(boolean alone) {
+        if (opening || !alone && thrown + SLICE > HEAD_START + SHARE * searched) {
             return false;
         }
         opening = darts == null;

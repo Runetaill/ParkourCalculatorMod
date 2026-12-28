@@ -6,12 +6,24 @@ import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
 public final class RouteSteps implements RouteEngine {
 
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
+    private static final long WAIT_NANOS = 5_000_000L;
+
+    private final BooleanSupplier onlyAhead;
+
+    public RouteSteps() {
+        this(() -> false);
+    }
+
+    public RouteSteps(BooleanSupplier onlyAhead) {
+        this.onlyAhead = onlyAhead;
+    }
 
     @Override
     public boolean search(Task task, Found found) {
@@ -23,7 +35,7 @@ public final class RouteSteps implements RouteEngine {
                     task.tries.blocks(new StepSight(board));
                 }
                 Thread looks = task.beside(wider::looks);
-                boolean lands = run(board);
+                boolean lands = runs(board);
                 wider.ends(looks);
                 if (lands) {
                     return true;
@@ -82,10 +94,24 @@ public final class RouteSteps implements RouteEngine {
     }
 
     static boolean run(StepBoard board) {
+        return run(new Crew(board));
+    }
+
+    private boolean runs(StepBoard board) {
         Crew crew = new Crew(board);
-        crew.ahead = board.throwsAhead ? new StepAhead(board) : null;
-        work(crew, board.workers);
-        return board.best() < Integer.MAX_VALUE;
+        if (board.throwsAhead) {
+            crew.ahead = new StepAhead(board);
+            crew.ahead.run(onlyAhead);
+        }
+        while (onlyAhead.getAsBoolean() && !board.task.over()) {
+            LockSupport.parkNanos(WAIT_NANOS);
+        }
+        return run(crew);
+    }
+
+    private static boolean run(Crew crew) {
+        work(crew, crew.board.workers);
+        return crew.board.best() < Integer.MAX_VALUE;
     }
 
     private static void work(Crew crew, int hands) {
@@ -140,7 +166,7 @@ public final class RouteSteps implements RouteEngine {
 
         private StepBoard.Job next() {
             if (ahead != null) {
-                ahead.run();
+                ahead.run(() -> false);
             }
             return board.next();
         }

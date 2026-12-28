@@ -334,10 +334,13 @@ final class RouteJob {
         RouteEngine hops = new RouteHops(this::hands);
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
         Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
-        while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
+        BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
+        Thread steps = given != null || isKnownWithClicks() ? null : task(1, ends).beside(() -> steps(ends, alone));
+        while (alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
+        if (steps != null) steps.join();
         if (given != null) given.join();
-        if (ticks == 0 && !far && !over() && !isKnownWithClicks()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        if (given != null && ticks == 0 && !far && !over() && !isKnownWithClicks()) steps(ends, () -> false);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
@@ -350,6 +353,10 @@ final class RouteJob {
         }
         first.join();
         if (press != null) press.join();
+    }
+
+    private void steps(BooleanSupplier ends, BooleanSupplier alone) {
+        new RouteSteps(alone).search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
