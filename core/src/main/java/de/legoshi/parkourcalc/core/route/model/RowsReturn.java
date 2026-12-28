@@ -28,6 +28,7 @@ public final class RowsReturn {
     private static final double FAR = 0.01;
     private static final double AWAY = 4.0e-7;
     private static final int AFTER = 100;
+    private static final int SOON = 100;
     private static final int HALVINGS = 16;
     private static final int JOINED = 20;
     private static final int WIDE = 7;
@@ -119,9 +120,9 @@ public final class RowsReturn {
     }
 
     public static Result after(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int since, BooleanSupplier stopped) {
-        int rest = oldKeys.length - since;
-        return back(timeline, from, Arrays.copyOfRange(oldKeys, since, oldKeys.length), Arrays.copyOfRange(oldYaws, since, oldKeys.length),
-                Arrays.copyOfRange(oldStates, since, oldKeys.length + 1), 0, null, 1, rest, stopped);
+        int until = Math.min(oldKeys.length, since + SOON + AFTER);
+        return back(timeline, from, Arrays.copyOfRange(oldKeys, since, until), Arrays.copyOfRange(oldYaws, since, until),
+                Arrays.copyOfRange(oldStates, since, until + 1), 0, null, 1, SOON, stopped);
     }
 
     public static Result back(FastWorld[] timeline, FastPlayer from, int[] oldKeys, float[] oldYaws, FastPlayer[] oldStates, int joint, FastPlayer came,
