@@ -57,6 +57,7 @@ final class StepBack {
     private static final int WAYS = 4;
     private static final int STARTS = 2;
     private static final int MOST_WAYS = 48;
+    private static final long WAY_NANOS = 4_000_000_000L;
     private static final int LONGER = 2;
     private static final int TURNS_PER_BACK = 1000;
 
@@ -158,6 +159,7 @@ final class StepBack {
         int longer;
         int chained;
         int calls;
+        long flown;
         final List<Way> ways = new ArrayList<Way>();
         final Set<List<Object>> waysKnown = new HashSet<List<Object>>();
     }
@@ -345,12 +347,16 @@ final class StepBack {
         while (first && !ends.getAsBoolean()) {
             Way way;
             synchronized (jump) {
-                way = jump.ways.isEmpty() ? null : jump.ways.remove(0);
+                way = jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
             }
             if (way == null) {
                 break;
             }
+            long began = System.nanoTime();
             List<StepArrival> out = chained(way.from, way.over, to, goal);
+            synchronized (jump) {
+                jump.flown += System.nanoTime() - began;
+            }
             if (!out.isEmpty()) {
                 return new Answer(out, way.over.size(), 0.0);
             }
