@@ -23,6 +23,7 @@ import java.util.Set;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepTurnsTest {
@@ -143,6 +144,18 @@ public class StepTurnsTest {
             yaws[i] = FAR - 240.0F + random.nextFloat() * 60.0F;
         }
         return new StepArrival(board.start, board.start.node, board.worlds(board.start).plays(board.start, keys, yaws), keys, yaws);
+    }
+
+    @Test
+    public void aLargerMapKeepsWhatWasReachedFromACopyOfTheStart() {
+        StepBoard old = board(1);
+        StepArrival copy = new StepArrival(old.start.node, old.start.player.copy());
+        assertTrue(old.takes(new StepArrival(copy, old.start.node, stands(-1.0), new int[5], new float[5])));
+        StepBoard next = board(1);
+        int before = next.arrivals().size();
+        next.takesOver(old);
+        assertEquals(before + 1, next.arrivals().size());
+        assertSame(next.start, next.arrivals().get(before).before);
     }
 
     @Test

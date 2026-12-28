@@ -301,7 +301,7 @@ final class StepBoard {
                 remembers(old, from, same);
                 continue;
             }
-            StepArrival next = takesOver(old, from, now);
+            StepArrival next = takesOver(old, from, now, known);
             if (next == null) {
                 continue;
             }
@@ -314,17 +314,22 @@ final class StepBoard {
                 remembers(old, from, next);
             }
         }
+        drifted.addAll(old.drifted);
         if (scout != null && old.scout != null) {
             scout.takesOver(old.scout);
         }
     }
 
-    private StepArrival takesOver(StepBoard old, StepArrival from, Map<StepArrival, StepArrival> now) {
+    private StepArrival takesOver(StepBoard old, StepArrival from, Map<StepArrival, StepArrival> now, List<StepArrival> starts) {
         Deque<StepArrival> chain = new ArrayDeque<StepArrival>();
         for (StepArrival at = from; at != null && !now.containsKey(at); at = at.before) {
             chain.push(at);
         }
         for (StepArrival at : chain) {
+            if (at.before == null) {
+                now.put(at, starts.stream().filter(start -> start.exact(at.player)).findFirst().orElse(null));
+                continue;
+            }
             StepArrival before = now.get(at.before);
             StepLand.Node node = before == null ? null : ground.under(at.player, old.worlds(at).at(at.tick - 1));
             StepArrival next = null;
@@ -334,6 +339,7 @@ final class StepBoard {
                 next.clicks = at.clicks;
                 next.moved = at.moved;
                 next.laid = at.laid;
+                next.drifts = at.drifts;
             }
             now.put(at, next);
         }
