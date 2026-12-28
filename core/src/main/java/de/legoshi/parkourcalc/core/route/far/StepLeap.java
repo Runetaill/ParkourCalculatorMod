@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
@@ -11,6 +12,10 @@ import java.util.function.BooleanSupplier;
 
 final class StepLeap {
 
+    private static final double COASTS = 10.0;
+    private static final double BRAKES = 3.0;
+    private static final double LADDER = 0.15;
+    private static final double OUTSIDE = 0.1;
     static final int MOST_LEGS = 4;
     private static final int KNOTS = 6;
     private static final int ALL_KNOTS = KNOTS * MOST_LEGS;
@@ -279,9 +284,10 @@ final class StepLeap {
 
     private void turns(int of, double aim) {
         double curve = random.nextDouble() < CURVES ? CURVE * spread() : 0.0;
+        double middle = random.nextBoolean() ? (KNOTS + 1) / 2.0 : 1.0;
         for (int i = 0; i < KNOTS; i++) {
             int key = i == 0 ? plan.runs : i == 1 && of == 0 ? plan.jumps : plan.flies[of];
-            plan.turns[of * KNOTS + i] = aim + aside(key) + spread() * (i == 0 ? SPREAD : BENDS) + curve * (i - (KNOTS + 1) / 2.0);
+            plan.turns[of * KNOTS + i] = aim + aside(key) + spread() * (i == 0 ? SPREAD : BENDS) + curve * (i - middle);
         }
     }
 
@@ -362,9 +368,9 @@ final class StepLeap {
             float yaw = (float) (share == 0.0 ? plan.turns[knot] : plan.turns[knot] * (1.0 - share) + plan.turns[knot + 1] * share);
             boolean caught = !p.onGround && grips(next.to);
             if (caught) {
-                yaw = Math.hypot(p.motionX, p.motionZ) < 0.01 ? yaw : toward(p.motionX, p.motionZ, 0.0, 0.0);
+                yaw = clings();
             }
-            int key = caught ? FastMovement.W | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && leg == 0 && plan.leaps ? plan.jumps | FastMovement.JUMP : n == left && leg > 0 && p.onGround && !StepBounces.springs(legs[leg - 1].to) ? plan.flies[leg] | FastMovement.JUMP : plan.flies[leg];
+            int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && leg == 0 && plan.leaps ? plan.jumps | FastMovement.JUMP : n == left && leg > 0 && p.onGround && !StepBounces.springs(legs[leg - 1].to) ? plan.flies[leg] | FastMovement.JUMP : plan.flies[leg];
             double x = p.posX;
             double y = p.posY;
             double z = p.posZ;
@@ -386,7 +392,7 @@ final class StepLeap {
             }
             if (hangs ? y >= height && y < height + 1.0 : !ground && y >= height && p.posY <= height + 1.0e-9) {
                 for (double[] pad : next.pads) {
-                    misses(pad, bounces ? p.posX : x, bounces ? p.posZ : z);
+                    misses(pad, bounces ? p.posX : x, bounces ? p.posZ : z, hangs);
                 }
             }
             if (p.onGround ? !waits && (!ground || n > left) : grips(next.to) || (p.medium & Movement189.MEDIUM_LADDER) != 0 && (hangs || !hanging() || n > 0)) {
@@ -453,6 +459,33 @@ final class StepLeap {
         return false;
     }
 
+    private static double slowed(double speed) {
+        return Math.max(-LADDER, Math.min(LADDER, speed));
+    }
+
+    private float clings() {
+        int x = (int) Math.floor(p.posX);
+        int y = (int) Math.floor(p.posY);
+        int z = (int) Math.floor(p.posZ);
+        double restX = p.posX + COASTS * p.motionX;
+        double restZ = p.posZ + COASTS * p.motionZ;
+        FastWorld world = worlds.at(from.tick);
+        double wallX = x + 0.5;
+        double wallZ = z + 0.5;
+        double least = Double.MAX_VALUE;
+        for (int side = 2; side <= 5; side++) {
+            int wayX = side == 4 ? 1 : side == 5 ? -1 : 0;
+            int wayZ = side == 2 ? 1 : side == 3 ? -1 : 0;
+            double off = 0.5 - wayX * (restX - x - 0.5) - wayZ * (restZ - z - 0.5);
+            if (off < least && (world.at(x + wayX, y, z + wayZ).boxCount > 0 || world.at(x, y, z).boxCount > 0 && world.at(x, y, z).meta == side)) {
+                least = off;
+                wallX = x + 0.5 + wayX;
+                wallZ = z + 0.5 + wayZ;
+            }
+        }
+        return toward(restX, restZ, wallX, wallZ) + 45.0F;
+    }
+
     private boolean grips(StepLand.Node to) {
         return to.hangs() && inside(to, p.posX, p.posZ) && p.posY >= to.height && p.posY < to.height + 1.0;
     }
@@ -469,16 +502,28 @@ final class StepLeap {
         return !from.player.onGround && from.node.hangs();
     }
 
-    private void misses(double[] pad, double x, double z) {
+    private void misses(double[] pad, double x, double z, boolean hangs) {
         double dx = x < pad[0] ? pad[0] - x : x > pad[1] ? pad[1] - x : 0.0;
         double dz = z < pad[2] ? pad[2] - z : z > pad[3] ? pad[3] - z : 0.0;
-        double off = Far.of(dx, dz);
+        double off = Far.of(dx, dz) + (hangs ? OUTSIDE : 0.0);
+        boolean inside = hangs && off <= OUTSIDE;
+        if (inside) {
+            double toX = p.posX + BRAKES * slowed(p.motionX);
+            double toZ = p.posZ + BRAKES * slowed(p.motionZ);
+            dx = toX < pad[0] ? pad[0] - toX : toX > pad[1] ? pad[1] - toX : 0.0;
+            dz = toZ < pad[2] ? pad[2] - toZ : toZ > pad[3] ? pad[3] - toZ : 0.0;
+            off = Math.min(OUTSIDE, OUTSIDE * Far.of(dx, dz));
+        }
         if (off < miss) {
             miss = off;
             offX = dx;
             offZ = dz;
             System.arraycopy(slopeX, 0, missX, 0, ALL_KNOTS);
             System.arraycopy(slopeZ, 0, missZ, 0, ALL_KNOTS);
+            for (int k = 0; inside && k < ALL_KNOTS; k++) {
+                missX[k] += BRAKES * speedX[k];
+                missZ[k] += BRAKES * speedZ[k];
+            }
         }
     }
 
