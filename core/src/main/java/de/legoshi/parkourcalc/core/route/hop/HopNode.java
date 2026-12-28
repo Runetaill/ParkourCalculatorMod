@@ -70,6 +70,7 @@ final class HopNode {
     int held;
     boolean taken;
     boolean rests;
+    List<HopBrood.Late> later;
     int score;
     int far;
     int loss;

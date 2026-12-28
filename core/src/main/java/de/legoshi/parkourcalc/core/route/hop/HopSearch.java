@@ -744,16 +744,19 @@ public final class HopSearch {
         line(node);
     }
 
-    private synchronized void put(HopNode node, List<HopNode> next, HopGuide by) {
+    private synchronized void put(HopNode node, List<HopNode> next, HopNode rest, HopGuide by) {
         if (by != guide) {
             return;
         }
-        if (learning) {
+        if (learning && node.later == null) {
             trail.reached(node);
             trail.tried(node);
         }
         grown++;
         next.forEach(this::put);
+        if (rest != null) {
+            line(rest);
+        }
         node.shade.rests();
         if (doors != null) {
             next.forEach(child -> child.shade.rests());
@@ -962,21 +965,29 @@ public final class HopSearch {
                     }
                 }
             }
-            tells(node);
+            if (node.later == null) {
+                tells(node);
+            }
             HopGuide by = guide;
             if (by != known) {
                 known = by;
                 mine = new HopGuide(by);
                 orders = by == order || whole ? mine : new HopGuide(order);
             }
-            node.shade.corners();
             List<HopNode> next = new ArrayList<HopNode>();
-            if (doors == null) {
-                grow(node, scene(node.tick), next);
+            HopNode rest = null;
+            if (node.later != null) {
+                brood(false, next).grow(node);
+            } else if (doors == null) {
+                node.shade.corners();
+                HopBrood brood = brood(true, next);
+                tree.grow(node, scene(node.tick), brood);
+                rest = brood.rest(node);
             } else {
-                doors.grow(node, (as, scene) -> grow(as, scene, next));
+                node.shade.corners();
+                doors.grow(node, (as, scene) -> tree.grow(as, scene, brood(false, next)));
             }
-            put(node, next, by);
+            put(node, next, rest, by);
         }
 
         private HopNode proven(HopNode node, int[] keys, float[] yaws, FastPlayer end) {
@@ -990,8 +1001,8 @@ public final class HopSearch {
             return out;
         }
 
-        private void grow(HopNode node, HopScene scene, List<HopNode> next) {
-            tree.grow(node, scene, to -> {
+        private HopBrood brood(boolean defers, List<HopNode> next) {
+            return new HopBrood(defers, to -> {
                 if (same && !tail.touches(to, free, joint)) {
                     return;
                 }
