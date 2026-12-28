@@ -147,6 +147,10 @@ final class RowsCut {
         spans.keepsEnd = true;
     }
 
+    void shares(int sharers) {
+        spans.sharers = sharers;
+    }
+
     private void looks(Played way) {
         Through last = through;
         seen = way;
@@ -213,7 +217,7 @@ final class RowsCut {
             ways = ways != null ? ways : new StepWays(task, scenes, () -> {
                 Played way = now.get();
                 return new StepWays.Way(way.keys, way.yaws, way.states);
-            }, found);
+            }, found, spans.sharers);
             all = ways;
         }
         all.work();

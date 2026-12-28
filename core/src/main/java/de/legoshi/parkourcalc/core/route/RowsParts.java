@@ -121,7 +121,7 @@ final class RowsParts {
                     && Math.abs(p.motionX - q.motionX) <= near && Math.abs(p.motionZ - q.motionZ) <= near;
         }
 
-        private void shorten(RouteEngine.Task task, int hands, double nanos) {
+        private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
             Set<Long> swapped = new HashSet<Long>();
             long swaps = System.currentTimeMillis() + SWAP_MILLIS;
             BooleanSupplier over = () -> task.over() || refused >= REFUSALS || System.currentTimeMillis() > swaps;
@@ -133,6 +133,7 @@ final class RowsParts {
             FastPlayer from = now.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
             if (!last) cut.keepsEnd();
+            cut.shares(sharers);
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
             cut.spans(() -> now, during(task, hands, millis, () -> cut.isThrough(now, nanos)), this::takes, () -> {
             });
@@ -164,8 +165,9 @@ final class RowsParts {
             next = 0;
             List<Thread> crew = new ArrayList<Thread>();
             int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
-            for (int i = 0; i < Math.min(task.threads, parts.size()); i++) {
-                crew.add(task.beside(() -> work(task, hands, nanos)));
+            int sharers = Math.max(1, Math.min(task.threads, parts.size()));
+            for (int i = 0; i < sharers; i++) {
+                crew.add(task.beside(() -> work(task, hands, sharers, nanos)));
             }
             for (Thread t : crew) waits(t);
             joins();
@@ -183,9 +185,9 @@ final class RowsParts {
         }
     }
 
-    private void work(RouteEngine.Task task, int hands, double nanos) {
+    private void work(RouteEngine.Task task, int hands, int sharers, double nanos) {
         for (Part part = next(); part != null && !task.over(); part = next()) {
-            part.shorten(task, hands, nanos);
+            part.shorten(task, hands, sharers, nanos);
         }
     }
 

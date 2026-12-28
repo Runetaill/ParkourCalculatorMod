@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayDeque;
@@ -85,6 +86,7 @@ public final class StepWays {
     private final RouteEngine.Found found;
     private final FastWorld world;
     private final HopScenes scenes;
+    private final long mostOpen;
     private final StepLand land;
     private final StepGround ground;
     private final StepMap steps;
@@ -106,8 +108,9 @@ public final class StepWays {
     private long looked;
     private long looking;
 
-    public StepWays(RouteEngine.Task task, HopScenes scenes, Supplier<Way> now, RouteEngine.Found found) {
+    public StepWays(RouteEngine.Task task, HopScenes scenes, Supplier<Way> now, RouteEngine.Found found, int sharers) {
         this.task = task;
+        mostOpen = MOST_OPEN / sharers;
         this.scenes = scenes;
         this.now = now;
         this.found = found;
@@ -409,7 +412,7 @@ public final class StepWays {
             open.put(key, ask);
             long size = open.values().stream().mapToLong(WayAsk::size).sum();
             Iterator<WayAsk> old = open.values().iterator();
-            while (size > MOST_OPEN && old.hasNext()) {
+            while (size > HeapFloor.room(mostOpen) && old.hasNext()) {
                 size -= old.next().size();
                 old.remove();
             }
