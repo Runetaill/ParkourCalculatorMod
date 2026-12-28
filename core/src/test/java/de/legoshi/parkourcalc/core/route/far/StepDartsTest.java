@@ -103,6 +103,45 @@ public class StepDartsTest {
         assertEquals(0.0, open.darts.hears(open.last).place.extra, 0.0);
     }
 
+    @Test(timeout = 60000)
+    public void aSlimeIsRankedByTheJumpsItsArrivalsHaveTheBounceFor() {
+        FastWorld open = new FastWorld(-20, -10, -20, 40, 30, 40);
+        for (int[] at : new int[][]{{0, 3, 0}, {0, 4, 3}, {3, 5, 3}, {6, 4, 0}, {3, 0, -5}, {6, 1, -6}, {8, 2, -4}, {9, 3, 0}}) {
+            open.set(at[0], at[1], at[2], STONE);
+        }
+        open.set(3, 0, 0, SLIME);
+        FastPlayer start = new FastPlayer();
+        new Movement189(open).setPosition(start, 0.5, 4.0, 0.5);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 8.7, 10.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 4.0);
+        StepLand land = new StepLand(open, null, start, goal.region(), () -> false);
+        FastWorld shut = open.copy();
+        for (int y = 1; y < 12; y++) {
+            for (int at = -3; at < 12; at++) {
+                shut.set(at, y, -1, STONE);
+                shut.set(at, y, 2, STONE);
+            }
+        }
+        List<StepArrival> landed = new ArrayList<StepArrival>();
+        StepDarts darts = new StepDarts(new FastWorld[]{shut}, start, goal, land, new StepMap(land, goal.region()), new StepDarts.Taker() {
+            @Override
+            public void takes(StepArrival arrival) {
+                landed.add(arrival);
+            }
+
+            @Override
+            public void ends(StepArrival from, int[] keys, float[] yaws) {
+            }
+        });
+        long until = System.nanoTime() + MOST_NANOS;
+        darts.run(1L, () -> !landed.isEmpty() || System.nanoTime() > until);
+        StepArrival slime = landed.get(0);
+        assertTrue(slime.player.motionY > 0.0);
+        StepDarts.Place place = darts.hears(slime).place;
+        darts.run(2L, () -> place.extra > 10.0 || darts.quiet > 5 * StepDarts.QUIET || System.nanoTime() > until);
+        assertTrue(place.extra > 10.0);
+    }
+
     @Test
     public void aFailedJumpOfTheStepSearchDoesNotMoveThePlacesApart() {
         Course course = new Course();
