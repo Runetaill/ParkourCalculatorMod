@@ -210,6 +210,10 @@ final class StepMap {
             return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
         }
 
+        double unfailed() {
+            return from.bounce > 0.0 && failures > 0 ? Math.nextUp(weak + STRONGER) : 0.0;
+        }
+
         double cost(double speed, int expected) {
             return Math.max(cost(speed), asked && cost < NEVER ? expected : expected + price());
         }
