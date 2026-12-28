@@ -552,7 +552,7 @@ final class StepBoard {
             if (from.drifting || from.drifts >= DRIFTS + renewed || !StepWebs.near(from, worlds(from))) {
                 continue;
             }
-            double left = beyondWebs(from) - from.tick;
+            double left = drifted.size() % 2 == 0 ? beyondWebs(from) - from.tick : ahead(from);
             double worth = left + WEBS_AWAY * StepWebs.away(from, worlds(from)) + CROWD * from.crowd;
             if (left < StepMap.NEVER && (out == null || worth < out.worth)) {
                 worth += AGAIN_WEBS * drifted.stream().filter(one -> Far.of(one.posX - from.player.posX, one.posZ - from.player.posZ) < SAME_WEBS && Math.abs(one.posY - from.player.posY) < SAME_WEBS).count();
