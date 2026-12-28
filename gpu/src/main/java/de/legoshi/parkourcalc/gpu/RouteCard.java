@@ -1,0 +1,397 @@
+package de.legoshi.parkourcalc.gpu;
+
+import static org.jocl.CL.*;
+
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import org.jocl.CL;
+import org.jocl.CLException;
+import org.jocl.Pointer;
+import org.jocl.Sizeof;
+import org.jocl.cl_command_queue;
+import org.jocl.cl_context;
+import org.jocl.cl_context_properties;
+import org.jocl.cl_device_id;
+import org.jocl.cl_kernel;
+import org.jocl.cl_mem;
+import org.jocl.cl_platform_id;
+import org.jocl.cl_program;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+public final class RouteCard {
+
+    public interface Work {
+        void open(RouteCard card, double share);
+
+        boolean round(RouteCard card);
+    }
+
+    static final class Full extends RuntimeException {
+        Full(String message) {
+            super(message);
+        }
+    }
+
+    public static final class Kernel {
+        private final cl_kernel kernel;
+        private int next;
+        private long slice = FIRST_SLICE;
+        private double best;
+        private int launches;
+        private int slow;
+
+        private Kernel(cl_kernel kernel) {
+            this.kernel = kernel;
+        }
+    }
+
+    static class Setup {
+        String device = System.getProperty(OpenClContext.DEVICE_PROPERTY, "");
+        boolean anyDevice = Boolean.getBoolean("pkc.route.cardAny");
+        long hangNanos = 5_000_000_000L;
+        double sliceMillis = Integer.getInteger("pkc.route.cardSliceMs", 5);
+
+        String text() {
+            return resource("route_tick.cl");
+        }
+    }
+
+    static final String NO_OPENCL = "no graphics card with OpenCL";
+    private static final int NO_PLATFORM = -1001;
+    private static final String ON = "pkc.route.card";
+    private static final String EXACT = " -cl-fp32-correctly-rounded-divide-sqrt";
+    private static final String[] VARIANTS = {" -DLEAN -DNATIVE_F32", " -DLEAN"};
+    private static final long FIRST_SLICE = 1024;
+    private static final double TOO_LONG_MILLIS = 250.0;
+    private static final int COLD_LAUNCHES = 2;
+    private static final int MOST_SLOW = 3;
+    private static final double SLOWER = 4.0;
+    private static final long MOST_REST_MILLIS = 50L;
+    private static final int GLOBAL_PART = 4;
+    private static final int TRIES = 3;
+    private static final long IDLE_SECONDS = 30L;
+
+    private final MovementRules rules;
+    private final Setup setup;
+    private final LinkedBlockingQueue<Work> works = new LinkedBlockingQueue<>();
+    private final Map<cl_mem, Long> buffers = new IdentityHashMap<>();
+    private final Map<cl_kernel, Boolean> kernels = new IdentityHashMap<>();
+
+    private final Map<String, cl_program> programs = new HashMap<>();
+
+    private volatile String status = "starts";
+    private volatile boolean ready;
+    private volatile boolean over;
+    private volatile long callSince;
+
+    private cl_device_id device;
+    private cl_context context;
+    private cl_command_queue queue;
+    private String options;
+    private long mostBuffer;
+    private long mostBytes;
+    private long bytes;
+
+    RouteCard(MovementRules rules, Setup setup) {
+        this.rules = rules;
+        this.setup = setup;
+    }
+
+    public static RouteCard start(MovementRules rules) {
+        return start(rules, new Setup());
+    }
+
+    static RouteCard start(MovementRules rules, Setup setup) {
+        RouteCard card = new RouteCard(rules, setup);
+        if ("false".equals(System.getProperty(ON))) card.end("off");
+        else if (!knows(rules)) card.end("off, the card does not know the rules of " + rules.version);
+        else {
+            Thread t = new Thread(card::lives, "pkc-route-card");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+        }
+        return card;
+    }
+
+    static boolean knows(MovementRules rules) {
+        return rules == MovementRules.V1_8_9 || rules == MovementRules.V1_12_2;
+    }
+
+    public boolean isReady() {
+        if (over) return false;
+        long since = callSince;
+        if (since != 0L && ready && System.nanoTime() - since > setup.hangNanos) end("off, the card does not answer");
+        return ready && !over;
+    }
+
+    public boolean isOver() {
+        isReady();
+        return over;
+    }
+
+    public String status() {
+        isReady();
+        return status;
+    }
+
+    public boolean offer(Work work) {
+        return !isOver() && works.offer(work);
+    }
+
+    public void close() {
+        end("closed");
+    }
+
+    private synchronized void end(String why) {
+        if (over) return;
+        over = true;
+        status = why;
+        System.out.println("[PKC-ROUTE] graphics card: " + why);
+    }
+
+    private void lives() {
+        try {
+            opens();
+            while (!over) {
+                Work work = works.poll(IDLE_SECONDS, TimeUnit.SECONDS);
+                if (work != null) plays(work);
+            }
+        } catch (InterruptedException e) {
+            end("closed");
+        } catch (LinkageError e) {
+            end("off, " + NO_OPENCL);
+        } catch (RuntimeException e) {
+            end("off, " + (isMissing(e) ? NO_OPENCL : reason(e)));
+        } finally {
+            end("closed");
+            works.clear();
+            leaves();
+        }
+    }
+
+    private void opens() {
+        CL.setExceptionsEnabled(true);
+        device = pick();
+        cl_platform_id platform = new cl_platform_id();
+        clGetDeviceInfo(device, CL_DEVICE_PLATFORM, Sizeof.cl_platform_id, Pointer.to(platform), null);
+        cl_context_properties properties = new cl_context_properties();
+        properties.addProperty(CL_CONTEXT_PLATFORM, platform);
+        context = clCreateContext(properties, 1, new cl_device_id[]{device}, null, null, null);
+        queue = clCreateCommandQueue(context, device, 0, null);
+        mostBuffer = OpenClContext.deviceLong(device, CL_DEVICE_MAX_MEM_ALLOC_SIZE);
+        mostBytes = OpenClContext.deviceLong(device, CL_DEVICE_GLOBAL_MEM_SIZE) / GLOBAL_PART;
+        boolean rounds = (OpenClContext.deviceLong(device, CL_DEVICE_SINGLE_FP_CONFIG) & CL_FP_CORRECTLY_ROUNDED_DIVIDE_SQRT) != 0;
+        int wrong = 0;
+        for (int i = rounds ? 0 : 1; i < VARIANTS.length && !over; i++) {
+            options = "-cl-std=CL1.2" + (rounds ? EXACT : "") + VARIANTS[i] + (rules == MovementRules.V1_8_9 ? "" : " -DLATER");
+            wrong = CardCheck.wrong(this, rules);
+            clears();
+            if (wrong == 0) {
+                status = OpenClContext.deviceString(device, CL_DEVICE_NAME);
+                ready = true;
+                return;
+            }
+            forgets();
+        }
+        if (!over) end("off, " + wrong + " of " + CardCheck.TICKS + " ticks differ from the game's");
+    }
+
+    private void plays(Work work) throws InterruptedException {
+        double share = 1.0;
+        for (int i = 1; !over; i++) {
+            try {
+                work.open(this, share);
+                while (!over && work.round(this)) {
+                    if (Thread.interrupted()) throw new InterruptedException();
+                }
+                return;
+            } catch (RuntimeException e) {
+                if (!isFull(e) || i == TRIES) throw e;
+                share /= 2.0;
+            } finally {
+                clears();
+            }
+        }
+    }
+
+    static boolean isFull(RuntimeException e) {
+        if (e instanceof Full) return true;
+        int code = e instanceof CLException ? ((CLException) e).getStatus() : CL_SUCCESS;
+        return code == CL_MEM_OBJECT_ALLOCATION_FAILURE || code == CL_OUT_OF_RESOURCES || code == CL_OUT_OF_HOST_MEMORY
+                || code == CL_INVALID_BUFFER_SIZE;
+    }
+
+    private static boolean isMissing(RuntimeException e) {
+        return e instanceof CLException && ((CLException) e).getStatus() == NO_PLATFORM || e instanceof UnsupportedOperationException;
+    }
+
+    private static String reason(Throwable e) {
+        String text = String.valueOf(e.getMessage()).trim();
+        int line = text.indexOf('\n');
+        return line < 0 ? text : text.substring(0, line);
+    }
+
+    private cl_device_id pick() {
+        String why = NO_OPENCL;
+        for (cl_platform_id p : OpenClContext.platforms()) {
+            for (cl_device_id d : OpenClContext.devices(p)) {
+                String name = OpenClContext.deviceString(d, CL_DEVICE_NAME);
+                if (!name.toLowerCase(Locale.ROOT).contains(setup.device.toLowerCase(Locale.ROOT))) continue;
+                if (!setup.anyDevice && (OpenClContext.deviceLong(d, CL_DEVICE_TYPE) & CL_DEVICE_TYPE_GPU) == 0) continue;
+                if (OpenClContext.deviceLong(d, CL_DEVICE_DOUBLE_FP_CONFIG) == 0L) why = name + " has no 64 bit numbers";
+                else return d;
+            }
+        }
+        throw new IllegalStateException(why);
+    }
+
+    static String resource(String name) {
+        try (InputStream in = RouteCard.class.getResourceAsStream(name)) {
+            if (in == null) throw new IllegalStateException(name + " is missing");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] part = new byte[8192];
+            for (int n = in.read(part); n >= 0; n = in.read(part)) out.write(part, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public Kernel kernel(String more, String name) {
+        cl_program from = programs.get(more);
+        if (from == null) programs.put(more, from = build(more));
+        cl_kernel k = clCreateKernel(from, name, null);
+        kernels.put(k, true);
+        return new Kernel(k);
+    }
+
+    private cl_program build(String more) {
+        cl_program p = clCreateProgramWithSource(context, 1, new String[]{setup.text() + "\n" + more}, null, null);
+        try {
+            clBuildProgram(p, 1, new cl_device_id[]{device}, options, null, null);
+        } catch (CLException e) {
+            String log = OpenClContext.buildLog(p, device);
+            clReleaseProgram(p);
+            throw new IllegalStateException("the kernel does not build: " + log.replace('\n', ' '), e);
+        }
+        return p;
+    }
+
+    public Kernel arg(Kernel k, cl_mem... all) {
+        for (cl_mem m : all) clSetKernelArg(k.kernel, k.next++, Sizeof.cl_mem, Pointer.to(m));
+        return k;
+    }
+
+    public Kernel arg(Kernel k, int value) {
+        clSetKernelArg(k.kernel, k.next++, Sizeof.cl_int, Pointer.to(new int[]{value}));
+        return k;
+    }
+
+    public Kernel again(Kernel k) {
+        k.next = 0;
+        return k;
+    }
+
+    public cl_mem buffer(long size, Pointer data) {
+        if (size > mostBuffer || bytes + size > mostBytes) {
+            throw new Full((bytes + size >> 20) + " MB are too much for the card");
+        }
+        cl_mem m = clCreateBuffer(context, CL_MEM_READ_WRITE | (data == null ? 0L : CL_MEM_COPY_HOST_PTR), size, data, null);
+        buffers.put(m, size);
+        bytes += size;
+        return m;
+    }
+
+    public void release(cl_mem m) {
+        Long size = buffers.remove(m);
+        if (size == null) return;
+        bytes -= size;
+        clReleaseMemObject(m);
+    }
+
+    public void read(cl_mem from, long size, Pointer to) {
+        calls(() -> clEnqueueReadBuffer(queue, from, true, 0, size, to, 0, null, null));
+    }
+
+    public void launch(Kernel k, long items, int local) {
+        long at = 0;
+        while (at < items && !over) {
+            long left = (items - at + local - 1) / local * local;
+            long n = Math.min(left, Math.max(local, k.slice / local * local));
+            long[] from = {at}, size = {n}, group = {local};
+            long t = System.nanoTime();
+            calls(() -> {
+                clEnqueueNDRangeKernel(queue, k.kernel, 1, from, size, group, 0, null, null);
+                clFinish(queue);
+            });
+            slices(k, n, local, Math.max(0.01, (System.nanoTime() - t) / 1e6));
+            at += n;
+        }
+    }
+
+    private void slices(Kernel k, long n, int local, double millis) {
+        if (++k.launches <= COLD_LAUNCHES) return;
+        k.slow = millis > TOO_LONG_MILLIS && n <= local ? k.slow + 1 : 0;
+        if (k.slow >= MOST_SLOW) throw new IllegalStateException("one step takes " + Math.round(millis) + " ms");
+        double rate = n / millis;
+        long wanted = (long) (rate * setup.sliceMillis);
+        if (wanted < k.slice) k.slice = Math.max(local, wanted);
+        else if (n >= k.slice / local * local) k.slice = Math.min(wanted, 4L * k.slice);
+        if (n >= FIRST_SLICE) k.best = Math.max(rate, k.best);
+        if (rate * SLOWER < k.best) rests(Math.min(MOST_REST_MILLIS, (long) millis + 1L));
+    }
+
+    private void rests(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    void calls(Runnable call) {
+        callSince = System.nanoTime() | 1L;
+        try {
+            call.run();
+        } finally {
+            callSince = 0L;
+        }
+    }
+
+    private void clears() {
+        for (cl_mem m : buffers.keySet()) quietly(() -> clReleaseMemObject(m));
+        for (cl_kernel k : kernels.keySet()) quietly(() -> clReleaseKernel(k));
+        buffers.clear();
+        kernels.clear();
+        bytes = 0L;
+    }
+
+    private void forgets() {
+        for (cl_program p : programs.values()) quietly(() -> clReleaseProgram(p));
+        programs.clear();
+    }
+
+    private void leaves() {
+        clears();
+        forgets();
+        if (queue != null) quietly(() -> clReleaseCommandQueue(queue));
+        if (context != null) quietly(() -> clReleaseContext(context));
+    }
+
+    private static void quietly(Runnable release) {
+        try {
+            release.run();
+        } catch (RuntimeException | LinkageError ignored) {
+        }
+    }
+}

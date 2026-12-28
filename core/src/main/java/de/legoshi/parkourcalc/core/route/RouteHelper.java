@@ -48,6 +48,7 @@ final class RouteHelper {
     private static int starts;
     private static volatile long wantedAt;
     private static volatile boolean starting;
+    private static volatile boolean fell;
 
     private final Process process;
     private final long memory;
@@ -150,6 +151,7 @@ final class RouteHelper {
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.")) all.add("-D" + name + "=" + System.getProperty(name));
         }
+        if (fell) all.add("-Dpkc.route.card=false");
         Collections.addAll(all, "-cp", place(RouteHelper.class) + File.pathSeparator + place(Gson.class), RouteHelper.class.getName() + "Main", version);
         return all;
     }
@@ -235,6 +237,7 @@ final class RouteHelper {
                 }
             }
         } catch (IOException | RuntimeException gone) {
+            fell |= !over;
             close();
         }
     }
@@ -268,6 +271,7 @@ final class RouteHelper {
                 close();
             } else if (silent > MOST_SILENT) {
                 System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed");
+                fell = true;
                 close();
             }
         }

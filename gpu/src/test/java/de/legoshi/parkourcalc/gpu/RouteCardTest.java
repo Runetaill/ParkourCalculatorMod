@@ -1,0 +1,182 @@
+package de.legoshi.parkourcalc.gpu;
+
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import org.jocl.CL;
+import org.jocl.CLException;
+import org.jocl.cl_mem;
+import org.junit.Assume;
+import org.junit.Test;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class RouteCardTest {
+
+    private static final class OnAny extends RouteCard.Setup {
+        private final String from;
+        private final String to;
+
+        OnAny(String from, String to) {
+            anyDevice = true;
+            this.from = from;
+            this.to = to;
+        }
+
+        @Override
+        String text() {
+            String text = super.text();
+            assertTrue(from, text.contains(from));
+            return text.replace(from, to);
+        }
+    }
+
+    private static boolean waits(BooleanSupplier until) throws InterruptedException {
+        for (int i = 0; i < 6000 && !until.getAsBoolean(); i++) Thread.sleep(10L);
+        return until.getAsBoolean();
+    }
+
+    private static RouteCard ready(RouteCard.Setup setup) throws InterruptedException {
+        RouteCard card = RouteCard.start(MovementRules.V1_8_9, setup);
+        waits(() -> card.isReady() || card.isOver());
+        Assume.assumeFalse(card.status(), card.status().contains(RouteCard.NO_OPENCL));
+        assertTrue(card.status(), card.isReady());
+        return card;
+    }
+
+    private static RouteCard ready() throws InterruptedException {
+        return ready(new OnAny("", ""));
+    }
+
+    @Test
+    public void withoutACardItIsOffWithAReason() throws Exception {
+        RouteCard.Setup none = new RouteCard.Setup();
+        none.anyDevice = true;
+        none.device = "no such card";
+        RouteCard card = RouteCard.start(MovementRules.V1_8_9, none);
+        assertTrue(waits(card::isOver));
+        assertTrue(card.status(), card.status().startsWith("off, "));
+        assertFalse(card.offer(new Rounds(1)));
+    }
+
+    @Test
+    public void versionsItDoesNotKnowStayOnTheProcessor() {
+        RouteCard card = RouteCard.start(MovementRules.V1_21_3, new OnAny("", ""));
+        assertTrue(card.isOver());
+        assertTrue(card.status(), card.status().contains("1.21.3"));
+    }
+
+    @Test
+    public void theTicksOfTheCardAreTheOnesOfTheGame() throws Exception {
+        ready().close();
+        RouteCard later = RouteCard.start(MovementRules.V1_12_2, new OnAny("", ""));
+        assertTrue(waits(() -> later.isReady() || later.isOver()));
+        assertTrue(later.status(), later.isReady());
+        later.close();
+    }
+
+    @Test
+    public void aCardWithWrongAnswersIsNotUsed() throws Exception {
+        ready().close();
+        RouteCard card = RouteCard.start(MovementRules.V1_8_9, new OnAny("0.9800000190734863", "0.98"));
+        assertTrue(waits(() -> card.isReady() || card.isOver()));
+        assertTrue(card.status(), card.status().contains("differ"));
+    }
+
+    @Test
+    public void aKernelThatDoesNotBuildTurnsItOff() throws Exception {
+        ready().close();
+        RouteCard card = RouteCard.start(MovementRules.V1_8_9, new OnAny("FN void tick(", "FN nothing tick("));
+        assertTrue(waits(() -> card.isReady() || card.isOver()));
+        assertTrue(card.status(), card.status().contains("does not build"));
+    }
+
+    private static class Rounds implements RouteCard.Work {
+        final List<Double> shares = new CopyOnWriteArrayList<>();
+        final CountDownLatch done = new CountDownLatch(1);
+        int left;
+
+        Rounds(int left) {
+            this.left = left;
+        }
+
+        @Override
+        public void open(RouteCard card, double share) {
+            shares.add(share);
+        }
+
+        @Override
+        public boolean round(RouteCard card) {
+            if (--left > 0) return true;
+            done.countDown();
+            return false;
+        }
+    }
+
+    @Test
+    public void aFullCardIsAskedForHalfAndGoesOn() throws Exception {
+        RouteCard card = ready();
+        Rounds work = new Rounds(3) {
+            @Override
+            public void open(RouteCard on, double share) {
+                super.open(on, share);
+                if (share == 1.0) on.buffer(Long.MAX_VALUE / 4, null);
+                if (share == 0.5) throw new CLException("full", CL.CL_MEM_OBJECT_ALLOCATION_FAILURE);
+                cl_mem small = on.buffer(1024, null);
+                on.release(small);
+            }
+        };
+        assertTrue(card.offer(work));
+        assertTrue(work.done.await(20, TimeUnit.SECONDS));
+        assertEquals(java.util.Arrays.asList(1.0, 0.5, 0.25), work.shares);
+        assertTrue(card.isReady());
+        card.close();
+    }
+
+    @Test
+    public void aCardThatStaysFullOrBreaksIsOff() throws Exception {
+        RuntimeException[] faults = {new CLException("still full", CL.CL_OUT_OF_RESOURCES), new CLException("lost", CL.CL_INVALID_COMMAND_QUEUE)};
+        for (RuntimeException fault : faults) {
+            RouteCard card = ready();
+            assertTrue(card.offer(new Rounds(1) {
+                @Override
+                public boolean round(RouteCard on) {
+                    throw fault;
+                }
+            }));
+            assertTrue(waits(card::isOver));
+            assertTrue(card.status(), card.status().contains(fault.getMessage()));
+        }
+    }
+
+    @Test
+    public void aCardThatDoesNotAnswerIsGivenUp() throws Exception {
+        OnAny quick = new OnAny("", "");
+        quick.hangNanos = 300_000_000L;
+        RouteCard card = ready(quick);
+        CountDownLatch end = new CountDownLatch(1);
+        assertTrue(card.offer(new Rounds(1) {
+            @Override
+            public boolean round(RouteCard on) {
+                on.calls(() -> {
+                    try {
+                        end.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return false;
+            }
+        }));
+        assertTrue(waits(card::isOver));
+        assertTrue(card.status(), card.status().contains("does not answer"));
+        assertFalse(card.offer(new Rounds(1)));
+        end.countDown();
+    }
+}
