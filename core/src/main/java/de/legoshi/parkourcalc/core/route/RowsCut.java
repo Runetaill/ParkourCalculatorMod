@@ -73,7 +73,7 @@ final class RowsCut {
     private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
     private volatile RowsStretches stretches;
-    private final WayShapes shapes = new WayShapes();
+    private WayShapes shapes = new WayShapes();
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile long firstWay;
@@ -232,6 +232,10 @@ final class RowsCut {
         return firstWay != 0L && System.nanoTime() - firstWay > nanos;
     }
 
+    void knows(WayShapes known) {
+        shapes = known;
+    }
+
     void ways(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         while (now.get() == null) {
             if (task.over()) {
@@ -243,14 +247,27 @@ final class RowsCut {
             ways(task, now, found).work(task::over);
             return;
         }
+        while (!task.over()) {
+            turn(now, task, found, task::over);
+        }
+    }
+
+    void turn(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, BooleanSupplier over) {
+        if (!works(now, task, found, over)) {
+            LockSupport.parkNanos(IDLE_NANOS);
+        }
+    }
+
+    private boolean works(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, BooleanSupplier over) {
+        if (now.get().keys.length <= RowsStretches.LONG) {
+            long until = System.nanoTime() + TURN_NANOS;
+            ways(task, now, found).work(() -> System.nanoTime() > until || over.getAsBoolean());
+            return System.nanoTime() > until;
+        }
         synchronized (waysLock) {
             stretches = stretches != null ? stretches : new RowsStretches((stretch, sharers) -> ways(stretch, sharers, task, now, found));
         }
-        while (!task.over()) {
-            if (!stretches.work(now.get(), task::over)) {
-                LockSupport.parkNanos(IDLE_NANOS);
-            }
-        }
+        return stretches.work(now.get(), over);
     }
 
     private StepWays ways(RowsStretches.Stretch stretch, int sharers, RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
@@ -288,7 +305,7 @@ final class RowsCut {
 
     private StepWays ways(RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
         synchronized (waysLock) {
-            ways = ways != null ? ways : new StepWays(waysTask == null ? task : waysTask, scenes, () -> way(now), found, spans.sharers);
+            ways = ways != null ? ways : new StepWays(waysTask == null ? task : waysTask, scenes, () -> way(now), found, spans.sharers, shapes);
             return ways;
         }
     }
