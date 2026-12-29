@@ -635,7 +635,7 @@ final class StepBoard {
                     continue;
                 }
                 int level = from.levels.getOrDefault(slot(step), 0);
-                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? latest(step.to) <= from.tick + step.ticks && !scout.stuck(step.to) : scout.asks(step))) {
+                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? latest(step.to) <= from.tick + step.ticks && !scout.stuck(step.to) : scout.asks(step) && !(level < StepSearch.QUICK && scout.stuck(from.node)))) {
                     continue;
                 }
                 double worth = step.cost(from.player.motionY) + after[i] + again(from, step, level) + CROWD * from.crowd;
