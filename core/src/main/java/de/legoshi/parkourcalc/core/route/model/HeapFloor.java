@@ -70,6 +70,12 @@ public final class HeapFloor {
         EASED.add(one);
     }
 
+    public static long share(long most, Eased one) {
+        synchronized (EASED) {
+            return room(most) / Math.max(1L, EASED.stream().filter(other -> other.getClass() == one.getClass()).count());
+        }
+    }
+
     private static void eases() {
         List<Eased> all;
         synchronized (EASED) {

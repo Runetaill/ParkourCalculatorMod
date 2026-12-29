@@ -1098,7 +1098,7 @@ final class StepDarts implements HeapFloor.Eased {
                 place.kept.takes(next);
             }
             if (taken.incrementAndGet() % LOOKS == 0) {
-                forgets(HeapFloor.room(MOST_KEPT));
+                forgets(HeapFloor.share(MOST_KEPT, this));
             }
         }
         if (further) {
