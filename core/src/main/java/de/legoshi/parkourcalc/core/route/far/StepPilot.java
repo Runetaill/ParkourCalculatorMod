@@ -84,6 +84,9 @@ final class StepPilot {
     private static final double MOST_STROLL = 45.0;
     private static final int MOST_FOCUS = 6;
     private static final long CORNER_NANOS = 120_000_000L;
+    private static final int RESTING = 3;
+    private static final int MOST_RESTING = 60;
+    private static final int ANEW_CORNERS = 8;
     private static final long GLIDE_NANOS = 100_000_000L;
     private static final String[] ROUND = {"quick", "exact", "corner", "swift", "crawl", "chain", "quick", "corner", "focus", "more", "pair", "line", "back", "quick", "corner", "swift", "crawl", "focus", "exact", "corner", "chain", "more", "line", "back", "kicks", "swims", "runs"};
 
@@ -207,6 +210,12 @@ final class StepPilot {
     private final Map<StepLand.Node, Object> areas;
     private final Map<Object, long[]> inward = new HashMap<Object, long[]>();
     private final Map<List<Object>, long[]> spent = new HashMap<List<Object>, long[]>();
+    private final Map<List<Object>, List<StepCorner>> corners = new LinkedHashMap<List<Object>, List<StepCorner>>(16, 0.75F, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<List<Object>, List<StepCorner>> eldest) {
+            return size() > MOST_RESTING;
+        }
+    };
     private final Map<Edge, SoftReference<Focus>> focuses = new LinkedHashMap<Edge, SoftReference<Focus>>();
     private final List<StepArrival> webbed = new ArrayList<StepArrival>();
     private final Map<Integer, Integer> stuck = new HashMap<Integer, Integer>();
@@ -1030,6 +1039,13 @@ final class StepPilot {
         }
         double springs = wanted;
         long quick = QUICK_NANOS << ask.level;
+        if (ask.part % 3 == 1 && (step.to.stands() || step.to.hangs()) && step.doors.isEmpty() && from.player.onGround && from.node.part != step.to.part) {
+            corner(ask, luck(from.springs() ? 2 : MOST_THROWN + 1), springs, landings);
+            if (!landings.isEmpty()) {
+                lands(ask, step, landings, clings);
+                return;
+            }
+        }
         StepLand.Node next = ask.next;
         switch (ask.tool) {
             case "focus":
@@ -1042,7 +1058,7 @@ final class StepPilot {
                 new StepCrawl(board, from, step, goal(step.to), luck(Integer.MAX_VALUE)).lands(StepClock.after(CRAWL_NANOS << Math.min(3, ask.level)), landings);
                 break;
             case "corner":
-                corner(ask, steps, springs, landings);
+                corner(ask, luck(MOST_THROWN + 1), springs, landings);
                 break;
             case "back":
                 steps.backs(from, step, BACK_NANOS << Math.min(2, ask.level), landings);
@@ -1149,24 +1165,53 @@ final class StepPilot {
         return !step.beside && step.to.part == to.part && step.doors.isEmpty();
     }
 
-    private void corner(Ask ask, StepSearch steps, double springs, List<StepArrival> landings) {
+    private StepCorner resumed(List<Object> key, double springs) {
+        synchronized (corners) {
+            List<StepCorner> resting = corners.get(key);
+            if (resting == null || resting.size() < RESTING || luck(ANEW_CORNERS) == 0) {
+                return null;
+            }
+            StepCorner best = luck(2) == 0 ? resting.get(luck(resting.size())) : Collections.min(resting, Comparator.comparingDouble(StepCorner::nearest));
+            resting.remove(best);
+            return best.springs() < springs ? null : best;
+        }
+    }
+
+    private void rests(List<Object> key, StepCorner corner) {
+        synchronized (corners) {
+            List<StepCorner> resting = corners.computeIfAbsent(key, at -> new ArrayList<StepCorner>());
+            resting.add(corner);
+            if (resting.size() > RESTING) {
+                resting.remove(Collections.max(resting, Comparator.comparingDouble(StepCorner::nearest)));
+            }
+        }
+    }
+
+    private void corner(Ask ask, int most, double springs, List<StepArrival> landings) {
         Set<StepLand.Node> targets = new LinkedHashSet<StepLand.Node>();
         targets.add(ask.step.to);
         board.steps.from(ask.from.node).stream().filter(one -> onto(one, ask.step.to)).forEach(one -> targets.add(one.to));
         StepArrival from = ask.from;
         List<StepLand.Node> between = new ArrayList<StepLand.Node>();
-        for (int back = luck(MOST_THROWN + 1); back > 0 && from.before != null && from.before.node.stands() && from.before.player.onGround && from.node.stands(); back--) {
+        for (int back = most; back > 0 && from.before != null && from.before.node.stands() && from.before.player.onGround && from.node.stands(); back--) {
             between.add(0, from.node);
             from = from.before;
         }
-        StepCorner corner = new StepCorner(board, from, between, ask.step.to, targets, luck(StepStroll.MOST_SPOTS), springs, luck(Integer.MAX_VALUE));
+        List<Object> key = new ArrayList<Object>(between);
+        key.add(from.node);
+        key.add(ask.step.to);
+        key.add(from.clicks.size());
+        StepCorner resting = resumed(key, springs);
+        StepCorner corner = resting != null ? resting : new StepCorner(board, from, between, ask.step.to, targets, luck(StepStroll.MOST_SPOTS), springs, luck(Integer.MAX_VALUE));
         long end = System.nanoTime() + (CORNER_NANOS << Math.min(4, ask.level));
         List<StepArrival> found = new ArrayList<StepArrival>();
         corner.lands(() -> System.nanoTime() > end || board.task.over(), 2, found);
+        if (found.isEmpty()) {
+            rests(key, corner);
+        }
         for (StepArrival one : found) {
             landings.add(between.isEmpty() ? one : legs(one.before, one.node, between, one.keys, one.yaws));
         }
-        if (System.getProperty("corner") != null) System.out.printf("CORNER back %d %.1f %.1f > %.1f %.1f %.1f thrown %d mended %d on %d landed %d nearest %.3f%n", between.size(), ask.step.from.x, ask.step.from.z, ask.step.to.x, ask.step.to.height, ask.step.to.z, corner.thrown, corner.mended, corner.mendedOn, landings.size(), corner.nearest());
     }
 
     private static final int[] BACKS = {1, 1, 2, 1, 3, 0};
