@@ -98,6 +98,10 @@ final class HopLines {
         shape = LineShape.of(loose, landings, Math.max(MOST_SHIFT - 1, change));
     }
 
+    static LineShape still(HopTail loose, boolean hangs) {
+        return LineShape.of(loose, landings(loose, hangs), 0);
+    }
+
     boolean isQuick() {
         return shape != null;
     }

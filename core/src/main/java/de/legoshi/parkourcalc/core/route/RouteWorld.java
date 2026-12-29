@@ -16,10 +16,10 @@ import java.util.Set;
 
 final class RouteWorld {
 
-    private static final int[] MARGINS = {64, 24};
-    private static final int[] ABOVE = {32, 16};
-    private static final int BELOW = 24;
-    private static final long[] MOST_CELLS = {8_000_000L, 32_000_000L};
+    private static final int[] MARGINS = {80, 64, 24};
+    private static final int[] ABOVE = {64, 32, 16};
+    private static final int[] BELOW = {72, 24, 24};
+    private static final long[] MOST_CELLS = {12_000_000L, 8_000_000L, 32_000_000L};
     private static final int MOST_SIDE = 1024;
 
     static final AABB EVERYWHERE = new AABB(new Vec3dCore(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
@@ -110,8 +110,9 @@ final class RouteWorld {
     }
 
     static int[] box(List<Vec3dCore> places, AABB goal) {
-        int[] wide = box(places, goal, 0);
-        return wide == null ? box(places, goal, 1) : wide;
+        int[] out = null;
+        for (int size = 0; out == null && size < MARGINS.length; size++) out = box(places, goal, size);
+        return out;
     }
 
     private static int[] box(List<Vec3dCore> places, AABB goal, int size) {
@@ -128,7 +129,7 @@ final class RouteWorld {
                 first = Double.isNaN(first) ? at : Math.min(first, at);
                 last = Double.isNaN(last) ? at : Math.max(last, at);
             }
-            from[a] = Math.floor(first) - (a == 1 ? BELOW : MARGINS[size]);
+            from[a] = Math.floor(first) - (a == 1 ? BELOW[size] : MARGINS[size]);
             to[a] = Math.floor(last) + (a == 1 ? ABOVE[size] : MARGINS[size]);
             if (!(to[a] - from[a] < MOST_SIDE)) return null;
             cells *= to[a] - from[a] + 1.0;

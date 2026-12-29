@@ -8,8 +8,10 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -42,6 +44,60 @@ public class HopChainTest {
         block(16, -5, 0, STONE);
         assertFalse("the last jump works from a stand", lands(on(8, 0, 1), top(8, 0, 1), top(16, -5, 0)));
         assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(4, 0, 0), top(8, 0, 1), top(16, -5, 0)));
+    }
+
+    @Test
+    public void aChainStaysWithinTheTicksItMayTake() {
+        block(0, 0, 0, STONE);
+        block(4, 0, 0, STONE);
+        block(8, 0, 1, STONE);
+        block(16, -5, 0, STONE);
+        int[] most = {60};
+        boolean[] landed = {false};
+        HopChain.lands(new HopScenes(), world, on(0, 0, 0), Arrays.asList(top(0, 0, 0), top(4, 0, 0), top(8, 0, 1), top(16, -5, 0)), over, (keys, yaws, end) -> {
+            assertTrue(keys.length + " ticks instead of " + most[0], keys.length <= most[0]);
+            landed[0] = true;
+            most[0] = keys.length - 1;
+            return false;
+        }, 1, () -> most[0]);
+        assertTrue(landed[0]);
+        assertFalse("the time ran out", over.getAsBoolean());
+    }
+
+    @Test
+    public void blocksFarFromTheChainCostItNothing() {
+        block(0, 0, 0, STONE);
+        block(4, 0, 0, STONE);
+        block(8, 0, 1, STONE);
+        block(16, -5, 0, STONE);
+        int alone = steps(new HopScenes());
+        for (int x = -9; x < 30; x++) {
+            for (int z = -9; z < 10; z++) {
+                if (x == -9 || x == 29 || z == -9 || z == 9) {
+                    block(x, 0, z, CHEST);
+                    block(x, -5, z, CHEST);
+                }
+            }
+        }
+        HopScenes covered = new HopScenes();
+        covered.covers(world, new FastPlayer[]{on(0, 0, 0), on(16, -5, 0)});
+        int[] low = {0, 0, 0};
+        int[] high = {1, 1, 1};
+        while (covered.around(world, low, high, on(0, 0, 0)) != covered.around(world, low, high, on(0, 0, 0))) {
+            LockSupport.parkNanos(1_000_000L);
+        }
+        assertEquals(alone, steps(covered));
+    }
+
+    private int steps(HopScenes scenes) {
+        int[] asked = {0};
+        boolean[] landed = {false};
+        HopChain.lands(scenes, world, on(0, 0, 0), Arrays.asList(top(0, 0, 0), top(4, 0, 0), top(8, 0, 1), top(16, -5, 0)), () -> {
+            asked[0]++;
+            return over.getAsBoolean();
+        }, (keys, yaws, end) -> landed[0] = true);
+        assertTrue(landed[0]);
+        return asked[0];
     }
 
     @Test

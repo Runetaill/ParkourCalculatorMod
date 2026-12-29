@@ -88,6 +88,25 @@ public class RowsPartsTest {
         assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
     }
 
+    @Test
+    public void rowsBehindAClickGetShorterWhenTheViewOfTheClickHasToStay() {
+        FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 80)};
+        ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 78);
+        FastPlayer start = standing(worlds[0]);
+        List<InputRow> rows = zigzag();
+        Played way = RouteRows.play(rows, start, worlds);
+        FastPlayer end = way.end();
+        int[][] now = {{rows.size(), CLICK}};
+        long until = System.nanoTime() + 20_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 2, () -> now[0][0], () -> now[0][0] - now[0][1] < rows.size() - CLICK || System.nanoTime() > until, Thread::new);
+        new RowsParts(new RowsParts.Whole(rows, start, new int[]{CLICK}, worlds), task.goal, Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> {
+            if (Math.abs(Math.IEEEremainder(yaws[clicks[0]] - way.yaws[CLICK], 360.0)) > NEAR) return null;
+            now[0] = new int[]{keys.length, clicks[0]};
+            return whole(keys, yaws, start, worlds, clicks);
+        }).shorten(task);
+        assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
+    }
+
     private static List<InputRow> zigzag() {
         List<InputRow> rows = new ArrayList<InputRow>();
         for (int i = 0; i < 4 * LEG; i++) {
@@ -97,7 +116,7 @@ public class RowsPartsTest {
         return rows;
     }
 
-    private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, FastWorld[] worlds) {
+    private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, FastWorld[] worlds, int... clicks) {
         List<InputRow> out = new ArrayList<InputRow>();
         for (int i = 0; i < keys.length; i++) {
             InputRow one = new InputRow();
@@ -105,7 +124,7 @@ public class RowsPartsTest {
             one.setYaw(yaws[i] - (i == 0 ? start.yaw : yaws[i - 1]));
             out.add(one);
         }
-        return new RowsParts.Whole(out, start, new int[0], worlds);
+        return new RowsParts.Whole(out, start, clicks, worlds);
     }
 
     @Test
@@ -223,5 +242,46 @@ public class RowsPartsTest {
         assertTrue(quick.keys.length + " with idle ticks still " + now[0].keys.length, now[0].keys.length < quick.keys.length + IDLE / 2);
         assertTrue(now[0].clicks[0] < clicks[0]);
         assertTrue(GoalReach.of(goal).reached(new Played(now[0].keys, now[0].yaws, start, now[0].worlds.on(plain, 0)).end()));
+    }
+
+    @Test
+    public void nothingRunsOnOnceTheTimeIsUp() throws InterruptedException {
+        FastWorld world = hatch();
+        FastWorld[] plain = new FastWorld[LONGEST + 1];
+        Arrays.fill(plain, world);
+        FastPlayer start = standing(world, 1.0);
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.71, 6.29, true, true), Constraint.range(Constraint.Field.Z, -0.29, 2.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 4.0)), 4.0);
+        long until = System.nanoTime() + 30_000_000_000L;
+        RoutePresser.Pressed[] now = {null};
+        RouteEngine.Task first = new RouteEngine.Task(world, plain, start, goal, 2, () -> 0, () -> now[0] != null || System.nanoTime() > until, Thread::new);
+        new PressSearch().search(first, 0.0F, false, null, found -> {
+            now[0] = found;
+            return true;
+        });
+        RoutePresser.Pressed quick = now[0];
+        float[] yaws = new float[quick.yaws.length + IDLE];
+        Arrays.fill(yaws, start.yaw);
+        System.arraycopy(quick.yaws, 0, yaws, IDLE, quick.yaws.length);
+        double[] pitches = new double[yaws.length];
+        for (int i = 0; i < quick.pitches.length; i++) pitches[i + IDLE] = quick.pitches[i] == null ? 0.0 : quick.pitches[i];
+        int[] clicks = Arrays.stream(quick.clicks).map(click -> click + IDLE).toArray();
+        List<Thread> crew = Collections.synchronizedList(new ArrayList<Thread>());
+        long ends = System.nanoTime() + 6_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, plain, start, goal, 2, () -> now[0].keys.length, () -> System.nanoTime() > ends, work -> {
+            Thread t = new Thread(work);
+            crew.add(t);
+            return t;
+        });
+        now[0] = new PressSearch().pressed(task, 0.0F, false, new RoutePresser.Known(later(quick.keys, IDLE), yaws, pitches, clicks));
+        new RowsParts(whole(now[0], start, plain), goal, Collections.<ButtonHint>emptyList(), (keys, turns, pressed) -> {
+            RoutePresser.Pressed next = now[0].worlds.moved(start, plain, keys, turns, pressed);
+            if (next == null) return null;
+            now[0] = next;
+            return whole(next, start, plain);
+        }).shorten(task);
+        long most = System.nanoTime() + 3_000_000_000L;
+        for (Thread t : new ArrayList<Thread>(crew)) t.join(Math.max(1L, (most - System.nanoTime()) / 1_000_000L));
+        assertEquals(0L, crew.stream().filter(Thread::isAlive).count());
     }
 }

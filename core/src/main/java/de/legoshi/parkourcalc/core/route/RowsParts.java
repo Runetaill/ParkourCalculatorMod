@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -258,6 +259,12 @@ final class RowsParts {
         }
 
         private void presses(RouteEngine.Task task, int hands, List<ButtonHint> hints, long millis) {
+            try (RouteTimes.Span span = RouteTimes.span("shortens: clicks")) {
+                pressed(task, hands, hints, millis);
+            }
+        }
+
+        private void pressed(RouteEngine.Task task, int hands, List<ButtonHint> hints, long millis) {
             Piece old = now;
             FastWorld[] plain = RouteWorld.stretched(worlds, old.way.keys.length);
             long until = System.currentTimeMillis() + millis;
@@ -266,6 +273,7 @@ final class RowsParts {
             RoutePresser presser = new PressSearch(hands, hints);
             if (presser.pressed(pressing, 0.0F, false, known) == null) return;
             presser.search(pressing, 0.0F, false, known, pressed -> takes(pressed, plain));
+            presser.calm(pressing.until(() -> true));
         }
 
         private void swaps(RouteEngine.Task task) {
@@ -278,6 +286,12 @@ final class RowsParts {
         }
 
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
+            try (RouteTimes.Span span = RouteTimes.span("shortens: pieces")) {
+                cuts(task, hands, sharers, nanos);
+            }
+        }
+
+        private void cuts(RouteEngine.Task task, int hands, int sharers, double nanos) {
             swaps(task);
             FastPlayer from = now.way.states[0];
             RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
@@ -321,7 +335,7 @@ final class RowsParts {
 
     void shorten(RouteEngine.Task task) {
         boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
-        begins(parts(SIZE));
+        begins(parts(SIZE, false));
         crew(task, task.threads, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
         });
@@ -338,9 +352,9 @@ final class RowsParts {
     }
 
     private List<Part> cuts(int round, boolean isLong) {
-        if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS);
+        if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS, false);
         if (isLong && round % 3 == 2) return around();
-        return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2);
+        return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2, round % 2 == 0);
     }
 
     private void begins(List<Part> parts) {
@@ -410,7 +424,7 @@ final class RowsParts {
     }
 
     private void joins() {
-        if (whole.clicks.length == 0) follows(newest.get());
+        follows(newest.get());
         for (Part part : parts) {
             Piece now = part.now;
             if (now == part.taken || part.refused >= REFUSALS || now.way.keys.length >= part.size) continue;
@@ -474,7 +488,7 @@ final class RowsParts {
         out.add(new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME)));
     }
 
-    private List<Part> parts(int first) {
+    private List<Part> parts(int first, boolean keepsView) {
         List<Part> out = new ArrayList<Part>();
         int n = whole.rows.size();
         Set<Integer> clicks = new HashSet<Integer>();
@@ -484,7 +498,7 @@ final class RowsParts {
         int from = 0;
         for (int event : events) {
             if (event == n || clicks.contains(event)) parts(from, event, first, out);
-            from = event;
+            from = keepsView && clicks.contains(event) ? event + 1 : event;
         }
         return out;
     }

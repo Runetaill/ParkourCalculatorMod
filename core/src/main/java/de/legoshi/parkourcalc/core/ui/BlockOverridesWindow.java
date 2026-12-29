@@ -305,7 +305,7 @@ public final class BlockOverridesWindow implements RenderInterface {
         String replay = world.replayProblem(b);
         if (replay != null) problemLine(replay + " (replay)", scale);
         ThemeManager.pushTextColor(ThemeManager.textMutedColor());
-        ImGui.text("Before: " + displayName(b.before));
+        ImGui.text("Before: " + displayName(b.atRest()));
         ImGui.sameLine();
         if (ImGui.getCursorPosX() + ImGui.calcTextSize(BEFORE_NOTE).x > wrapX) ImGui.newLine();
         ThemeManager.pushTextColor(ThemeManager.textDimColor());

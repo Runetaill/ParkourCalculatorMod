@@ -1,18 +1,25 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.function.BooleanSupplier;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
 
 final class StepLeap {
 
@@ -23,6 +30,7 @@ final class StepLeap {
     static final int MOST_LEGS = 4;
     private static final int KNOTS = 6;
     static final int MOST = 140;
+    private static final int STOPS = 3;
     private static final int FLIGHT = KNOTS - 3;
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
     private static final int LEFT = FORWARD | FastMovement.A;
@@ -123,6 +131,7 @@ final class StepLeap {
     static final class Leg {
         final StepLand.Node to;
         double[][] pads;
+        ToDoubleFunction<FastPlayer> lacks;
         double[][] presses;
         final double springs;
         double[] onward;
@@ -190,6 +199,7 @@ final class StepLeap {
     long played;
     final List<Near> nears = new ArrayList<Near>();
     double closest;
+    private Map<String, Integer> stops;
     int landedAt;
 
     private static Plan[] plans() {
@@ -214,6 +224,7 @@ final class StepLeap {
         this.longest = longest;
         long until = played + ticks;
         misses(Double.MAX_VALUE);
+        stops = RouteWhy.on() ? new HashMap<String, Integer>() : null;
         double last = Double.MAX_VALUE;
         int corrects = 0;
         leg = 0;
@@ -252,6 +263,9 @@ final class StepLeap {
                 corrects = 0;
                 continue;
             }
+            if (stops != null) {
+                stops.merge(stopped(), 1, Integer::sum);
+            }
             corrects++;
             stale++;
             double off = legs[leg].to.boosts() && legs[leg].onward != null && !slow ? OUTSIDE + pace + miss : miss;
@@ -268,6 +282,17 @@ final class StepLeap {
             misses();
         }
         return false;
+    }
+
+    private String stopped() {
+        return p.onGround ? String.format(Locale.ROOT, "on (%d %.2f %d)", (int) Math.floor(p.posX), p.posY, (int) Math.floor(p.posZ))
+                : p.inWeb ? "in a cobweb" : p.inWater ? "in water" : p.collidedHorizontally ? "falling past along a wall" : "falling past";
+    }
+
+    String stops() {
+        int all = stops.values().stream().mapToInt(Integer::intValue).sum();
+        return stops.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(STOPS)
+                .map(end -> end.getValue() * 100 / all + " % " + end.getKey()).collect(Collectors.joining(", ", all + " tries end ", ""));
     }
 
     void misses(double closest) {
@@ -345,13 +370,9 @@ final class StepLeap {
             miss = Math.max(miss, WEAK);
             return MISSED;
         }
-        double slow = next.onward == null ? 0.0 : needs(next) - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
+        double slow = next.lacks != null ? next.lacks.applyAsDouble(p) : next.onward == null ? 0.0 : needs(next) - p.motionX * next.onward[0] - p.motionZ * next.onward[1];
         if (slow > 0.0) {
-            this.slow = true;
-            miss = OUTSIDE + slow;
-            offX = 0.0;
-            offZ = 0.0;
-            return MISSED;
+            return tooSlow(slow);
         }
         if (ticks >= longest) {
             return MISSED;
@@ -361,6 +382,14 @@ final class StepLeap {
         return LANDED;
     }
 
+    private int tooSlow(double lacks) {
+        slow = true;
+        miss = OUTSIDE + lacks;
+        offX = 0.0;
+        offZ = 0.0;
+        return MISSED;
+    }
+
     private boolean walks() {
         StepLand.Node edge = edge();
         plan.walks = edge == stand ? leg == 0 && base.onGround && legs[leg].pace > 0.0 && random.nextDouble() < RUNS_UP
@@ -368,6 +397,10 @@ final class StepLeap {
         plan.walkX = edge.region[0] + (edge.region[1] - edge.region[0]) * random.nextDouble();
         plan.walkZ = edge.region[2] + (edge.region[3] - edge.region[2]) * random.nextDouble();
         return steps();
+    }
+
+    private boolean floods(double x, double y, double z) {
+        return worlds.at(from.tick + walked).at((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)).has(BlockKind.WATER);
     }
 
     private StepLand.Node edge() {
@@ -602,6 +635,7 @@ final class StepLeap {
         p.copyFrom(ready);
         keeps(0);
         miss = Double.MAX_VALUE;
+        missed = 0;
         slow = false;
         Leg next = legs[leg];
         boolean kicks = next.to.boosts();
@@ -610,6 +644,8 @@ final class StepLeap {
         double low = Math.min(p.posY, next.to.height) - 3.0;
         boolean waits = plan.edge;
         int wades = 0;
+        boolean soaked = !wet && ready.onGround && ready.motionY > 0.1 && floods(p.posX, p.posY, p.posZ);
+        boolean dips = next.to.slime && floods(next.to.x, next.to.height, next.to.z);
         for (int n = 0; walked + n < longest; n++) {
             if (waits && (n >= (plan.climbs ? CLIMBS_MOST : 14) || (plan.climbs ? p.posY >= next.to.height - plan.ahead : p.onGround && leaves()))) {
                 plan.leaves = n;
@@ -632,7 +668,7 @@ final class StepLeap {
                 yaw = clings();
             }
             int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
-            key |= wet && p.inWater ? FastMovement.JUMP : 0;
+            key |= soaked || wet && p.inWater ? FastMovement.JUMP : 0;
             if (plan.swims && (p.inWater || !p.onGround) && soaks(next.to)) {
                 yaw = toward(p.posX, p.posZ, on(next.presses));
                 key = FORWARD | FastMovement.JUMP;
@@ -649,7 +685,8 @@ final class StepLeap {
             keeps(n + 1);
             played++;
             wades += p.inWater ? 1 : 0;
-            if (p.posY < low || p.inWeb || p.inWater && !wet || next.onward != null && (next.pace > SWIFT ? wades > DIPS : !plan.swims && wades > WADES)) {
+            soaked &= p.inWater;
+            if (p.posY < low || p.inWeb || p.inWater && !wet && !soaked && !dips || next.onward != null && (next.pace > SWIFT ? wades > DIPS : !plan.swims && wades > WADES)) {
                 return MISSED;
             }
             double height = next.to.height;
@@ -667,6 +704,10 @@ final class StepLeap {
                     return reaches(next, x, z, walked + n + 1);
                 }
                 boolean stands = p.onGround;
+                double lacks = stands && next.lacks != null && p.posY == height && inside(next.to, p.posX, p.posZ) ? next.lacks.applyAsDouble(p) : 0.0;
+                if (lacks > 0.0) {
+                    return tooSlow(lacks);
+                }
                 if (landing.takes(p, walked + n + 1) || stands && !hangs && !bounces && Math.abs(p.posY - height) < STEPS && strolls(next, n + 1)) {
                     return DONE;
                 }

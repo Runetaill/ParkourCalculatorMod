@@ -43,6 +43,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private final PressWay from;
     private final int past;
     private final FastWorld plain;
+    private final int still;
     private final FastPlayer origin;
     private final RouteGoal goal;
     private final IntSupplier limit;
@@ -53,7 +54,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     private final boolean bySince;
     private volatile HopSearch search;
     private PressSight sight;
-    private HopScenes scenes = new HopScenes();
+    private HopScenes scenes = HopScenes.withClicks();
     private PressSpots spots = new PressSpots();
     private List<Click> only = Collections.emptyList();
     private volatile List<Click> found;
@@ -63,7 +64,8 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
         this.bySince = bySince;
         this.from = from;
         this.past = from.keys.length;
-        this.plain = from.settled();
+        this.still = from.presses() > 0 ? MOST_TICKS : still(from.worlds);
+        this.plain = from.presses() > 0 ? from.settled() : from.worlds[0];
         this.origin = from.player;
         this.goal = goal;
         this.limit = limit;
@@ -140,8 +142,20 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
         }
     }
 
+    private static int still(FastWorld[] worlds) {
+        int out = 0;
+        while (out < worlds.length && worlds[out] == worlds[0]) {
+            out++;
+        }
+        return out == worlds.length ? MOST_TICKS : Math.min(MOST_TICKS, out);
+    }
+
     boolean helps() {
-        return switches.stream().anyMatch(press -> !press.stays()) && Arrays.stream(from.worlds).allMatch(world -> world == plain);
+        return !switches.isEmpty();
+    }
+
+    boolean hurries() {
+        return switches.stream().anyMatch(press -> !press.stays());
     }
 
     List<int[]> shut() {
@@ -206,7 +220,7 @@ final class PressTimes implements PressSight.Work, HopTimes.Near {
     }
 
     private int most() {
-        return Math.max(1, Math.min(MOST_TICKS, limit.getAsInt() - past));
+        return Math.max(1, Math.min(still, limit.getAsInt() - past));
     }
 
     private boolean shorter(HopSearch now) {

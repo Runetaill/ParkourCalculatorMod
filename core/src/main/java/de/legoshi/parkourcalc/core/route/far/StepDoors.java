@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 
 import java.util.ArrayList;
@@ -55,6 +56,9 @@ public final class StepDoors {
                     return all.get(all.size() - 1);
                 });
                 door.switches.add(press);
+            }
+            for (PistonMove piston : press.pistons) {
+                cells.putIfAbsent(Arrays.asList(piston.base[0], piston.base[1], piston.base[2]), cells.get(Arrays.asList(piston.head[0], piston.head[1], piston.head[2])));
             }
         }
         this.start = world;

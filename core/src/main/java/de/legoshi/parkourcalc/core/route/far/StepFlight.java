@@ -16,12 +16,15 @@ final class StepFlight {
     static final double RISE = falling(MovementRules.LADDER_CLIMB);
     static final double DROP = falling(0.0);
     private static final double RUN = 0.36;
+    private static final double HOPS = 0.29;
+    private static final double EASY = 0.5;
     private static final double QUICKER = 0.11;
     private static final double RUN_PUSH = 0.13;
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
     private static final double SLIME = 0.8F * MovementRules.AIR_DRAG;
     private static final double SWIM = 0.02;
     private static final double SINKS = 0.12;
+    private static final double RISES = 0.35;
     private static final double SWUM = 0.2;
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
@@ -51,6 +54,7 @@ final class StepFlight {
         private boolean runs;
         private boolean wet;
         private boolean swims;
+        private double soaked = Double.NEGATIVE_INFINITY;
         private double least = Double.NEGATIVE_INFINITY;
         private double stop = Double.NEGATIVE_INFINITY;
         private double clear = Double.NaN;
@@ -75,6 +79,7 @@ final class StepFlight {
             out.runs = runs;
             out.wet = wet;
             out.swims = swims;
+            out.soaked = soaked;
             out.least = least;
             out.clear = clear;
             out.walls = walls;
@@ -84,6 +89,7 @@ final class StepFlight {
 
     private final StepLand land;
     private final StepBlocks blocks;
+    private final StepLand.Launch launch;
     private final StepLand.Node from;
     private final double[][] rects;
     private final double run;
@@ -91,13 +97,14 @@ final class StepFlight {
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
     private final int shut;
-    private boolean carried;
+    private boolean rushed;
 
-    StepFlight(StepLand land, StepLand.Node from, double[][] rects) {
-        this.shut = land.shut();
+    StepFlight(StepLand land, StepLand.Launch launch, double[][] rects) {
+        this.launch = launch;
+        this.shut = launch.shut;
         this.land = land;
         this.blocks = land.blocks;
-        this.from = from;
+        this.from = launch.node;
         this.rects = rects;
         this.run = running(land.pace);
         this.push = RUN_PUSH * land.pace;
@@ -148,6 +155,10 @@ final class StepFlight {
         return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     }
 
+    static double rebounds(double vy) {
+        return falling(-vy) + MovementRules.SPEED_CUT_1_8;
+    }
+
     static double[] offSlime(int ticks, double pace) {
         double push = RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0);
         double carry = 0.0;
@@ -163,6 +174,20 @@ final class StepFlight {
             speed *= drag;
         }
         return new double[]{carry, reach};
+    }
+
+    static double most(int ticks, double pace, double place, double speed, double from, double motion) {
+        double places = 0.0;
+        double speeds = 1.0;
+        double out = place * from;
+        for (int tick = ticks - 1; tick >= 0; tick--) {
+            double drag = tick == 0 ? SLIME : MovementRules.AIR_DRAG;
+            places = 1.0 + drag * places;
+            speeds *= drag;
+            double push = tick == 0 ? RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0) : MovementRules.SPRINT_AIR_PUSH;
+            out += push * Math.abs(place * places + speed * speeds);
+        }
+        return out + motion * (place * places + speed * speeds);
     }
 
     static double apex(double vy) {
@@ -265,7 +290,11 @@ final class StepFlight {
         }
         leg.y = next;
         leg.clear = next;
-        leg.vy = leg.wet ? leg.vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(leg.vy);
+        leg.vy = slows(leg, leg.vy);
+    }
+
+    private static double slows(Leg leg, double vy) {
+        return leg.wet ? vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(vy);
     }
 
     private void lands(Leg leg, StepLand.Floor floor) {
@@ -280,7 +309,7 @@ final class StepFlight {
                 runup = to.floor == last ? runup : runup(leg, to);
                 last = to.floor;
                 if (runup < HopRunup.NEVER) {
-                    land.hop(from, to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? falling(-leg.vy) : 0.0, carried);
+                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, leg.soaked, rushed);
                 }
             }
             blips(leg, to);
@@ -312,7 +341,7 @@ final class StepFlight {
     }
 
     private int runup(Leg leg, StepLand.Node to) {
-        carried = false;
+        rushed = false;
         if (!leg.runs || leg.wet) {
             return 0;
         }
@@ -320,8 +349,8 @@ final class StepFlight {
         double reach = leg.far + SPARE - run * leg.lead;
         int calm = HopShade.runup(from.floor, to.floor, lead, reach, STEADY, push);
         int fast = calm < HopRunup.NEVER ? calm : HopShade.runup(from.floor, to.floor, lead, reach, run, push);
-        carried = calm >= HopRunup.NEVER;
-        return !carried ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
+        rushed = fast < HopRunup.NEVER && HopShade.runup(from.floor, to.floor, lead, reach - EASY, HOPS + run - RUN, push) >= HopRunup.NEVER;
+        return calm < HopRunup.NEVER ? calm : fast < HopRunup.NEVER ? CARRIED + fast : fast;
     }
 
     private void drifts(Leg leg) {
@@ -343,9 +372,11 @@ final class StepFlight {
             int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    land.hop(from, rung, leg.tick + ticks, leg.swims, 0.0, carried);
+                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed);
                 }
-                leg.cells.drop(rung.rects[0]);
+                if (from.bounce <= 0.0 || leg.vy <= 0.0) {
+                    leg.cells.drop(rung.rects[0]);
+                }
             }
         }
         StepPatch water = blocks.water(leg.y);
@@ -357,16 +388,17 @@ final class StepFlight {
                 leg.cells.keep(water);
             }
             due.add(out);
-            if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS) {
+            if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS && leg.vy <= RISES) {
                 leg.tick = LONGEST + 1;
             }
         } else if (water != null && leg.cells.meets(water)) {
             Leg in = leg.with(leg.cells.copy().keep(water));
             leg.cells.drop(water);
             in.wet = true;
+            in.soaked = leg.swims ? leg.soaked : leg.y - StepBlocks.SOAKED - 1.0 + StepBlocks.WET;
             in.swims = true;
             in.speed = Math.min(in.speed, SWUM);
-            if (bathes(leg, in.cells) && in.vy < -SINKS) {
+            if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && from.bounce > 0.0) {
                 due.add(in);
             }
         }
@@ -380,7 +412,7 @@ final class StepFlight {
             if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
                 out |= bathed.put(pool, leg.tick + ticks) == null;
                 if (!from.swims() || Math.abs(from.height - pool.height) > 1.0 || !blocks.connected(new int[]{(int) Math.floor(from.x), (int) from.height, (int) Math.floor(from.z)}, at)) {
-                    land.hop(from, pool, leg.tick + ticks, true, 0.0);
+                    launch.hop(pool, leg.tick + ticks, true, 0.0, leg.swims ? leg.soaked : pool.height - StepBlocks.SOAKED, rushed);
                 }
             }
         }

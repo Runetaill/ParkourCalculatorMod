@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
@@ -50,7 +51,13 @@ public final class RouteSteps implements RouteEngine {
                     task.tries.blocks(new StepSight(board));
                 }
                 Thread looks = task.beside(wider::looks);
+                if (board.why != null) {
+                    board.why.begins();
+                }
                 boolean lands = runs.test(board);
+                if (board.why != null) {
+                    board.why.ends();
+                }
                 wider.ends(looks);
                 if (lands) {
                     return true;
@@ -97,12 +104,18 @@ public final class RouteSteps implements RouteEngine {
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, RouteSteps::run);
+            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 
     private static StepLand land(Task task, StepScope scope, StepDoors doors) {
-        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, task::over);
+        try (RouteTimes.Span span = RouteTimes.span("builds the map with doors")) {
+            return landed(task, scope, doors);
+        }
+    }
+
+    private static StepLand landed(Task task, StepScope scope, StepDoors doors) {
+        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, new StepCrew(task), task::over);
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {
@@ -164,11 +177,7 @@ public final class RouteSteps implements RouteEngine {
 
     private boolean runs(StepBoard board) {
         leads = board.map.leads();
-        Crew crew = new Crew(board);
-        if (board.throwsAhead) {
-            crew.ahead = new StepAhead(board, over);
-            crew.ahead.starts(onlyAhead);
-        }
+        Crew crew = crew(board, over, onlyAhead);
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
         }
@@ -177,6 +186,15 @@ public final class RouteSteps implements RouteEngine {
             crew.ahead.shortens();
         }
         return lands;
+    }
+
+    private static Crew crew(StepBoard board, BooleanSupplier over, BooleanSupplier alone) {
+        Crew crew = new Crew(board);
+        if (board.throwsAhead) {
+            crew.ahead = new StepAhead(board, over);
+            crew.ahead.starts(alone);
+        }
+        return crew;
     }
 
     private static boolean run(Crew crew) {
@@ -226,8 +244,10 @@ public final class RouteSteps implements RouteEngine {
 
         private void work() {
             for (StepBoard.Job job = next(); job != null; job = next()) {
-                try {
-                    kicks.searchSoaked();
+                try (RouteTimes.Span span = RouteTimes.span(job.name())) {
+                    try (RouteTimes.Span soaked = RouteTimes.span("kicks from every new place in water")) {
+                        kicks.searchSoaked();
+                    }
                     work(job);
                 } finally {
                     board.done(job);
@@ -242,7 +262,9 @@ public final class RouteSteps implements RouteEngine {
             if (ahead != null) {
                 ahead.run(() -> false);
             }
-            return board.next();
+            try (RouteTimes.Span span = RouteTimes.span("waits for work or picks it")) {
+                return board.next();
+            }
         }
 
         private void work(StepBoard.Job job) {
@@ -270,11 +292,28 @@ public final class RouteSteps implements RouteEngine {
                 if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
                     return;
                 }
-                kicks.search(job.from);
-                runs.search(job.from);
-                walks.search(job.from);
-                swims.search(job.from);
-                steps.search(job.from, job.step);
+                boolean first = job.level() == 0 && job.from.player.onGround && !board.worlds(job.from).wet(job.from);
+                if (first) {
+                    steps.search(job.from, job.step);
+                    if (board.lands(job.from, job.step)) {
+                        return;
+                    }
+                }
+                try (RouteTimes.Span span = RouteTimes.span("kicks out of water before a step")) {
+                    kicks.search(job.from);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("runs before a step")) {
+                    runs.search(job.from, job.step);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("walks before a step")) {
+                    walks.search(job.from);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
+                    swims.search(job.from);
+                }
+                if (!first) {
+                    steps.search(job.from, job.step);
+                }
                 return;
             }
             try {

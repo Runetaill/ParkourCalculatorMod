@@ -24,6 +24,8 @@ import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -214,6 +216,7 @@ final class RouteJob {
     }
 
     void run() {
+        RouteWhy.begins("SEARCH from row %d, %d threads, %.0f s, clicks allowed %b", ask.first, ask.threads, ask.budget / 1.0e9, ask.presses);
         tell(false);
         Thread smoother = group.thread("pkc-route-calm", this::smooth);
         smoother.start();
@@ -232,7 +235,9 @@ final class RouteJob {
         synchronized (this) {
             searchedUntil = System.nanoTime();
             progress.searched = stops == 0 && progress.failure == null;
+            RouteWhy.says("SEARCH OVER with %d ticks because %s", ticks, progress.failure != null ? progress.failure : stops > 0 ? "it was stopped" : spent() ? "its time was spent" : "nothing was left to try");
             told.progress(progress);
+            RouteTimes.says("of the whole search");
             notifyAll();
         }
         try {
@@ -248,6 +253,7 @@ final class RouteJob {
             e.printStackTrace();
         } finally {
             if (views()) sees();
+            RouteTimes.says("at the end");
             progress.over = true;
             tell(false);
             group.halt();
@@ -262,7 +268,9 @@ final class RouteJob {
             } catch (InterruptedException e) {
                 return;
             }
+            RouteWhy.looks();
         }
+        RouteWhy.says("OUT OF MEMORY");
         progress.failure = FULL;
         stops = Math.max(1, stops);
         group.halt();
@@ -354,12 +362,14 @@ final class RouteJob {
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
+            RouteWhy.says("LONG WAY over doors, %.0f ticks left on the map, all threads", doors.left);
             doors.run();
             doors = null;
             if (walked != null && !over()) shorten(walked);
             if (ticks > 0 || over()) return;
             roams = false;
         }
+        RouteWhy.says("NEAR SEARCH, all kinds of search side by side, goal apart %b", apart);
         Thread parts = null;
         if (isKnownWithClicks()) {
             FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
@@ -369,7 +379,7 @@ final class RouteJob {
                 shorten(known);
                 if (ticks > 0 || over()) return;
             } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
-        }
+        } else if (ask.presses && !ask.shortens) parts = task(1, this::over).beside(this::shortensPressed);
         int taken = parts == null ? 0 : partsThreads();
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         Thread maps = apart ? null : task(1, this::over).beside(() -> near.set(doors()));
@@ -479,6 +489,16 @@ final class RouteJob {
 
     private synchronized void walks(RoutePresser.Pressed found) {
         walked = walked == null || found.keys.length < walked.keys.length ? found : walked;
+    }
+
+    private void shortensPressed() {
+        try {
+            while (newest == null && !over()) Thread.sleep(LOOK_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        if (!over() && !roams) shorten(newest, partsThreads(), presser::hears);
     }
 
     private int partsThreads() {
