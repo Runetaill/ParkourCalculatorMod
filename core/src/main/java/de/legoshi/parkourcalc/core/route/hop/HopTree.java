@@ -141,13 +141,17 @@ final class HopTree {
         }
     }
 
-    private static List<HopNode> beside(HopNode node, List<double[]> pools) {
+    static List<HopNode> beside(HopNode node, List<double[]> pools) {
         List<HopNode> out = Collections.singletonList(node);
         for (double[] pool : pools) {
             List<HopNode> next = new ArrayList<HopNode>();
             for (HopNode one : out) {
+                if (!HopRects.touch(pool, one.shade.box())) {
+                    next.add(one);
+                    continue;
+                }
                 for (int side = 0; side < 4; side++) {
-                    double[] half = NO_WALL.clone();
+                    double[] half = side < 2 ? NO_WALL.clone() : new double[]{pool[0], pool[1], NO_WALL[2], NO_WALL[3]};
                     half[side ^ 1] = pool[side];
                     HopShade part = one.shade.within(half);
                     double[][] into = one.into == null ? new double[][]{half} : HopRects.meet(one.into, half);
