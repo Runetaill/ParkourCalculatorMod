@@ -24,6 +24,7 @@ final class StepGoals {
     private static final double FASTEST_FALL = 0.29;
     static final int LANDING = 2;
     private static final double SHORT = 0.3;
+    private static final double SURE = 0.1;
     private static final double MOST_HELD = 4.0;
     private static final double HELD = 0.25;
 
@@ -59,6 +60,10 @@ final class StepGoals {
 
     static boolean tooSlow(StepMap.Step next, FastPlayer p, double pace) {
         return lacks(next, p, pace) > 0.0;
+    }
+
+    static boolean outOfReach(StepMap.Step next, FastPlayer p, double pace) {
+        return next.from.slime && (next.to.stands() || next.to.hangs()) && lacks(next, p, pace) > SURE - SHORT;
     }
 
     static double lacks(StepMap.Step next, FastPlayer p, double pace) {
@@ -117,12 +122,19 @@ final class StepGoals {
     }
 
     static boolean tooFar(StepMap.Step next, double vy, double pace) {
-        return next.springs.size() == 1 && gap(next) >= reach(flies(next, vy), pace);
+        return next.springs.size() == 1 && gap(next) >= reach(flies(next, vy), vy, pace);
     }
 
-    static double reach(int ticks, double pace) {
-        double[] off = StepFlight.offSlime(ticks, pace);
-        return off[0] * FASTEST_FALL * pace + off[1];
+    static double reach(int ticks, double vy, double pace) {
+        return reach(StepFlight.offSlime(ticks, pace), fastest(vy, pace));
+    }
+
+    static double reach(double[] off, double fastest) {
+        return off[0] * fastest + off[1];
+    }
+
+    static double fastest(double vy, double pace) {
+        return Math.min(FASTEST_FALL * pace, StepFlight.fastest(vy, pace));
     }
 
     static double gap(StepMap.Step next) {

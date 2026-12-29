@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -228,7 +229,10 @@ final class StepBoard {
     private long nothingNew;
     private long fresh;
     private long newest;
+    private static final long NEARER_NANOS = 12_000_000_000L;
     private long gainedAt = System.nanoTime();
+    private long nearedAt = System.nanoTime();
+    private double nearest = Double.MAX_VALUE;
     private long looked;
     private StepBounces bounces;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
@@ -298,7 +302,7 @@ final class StepBoard {
     }
 
     synchronized long quiet() {
-        return best == Integer.MAX_VALUE && map.leads() ? System.nanoTime() - gainedAt : 0L;
+        return best == Integer.MAX_VALUE && map.leads() ? System.nanoTime() - Math.min(gainedAt, nearedAt + NEARER_NANOS) : 0L;
     }
 
     synchronized boolean stuck() {
@@ -346,7 +350,7 @@ final class StepBoard {
                 continue;
             }
             StepArrival before = now.get(at.before);
-            StepLand.Node node = before == null ? null : ground.under(at.player, old.worlds(at).at(at.tick - 1));
+            StepLand.Node node = before == null ? null : place(at, old.worlds(at).at(at.tick - 1));
             StepArrival next = null;
             if (node != null && !node.aim) {
                 next = new StepArrival(before, node, at.player, at.keys, at.yaws);
@@ -359,6 +363,11 @@ final class StepBoard {
             now.put(at, next);
         }
         return now.get(from);
+    }
+
+    private StepLand.Node place(StepArrival at, FastWorld world) {
+        StepLand.Node node = ground.under(at.player, world);
+        return node != null ? node : map.nodes.stream().filter(known -> known.same(at.node)).findFirst().orElse(null);
     }
 
     private void remembers(StepBoard old, StepArrival from, StepArrival next) {
@@ -1257,6 +1266,10 @@ final class StepBoard {
         fresh = there.isEmpty() ? worked : fresh;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
         gainedAt = there.isEmpty() ? System.nanoTime() : gainedAt;
+        if (map.leads() && steps.plain(next.node) < nearest) {
+            nearest = steps.plain(next.node);
+            nearedAt = System.nanoTime();
+        }
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
         }

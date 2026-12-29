@@ -26,6 +26,7 @@ final class StepKnown {
     private static final int MOST_ALIKE = 3;
     private static final double LEAST_ASKED = 0.05;
     private static final double FADES = 0.5;
+    private static final int CHECKED = -1;
 
     final class Root {
         final StepLand.Node node;
@@ -222,6 +223,18 @@ final class StepKnown {
 
     KnownHop asked(StepMap.Step step) {
         return ways.hop(world, at(step.from), at(step.to), doors(step));
+    }
+
+    Boolean checked(StepMap.Step step) {
+        if (lands(step)) {
+            return true;
+        }
+        KnownHop hop = ways.hop(world, at(step.edge), at(step.to), CHECKED);
+        return hop == null ? null : !hop.never;
+    }
+
+    void checked(StepMap.Step step, boolean lands) {
+        ways.says(world, at(step.edge), at(step.to), CHECKED, !lands, 0.0);
     }
 
     private KnownLeg leg(StepArrival at) {

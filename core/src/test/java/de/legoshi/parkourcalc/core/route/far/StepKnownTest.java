@@ -18,6 +18,7 @@ import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepKnownTest {
@@ -94,5 +95,19 @@ public class StepKnownTest {
         StepBoard board = RouteSteps.board(task, (keys, yaws) -> (found[0] = keys) != null);
         StepKnown.starts(ways, board).keeps(board);
         assertEquals(size, ways.all().size());
+    }
+
+    @Test
+    public void aQuickCheckIsKeptUntilABlockBesideTheJumpChanges() {
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal(), 1, () -> 0, () -> false, Thread::new);
+        StepBoard board = RouteSteps.board(task, (keys, yaws) -> true);
+        StepKnown known = new StepKnown(ways, board);
+        StepMap.Step step = board.map.nodes.stream().filter(StepLand.Node::stands).flatMap(node -> board.steps.from(node).stream())
+                .filter(one -> !one.beside && one.to.x > one.from.x + 1.0 && !known.lands(one)).findFirst().get();
+        assertNull(known.checked(step));
+        known.checked(step, false);
+        assertEquals(false, known.checked(step));
+        world.set((int) Math.floor(step.to.x), 3, 1, STONE);
+        assertNull(known.checked(step));
     }
 }

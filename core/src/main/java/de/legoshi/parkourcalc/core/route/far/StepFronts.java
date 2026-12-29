@@ -9,10 +9,12 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.AbstractMap;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -29,9 +31,12 @@ final class StepFronts {
     private static final double FURTHEST = 1.5;
     private static final double ROOM = 4.0;
     private static final double REAL = 3.0;
+    private static final double SHARE = Double.parseDouble(System.getProperty("real", "0.4"));
+    private static final double PROVES = Double.parseDouble(System.getProperty("proves", "20"));
+    private static final long PROVE_NANOS = 3_000_000_000L;
     private static final int COME = 6;
     private static final double NEARER = 5.0;
-    private static final double DEAR = Double.parseDouble(System.getProperty("dear", "300"));
+    private static final double DEAR = Double.parseDouble(System.getProperty("dear", "100"));
     private static final long STALE_NANOS = (long) (1.0e9 * Double.parseDouble(System.getProperty("stale", "10")));
     private static final int CHAIN_BACK = 2;
     private static final int CHAIN_ON = 3;
@@ -63,7 +68,7 @@ final class StepFronts {
         int seen;
         boolean idles;
         final Map<Front, StepArrival> ends = new IdentityHashMap<Front, StepArrival>();
-        final Map<StepMap.Step, Long> told = new IdentityHashMap<StepMap.Step, Long>();
+        boolean told;
         final double left;
         double closest;
         long movedAt;
@@ -114,6 +119,8 @@ final class StepFronts {
     private final Front real;
     private final long began = System.nanoTime();
     private final Map<Integer, double[]> rooms = new java.util.concurrent.ConcurrentHashMap<Integer, double[]>();
+    private final Deque<StepMap.Step> doubts = new ArrayDeque<StepMap.Step>();
+    private int probing;
     private boolean joining;
     private boolean replacing;
     private boolean placed;
@@ -141,6 +148,7 @@ final class StepFronts {
                 }
             }
             knows(pilot);
+            pilot.probe.kept = known;
             StepKnown.Root root = known.root(board.start.player);
             System.out.printf("KNOWN roots %d hops landed %d prices %d, start known %b takes %d of %d%n", known.roots.size(), known.landed.size(), prices.size(), root != null, root == null ? 0 : known.gives(root, board), root == null ? 0 : root.ways().size());
         }
@@ -188,7 +196,7 @@ final class StepFronts {
     }
 
     private void places(Front from) {
-        List<Map.Entry<Double, StepLand.Node>> line = from.pilot.line(from.root);
+        List<Map.Entry<Double, StepLand.Node>> line = from.pilot.line(from.root).stream().map(leg -> new AbstractMap.SimpleEntry<Double, StepLand.Node>(leg.getKey(), leg.getValue().to)).collect(Collectors.toList());
         System.out.printf("LINE from %s: %d places %.0f ticks to the goal %b%n", from.name, line.size(), line.isEmpty() ? 0.0 : line.get(line.size() - 1).getKey(), !line.isEmpty() && line.get(line.size() - 1).getValue().aim);
         System.out.printf("LINE known roots on it %d%n", known == null ? 0 : line.stream().filter(at -> known.root(at.getValue()) != null).count());
         Set<Integer> rooted = new HashSet<Integer>();
@@ -288,6 +296,7 @@ final class StepFronts {
             return true;
         });
         StepPilot pilot = new StepPilot(board, step -> true, fronts.size());
+        pilot.probe = real.pilot.probe;
         if (!board.arrivals().contains(board.start)) {
             pilot.puts(board.start);
         }
@@ -322,15 +331,8 @@ final class StepFronts {
     }
 
     boolean run() {
-        if (!placed) {
-            boolean first;
-            synchronized (this) {
-                first = !placed && real.pilot.reach != null;
-                placed |= first;
-            }
-            if (first) {
-                places(real);
-            }
+        if (!placed && proves()) {
+            return true;
         }
         Front front = picks();
         if (front == null) {
@@ -357,15 +359,85 @@ final class StepFronts {
         return worked;
     }
 
+    private boolean proves() {
+        StepMap.Step step;
+        boolean plans = false;
+        synchronized (this) {
+            if (placed || replacing) {
+                return false;
+            }
+            step = doubts.poll();
+            if (step == null) {
+                if (probing > 0) {
+                    return false;
+                }
+                replacing = plans = true;
+            } else {
+                probing++;
+            }
+        }
+        if (step != null) {
+            try {
+                real.pilot.probe.lands(step);
+            } finally {
+                synchronized (this) {
+                    probing--;
+                }
+            }
+            return true;
+        }
+        try {
+            real.pilot.plans();
+            List<StepMap.Step> asks = StepPilot.PROBES && now() < PROVES ? asks(real) : Collections.<StepMap.Step>emptyList();
+            System.out.printf("PROVES %d hops at %.1f s, known %d, fail %d%n", asks.size(), now(), real.pilot.probe.count(), real.pilot.probe.failed());
+            if (asks.isEmpty()) {
+                places(real);
+            }
+            synchronized (this) {
+                doubts.addAll(asks);
+                placed = asks.isEmpty();
+            }
+        } finally {
+            synchronized (this) {
+                replacing = false;
+            }
+        }
+        return true;
+    }
+
+    private static List<StepMap.Step> asks(Front front) {
+        return front.pilot.line(front.root).stream().map(Map.Entry::getValue).filter(front.pilot.probe::asks).collect(Collectors.toList());
+    }
+
+    private void proves(Front front) {
+        long until = System.nanoTime() + PROVE_NANOS;
+        List<StepMap.Step> asks;
+        do {
+            front.pilot.plans();
+            asks = StepPilot.PROBES ? asks(front) : Collections.<StepMap.Step>emptyList();
+            for (int i = 0; i < asks.size() && System.nanoTime() < until; i++) {
+                real.pilot.probe.lands(asks.get(i));
+            }
+        } while (!asks.isEmpty() && System.nanoTime() < until);
+    }
+
     private synchronized Front picks() {
         Front best = null;
         double least = Double.MAX_VALUE;
+        double all = 0.0;
+        for (Front front : fronts) {
+            all += front.nanos + 2.0e8 * front.busy;
+        }
+        if (!real.idles && !real.through() && real.nanos + 2.0e8 * real.busy < SHARE * all) {
+            real.busy++;
+            return real;
+        }
         for (Front front : fronts) {
             boolean waits = front.through();
             if (waits && front != real) {
                 continue;
             }
-            double weight = front != real ? front.dead ? 0.1 : front.stale ? 0.3 : 1.0 : waits ? 0.5 : REAL;
+            double weight = front != real ? front.dead ? 0.1 : front.stale ? 0.15 : 1.0 : waits ? 0.5 : REAL;
             double score = (front.nanos + 2.0e8 * front.busy + (front.idles ? 1.0e9 : 0.0)) / weight;
             if (score < least) {
                 least = score;
@@ -412,12 +484,12 @@ final class StepFronts {
         Front before;
         List<Front> all;
         synchronized (this) {
-            if (front == real || front.through() || front.nanos - front.movedAt < STALE_NANOS || replacing) {
+            if (front == real || front.through() || front.stale || front.told || front.nanos - front.movedAt < STALE_NANOS || replacing) {
                 return;
             }
             replacing = true;
             front.movedAt = front.nanos;
-            front.stale = true;
+            front.stale = front.told = true;
             front.dead = front.closest > front.left - APART * 0.25;
             all = fronts.stream().filter(one -> one.left > front.left).collect(Collectors.toList());
             before = all.stream().min(Comparator.comparingDouble(one -> one.left)).orElse(real);
@@ -427,20 +499,10 @@ final class StepFronts {
                 System.out.printf("DEAD %s at %.1f s room %.1f%n  WORST %s%n", front.name, now(), room(front.root), front.pilot.worst(4));
                 return;
             }
-            Map<StepMap.Step, Long> more = new IdentityHashMap<StepMap.Step, Long>();
-            front.pilot.stuck().forEach((step, nanos) -> {
-                long told = front.told.getOrDefault(step, 0L);
-                front.told.put(step, nanos);
-                if (nanos > told) {
-                    more.put(step, nanos - told);
-                }
-            });
-            for (Front one : all) {
-                one.pilot.learns(more, front.root.part, DEAR);
-            }
-            System.out.printf("STALE %s at %.1f s, closest %.0f, %d hops told to %d fronts, new way from %s%n", front.name, now(), front.closest, more.size(), all.size(), before.name);
+            all.forEach(one -> one.pilot.dears(front.root.part, DEAR));
+            System.out.printf("STALE %s at %.1f s, closest %.0f, new way from %s%n", front.name, now(), front.closest, before.name);
             System.out.println("  WORST " + front.pilot.worst(4));
-            before.pilot.plans();
+            proves(before);
             places(before);
         } finally {
             synchronized (this) {

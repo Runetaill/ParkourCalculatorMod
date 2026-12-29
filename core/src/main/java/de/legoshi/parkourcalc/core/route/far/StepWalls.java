@@ -4,11 +4,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class StepWalls {
 
     private static final int TILE = 64;
+    private static final int MOST_TILES = 1 << 20;
+    private static final long SHARE = 8L;
     private static final double TALLEST = 2.0;
     private static final long[] EMPTY = new long[0];
 
@@ -47,6 +50,8 @@ final class StepWalls {
         private final int deep;
         private final Box[][] boxes;
         private final long[][] outside;
+        private final AtomicInteger made = new AtomicInteger();
+        private final int most = (int) Math.max(MOST_TILES / 16, Math.min(MOST_TILES, Runtime.getRuntime().maxMemory() / SHARE / (8L * TILE)));
 
         Index(StepPatch.Grid grid, List<Box> all) {
             this.grid = grid;
@@ -72,6 +77,14 @@ final class StepWalls {
                 outside[i] = outside(i / deep, i % deep * TILE);
             }
             this.boxes = parts.stream().map(part -> part == null ? null : part.toArray(new Box[0])).toArray(Box[][]::new);
+        }
+
+        boolean full() {
+            return made.get() > most;
+        }
+
+        void forgets() {
+            made.set(0);
         }
 
         private long[] outside(int word, int first) {
@@ -129,7 +142,10 @@ final class StepWalls {
             for (int i = low; i < all.length && all[i].low < to; i++) {
                 Box box = all[i];
                 if (box.high > from && (box.door == StepDoors.NONE || door == StepDoors.ALL || box.door == door)) {
-                    out = own ? out : out == EMPTY ? new long[TILE] : out.clone();
+                    if (!own) {
+                        out = out == EMPTY ? new long[TILE] : out.clone();
+                        index.made.incrementAndGet();
+                    }
                     own = true;
                     long mask = StepPatch.mask(word, box.west, box.east);
                     for (int row = Math.max(0, box.north - first); row <= Math.min(TILE - 1, box.south - first); row++) {

@@ -193,6 +193,8 @@ public class StepBackTest {
         search.run(() -> keys[0] != null);
         assertNotNull(keys[0]);
         FastPlayer landed = ModelReplay.states(new FastWorld[]{world}, 0, board.start.player.copy(), keys[0], yaws[0])[keys[0].length];
+        landed.motionX = 0.0;
+        landed.motionZ = 0.0;
         StepArrival via = new StepArrival(board.start, slime, landed, keys[0], yaws[0]);
         assertTrue(String.valueOf(via.player.motionY), via.player.motionY > 0.65);
         HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 4.0);
@@ -208,6 +210,31 @@ public class StepBackTest {
         StepArrival last = got.landings.get(1);
         assertSame(far, last.node);
         replays(board, last, 4.0);
+    }
+
+    @Test(timeout = 60000)
+    public void aBounceThatLandsByItselfIsLeftAlone() {
+        world.set(0, 3, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 0, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 6, 1.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        int[][] keys = {null};
+        float[][] yaws = {null};
+        HopSearch search = new HopSearch(new FastWorld[]{world}, board.start.player.copy(), HopGoal.stand(2.7, 4.3, -0.3, 1.3, 1.0).rising(0.65), () -> keys[0] != null, (pressed, turned, end) -> {
+            keys[0] = pressed.clone();
+            yaws[0] = turned.clone();
+            return true;
+        });
+        search.run(() -> keys[0] != null);
+        assertNotNull(keys[0]);
+        FastPlayer landed = ModelReplay.states(new FastWorld[]{world}, 0, board.start.player.copy(), keys[0], yaws[0])[keys[0].length];
+        StepArrival via = new StepArrival(board.start, slime, landed, keys[0], yaws[0]);
+        HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 1.0);
+        for (int i = 0; i < 4; i++) {
+            assertFalse(board.back.sprung(via, far, goal).lands());
+        }
     }
 
     @Test(timeout = 60000)
