@@ -17,7 +17,7 @@ import java.util.function.BooleanSupplier;
 
 final class WayEnds {
 
-    private static final int MOST_TURNS = 6;
+    private static final int MOST_TURNS = 20;
     private static final long REST_NANOS = 100_000_000L;
 
     private final HopScenes scenes;
