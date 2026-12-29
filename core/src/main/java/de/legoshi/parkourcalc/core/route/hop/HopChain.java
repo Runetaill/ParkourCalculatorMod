@@ -38,6 +38,8 @@ public final class HopChain {
     private static final double WORTH = 1.0;
     private static final int MOST_PRESSES = 1;
     private static final int FAIR = 50;
+    private static final int FIRST_TURN = 15;
+    private static final int TURN = 4;
     private static final int WATER_TICKS = 40;
     private static final int WEB_TICKS = 20;
     private static final double DRIFTS = 0.5;
@@ -203,12 +205,21 @@ public final class HopChain {
         private final int cost;
         private final Map<HopNode, List<HopNode>> grown = new IdentityHashMap<HopNode, List<HopNode>>();
         private HopNode node;
+        private int late;
 
         private Way(Way before, Leg leg) {
             this.before = before;
             this.leg = leg;
             extra = before == null ? 0 : before.extra + leg.extra;
             cost = before == null ? 0 : before.cost + leg.cost();
+        }
+
+        private List<Stop> stops() {
+            List<Stop> out = new ArrayList<Stop>();
+            for (Way way = this; way.leg != null; way = way.before) {
+                out.add(way.leg.to);
+            }
+            return out;
         }
     }
 
@@ -320,11 +331,12 @@ public final class HopChain {
     private BooleanSupplier over = () -> false;
     private final LineDesk desk = new LineDesk();
     private final PriorityQueue<Part> parts = new PriorityQueue<Part>(Comparator.comparingInt((Part part) -> part.cost));
-    private final PriorityQueue<Way> ways = new PriorityQueue<Way>(Comparator.comparingInt((Way way) -> way.cost + way.leg.left()));
+    private final PriorityQueue<Way> ways = new PriorityQueue<Way>(Comparator.comparingInt((Way way) -> way.cost + way.leg.left() + way.late));
     private Stop first;
     private final Map<Object, Stop> stops = new LinkedHashMap<Object, Stop>();
     private final ArrayDeque<HopNode> ends = new ArrayDeque<HopNode>();
     private final PriorityQueue<Varied> varied = new PriorityQueue<Varied>(Comparator.comparingDouble((Varied like) -> like.miss));
+    private final Map<List<Stop>, Integer> asked = new HashMap<List<Stop>, Integer>();
     private final Set<String> seen = new HashSet<String>();
     private final Set<Object> tried = new HashSet<Object>();
     private final PriorityQueue<Line> lines = new PriorityQueue<Line>(Comparator.comparingDouble((Line line) -> line.fit.miss));
@@ -443,15 +455,22 @@ public final class HopChain {
             start.node = first.node;
             goesOn(start, first);
         }
-        while (!over.getAsBoolean() && begun < mostLines) {
-            if (ends.isEmpty() && !ways.isEmpty() && walked < mostWalked) {
-                walked++;
-                goes(ways.poll());
-            } else if (!varied.isEmpty() && (varies || ends.isEmpty())) {
+        while (!over.getAsBoolean() && (begun < mostLines || !lines.isEmpty() && lines.peek().fit.miss < NEARLY)) {
+            if (begun < mostLines && ends.isEmpty() && !ways.isEmpty() && walked < mostWalked) {
+                Way way = ways.poll();
+                int late = way.leg.to == null ? Math.max(0, asked.getOrDefault(way.stops(), 0) - FIRST_TURN) / TURN : 0;
+                if (late > way.late) {
+                    way.late = late;
+                    ways.add(way);
+                } else {
+                    walked++;
+                    goes(way);
+                }
+            } else if (begun < mostLines && !varied.isEmpty() && (varies || ends.isEmpty())) {
                 varies = false;
                 Varied like = varied.poll();
                 begins(like.end, like.miss);
-            } else if (!ends.isEmpty() && (fresh || lines.isEmpty())) {
+            } else if (begun < mostLines && !ends.isEmpty() && (fresh || lines.isEmpty())) {
                 fresh = false;
                 varies = true;
                 begins(ends.poll(), Double.POSITIVE_INFINITY);
@@ -563,6 +582,7 @@ public final class HopChain {
             }
         } else if (way.node != null && seen.add(text(way.node))) {
             ends.add(way.node);
+            asked.merge(way.stops(), 1, Integer::sum);
         }
     }
 
@@ -598,6 +618,19 @@ public final class HopChain {
     private void varies(Way start, HopNode[] line, double miss) {
         for (int i = 1; i < line.length; i++) {
             boolean begins = line[i].kind == HopNode.Kind.SWIM && (line[i - 1].kind != line[i].kind || line[i - 1].rises != line[i].rises);
+            boolean grabs = line[i].rung != null && line[i - 1].rung == null && line[i - 1].kind == HopNode.Kind.FLY;
+            for (int how = 0; how < 3 && grabs; how++) {
+                List<HopNode> next = new ArrayList<HopNode>(Arrays.asList(line));
+                if (how == 2) {
+                    next.add(i, line[i - 1]);
+                } else {
+                    next.set(i - how, line[i - 1 + how]);
+                }
+                HopNode end = again(start, next.toArray(new HopNode[0]), 0, true);
+                if (end != null && seen.add(text(end))) {
+                    varied.add(new Varied(end, miss));
+                }
+            }
             for (int how = 0; how < 4 && begins; how++) {
                 List<HopNode> next = new ArrayList<HopNode>(Arrays.asList(line));
                 HopNode at = line[i].copy(line[i].shade);
@@ -677,7 +710,7 @@ public final class HopChain {
     }
 
     private void begins(HopNode end, double before) {
-        begun++;
+        begun += before < Double.POSITIVE_INFINITY ? 0 : 1;
         HopTail tail = root.like(end);
         HopTail loose = tail.eased(EASED);
         loose = loose == null ? tail : loose;

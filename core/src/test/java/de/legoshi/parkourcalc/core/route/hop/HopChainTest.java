@@ -20,6 +20,7 @@ public class HopChainTest {
     private static final long MOST_NANOS = 30_000_000_000L;
     private static final double REST = -0.0784000015258789;
     private static final double OVER = 0.3;
+    private static final int SOON = 2;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind CHEST = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
@@ -28,6 +29,8 @@ public class HopChainTest {
     private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 0.1875});
     private static final BlockKind PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625});
     private static final BlockKind HALF_PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625});
+    private static final BlockKind OPEN_TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.1875, 1, 1});
+    private static final BlockKind VINE = BlockKind.of("minecraft:vine", 4, 0.6F, new double[0]);
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind UPPER_SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
@@ -280,6 +283,24 @@ public class HopChainTest {
     }
 
     @Test
+    public void aVineBehindACornerIsGrabbedAsLateAsTheJumpNeeds() {
+        floor(0, "..##.", "####.", "##...", "##...", "####.", "..##.");
+        floor(1, "..##.", "##...", ".....", ".....", "##...", "..##.");
+        floor(2, "..##.", "##...", ".....", ".....", "##...", "..##.");
+        floor(3, "..##.", "####.", "##...", "##...", "####.", "..##.");
+        floor(4, "..##.", "..##.", "..##.", "..##.", "..##.", ".....");
+        block(4, 0, 1, OPEN_TRAPDOOR);
+        block(3, 1, 6, VINE);
+        block(3, 2, 6, VINE);
+        FastPlayer from = on(4, 0, 1);
+        Movement189.on(world).setPosition(from, 4.3751, 1.0, 1.8961);
+        from.motionX = -0.101;
+        from.motionZ = 0.1492;
+        from.sprinting = true;
+        assertTrue(lands(SOON, from, HopGoal.stand(0.0, 4.7875, 0.4, 3.6, 1.0), HopGoal.ladder(3, 1, 6)));
+    }
+
+    @Test
     public void aWallThatBringsTheMissDownIsBrushedFirst() {
         for (int y = 2; y < 11; y++) {
             floor(y, "#.#.#.#", ".#.#.#.", "#.#.#.#", ".......", ".######", ".######", ".######");
@@ -345,12 +366,16 @@ public class HopChainTest {
     }
 
     private boolean lands(FastPlayer from, HopGoal... places) {
+        return lands(HopChain.ROUNDS, from, places);
+    }
+
+    private boolean lands(int rounds, FastPlayer from, HopGoal... places) {
         boolean[] out = {false};
         HopChain.lands(new HopScenes(), world, from, Arrays.asList(places), over, (keys, yaws, end) -> {
             FastPlayer[] states = ModelReplay.states(new FastWorld[]{world}, 0, from.copy(), keys, yaws);
             out[0] = places[places.length - 1].reached(states[states.length - 1], world);
             return true;
-        });
+        }, rounds);
         return out[0];
     }
 }
