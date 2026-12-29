@@ -44,6 +44,10 @@ public final class StepWorlds {
         return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(Math.max(0, tick - since), worlds.length - 1), worlds.length);
     }
 
+    boolean changes(int tick) {
+        return Arrays.stream(from(tick)).distinct().count() > 1;
+    }
+
     FastWorld[] from(int tick) {
         return worlds == null ? new FastWorld[]{world} : later(tick);
     }

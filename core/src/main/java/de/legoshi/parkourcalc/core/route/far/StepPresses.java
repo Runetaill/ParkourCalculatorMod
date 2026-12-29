@@ -22,7 +22,7 @@ final class StepPresses {
     private static final int MOST = 90;
     private static final long FIRST_NANOS = 1_000_000_000L;
     private static final long LONGER_NANOS = 3_000_000_000L;
-    private static final int QUICK = 2;
+    static final int QUICK = 2;
     private static final int PATIENT = 4;
     private static final int MOST_LONGER = 3;
 
@@ -49,6 +49,10 @@ final class StepPresses {
     }
 
     StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int level, int longer, long most) {
+        return lands(steps, via, running, step, level, longer, most, null, 0.0);
+    }
+
+    StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int level, int longer, long most, StepLand.Node next, double pace) {
         StepWorlds worlds = board.worlds(via);
         List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, worlds.at(via.tick));
         if (level >= Math.max(QUICK, asks.size())) {
@@ -59,7 +63,7 @@ final class StepPresses {
         StepPresser.Guide guide = null;
         if (!doors.isEmpty()) {
             Opened opened = new Opened(via, doors);
-            StepArrival through = opened.lands(steps, via, running, step, Math.min(MOST_LONGER, longer));
+            StepArrival through = opened.lands(steps, via, running, step, Math.min(MOST_LONGER, longer), next, pace);
             StepArrival known = through == null ? null : opened.real(through.before);
             if (known != null) {
                 at = known;
@@ -91,12 +95,12 @@ final class StepPresses {
             this.worlds = new StepWorlds(open[0], open, via.tick);
         }
 
-        private StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int longer) {
+        private StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int longer, StepLand.Node next, double pace) {
             StepMap.Step open = step.opened();
             if (!StepLeaps.asks(open)) {
                 return null;
             }
-            List<StepArrival> out = board.leaps.solves(copies(via, 0), open, Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS << longer);
+            List<StepArrival> out = next != null ? board.leaps.swift(copies(via, 0), open, next, pace, Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS << longer) : board.leaps.solves(copies(via, 0), open, Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS << longer);
             if (out.isEmpty()) {
                 steps.bouncesQuick(copies(running, StepLeap.MOST_LEGS), open, null, Double.NEGATIVE_INFINITY, StepLeap.MOST_LEGS, StepScout.PAIR_NANOS << longer, out);
             }

@@ -177,6 +177,10 @@ final class StepArrival {
     }
 
     boolean springs() {
+        return springs(player);
+    }
+
+    static boolean springs(FastPlayer player) {
         return player.onGround && player.motionY > Movement189.jumpMotion(player.jumpBoost);
     }
 
