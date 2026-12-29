@@ -117,6 +117,12 @@ public final class HopScenes {
         };
     }
 
+    public synchronized void forgets() {
+        scenes.clear();
+        guides.clear();
+        leaps.clear();
+    }
+
     public void until(BooleanSupplier over) {
         this.over = over;
     }
