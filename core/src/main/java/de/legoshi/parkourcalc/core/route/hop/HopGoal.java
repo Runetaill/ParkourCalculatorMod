@@ -62,6 +62,16 @@ public final class HopGoal {
         return out;
     }
 
+    public HopGoal corner(int part) {
+        double x = (box[0] + box[1]) / 2.0;
+        double z = (box[2] + box[3]) / 2.0;
+        double[] quarter = {part % 2 == 0 ? box[0] : x, part % 2 == 0 ? x : box[1], part / 2 == 0 ? box[2] : z, part / 2 == 0 ? z : box[3]};
+        HopGoal out = new HopGoal(quarter, height, climbs, swims, rises);
+        out.dips = dips;
+        out.deep = deep;
+        return out;
+    }
+
     public HopGoal above(double least, double pace) {
         HopGoal out = new HopGoal(box, height, climbs, swims, rises);
         out.dips = dips;

@@ -405,6 +405,14 @@ final class StepSearch implements HeapFloor.Eased {
         return flies > 0 && possible > flies;
     }
 
+    StepTrial trial(StepArrival from, StepMap.Step step) {
+        return hops(from, step);
+    }
+
+    StepTrial trial(StepArrival from, StepMap.Step step, double rising) {
+        return hops(from, step, goal(step), rising);
+    }
+
     private StepTrial hops(StepArrival from, StepMap.Step step) {
         return hops(from, step, goal(step), Double.NEGATIVE_INFINITY);
     }
