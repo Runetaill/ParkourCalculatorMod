@@ -27,6 +27,10 @@ public final class WorldDescriptor {
         return format(w.dimension, w.worldName, w.serverAddress);
     }
 
+    public static String nameOf(WorldDescriptor w) {
+        return format(w.dimension, w.worldName, w.serverAddress);
+    }
+
     private static String format(String dimension, String worldName, String serverAddress) {
         String body;
         if (worldName != null) body = worldName;

@@ -52,6 +52,7 @@ final class RouteAsk {
     List<BlockOverride> blocksLater;
     List<ButtonHint> hints = new ArrayList<ButtonHint>();
     List<InputRow> known;
+    String ways;
 
     ConstraintGoal goal() {
         return new ConstraintGoal(goal, surface);
