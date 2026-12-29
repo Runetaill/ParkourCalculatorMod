@@ -18,8 +18,8 @@ public final class HopRunup {
     private static final double SPARE = 0.15;
     static final double FASTEST = 0.5;
     private static final int FAST = 16;
-    private static final int OVER = 8;
-    static final double PAST = OVER * PLACE;
+    private static final int OVER = 11;
+    static final double PAST = 8 * PLACE;
     private static final int HOP = 12;
     private static final int MOST_LOW = 6;
     private static final int ROWS = 1 << 8;
@@ -245,6 +245,12 @@ public final class HopRunup {
                     }
                 }
             }
+        }
+        for (int state = out.length - 1 - speeds; state >= 0; state--) {
+            out[state] = (byte) Math.min(out[state], out[state + speeds]);
+        }
+        for (int state = 0; state < out.length; state++) {
+            out[state] = state % speeds > 0 ? (byte) Math.min(out[state], out[state - 1]) : out[state];
         }
         return out;
     }

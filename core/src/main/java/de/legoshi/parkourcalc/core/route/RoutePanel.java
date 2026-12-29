@@ -215,7 +215,7 @@ public final class RoutePanel {
         }
         int tick = search.ask().first + 1;
         Panel panel = new Panel(Tone.FAILED, "No route found");
-        if (search.ask().startsInAir) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
+        if (search.ask().startsInAir && Double.isNaN(search.closest())) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
         else if (search.nothingToPress()) panel.text(NOTHING_TO_PRESS);
         return runtime(closest(panel));
     }

@@ -237,11 +237,12 @@ public final class PressSearch implements RoutePresser {
     private final List<ButtonHint> hints;
     private int all;
     private volatile boolean timed;
+    private volatile boolean hurries;
     private volatile boolean leads;
     private volatile boolean tried;
     private volatile PressAgain again;
     private volatile PressDives dives;
-    private final HopScenes scenes = new HopScenes();
+    private final HopScenes scenes = HopScenes.withClicks();
     private final PressSpots spots = new PressSpots();
     private RouteEngine.Task task;
     private Target end;
@@ -354,8 +355,9 @@ public final class PressSearch implements RoutePresser {
                 work();
             }));
         }
-        int beside = times.helps() ? Math.max(1, task.threads - 1 - shortens) : 0;
+        int beside = !times.helps() ? 0 : Math.max(1, times.hurries() ? task.threads - 1 - shortens : (task.threads - shortens) / 2);
         timed = beside > 0;
+        hurries = times.hurries();
         leads = timed && old != null && old.keys.length > PressTimes.MOST_TICKS;
         if (timed) {
             again = new PressAgain(task, start, () -> old == null ? shortest() : shortest(old), this::limit, (way, bySince) -> new PressTimes(way, task.goal, buttons(way.settled(), way.player), this::limit, bySince, whole -> landed(end, whole)).on(scenes).on(spots).tells(sight), shorter, this::buttons);
@@ -385,12 +387,6 @@ public final class PressSearch implements RoutePresser {
             for (int i = 0; i < Math.max(1, all / DIVE_SHARE); i++) {
                 crew.add(task.beside(this::dives));
             }
-            for (int i = 0; i < all / 2; i++) {
-                crew.add(task.beside(() -> {
-                    goesOn();
-                    shorter.work(false, this::over);
-                }));
-            }
             crew.add(task.beside(() -> {
                 times.run(this::over, () -> rests() ? 0 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
                 ends(timing);
@@ -398,6 +394,12 @@ public final class PressSearch implements RoutePresser {
         } else if (timed && !leads && task.threads > HANDS) {
             int hands = Math.max(1, beside - beside / 2);
             crew.add(task.beside(() -> times.run(this::over, () -> hands, hands, task::beside)));
+        }
+        for (int i = 0; i < (old == null ? all / 2 : 0); i++) {
+            crew.add(task.beside(() -> {
+                goesOn();
+                shorter.work(false, this::over);
+            }));
         }
         if (task.threads > 1) {
             crew.add(task.beside(this::smoothsBeside));
@@ -470,7 +472,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     public boolean needsAll() {
-        return leads || timed && (!tried || climbed) && gainedAt == 0L && others() == 0 && System.nanoTime() - began > SHARED_NANOS;
+        return leads || hurries && (!tried || climbed) && gainedAt == 0L && others() == 0 && System.nanoTime() - began > SHARED_NANOS;
     }
 
     public boolean hasClimbed() {
@@ -704,7 +706,7 @@ public final class PressSearch implements RoutePresser {
         FastPlayer[] states = states(at);
         double most = Math.max(ahead(at.player), ahead(start.player));
         for (Target top : tops(new PressTimes(at, task.goal, near, this::limit, false, way -> false).shut(), world, near, at.player)) {
-            if (ahead(top) <= most && !stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
+            if ((ahead(top) <= most || top.goal.region().max.y > start.player.posY) && !stood(states, GoalReach.of(top.goal)) && !isPassed(top, at)) {
                 Job job = new Job(at, null, null, top, at.keys.length + PER_PRESS * at.presses() + ahead(at.player) - HOPS * LATER, 0);
                 job.hops = true;
                 job.onward = nearer(at, spot);
@@ -921,7 +923,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private Object nearer(PressWay at, Object spot) {
-        return ahead(at.player) > ahead(start.player) ? null : spot;
+        return ahead(at.player) > ahead(start.player) && at.player.posY <= start.player.posY ? null : spot;
     }
 
     private static void sharesTime(List<Job> more, PressedBlocks press, Target end, List<?> spot) {

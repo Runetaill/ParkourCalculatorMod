@@ -21,9 +21,11 @@ final class StepMend {
 
     private final HopScenes scenes = new HopScenes();
     private final FastWorld world;
+    private final Movement189 open;
 
     StepMend(FastWorld world) {
         this.world = world;
+        this.open = Movement189.on(new FastWorld(0, 0, 0, 0, 0, 0).play(world.rules()));
     }
 
     interface Joined {
@@ -51,11 +53,57 @@ final class StepMend {
     }
 
     boolean lands(FastPlayer from, int[] keys, float[] yaws, int[] cuts, StepLand.Node to, HopGoal goal, BooleanSupplier over, Joined joined) {
-        HopLine line = keys.length > LONGEST ? null : HopLine.missing(scenes, world, states(from, keys, yaws, to, goal), goal, over);
+        if (lands(from, keys, yaws, cuts, to, goal, over, joined, false)) {
+            return true;
+        }
+        int all = keys.length + LATEST;
+        int[] pressed = Arrays.copyOf(keys, all);
+        float[] turned = Arrays.copyOf(yaws, all);
+        Arrays.fill(pressed, keys.length, all, keys[keys.length - 1]);
+        Arrays.fill(turned, yaws.length, all, yaws[yaws.length - 1]);
+        int ticks = clear(from, pressed, turned, to);
+        return ticks > 0 && lands(from, Arrays.copyOf(pressed, ticks), Arrays.copyOf(turned, ticks), cuts, to, goal, over, joined, true);
+    }
+
+    private int clear(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to) {
+        Movement189 movement = Movement189.on(world);
+        FastPlayer p = from.copy();
+        double level = to.height + (to.stands() ? 0.0 : 1.0 - INSIDE);
+        boolean bumps = false;
+        for (int t = 0; t < keys.length; t++) {
+            p.yaw = yaws[t];
+            bumps |= rises(movement, p, keys[t]);
+            if (bumps && p.motionY < 0.0 && p.posY < level) {
+                return t + 1;
+            }
+            bumps &= !p.onGround;
+        }
+        return 0;
+    }
+
+    private boolean rises(Movement189 movement, FastPlayer p, int keys) {
+        FastPlayer free = p.copy();
+        open.tick(free, keys);
+        boolean goesUp = free.posY > p.posY;
+        movement.tick(p, keys);
+        if (!goesUp || p.posY >= free.posY || p.onGround || (p.medium & StepDart.SOAKED) != 0) {
+            return false;
+        }
+        double vx = p.motionX;
+        double vz = p.motionZ;
+        movement.setPosition(p, p.posX, free.posY, p.posZ);
+        p.motionX = vx;
+        p.motionY = free.motionY;
+        p.motionZ = vz;
+        return true;
+    }
+
+    private boolean lands(FastPlayer from, int[] keys, float[] yaws, int[] cuts, StepLand.Node to, HopGoal goal, BooleanSupplier over, Joined joined, boolean clear) {
+        HopLine line = keys.length > LONGEST ? null : HopLine.missing(scenes, world, states(from, keys, yaws, to, goal, clear), goal, over);
         for (int i = 0; line != null && i < LATER.length && !over.getAsBoolean(); i++) {
             int all = line.ticks() + LATER[i];
             Object[] won = {null, null};
-            int[] runs = all < line.least() ? null : line.lands(from.copy(), goal, all, 1 + TRIES * (line.parts() - 1), over, (pressed, turned, end) -> {
+            int[] runs = all < line.least() ? null : line.lands(from.copy(), goal, all, 1 + TRIES * Math.max(0, line.parts() - 1), over, (pressed, turned, end) -> {
                 won[0] = pressed;
                 won[1] = turned;
                 return true;
@@ -68,7 +116,7 @@ final class StepMend {
         return false;
     }
 
-    private FastPlayer[] states(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to, HopGoal goal) {
+    private FastPlayer[] states(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to, HopGoal goal, boolean clear) {
         Movement189 movement = Movement189.on(world);
         int crossing = keys.length - 1;
         FastPlayer[] out = new FastPlayer[crossing + (to.hangs() ? 1 : 2)];
@@ -79,7 +127,11 @@ final class StepMend {
             }
             FastPlayer p = out[t].copy();
             p.yaw = yaws[t];
-            movement.tick(p, keys[t]);
+            if (clear) {
+                rises(movement, p, keys[t]);
+            } else {
+                movement.tick(p, keys[t]);
+            }
             out[t + 1] = p;
         }
         if (to.hangs()) {
@@ -95,7 +147,7 @@ final class StepMend {
     private static void moves(Movement189 movement, FastPlayer p, StepLand.Node to) {
         double[] best = to.region;
         double least = Double.POSITIVE_INFINITY;
-        for (double[] rect : to.rects) {
+        for (double[] rect : to.spots(p.posY)) {
             double off = Math.hypot(within(p.posX, rect[0], rect[1]) - p.posX, within(p.posZ, rect[2], rect[3]) - p.posZ);
             if (off < least) {
                 least = off;
