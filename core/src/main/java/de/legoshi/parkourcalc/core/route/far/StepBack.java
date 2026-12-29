@@ -59,6 +59,8 @@ final class StepBack {
     private static final int STARTS = 2;
     private static final int MOST_WAYS = 48;
     private static final long WAY_NANOS = 4_000_000_000L;
+    private static final long WAY_TURN_NANOS = 1_000_000_000L;
+    private static final int WAY_ROUNDS = 1;
     private static final int LONGER = 2;
     private static final int TURNS_PER_BACK = 1000;
 
@@ -244,9 +246,15 @@ final class StepBack {
                 }
             }
         }
-        far.addAll(loops);
-        near.addAll(far);
-        return near;
+        List<Way> out = new ArrayList<Way>();
+        for (int i = 0; i < Math.max(near.size(), Math.max(far.size(), loops.size())); i++) {
+            for (List<Way> kind : Arrays.asList(near, far, loops)) {
+                if (i < kind.size()) {
+                    out.add(kind.get(i));
+                }
+            }
+        }
+        return out;
     }
 
     private static double[] toward(StepLand.Node from, StepLand.Node to) {
@@ -309,7 +317,7 @@ final class StepBack {
     }
 
     Answer along(StepBoard board, Way way, StepMap.Step step) {
-        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to)), way.over.size(), 0.0);
+        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), WAY_ROUNDS), way.over.size(), 0.0);
     }
 
     void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
@@ -347,7 +355,8 @@ final class StepBack {
                 }
             }
         }
-        while (first && !ends.getAsBoolean()) {
+        long flies = System.nanoTime() + WAY_TURN_NANOS;
+        while (first && System.nanoTime() < flies && !over.getAsBoolean()) {
             Way way;
             synchronized (jump) {
                 way = jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
@@ -356,7 +365,7 @@ final class StepBack {
                 break;
             }
             long began = System.nanoTime();
-            List<StepArrival> out = chained(way.from, way.over, to, goal);
+            List<StepArrival> out = chained(way.from, way.over, to, goal, WAY_ROUNDS);
             synchronized (jump) {
                 jump.flown += System.nanoTime() - began;
             }
@@ -399,7 +408,7 @@ final class StepBack {
                     if (hops != null) {
                         hops.forEach(hop -> over.add(hop.node));
                     }
-                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal);
+                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal, HopChain.ROUNDS);
                     if (!out.isEmpty()) {
                         return new Answer(out, chain, 0.0);
                     }
@@ -489,7 +498,7 @@ final class StepBack {
         }
     }
 
-    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal) {
+    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLand.Node first = from.node.hangs() ? from.node : place(from);
         if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
@@ -509,7 +518,7 @@ final class StepBack {
                 won[0] = keys.clone();
                 won[1] = yaws.clone();
                 return true;
-            });
+            }, rounds);
         }
         if (won[0] == null) {
             return out;
