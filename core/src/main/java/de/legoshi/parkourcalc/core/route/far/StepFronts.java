@@ -129,6 +129,9 @@ final class StepFronts {
             known.playsAll();
             for (StepLand.Node node : board.map.nodes) {
                 for (StepMap.Step step : node.stands() || node.hangs() || node.dips() ? board.steps.from(node) : Collections.<StepMap.Step>emptyList()) {
+                    if (StepPilot.strolls(step)) {
+                        continue;
+                    }
                     KnownHop asked = step.beside || known.lands(step) ? null : known.asked(step);
                     if (!step.beside && known.lands(step)) {
                         prices.add(new AbstractMap.SimpleEntry<StepMap.Step, Double>(step, -1.0));
@@ -166,7 +169,7 @@ final class StepFronts {
                 front.pilot.edges.forEach((key, edge) -> {
                     if (edge.landed) {
                         done.add(key);
-                    } else if (edge.turns > 0) {
+                    } else if (edge.turns > 0 && !StepPilot.strolls(edge.step)) {
                         steps.put(key, edge.step);
                         asked.merge(key, (edge.nanos - edge.given) / 1.0e9, Double::sum);
                     }

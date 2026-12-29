@@ -277,7 +277,7 @@ final class StepPilot {
             }
             if (at.before != null) {
                 for (StepMap.Step step : board.steps.known(at.before.node)) {
-                    if (step.to.part == at.node.part && !step.beside && (step.to == at.node || !strolls(step))) {
+                    if (step.to.part == at.node.part && !step.beside && (step.to == at.node || !strolls(step) && !step.to.aim)) {
                         Edge edge = edge(step);
                         if (ANEW && !edge.entered && pool.size() > 1 && !at.node.slime) {
                             entered(at.node.part);
@@ -307,10 +307,10 @@ final class StepPilot {
     }
 
     static List<Object> key(StepMap.Step step) {
-        return strolls(step) ? Arrays.<Object>asList(step.from.part, step.to) : Arrays.<Object>asList(step.from.part, step.to.part, step.doors);
+        return strolls(step) ? Arrays.<Object>asList(step.from.part, step.to) : Arrays.<Object>asList(step.from.part, step.to.part, step.doors, step.to.aim);
     }
 
-    private static boolean strolls(StepMap.Step step) {
+    static boolean strolls(StepMap.Step step) {
         return step.from.part == step.to.part && step.from != step.to && !step.to.aim;
     }
 
@@ -733,7 +733,7 @@ final class StepPilot {
         for (StepArrival at : pool.subList(Math.max(0, pool.size() - DIVE_FROM), pool.size())) {
             double vy = at.player.motionY;
             for (StepMap.Step step : board.steps.from(at.node)) {
-                if (step.beside || step.to.part == step.from.part && !step.to.aim || pools.containsKey(step.to.part) || !allowed.test(step) || StepBounces.springs(at.node) && !bounces(step, vy)) {
+                if (step.beside || step.to.part == step.from.part && !step.to.aim || pools.containsKey(step.to.part) && !step.to.aim || !allowed.test(step) || StepBounces.springs(at.node) && !bounces(step, vy)) {
                     continue;
                 }
                 double rest = step.cost(vy) + (step.to.aim ? 0.0 : reach.left(step.to));
@@ -984,7 +984,7 @@ final class StepPilot {
         List<StepMap.Step> all = picks.computeIfAbsent(Arrays.<Object>asList(from.node.id, key(like)), k -> {
             List<StepMap.Step> out = new ArrayList<StepMap.Step>();
             for (StepMap.Step step : board.steps.from(from.node)) {
-                if (!step.beside && (step.to == like.to || step.to.part == like.to.part && step.to != from.node) && step.doors.equals(like.doors)) {
+                if (!step.beside && (step.to == like.to || step.to.part == like.to.part && step.to != from.node && step.to.aim == like.to.aim) && step.doors.equals(like.doors)) {
                     out.add(step);
                 }
             }
