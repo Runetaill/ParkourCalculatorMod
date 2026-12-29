@@ -101,6 +101,9 @@ public final class Settings {
     private static final boolean DEFAULT_VIEW_SENSE_FINDER = false;
     private static final boolean DEFAULT_VIEW_ROUTE = false;
     private static final int DEFAULT_ROUTE_BUDGET_MS = 120_000;
+    private static final int DEFAULT_ROUTE_SWEEP_TICKS = 80;
+    private static final int DEFAULT_ROUTE_SWEEP_OVERLAP = 50;
+    private static final int DEFAULT_ROUTE_SWEEP_SECONDS = 300;
     private static final boolean DEFAULT_SENSE_FINDER_COUNT_VIEW = false;
     private static final boolean DEFAULT_VIEW_RECORDER = false;
     private static final boolean DEFAULT_VIEW_BLOCK_OVERRIDES = false;
@@ -266,6 +269,9 @@ public final class Settings {
     public boolean viewRoute = DEFAULT_VIEW_ROUTE;
     public boolean routeButtons = false;
     public int routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
+    public int routeSweepTicks = DEFAULT_ROUTE_SWEEP_TICKS;
+    public int routeSweepOverlap = DEFAULT_ROUTE_SWEEP_OVERLAP;
+    public int routeSweepSeconds = DEFAULT_ROUTE_SWEEP_SECONDS;
     public boolean senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
     public boolean viewOnejumpSetup = false;
     public boolean viewOnejumpKeys = false;
@@ -419,6 +425,9 @@ public final class Settings {
         viewRoute = DEFAULT_VIEW_ROUTE;
         routeButtons = false;
         routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
+        routeSweepTicks = DEFAULT_ROUTE_SWEEP_TICKS;
+        routeSweepOverlap = DEFAULT_ROUTE_SWEEP_OVERLAP;
+        routeSweepSeconds = DEFAULT_ROUTE_SWEEP_SECONDS;
         senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
         viewOnejumpSetup = false;
         viewOnejumpKeys = false;

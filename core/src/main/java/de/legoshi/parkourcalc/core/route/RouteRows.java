@@ -71,6 +71,24 @@ final class RouteRows {
         return out;
     }
 
+    static void lookLike(List<InputRow> rows, List<InputRow> old, double pitch) {
+        double[] track = new double[old.size() + 1];
+        track[0] = pitch;
+        System.arraycopy(pitches(pitch, old), 0, track, 1, old.size());
+        boolean looks = false;
+        for (int i = 0; i < old.size(); i++) looks |= track[i + 1] != track[i];
+        if (!looks) return;
+        double now = pitch;
+        for (int i = 0; i < rows.size(); i++) {
+            double at = (double) (i + 1) * old.size() / rows.size();
+            int from = Math.min(old.size() - 1, (int) at);
+            float turn = (float) (track[from] + (at - from) * (track[from + 1] - track[from]) - now);
+            rows.get(i).setPitchLocked(false);
+            rows.get(i).setPitch(turn == 0.0F ? null : Float.valueOf(turn));
+            now += turn;
+        }
+    }
+
     static void press(InputRow row, int keys) {
         for (int i = 0; i < KEYS.length; i++) row.setKeyActive(KEYS[i], (keys & BITS[i]) != 0);
     }

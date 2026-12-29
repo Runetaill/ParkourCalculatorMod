@@ -35,6 +35,7 @@ final class RowsBack {
     private static final double SAME = 1.0e-6;
     private static final double NEAR = 1.0e-3;
     private static final double STAYS = 2.0 * NEAR;
+    private static final double SWEEP_STAYS = 1.0e-5;
     private static final int[] WINDOWS = {10, 20, 35};
     private static final int[] NUDGED = {20, 40, 10, 80};
     private static final int[] ROOMS = {0, 15, 30};
@@ -61,7 +62,8 @@ final class RowsBack {
         old = RouteRows.play(ask.later, ask.end.player(now[0], null), now);
         int room = 0;
         while (room < Math.min(MOST, ask.later.size()) && ask.later.get(room).sameEffects(ask.later.get(0)) && !RouteRows.clicks(ask.later.get(room))) room++;
-        most = room;
+        boolean clickBehind = room > 0 && room < ask.later.size() && RouteRows.clicks(ask.later.get(room));
+        most = ask.sweeps && clickBehind ? room - 1 : room;
         List<InputRow> all = new ArrayList<InputRow>(ask.old);
         all.addAll(behind());
         mostTurn = ask.shortens || ask.smooths ? Math.max(RouteWinding.MOST, RouteWinding.largest(all, from.yaw, 0, all.size())) : Double.POSITIVE_INFINITY;
@@ -344,7 +346,7 @@ final class RowsBack {
             if (lead > 0 && !goal.reached(played.probe(lead, worlds[0]))) return null;
             if (skipped == 0 && clicks != null && !clicks.aims(all, played)) return null;
             for (int i = lead + 1; i < played.states.length; i++) {
-                if (!near(played.states[i], states[i], i < ticks ? Double.POSITIVE_INFINITY : STAYS) || Math.abs(played.states[i].posY - states[i].posY) > SAME) return null;
+                if (!near(played.states[i], states[i], i < ticks ? Double.POSITIVE_INFINITY : ask.sweeps ? SWEEP_STAYS : STAYS) || Math.abs(played.states[i].posY - states[i].posY) > SAME) return null;
             }
             route.addAll(all.subList(0, lead));
             return new Fit(route, all.subList(lead, Math.min(all.size(), ticks + 1)), largest, broken(played.states, lead));

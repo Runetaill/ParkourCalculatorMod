@@ -779,7 +779,7 @@ public final class Application {
         String status = status();
         if (status == null) hudMessages.clearStatus();
         else hudMessages.setStatus(status, HudMessages.COLOR_DEFAULT);
-        hudMessages.setStatusAccent(status != null && routeSearch.isRunning() ? routeGlow.accentArgb() : 0);
+        hudMessages.setStatusAccent(status != null && routeSearch.isBusy() ? routeGlow.accentArgb() : 0);
     }
 
     private String status() {
@@ -874,7 +874,7 @@ public final class Application {
     }
 
     private boolean routeLetsStart() {
-        if (routeSearch == null || !routeSearch.isRunning()) return true;
+        if (routeSearch == null || !routeSearch.isBusy()) return true;
         pushHudMessage("Route is still searching", HudMessageStyle.COLOR_WARN);
         return false;
     }
@@ -1058,7 +1058,7 @@ public final class Application {
         }
         tickProgressiveSimulation();
         if (undoController != null && (runTicks == null || !runTicks.isRunning())
-                && (routeSearch == null || !routeSearch.isRunning())
+                && (routeSearch == null || !routeSearch.isBusy())
                 && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             undoController.tick(System.nanoTime());
         }

@@ -81,6 +81,8 @@ public final class RouteSearchController {
     private Route shown;
     private boolean refused;
     private boolean userStopped;
+    private boolean held;
+    private long share;
     private boolean nothingToPress;
     private boolean rough;
     private int missed;
@@ -148,6 +150,36 @@ public final class RouteSearchController {
         return phase == Phase.RUNNING;
     }
 
+    public boolean isBusy() {
+        return held || isRunning();
+    }
+
+    void hold(boolean held) {
+        this.held = held;
+    }
+
+    boolean[] fixedRows(boolean timed) {
+        return tas.fixedRows(timed);
+    }
+
+    boolean isOtherStretch(int row) {
+        return tas.isOtherStretch(row);
+    }
+
+    void takeBack() {
+        tas.takeBack();
+        onWritten.accept(ask.old.size());
+        onUserChange.accept(ask.first);
+        forgetResult();
+    }
+
+    /** One window of a sweep: it has its own share of the time and has to meet the rows behind it again. */
+    void sweepSpan(int first, int last, boolean smooths, long budgetNanos) {
+        share = budgetNanos;
+        press(first, last, smooths ? Job.SMOOTH : Job.SHORTEN);
+        share = 0L;
+    }
+
     boolean isIdle(int row) {
         return tas.isIdle(row);
     }
@@ -173,7 +205,7 @@ public final class RouteSearchController {
     }
 
     int addNextEnd() {
-        if (isRunning() || inputs.size() == 0) return -1;
+        if (isBusy() || inputs.size() == 0) return -1;
         int row = inputs.size();
         inputs.getRows().add(RouteRows.blankLike(inputs.get(row - 1)));
         state.onRowsInserted(row, 1, row + 1);
@@ -319,7 +351,8 @@ public final class RouteSearchController {
         a.alone = job == Job.SHORTEN || job == Job.SHORTEN_WITH_CLICKS;
         a.presses = !given && pressesButtons.getAsBoolean();
         a.hints = a.presses ? mc.runOnServerThread(() -> hints(tas.hints())) : a.hints;
-        a.budget = budget.getAsLong() * NANOS_PER_MS;
+        a.sweeps = share > 0L;
+        a.budget = a.sweeps ? share : budget.getAsLong() * NANOS_PER_MS;
         a.most = a.alone ? a.old.size() - 1 : lands ? a.old.size() : RouteAsk.MOST_TICKS;
         a.threads = THREADS;
         Float pitch = pitchAt.apply(first);
@@ -332,6 +365,7 @@ public final class RouteSearchController {
         if (leadStart == null) a.lead = 0;
         Checkpoint end = a.later.isEmpty() ? null : checkpointAt.apply(last + 1);
         if (end == null) a.later.clear();
+        if (a.sweeps && a.later.isEmpty() && last + 1 < inputs.size() - 1) return "The rows after End can't be read";
         mc.runOnServerThread(() -> {
             a.start = RouteAsk.State.read(simulator, start);
             if (leadStart != null) a.leadStart = RouteAsk.State.read(simulator, leadStart);

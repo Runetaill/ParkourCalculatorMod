@@ -31,6 +31,7 @@ final class RouteTas {
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int MOST_LEAD = 30;
     private static final int MOST_WRITTEN = 4;
+    private static final int CLICK_SHOWS = 2;
 
     private final InputData inputs;
     private final AngleSolverState state;
@@ -38,6 +39,8 @@ final class RouteTas {
     private final Deque<List<InputRow>> written = new ArrayDeque<List<InputRow>>();
     private RouteAsk ask;
     private List<BlockOverride> blocksWere;
+    private List<BlockOverride> allBlocksWere;
+    private final List<List<Constraint>> constraintsWere = new ArrayList<List<Constraint>>();
     private int lead;
     private int ticks;
 
@@ -161,7 +164,10 @@ final class RouteTas {
         for (BlockOverride o : all) a.blocksLater.add(pressed.contains(o) ? o.withTicks(BlockOverride.WAITS, BlockOverride.WAITS) : o);
         a.blocks = RouteRows.shifted(a.blocksLater, first, last, RouteAsk.MOST_TICKS);
         blocksWere = new ArrayList<BlockOverride>(all);
+        allBlocksWere = new ArrayList<BlockOverride>(all);
         blocksWere.removeAll(pressed);
+        constraintsWere.clear();
+        for (int i = first + 1; i <= last; i++) constraintsWere.add(copies(constraints(i)));
         blocksWere.removeIf(BlockOverride::waits);
         ask = a;
         lead = 0;
@@ -203,7 +209,7 @@ final class RouteTas {
             all.set(first - i, (i <= route.lead ? route.rows.get(route.lead - i) : ask.before.get(ask.before.size() - i)).copy());
         }
         lead = route.lead;
-        if (ticks > 0) state.clearConstraintsInRange(ticks == 1 && isBlankLanding(first) ? first : first + 1, first + ticks - 1);
+        if (ticks > 0 && !ask.smooths) state.clearConstraintsInRange(ticks == 1 && isBlankLanding(first) ? first : first + 1, first + ticks - 1);
         int same = Math.min(ticks, fresh.size());
         for (int i = 0; i < same; i++) all.set(first + i, fresh.get(i));
         if (fresh.size() > same) {
@@ -223,6 +229,51 @@ final class RouteTas {
         blocks.addAll(route.blocks);
         for (BlockOverride hint : hints()) addMissing(blocks, hint);
         if (!blocks.equals(inputs.getBlockOverrides().all())) inputs.getBlockOverrides().replaceAll(blocks);
+    }
+
+    void takeBack() {
+        Route old = new Route();
+        old.rows = ask.old;
+        write(old);
+        for (int i = 0; i < constraintsWere.size(); i++) {
+            List<Constraint> were = constraintsWere.get(i);
+            if (were.isEmpty() && constraints(ask.first + 1 + i).isEmpty()) continue;
+            List<Constraint> now = state.tickConstraints(ask.first + 1 + i).getConstraints();
+            now.clear();
+            now.addAll(were);
+        }
+        if (!allBlocksWere.equals(inputs.getBlockOverrides().all())) inputs.getBlockOverrides().replaceAll(allBlocksWere);
+    }
+
+    private static List<Constraint> copies(List<Constraint> constraints) {
+        List<Constraint> out = new ArrayList<Constraint>(constraints.size());
+        for (Constraint c : constraints) out.add(c.copy());
+        return out;
+    }
+
+    /** Rows no window of a sweep may replace: clicks, teleports and, when ticks go away, blocks that wait on a click. */
+    boolean[] fixedRows(boolean timed) {
+        boolean[] out = new boolean[inputs.size()];
+        for (int i = 0; i < out.length; i++) {
+            InputRow row = inputs.get(i);
+            boolean clicks = RouteRows.clicks(row);
+            out[i] |= clicks || row.isTeleportEnabled();
+            if (!timed || !clicks) continue;
+            List<BlockOverride> pressed = pressedIn(i, i);
+            for (BlockOverride o : inputs.getBlockOverrides().all()) {
+                if (o.waits()) continue;
+                boolean caused = o.startTick > i && o.startTick <= i + CLICK_SHOWS || pressed.contains(o);
+                if (caused) Arrays.fill(out, i, Math.max(i, Math.min(out.length, Math.max(o.startTick, o.endTick == BlockOverride.NO_END ? 0 : o.endTick) + 1)), true);
+            }
+        }
+        return out;
+    }
+
+    /** Whether the row plays with other effects or another item than the one before it. */
+    boolean isOtherStretch(int row) {
+        InputRow now = inputs.get(row);
+        InputRow before = inputs.get(row - 1);
+        return !now.sameEffects(before) || now.getHotbarSlot() != before.getHotbarSlot();
     }
 
     void remember() {

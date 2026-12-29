@@ -26,6 +26,7 @@ final class RouteAsk {
 
     boolean shortens;
     boolean smooths;
+    boolean sweeps;
     boolean alone;
     boolean presses;
     boolean startsInAir;

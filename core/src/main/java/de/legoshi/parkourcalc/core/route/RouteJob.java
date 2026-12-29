@@ -86,6 +86,7 @@ final class RouteJob {
     private static final double ROUGH_ROUTE = 1.0;
     private static final double CALM_ROUTE = 0.05;
     static final double NOTICED = 0.99;
+    private static final double SAME_PITCH = 1.0e-4;
     private static final int IDLE_ROUNDS = 2;
     private static final int AHEAD_SHARE = 4;
     private static final long AHEAD_NANOS = 1_500_000_000L;
@@ -177,7 +178,7 @@ final class RouteJob {
 
     private boolean calmed(int size) {
         long now = System.nanoTime();
-        if (ask.smooths) return now - began > ask.budget;
+        if (ask.smooths || ask.sweeps) return now - began > ask.budget;
         return searchedUntil != 0L && calmed(searchedUntil, size, LATE_CALM_NANOS);
     }
 
@@ -847,12 +848,12 @@ final class RouteJob {
     private Offer offer(List<InputRow> plain, FastWorld[] before, UnaryOperator<FastWorld[]> changes) {
         Route route = new Route();
         route.rows = plain;
-        if (back == null) return new Offer(route, null);
+        if (back == null) return new Offer(looking(route), null);
         Played played = RouteRows.play(plain, origin, before);
         boolean shorter = plain.size() < ticks;
         boolean improves = ask.most < ask.old.size();
         RowsBack.Fit now = back.fit(plain, played, before, changes.apply(later), improves || ask.smooths || fit != null && shorter, this::stopped);
-        if (now == null && (ask.smooths || fit != null && ticks > 0)) return null;
+        if (now == null && (ask.smooths || ask.sweeps || fit != null && ticks > 0)) return null;
         if (improves && now == null && !back.lands(played, changes.apply(later))) {
             synchronized (this) {
                 progress.missed = progress.missed == 0 ? plain.size() : Math.min(progress.missed, plain.size());
@@ -872,9 +873,15 @@ final class RouteJob {
             route.after = fit.after;
             route.back = fit.ticks();
         }
+        looking(route);
         InputRow next = route.after.get(0);
         double pitch = RouteRows.pitchAfter(ask.pitch, ask.old) - RouteRows.pitchAfter(ask.pitch, route.rows);
-        if (pitch != 0.0 && !next.isPitchLocked()) next.setPitch((float) ((next.getPitch() == null ? 0.0 : next.getPitch()) + pitch));
+        if (Math.abs(pitch) > SAME_PITCH && !next.isPitchLocked()) next.setPitch((float) ((next.getPitch() == null ? 0.0 : next.getPitch()) + pitch));
+        return route;
+    }
+
+    private Route looking(Route route) {
+        if (clicks == null && (ask.shortens || ask.smooths)) RouteRows.lookLike(route.rows, ask.old, ask.pitch);
         return route;
     }
 

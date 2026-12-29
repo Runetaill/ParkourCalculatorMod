@@ -23,6 +23,7 @@ public final class RouteKeys {
     private final SelectionManager selection;
     private final RouteGame game;
     private final RoutePanel panel;
+    private final RouteSweep sweep;
     private final LongSupplier rowsNow;
     private LongSupplier clock = System::nanoTime;
     private boolean searching;
@@ -49,6 +50,7 @@ public final class RouteKeys {
         this.rowsNow = rowsNow;
         this.game = game;
         panel = new RoutePanel(span, search, game);
+        sweep = new RouteSweep(span, search, settings, game, rowsNow);
     }
 
     void setClock(LongSupplier clock) {
@@ -59,8 +61,20 @@ public final class RouteKeys {
         return span;
     }
 
+    public RouteSweep sweep() {
+        return sweep;
+    }
+
+    public void sweep(Run kind) {
+        if (search.isBusy() || !ready()) return;
+        unsaid = End.NONE;
+        sweep.start(kind);
+        startedAt = clock.getAsLong();
+    }
+
     public void press() {
-        if (search.isRunning()) stop();
+        if (sweep.isRunning()) stop();
+        else if (search.isRunning()) stop();
         else if (!guarded || clock.getAsLong() - endedAt >= NO_START_NANOS || touched()) start(span.primary());
     }
 
@@ -69,24 +83,28 @@ public final class RouteKeys {
     }
 
     public void click(Run run) {
-        if (search.isRunning() && run == Run.SMOOTH) search.smoothNow();
+        if (sweep.isRunning()) stop();
+        else if (search.isRunning() && run == Run.SMOOTH) search.smoothNow();
         else if (search.isRunning()) stop();
         else if (!guarded || clock.getAsLong() - endedAt >= NO_STOP_NANOS) start(run);
     }
 
     public boolean can(Run run) {
+        if (sweep.isRunning()) return false;
         return isBusy() ? run == Run.SMOOTH && search.canSmoothNow() : search.isRunning() ? run == span.running() : span.can(run);
     }
 
     private void stop() {
-        if (clock.getAsLong() - startedAt >= NO_STOP_NANOS && !search.isStopping()) search.cancel();
+        if (clock.getAsLong() - startedAt < NO_STOP_NANOS || isStopping()) return;
+        if (sweep.isRunning()) sweep.stop();
+        else search.cancel();
     }
 
-    private void start(Run run) {
+    private boolean ready() {
         String blocker = game.blocker();
         if (blocker != null) {
             panel.say(blocker, HudMessageStyle.COLOR_WARN);
-            return;
+            return false;
         }
         if (!settings.viewRoute) {
             settings.viewRoute = true;
@@ -94,6 +112,11 @@ public final class RouteKeys {
         }
         game.wakeHelper();
         game.simulateTo(RouteGame.ALL_ROWS);
+        return true;
+    }
+
+    private void start(Run run) {
+        if (!ready()) return;
         if (unsaid != End.NONE) {
             boolean missed = span.afterEnd() == After.MISSED;
             sayResult();
@@ -104,6 +127,7 @@ public final class RouteKeys {
             panel.say(why, HudMessageStyle.COLOR_WARN);
             return;
         }
+        sweep.hide();
         game.storeUndo();
         panel.begins(run);
         span.begin(run);
@@ -118,6 +142,10 @@ public final class RouteKeys {
     }
 
     public void poll() {
+        if (sweep.isRunning()) {
+            sweep.poll();
+            return;
+        }
         span.follow();
         if (searching && !search.isRunning()) {
             searching = false;
@@ -140,6 +168,7 @@ public final class RouteKeys {
     }
 
     public void onWorldChange() {
+        sweep.forget();
         searching = false;
         guarded = false;
         busy = false;
@@ -167,6 +196,7 @@ public final class RouteKeys {
     }
 
     public boolean isBusy() {
+        if (sweep.isRunning()) return true;
         look();
         return busy || settles();
     }
@@ -176,10 +206,11 @@ public final class RouteKeys {
     }
 
     public boolean isStopping() {
-        return search.isStopping();
+        return sweep.isRunning() ? sweep.isStopping() : search.isStopping();
     }
 
     public Panel panel() {
+        if (sweep.isShown()) return sweep.panel();
         look();
         long now = clock.getAsLong();
         if (settles() && shown != null && now - shownAt <= FRAME_NANOS) {
@@ -196,6 +227,7 @@ public final class RouteKeys {
     }
 
     public String status() {
+        if (sweep.isRunning()) return sweep.status();
         look();
         if (settles()) return line;
         line = search.isRunning() && busy ? panel.status(held) : null;

@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.imgui.RenderInterface;
 import de.legoshi.parkourcalc.core.route.RouteGame.Key;
 import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
+import de.legoshi.parkourcalc.core.route.RouteSweep;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.ColorFade;
@@ -99,10 +100,21 @@ public final class RouteWindow implements RenderInterface {
     private static final String GOAL = "Goal";
     private static final String CLICKS = "Clicks";
     private static final String BUDGET = "Budget";
+    private static final String WINDOW = "Window";
+    private static final String OVERLAP = "Overlap %";
+    private static final String WHOLE_BUDGET = "Total s";
+    private static final String IMPROVE_ALL = "Improve globally";
+    private static final String SMOOTH_ALL = "Smooth globally";
+    private static final String WINDOW_TIP = "How many ticks of the TAS are worked on at a time. A window ends on the ground, so it can be a bit shorter or longer.";
+    private static final String OVERLAP_TIP = "How much of a window the next one works on again, in percent.";
+    private static final String WHOLE_BUDGET_TIP = "Seconds for the whole TAS, shared equally by the windows. What a window does not need goes to the ones after it.";
+    private static final String IMPROVE_ALL_TIP = "Goes over the whole TAS and takes ticks out wherever it can.";
+    private static final String SMOOTH_ALL_TIP = "Goes over the whole TAS and makes the camera calmer. The number of ticks stays the same.";
+    private static final String ALL_TIP = " Clicks and the rows they need stay as they are. Ctrl+Z brings all of it back.";
     private static final String WIDEST = "After End";
     private static final String WIDEST_VALUE = "At ticks 11118, 11130 and 11142";
     private static final String STOP = "Stop";
-    private static final String[] LABELS = {TICKS, GOAL, CLICKS, BUDGET};
+    private static final String[] LABELS = {TICKS, GOAL, CLICKS, BUDGET, WINDOW, OVERLAP, WHOLE_BUDGET};
     private static final Run[] RUNS = Run.values();
     private static final String[] BUTTONS = {"Search", "Improve", "Smooth"};
     private static final String[] BUTTON_TIPS = {
@@ -138,12 +150,14 @@ public final class RouteWindow implements RenderInterface {
     private final ImBoolean open = new ImBoolean(false);
     private final ImInt startBuf = new ImInt();
     private final ImInt endBuf = new ImInt();
+    private final ImInt sweepBuf = new ImInt();
     private final Set<String> typing = new HashSet<String>();
     private final ImString endText = new ImString(8);
     private final float[] budgetSlider = new float[1];
     private final ImString budgetText = new ImString(16);
     private boolean budgetTyped;
     private int budgetShown = -1;
+    private int sweepTyped;
 
     public RouteWindow(RouteKeys keys, Function<Key, String> keyName, Settings settings, Runnable onSettingsChanged) {
         this.keys = keys;
@@ -205,6 +219,8 @@ public final class RouteWindow implements RenderInterface {
         Controls.popInputFrameHeight();
         ThemeManager.sectionSpacing();
         action(busy);
+        ThemeManager.paddedSeparator();
+        wholeTas(labelW, busy);
         ThemeManager.paddedSeparator();
         panel(scale);
     }
@@ -311,6 +327,52 @@ public final class RouteWindow implements RenderInterface {
             String tip = stops ? STOP_TIP : busy ? SMOOTH_NOW_TIP : BUTTON_TIPS[run.ordinal()];
             TooltipUtil.onHover(tip + (stops || blue ? inBrackets(Key.SEARCH) : ""));
         }
+    }
+
+    private void wholeTas(float labelW, boolean busy) {
+        if (busy) ImGui.beginDisabled(true);
+        Controls.pushInputFrameHeight();
+        settings.routeSweepTicks = number(WINDOW, WINDOW_TIP, labelW, settings.routeSweepTicks, RouteSweep.LEAST_TICKS, RouteSweep.MOST_TICKS);
+        settings.routeSweepOverlap = number(OVERLAP, OVERLAP_TIP, labelW, settings.routeSweepOverlap, 0, RouteSweep.MOST_OVERLAP);
+        settings.routeSweepSeconds = number(WHOLE_BUDGET, WHOLE_BUDGET_TIP, labelW, settings.routeSweepSeconds, RouteSweep.LEAST_SECONDS, RouteSweep.MOST_SECONDS);
+        Controls.popInputFrameHeight();
+        ThemeManager.pushTextColor(ThemeManager.textMutedColor());
+        ImGui.text(keys.sweep().estimate());
+        ThemeManager.popTextColor();
+        if (busy) ImGui.endDisabled();
+        float gap = ImGui.getStyle().getItemSpacingX();
+        float width = (ImGui.getContentRegionAvailX() - gap) * 0.5f;
+        sweep(IMPROVE_ALL, IMPROVE_ALL_TIP + ALL_TIP, Run.IMPROVE, width, busy);
+        ImGui.sameLine(0f, gap);
+        sweep(SMOOTH_ALL, SMOOTH_ALL_TIP + ALL_TIP, Run.SMOOTH, width, busy);
+    }
+
+    private void sweep(String label, String tip, Run kind, float width, boolean busy) {
+        if (busy || host.rowCount() <= RouteSweep.LEAST_TICKS / 2) {
+            Controls.disabledButton(label, width);
+            return;
+        }
+        if (Controls.secondaryButton(label, width)) keys.sweep(kind);
+        TooltipUtil.onHover(tip);
+    }
+
+    private int number(String label, String tip, float labelW, int value, int least, int most) {
+        String id = "##routeSweep" + label;
+        SolverWidgets.rowLabel(label, labelW);
+        if (!typing.contains(id)) sweepBuf.set(value);
+        else sweepBuf.set(sweepTyped);
+        Controls.inputInt(id, sweepBuf, ImGui.getContentRegionAvail().x);
+        TooltipUtil.onHover(tip);
+        if (ImGui.isItemActive()) {
+            typing.add(id);
+            sweepTyped = sweepBuf.get();
+        } else {
+            typing.remove(id);
+        }
+        int now = Math.max(least, Math.min(most, sweepBuf.get()));
+        if (!ImGui.isItemDeactivatedAfterEdit() || now == value) return value;
+        onSettingsChanged.run();
+        return now;
     }
 
     private void panel(float scale) {
