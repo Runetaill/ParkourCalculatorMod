@@ -229,7 +229,10 @@ final class StepBoard {
     private long nothingNew;
     private long fresh;
     private long newest;
+    private static final long NEARER_NANOS = 12_000_000_000L;
     private long gainedAt = System.nanoTime();
+    private long nearedAt = System.nanoTime();
+    private double nearest = Double.MAX_VALUE;
     private long looked;
     private StepBounces bounces;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
@@ -299,7 +302,7 @@ final class StepBoard {
     }
 
     synchronized long quiet() {
-        return best == Integer.MAX_VALUE && map.leads() ? System.nanoTime() - gainedAt : 0L;
+        return best == Integer.MAX_VALUE && map.leads() ? System.nanoTime() - Math.min(gainedAt, nearedAt + NEARER_NANOS) : 0L;
     }
 
     synchronized boolean stuck() {
@@ -1263,6 +1266,10 @@ final class StepBoard {
         fresh = there.isEmpty() ? worked : fresh;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
         gainedAt = there.isEmpty() ? System.nanoTime() : gainedAt;
+        if (map.leads() && steps.plain(next.node) < nearest) {
+            nearest = steps.plain(next.node);
+            nearedAt = System.nanoTime();
+        }
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
         }

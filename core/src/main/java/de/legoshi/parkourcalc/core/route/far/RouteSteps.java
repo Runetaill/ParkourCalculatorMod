@@ -250,6 +250,9 @@ public final class RouteSteps implements RouteEngine {
             this.far = board.map.leads() && board.steps.plain(board.map.start) >= PILOT_TICKS;
         }
 
+        private long spent;
+        private long told;
+
         private boolean pilots(int hand) {
             if (!far || hand % 2 == 0 || board.quiet() < PILOT_QUIET || board.task.over()) {
                 return false;
@@ -257,7 +260,16 @@ public final class RouteSteps implements RouteEngine {
             synchronized (this) {
                 pilot = pilot == null ? new StepPilot(board, step -> true, 1L) : pilot;
             }
-            return pilot.run(steps, webs, runs, swims, kicks, clings);
+            long began = System.nanoTime();
+            boolean did = pilot.run(steps, webs, runs, swims, kicks, clings);
+            synchronized (this) {
+                spent += System.nanoTime() - began;
+                if (spent > told + 5_000_000_000L) {
+                    told = spent;
+                    System.out.printf("HELP %.0f s of the pilot, %d arrivals%n", spent / 1.0e9, board.arrivals().size());
+                }
+            }
+            return did;
         }
 
         private void work() {
