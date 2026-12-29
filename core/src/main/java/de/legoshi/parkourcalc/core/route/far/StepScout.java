@@ -451,8 +451,10 @@ final class StepScout {
         if (StepBounces.springs(step.from) && known.stream().anyMatch(at -> step.carried(at.player.motionY))) {
             known.removeIf(at -> !step.carried(at.player.motionY));
         }
+        if (StepBounces.springs(step.from)) {
+            known.removeIf(at -> StepGoals.tooFar(step, at.player.motionY, board.map.pace) || StepBounces.springs(step.to) && left(step.to, bounces(step, at.player.motionY)) >= StepMap.NEVER);
+        }
         if (StepBounces.springs(step.from) && StepBounces.springs(step.to)) {
-            known.removeIf(at -> left(step.to, bounces(step, at.player.motionY)) >= StepMap.NEVER);
             double least = springs(step, look, look.level, false);
             if (!look.lands.isEmpty() || known.stream().anyMatch(at -> bounces(step, at.player.motionY) >= least)) {
                 known.removeIf(at -> bounces(step, at.player.motionY) < least);
