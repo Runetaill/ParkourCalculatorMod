@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -61,6 +62,10 @@ final class StepBack {
     private static final long WAY_NANOS = 4_000_000_000L;
     private static final long WAY_TURN_NANOS = 1_000_000_000L;
     private static final int WAY_ROUNDS = 1;
+    private static final long WEB_NANOS = 2_500_000_000L;
+    private static final int WEBBED = 2;
+    private static final int WEB_BELOW = 2;
+    private static final int WEB_ABOVE = 2;
     private static final int LONGER = 2;
     private static final int TURNS_PER_BACK = 1000;
 
@@ -162,6 +167,7 @@ final class StepBack {
         int longer;
         int chained;
         int calls;
+        int webbed;
         long flown;
         final List<Way> ways = new ArrayList<Way>();
         final Set<List<Object>> waysKnown = new HashSet<List<Object>>();
@@ -317,7 +323,7 @@ final class StepBack {
     }
 
     Answer along(StepBoard board, Way way, StepMap.Step step) {
-        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), WAY_ROUNDS), way.over.size(), 0.0);
+        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), WAY_ROUNDS, CHAIN_NANOS), way.over.size(), 0.0);
     }
 
     void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
@@ -355,6 +361,18 @@ final class StepBack {
                 }
             }
         }
+        boolean webs = false;
+        if (looks && webbed(via, to)) {
+            synchronized (jump) {
+                webs = jump.webbed++ < WEBBED;
+            }
+        }
+        if (webs) {
+            List<StepArrival> out = chained(via, Collections.<StepLand.Node>emptyList(), to, goal, HopChain.ROUNDS, WEB_NANOS);
+            if (!out.isEmpty()) {
+                return new Answer(out, 0, 0.0);
+            }
+        }
         long flies = System.nanoTime() + WAY_TURN_NANOS;
         while (first && System.nanoTime() < flies && !over.getAsBoolean()) {
             Way way;
@@ -365,7 +383,7 @@ final class StepBack {
                 break;
             }
             long began = System.nanoTime();
-            List<StepArrival> out = chained(way.from, way.over, to, goal, WAY_ROUNDS);
+            List<StepArrival> out = chained(way.from, way.over, to, goal, WAY_ROUNDS, CHAIN_NANOS);
             synchronized (jump) {
                 jump.flown += System.nanoTime() - began;
             }
@@ -408,7 +426,7 @@ final class StepBack {
                     if (hops != null) {
                         hops.forEach(hop -> over.add(hop.node));
                     }
-                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal, HopChain.ROUNDS);
+                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal, HopChain.ROUNDS, CHAIN_NANOS);
                     if (!out.isEmpty()) {
                         return new Answer(out, chain, 0.0);
                     }
@@ -498,7 +516,28 @@ final class StepBack {
         }
     }
 
-    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds) {
+    private boolean webbed(StepArrival via, StepLand.Node to) {
+        StepLand.Node from = place(via);
+        FastWorld world = worlds.apply(via).at(via.tick);
+        int lowX = (int) Math.floor(Math.min(from.region[0], to.region[0]));
+        int highX = (int) Math.floor(Math.max(from.region[1], to.region[1]));
+        int lowZ = (int) Math.floor(Math.min(from.region[2], to.region[2]));
+        int highZ = (int) Math.floor(Math.max(from.region[3], to.region[3]));
+        int lowY = (int) Math.floor(Math.min(from.height, to.height)) - WEB_BELOW;
+        int highY = (int) Math.floor(Math.max(from.height, to.height)) + WEB_ABOVE;
+        for (int x = lowX; x <= highX; x++) {
+            for (int y = lowY; y <= highY; y++) {
+                for (int z = lowZ; z <= highZ; z++) {
+                    if (world.at(x, y, z).has(BlockKind.WEB)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLand.Node first = from.node.hangs() ? from.node : place(from);
         if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
@@ -512,7 +551,7 @@ final class StepBack {
         stops.add(goal);
         StepWorlds world = worlds.apply(from);
         Object[] won = {null, null};
-        long until = System.nanoTime() + CHAIN_NANOS;
+        long until = System.nanoTime() + nanos;
         try (RouteTimes.Span span = RouteTimes.span("plans a chain of jumps onto a takeoff")) {
             HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
                 won[0] = keys.clone();
