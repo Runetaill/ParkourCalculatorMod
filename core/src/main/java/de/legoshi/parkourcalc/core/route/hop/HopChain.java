@@ -297,7 +297,7 @@ public final class HopChain {
         private int vain;
 
         private double due() {
-            return varied.isEmpty() ? Double.POSITIVE_INFINITY : varied.peek().miss;
+            return varied.isEmpty() ? Double.POSITIVE_INFINITY : varied.peek().miss * (1.0 + vain / PATIENCE);
         }
     }
 
@@ -651,7 +651,7 @@ public final class HopChain {
                 like.add(one);
             }
         }
-        return sorts.computeIfAbsent(0, key -> new Sort());
+        return sorts.computeIfAbsent(like, key -> new Sort());
     }
 
     private void varies(Way start, HopNode[] line, double miss) {
