@@ -423,7 +423,7 @@ final class StepFronts {
         StringBuilder out = new StringBuilder();
         synchronized (this) {
             for (Front front : fronts) {
-                out.append(String.format("   F %s %s%s work %.1f s places %d nearest %.0f arrivals %d%n", front.name, front.goal ? "goal" : front.next == null ? "open" : "> " + front.next.name, front.linkedAt > 0.0 ? String.format(" at %.0f s", front.linkedAt) : "", front.nanos / 1.0e9, front.pilot.pools.size(), front.pilot.nearest, front.board.arrivals().size()));
+                out.append(String.format("   F %s %s%s work %.1f s places %d nearest %.0f arrivals %d%n", front.name, front.goal ? "goal" : front.next == null ? "open" : "> " + front.next.name, front.linkedAt > 0.0 ? String.format(" at %.0f s", front.linkedAt) : "", front.nanos / 1.0e9, front.pilot.pools.size(), Math.min(1.0e6, front.pilot.nearest), front.board.arrivals().size()));
             }
         }
         return out.toString();
