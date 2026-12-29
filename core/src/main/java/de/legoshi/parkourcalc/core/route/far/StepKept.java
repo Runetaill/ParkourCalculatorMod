@@ -69,6 +69,12 @@ final class StepKept {
         return all.size();
     }
 
+    void clears() {
+        all.forEach(held -> held.slots = 0);
+        all.clear();
+        sides.clear();
+    }
+
     Set<StepDarts.Place> sources() {
         return all.stream().map(StepDarts.Held::source).collect(Collectors.toSet());
     }

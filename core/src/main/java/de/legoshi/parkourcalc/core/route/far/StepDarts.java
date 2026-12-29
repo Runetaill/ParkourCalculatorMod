@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 
 import java.util.ArrayDeque;
@@ -24,10 +25,11 @@ import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.ToDoubleFunction;
 import java.util.function.BooleanSupplier;
 
-final class StepDarts {
+final class StepDarts implements HeapFloor.Eased {
 
     interface Taker {
 
@@ -566,6 +568,9 @@ final class StepDarts {
     private static final int PLACE_BITS = 18;
     private static final int SPEED_BITS = 8;
     private static final long MIXES = 0x9E3779B97F4A7C15L;
+    private static final int MOST_KEPT = (int) Math.min(1_000_000L, Runtime.getRuntime().maxMemory() / 10_000L);
+    private static final int LOOKS = 4096;
+    private static final double SPARED = 0.75;
 
     static final double[] ALONG_X = new double[DIRECTIONS];
     static final double[] ALONG_Z = new double[DIRECTIONS];
@@ -592,6 +597,7 @@ final class StepDarts {
     volatile long quiet;
     private volatile Leg[] along = new Leg[0];
     private volatile int best = Integer.MAX_VALUE;
+    private final AtomicInteger taken = new AtomicInteger();
 
     StepDarts(FastWorld[] worlds, FastPlayer start, RouteGoal goal, StepLand land, StepMap map, Taker taker) {
         this.worlds = worlds;
@@ -600,6 +606,7 @@ final class StepDarts {
         this.taker = taker;
         this.ground = new StepGround(land, true);
         this.places = new Place[land.nodes.size()];
+        HeapFloor.eases(this);
         double low = start.posY;
         for (StepLand.Node node : land.nodes) {
             double left = map.plain(node);
@@ -1090,6 +1097,9 @@ final class StepDarts {
             synchronized (place) {
                 place.kept.takes(next);
             }
+            if (taken.incrementAndGet() % LOOKS == 0) {
+                forgets(HeapFloor.room(MOST_KEPT));
+            }
         }
         if (further) {
             synchronized (place) {
@@ -1100,6 +1110,34 @@ final class StepDarts {
             taker.takes(next.at);
         }
         return node;
+    }
+
+    @Override
+    public void eases() {
+        forgets(0L);
+    }
+
+    private synchronized void forgets(long most) {
+        long all = 0;
+        for (Place place : begun) {
+            all += place.kept.count();
+        }
+        if (all <= most) {
+            return;
+        }
+        List<Place> dearest = new ArrayList<Place>(begun);
+        Map<Place, Double> costs = new IdentityHashMap<Place, Double>();
+        dearest.forEach(place -> costs.put(place, place.cost));
+        dearest.sort(Comparator.comparingDouble(costs::get).reversed());
+        for (Place place : dearest) {
+            if (all <= most * SPARED) {
+                return;
+            }
+            synchronized (place) {
+                all -= place.kept.count();
+                place.kept.clears();
+            }
+        }
     }
 
     private static Aim by(Held from, Aim aim, Place place) {

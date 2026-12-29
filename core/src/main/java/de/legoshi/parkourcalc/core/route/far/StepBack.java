@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
@@ -27,7 +28,7 @@ import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
-final class StepBack {
+final class StepBack implements HeapFloor.Eased {
 
     static final int DEEPEST = 6;
     private static final int ENDS = 2;
@@ -278,6 +279,12 @@ final class StepBack {
         this.befores = befores;
         this.alike = alike;
         this.over = over;
+        HeapFloor.eases(this);
+    }
+
+    @Override
+    public void eases() {
+        jumps.clear();
     }
 
     static StepBack on(StepBoard board) {
