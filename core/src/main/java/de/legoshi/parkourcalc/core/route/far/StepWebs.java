@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 final class StepWebs {
     private static final int WIDTH = 50;
@@ -62,6 +64,7 @@ final class StepWebs {
     private static final int TRACED = 60;
     private static final double LEAPS = 0.327;
     private static final double SHORT = 5.0;
+    private static final int BENDS = 8;
 
     private static final class Drift {
         private final FastPlayer player;
@@ -561,30 +564,124 @@ final class StepWebs {
 
         private void holds(int[] keys, float[] yaws) {
             boolean[] stuck = new boolean[keys.length];
+            StepLand.Node there = lands(keys, yaws, stuck);
+            for (int tick = 1; tick < keys.length; tick++) {
+                if (!stuck[tick] || same(keys, yaws, tick)) {
+                    continue;
+                }
+                int until = tick + 1;
+                while (until < keys.length && same(keys, yaws, until)) {
+                    until++;
+                }
+                int leaves = tick + 1;
+                while (leaves < until && stuck[leaves]) {
+                    leaves++;
+                }
+                int since = tick - 1;
+                while (since > 0 && same(keys, yaws, since)) {
+                    since--;
+                }
+                int enters = tick;
+                while (enters > since && stuck[enters - 1]) {
+                    enters--;
+                }
+                if (holds(keys, yaws, stuck, there, tick, leaves, tick - 1) || holds(keys, yaws, stuck, there, tick, until, tick - 1)
+                        || holds(keys, yaws, stuck, there, enters, tick, tick) || holds(keys, yaws, stuck, there, since, tick, tick)) {
+                    tick = 0;
+                }
+            }
+            for (int since = 0; since < keys.length; since++) {
+                int until = since;
+                while (until < keys.length && stuck[until]) {
+                    until++;
+                }
+                if (until > since + 2) {
+                    bends(keys, yaws, stuck, there, since, until);
+                }
+                since = until;
+            }
+            float[] steady = steady(yaws);
+            if (lands(keys, steady, stuck) == there) {
+                System.arraycopy(steady, 0, yaws, 0, yaws.length);
+            }
+        }
+
+        private float[] steady(float[] yaws) {
+            float[] out = yaws.clone();
+            for (int tick = 0; tick < yaws.length; tick++) {
+                boolean stays = tick > 0 && yaws[tick] == yaws[tick - 1];
+                out[tick] = stays ? out[tick - 1] : FacingTurn.played(tick == 0 ? from.player.yaw : out[tick - 1], new float[]{yaws[tick]})[0];
+            }
+            return out;
+        }
+
+        private boolean bends(int[] keys, float[] yaws, boolean[] stuck, StepLand.Node there, int since, int until) {
+            double x = 0.0;
+            double z = 0.0;
+            int walks = 0;
+            for (int tick = since; tick < until; tick++) {
+                if (keys[tick] != 0 && walks != 0 && keys[tick] != walks) {
+                    return false;
+                }
+                walks = keys[tick] == 0 ? walks : keys[tick];
+                x -= keys[tick] == 0 ? 0.0 : Math.sin(Math.toRadians(yaws[tick]));
+                z += keys[tick] == 0 ? 0.0 : Math.cos(Math.toRadians(yaws[tick]));
+            }
+            double way = Math.hypot(x, z);
+            double along = Math.toDegrees(Math.atan2(-x, z));
+            int all = until - since;
+            for (int part = 1; part < BENDS; part++) {
+                int first = Math.max(1, all * part / BENDS);
+                int second = all - first;
+                if (walks == 0 || way < THIN || way < Math.abs(first - second)) {
+                    continue;
+                }
+                double before = Math.toDegrees(Math.acos(Math.min(1.0, (way * way + first * first - second * second) / (2.0 * way * first))));
+                double after = Math.toDegrees(Math.acos(Math.min(1.0, (way * way + second * second - first * first) / (2.0 * way * second))));
+                for (int side = -1; side <= 1; side += 2) {
+                    int[] held = keys.clone();
+                    float[] straight = yaws.clone();
+                    Arrays.fill(held, since, until, walks);
+                    Arrays.fill(straight, since, since + first, (float) (along + side * before));
+                    Arrays.fill(straight, since + first, until, (float) (along - side * after));
+                    if (calms(keys, yaws, stuck, there, held, straight)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private boolean holds(int[] keys, float[] yaws, boolean[] stuck, StepLand.Node there, int since, int until, int like) {
+            int[] held = keys.clone();
+            float[] straight = yaws.clone();
+            Arrays.fill(held, since, until, keys[like]);
+            Arrays.fill(straight, since, until, yaws[like]);
+            return calms(keys, yaws, stuck, there, held, straight);
+        }
+
+        private boolean calms(int[] keys, float[] yaws, boolean[] stuck, StepLand.Node there, int[] held, float[] straight) {
+            boolean[] inside = new boolean[keys.length];
+            if (lands(held, straight, inside) != there || turns(held, straight, inside) >= turns(keys, yaws, stuck)) {
+                return false;
+            }
+            System.arraycopy(held, 0, keys, 0, keys.length);
+            System.arraycopy(straight, 0, yaws, 0, yaws.length);
+            System.arraycopy(inside, 0, stuck, 0, stuck.length);
+            return true;
+        }
+
+        private StepLand.Node lands(int[] keys, float[] yaws, boolean[] stuck) {
             p.copyFrom(from.player);
             for (int tick = 0; tick < keys.length; tick++) {
                 stuck[tick] = p.inWeb;
                 board.worlds(from).tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
             }
-            StepLand.Node there = board.ground.under(p, board.worlds(from).at(from.tick + keys.length - 1));
-            for (int tick = 1; tick < keys.length; tick++) {
-                if (!stuck[tick] || !stuck[tick - 1] || same(keys, yaws, tick)) {
-                    continue;
-                }
-                int until = tick + 1;
-                while (until < keys.length && stuck[until] && same(keys, yaws, until)) {
-                    until++;
-                }
-                int[] held = keys.clone();
-                float[] straight = yaws.clone();
-                Arrays.fill(held, tick, until, keys[tick - 1]);
-                Arrays.fill(straight, tick, until, yaws[tick - 1]);
-                FastPlayer end = board.worlds(from).plays(from, held, straight);
-                if (board.ground.under(end, board.worlds(from).at(from.tick + keys.length - 1)) == there) {
-                    System.arraycopy(held, 0, keys, 0, keys.length);
-                    System.arraycopy(straight, 0, yaws, 0, yaws.length);
-                }
-            }
+            return board.ground.under(p, board.worlds(from).at(from.tick + keys.length - 1));
+        }
+
+        private int turns(int[] keys, float[] yaws, boolean[] stuck) {
+            return (int) IntStream.range(1, keys.length).filter(tick -> stuck[tick] && !same(keys, yaws, tick)).count();
         }
 
         private boolean same(int[] keys, float[] yaws, int tick) {

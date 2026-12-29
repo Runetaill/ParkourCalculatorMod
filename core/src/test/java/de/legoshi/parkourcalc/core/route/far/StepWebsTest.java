@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -67,16 +68,20 @@ public class StepWebsTest {
         assertTrue(version + " finds no route", keys[0].length > 0);
         assertTrue(version + " takes " + keys[0].length + " ticks", keys[0].length <= most);
         FastPlayer player = start.copy();
-        int turns = 0;
-        int inside = 0;
-        for (int i = 0; i < keys[0].length; i++) {
-            inside += player.inWeb ? 1 : 0;
-            turns += player.inWeb && i > 0 && yaws[0][i] != yaws[0][i - 1] ? 1 : 0;
-            player.yaw = yaws[0][i];
-            Movement189.on(world).tick(player, keys[0][i]);
-        }
+        staysCalm(version, player, keys[0], yaws[0]);
         assertTrue(version + " misses", player.onGround);
         assertEquals(version, top, player.posY, 1.0e-6);
+    }
+
+    private void staysCalm(String version, FastPlayer player, int[] keys, float[] yaws) {
+        int turns = 0;
+        int inside = 0;
+        for (int i = 0; i < keys.length; i++) {
+            inside += player.inWeb ? 1 : 0;
+            turns += player.inWeb && i > 0 && yaws[i] != yaws[i - 1] ? 1 : 0;
+            player.yaw = yaws[i];
+            Movement189.on(world).tick(player, keys[i]);
+        }
         assertTrue(version + " turns " + turns + " times in " + inside + " ticks inside of the cobweb", turns <= Math.max(3, inside / CALM));
     }
 
@@ -130,6 +135,36 @@ public class StepWebsTest {
 
     @Test
     public void aCobwebHighOverAGapIsEnteredHighEnoughToCreepAroundTheCorner() {
+        corner();
+        lands(1, 7, 1.0, 400);
+    }
+
+    @Test
+    public void aStayInsideOfACobwebIsCreptWithTwoHeadings() {
+        corner();
+        world.play(MovementRules.forVersion("1.20.4"));
+        int[][] keys = {null};
+        float[][] yaws = {null};
+        StepBoard board = RouteSteps.board(task(goal(1, 7, 1.0)), (k, y) -> {
+            keys[0] = k;
+            yaws[0] = y;
+            return true;
+        });
+        StepArrival first = board.there(board.map.start).get(0);
+        int[] walks = {FastMovement.W | FastMovement.SPRINT, FastMovement.W | FastMovement.SPRINT};
+        float[] facings = {-177.77765F, -177.77765F};
+        StepArrival from = new StepArrival(first, first.node, board.worlds(first).plays(first, walks, facings), walks, facings);
+        for (int i = 0; i < 2; i++) {
+            new StepWebs(board).search(from);
+            board.drifted(from);
+        }
+        assertTrue("finds no route", keys[0] != null);
+        FastPlayer player = start.copy();
+        staysCalm("1.20.4", player, keys[0], yaws[0]);
+        assertTrue(player.onGround);
+    }
+
+    private void corner() {
         fill(STONE, 0, 4, -7, 1, 4, 0);
         fill(STONE, -1, 0, 1, -1, 7, 9);
         fill(STONE, 2, 0, 1, 2, 7, 9);
@@ -138,7 +173,6 @@ public class StepWebsTest {
         fill(STONE, 0, 0, 7, 0, 4, 7);
         fill(STONE, 1, 0, 7, 1, 0, 7);
         stands(1.0, 5.0, -1.5, true);
-        lands(1, 7, 1.0, 400);
     }
 
     @Test
