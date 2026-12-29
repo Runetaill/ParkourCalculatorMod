@@ -306,7 +306,7 @@ final class StepBack {
     }
 
     Answer along(StepBoard board, Way way, StepMap.Step step) {
-        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to)), way.over.size(), 0.0);
+        return new Answer(chained(way.from, way.over, step.to, board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to), CHAIN_NANOS), way.over.size(), 0.0);
     }
 
     void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
@@ -353,7 +353,7 @@ final class StepBack {
                 break;
             }
             long began = System.nanoTime();
-            List<StepArrival> out = chained(way.from, way.over, to, goal);
+            List<StepArrival> out = chained(way.from, way.over, to, goal, CHAIN_NANOS);
             synchronized (jump) {
                 jump.flown += System.nanoTime() - began;
             }
@@ -396,7 +396,7 @@ final class StepBack {
                     if (hops != null) {
                         hops.forEach(hop -> over.add(hop.node));
                     }
-                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal);
+                    List<StepArrival> out = hops == null ? Collections.<StepArrival>emptyList() : chained(hops.get(0).before, over, to, goal, CHAIN_NANOS);
                     if (!out.isEmpty()) {
                         return new Answer(out, chain, 0.0);
                     }
@@ -460,6 +460,10 @@ final class StepBack {
         return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
     }
 
+    HopGoal goal(StepLand.Node node) {
+        return goals.apply(node);
+    }
+
     Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
         if (!asks(via, step.to) || place(via) == null) {
             return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
@@ -486,7 +490,7 @@ final class StepBack {
         }
     }
 
-    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal) {
+    List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLand.Node first = from.node.hangs() ? from.node : place(from);
         if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
@@ -500,7 +504,7 @@ final class StepBack {
         stops.add(goal);
         StepWorlds world = worlds.apply(from);
         Object[] won = {null, null};
-        long until = System.nanoTime() + CHAIN_NANOS;
+        long until = System.nanoTime() + nanos;
         HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
             won[0] = keys.clone();
             won[1] = yaws.clone();
