@@ -510,6 +510,7 @@ final class StepScout {
         if (before != null) {
             before.lands.stream().filter(landing -> landing.node == step.from).forEach(out::add);
         }
+        out.removeIf(at -> at.slips && step.to.height >= step.from.height);
         return out;
     }
 
