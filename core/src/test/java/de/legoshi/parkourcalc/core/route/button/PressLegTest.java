@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
@@ -91,6 +92,30 @@ public class PressLegTest {
     }
 
     @Test
+    public void aFlightWithTheJumpKeyHeldLandsReadyForTheNextJump() {
+        halls(false);
+        for (int x = 2; x < 8; x++) {
+            world.set(x, 1, 0, STONE);
+        }
+        int[] keys = new int[20];
+        float[] yaws = new float[20];
+        Arrays.fill(keys, FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP);
+        Arrays.fill(yaws, -90.0F);
+        FastWorld[] worlds = {world};
+        FastPlayer[] held = ModelReplay.states(worlds, 0, start(), keys, yaws);
+        int lands = 2;
+        while (!held[lands].onGround) {
+            lands++;
+        }
+        FastPlayer out = new PressWay(start(), worlds).walk(Arrays.copyOf(keys, lands), Arrays.copyOf(yaws, lands)).player;
+        assertEquals(2, held[lands].jumpTicks);
+        assertEquals(0, out.jumpTicks);
+        assertTrue(out.onGround);
+        assertEquals(held[lands].posX, out.posX, 0.0);
+        assertEquals(held[lands].motionX, out.motionX, 0.0);
+    }
+
+    @Test
     public void aLongWayGoesThroughAShutHatchWithItsClick() {
         halls(true);
         landsWithOneClick();
@@ -146,6 +171,28 @@ public class PressLegTest {
         assertNotNull(leg);
         assertEquals(1, leg.clicks.size());
         assertTrue(leg.player.posX > 5.7);
+    }
+
+    @Test
+    public void aWayAroundAnOpenHatchIsPlannedWithTheHatchThereUntilItsClick() {
+        for (int x = 0; x < 4; x++) {
+            for (int y = 0; y < 4; y++) {
+                world.set(x, y, 2, STONE);
+            }
+        }
+        world.set(3, 0, 1, BlockKind.of("minecraft:stained_glass_pane", 14, 0.6F, new double[]{0.4375, 0, 0.5, 0.5625, 1, 1}));
+        world.set(3, 0, 3, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        world.set(4, 2, 2, BlockKind.of("minecraft:trapdoor", 15, 0.6F, new double[]{0, 0, 0, 0.1875, 1, 1}));
+        FastPlayer from = start();
+        new Movement189(world).setPosition(from, 3.845, 1.0, 3.423);
+        int[] at = {4, 2, 2};
+        FastWorld[] plain = new FastWorld[90];
+        Arrays.fill(plain, world);
+        long until = System.nanoTime() + 5_000_000_000L;
+        StepPresser.Leg leg = new PressLeg(new HopScenes()).press(from, plain, Collections.singletonList(PressedBlocks.findByHand(world, at, at)), HopGoal.stand(3.4375, 3.5625, 1.5, 2.0, 1.0), 90, null, 4, () -> System.nanoTime() > until);
+        assertNotNull(leg);
+        assertEquals(1, leg.clicks.size());
+        assertTrue(leg.clicks.get(0).tick > 0);
     }
 
     private FastPlayer[] landsWithOneClick() {

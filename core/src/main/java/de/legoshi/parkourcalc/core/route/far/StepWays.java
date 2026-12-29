@@ -199,7 +199,7 @@ public final class StepWays {
             Job job = next();
             if (job != null) {
                 busy++;
-                job.from.busy.add(job.edge.to.id);
+                job.from.notes().busy.add(job.edge.to.id);
                 job.edge.asks(job.from.tick);
                 return job;
             }
@@ -220,8 +220,8 @@ public final class StepWays {
         busy--;
         wide.asks(seconds);
         spent.merge(job.from.tick / PART, seconds, Double::sum);
-        job.from.busy.remove(job.edge.to.id);
-        job.from.levels.merge(job.edge.to.id, job.level + 1, Math::max);
+        job.from.notes().busy.remove(job.edge.to.id);
+        job.from.notes().levels.merge(job.edge.to.id, job.level + 1, Math::max);
         notifyAll();
     }
 
@@ -399,7 +399,7 @@ public final class StepWays {
 
     private boolean isOpen(Job job) {
         int to = job.edge.to.id;
-        return !job.from.busy.contains(to) && job.level >= job.from.levels.getOrDefault(to, 0) && job.from.tick + job.edge.least() + left[to] < way.keys.length;
+        return !job.from.notes().busy.contains(to) && job.level >= job.from.notes().levels.getOrDefault(to, 0) && job.from.tick + job.edge.least() + left[to] < way.keys.length;
     }
 
     private List<Job> jobs() {
@@ -438,12 +438,12 @@ public final class StepWays {
 
     private Job job(StepArrival from, WayEdge edge, StepArrival soonest) {
         int to = edge.to.id;
-        int level = from.levels.getOrDefault(to, 0);
+        int level = from.notes().levels.getOrDefault(to, 0);
         double room = way.keys.length - from.tick;
-        if (level >= BACK.length || from.busy.contains(to) || edge.least() + left[to] >= room) {
+        if (level >= BACK.length || from.notes().busy.contains(to) || edge.least() + left[to] >= room) {
             return null;
         }
-        int possible = from.possible.getOrDefault(to, 0);
+        int possible = from.notes().possible.getOrDefault(to, 0);
         double gain = gain(room - Math.max(edge.cost(), possible), to);
         int most = (int) (room - left[to]) + (edge.to.aim ? -1 : LATER);
         if (gain <= LEAST_GAIN || possible > most) {
@@ -452,7 +452,7 @@ public final class StepWays {
         double seconds = BACK[level] == 0 ? Math.max(SECONDS[level], Math.min(MOST_SECONDS, LONGER * edge.took())) : SECONDS[level];
         double chance = (edge.isKnown() ? SURER[level] : CHANCES[level] / (1.0 + edge.wasted() / WASTED)) * Math.pow(ASKED, edge.asked(from.tick)) * edge.chance(from.player, level)
                 * Math.pow(edge.gap(from.player) < edge.gap(soonest.player) - FURTHER ? LATE_FURTHER : LATE, from.tick - soonest.tick)
-                * (visits(from, edge.to) ? LOOP : 1.0) * (from.caught.containsKey(to) ? AGAIN : 1.0);
+                * (visits(from, edge.to) ? LOOP : 1.0) * (from.notes().caught.containsKey(to) ? AGAIN : 1.0);
         return new Job(from, edge, level, Math.min(most, edge.most(possible)), seconds, gain * chance / seconds);
     }
 
@@ -502,12 +502,12 @@ public final class StepWays {
 
     private static boolean isFresh(StepArrival from, WayEdge edge) {
         int known = edge.known();
-        Integer had = from.liked.put(edge.to.id, known);
+        Integer had = from.notes().liked.put(edge.to.id, known);
         return known > (had == null ? 0 : had);
     }
 
     private synchronized void caught(Job job) {
-        job.from.caught.put(job.edge.to.id, 1);
+        job.from.notes().caught.put(job.edge.to.id, 1);
     }
 
     private void searches(Job job, StepArrival from) {
@@ -549,12 +549,12 @@ public final class StepWays {
         WayEdge edge = job.edge;
         FastPlayer player = job.from.player;
         if (lead == 0) {
-            job.from.possible.merge(edge.to.id, isSpent && ask.all.isEmpty() ? SPENT : ask.possible(), Math::max);
+            job.from.notes().possible.merge(edge.to.id, isSpent && ask.all.isEmpty() ? SPENT : ask.possible(), Math::max);
         }
         if (ask.fresh.isEmpty()) {
             edge.misses(seconds);
         } else {
-            job.from.caught.put(edge.to.id, 1);
+            job.from.notes().caught.put(edge.to.id, 1);
         }
         if (lead == 0 && ask.all.isEmpty()) {
             edge.misses(player, job.level, isSpent ? job.most + 1 : ask.possible());
@@ -653,12 +653,12 @@ public final class StepWays {
     }
 
     private static void remembers(StepArrival known, StepArrival next) {
-        for (Map.Entry<Integer, Integer> level : known.levels.entrySet()) {
+        for (Map.Entry<Integer, Integer> level : known.notes().levels.entrySet()) {
             int to = level.getKey();
-            if (!known.caught.containsKey(to)) {
-                next.levels.put(to, level.getValue());
-                next.possible.put(to, known.possible.getOrDefault(to, 0));
-                next.liked.put(to, known.liked.getOrDefault(to, 0));
+            if (!known.notes().caught.containsKey(to)) {
+                next.notes().levels.put(to, level.getValue());
+                next.notes().possible.put(to, known.notes().possible.getOrDefault(to, 0));
+                next.notes().liked.put(to, known.notes().liked.getOrDefault(to, 0));
             }
         }
     }
@@ -674,9 +674,9 @@ public final class StepWays {
             return false;
         }
         there.stream().filter(known -> isLike(known, next)).findFirst().ifPresent(known -> remembers(known, next));
-        there.removeIf(known -> WayAsk.covers(next, known) && known.busy.isEmpty());
+        there.removeIf(known -> WayAsk.covers(next, known) && known.notes().busy.isEmpty());
         if (there.size() >= MOST_THERE) {
-            StepArrival last = there.stream().filter(known -> known.busy.isEmpty()).max(Comparator.comparingInt((StepArrival known) -> known.tick)).orElse(null);
+            StepArrival last = there.stream().filter(known -> known.notes().busy.isEmpty()).max(Comparator.comparingInt((StepArrival known) -> known.tick)).orElse(null);
             if (last == null || last.tick <= next.tick) {
                 return false;
             }

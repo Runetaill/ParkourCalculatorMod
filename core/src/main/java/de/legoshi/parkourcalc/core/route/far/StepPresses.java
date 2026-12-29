@@ -22,7 +22,7 @@ final class StepPresses {
     private static final int MOST = 90;
     private static final long FIRST_NANOS = 1_000_000_000L;
     private static final long LONGER_NANOS = 3_000_000_000L;
-    private static final int QUICK = 2;
+    static final int QUICK = 2;
     private static final int PATIENT = 4;
     private static final int MOST_LONGER = 3;
 

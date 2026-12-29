@@ -179,8 +179,10 @@ final class PressWay {
     }
 
     private PressWay next(FastWorld[] now, FastWorld[] later, int[] keys, float[] yaws, List<Press> done) {
-        RowsJoined all = RowsJoined.after(this.keys, this.yaws, keys, yaws);
-        FastPlayer[] states = ModelReplay.states(now, 0, player, keys, yaws);
+        FastPlayer[] held = ModelReplay.states(now, 0, player, keys, yaws);
+        int[] pressed = ModelReplay.letsGo(now, player, keys, yaws, held[keys.length]);
+        FastPlayer[] states = pressed == keys ? held : ModelReplay.states(now, 0, player, pressed, yaws);
+        RowsJoined all = RowsJoined.after(this.keys, this.yaws, pressed, yaws);
         return new PressWay(states[keys.length], later == now ? later(now, keys.length) : later, all.keys, all.yaws, done, clear && isClear(now, states, done));
     }
 

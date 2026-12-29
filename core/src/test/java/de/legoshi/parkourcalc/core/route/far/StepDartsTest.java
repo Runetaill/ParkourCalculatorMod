@@ -90,6 +90,36 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void aRepairedWayThatFliesPastABlockIsNotNotedAsLandedOnIt() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepDarts.Held end = course.darts.hears(course.copies(other.last));
+        StepDarts.Held leg = end.before;
+        int[] keys = StepShortcuts.joined(leg.at.keys, end.at.keys);
+        float[] yaws = StepShortcuts.joined(leg.at.yaws, end.at.yaws);
+        assertTrue(course.darts.joins(leg.before, Arrays.asList(leg), end.by, keys, yaws, new int[]{leg.at.keys.length - 1}));
+        assertEquals(end.at.tick, course.lasts.get(0).tick);
+        assertTrue(course.lasts.stream().allMatch(at -> at.player.onGround));
+    }
+
+    @Test(timeout = 60000)
+    public void aRepairedWayThatLandsOnAnotherBlockIsNotedOnThatBlock() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepDarts.Held end = course.darts.hears(course.copies(other.last));
+        StepDarts.Held leg = end.before;
+        int[] keys = StepShortcuts.joined(leg.at.keys, end.at.keys);
+        float[] yaws = StepShortcuts.joined(leg.at.yaws, end.at.yaws);
+        assertTrue(course.darts.joins(leg.before, Arrays.asList(end), end.by, keys, yaws, new int[]{leg.at.keys.length}));
+        assertTrue(course.lasts.stream().anyMatch(at -> at.tick == leg.at.tick && at.node == leg.at.node));
+        assertTrue(course.lasts.stream().noneMatch(at -> at.tick == leg.at.tick && at.node == end.at.node));
+    }
+
+    @Test(timeout = 60000)
     public void aPlaceWhoseOnlyJumpOnNeverComesNearIsRankedFartherFromTheGoal() {
         long until = System.nanoTime() + MOST_NANOS;
         Course open = new Course(-1, 0, false);
@@ -101,6 +131,45 @@ public class StepDartsTest {
         assertTrue(shut.sizes.isEmpty());
         assertTrue(end.extra > 10.0);
         assertEquals(0.0, open.darts.hears(open.last).place.extra, 0.0);
+    }
+
+    @Test(timeout = 60000)
+    public void aSlimeIsRankedByTheJumpsItsArrivalsHaveTheBounceFor() {
+        FastWorld open = new FastWorld(-20, -10, -20, 40, 30, 40);
+        for (int[] at : new int[][]{{0, 3, 0}, {0, 4, 3}, {3, 5, 3}, {6, 4, 0}, {3, 0, -5}, {6, 1, -6}, {8, 2, -4}, {9, 3, 0}}) {
+            open.set(at[0], at[1], at[2], STONE);
+        }
+        open.set(3, 0, 0, SLIME);
+        FastPlayer start = new FastPlayer();
+        new Movement189(open).setPosition(start, 0.5, 4.0, 0.5);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 8.7, 10.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 4.0);
+        StepLand land = new StepLand(open, null, start, goal.region(), () -> false);
+        FastWorld shut = open.copy();
+        for (int y = 1; y < 12; y++) {
+            for (int at = -3; at < 12; at++) {
+                shut.set(at, y, -1, STONE);
+                shut.set(at, y, 2, STONE);
+            }
+        }
+        List<StepArrival> landed = new ArrayList<StepArrival>();
+        StepDarts darts = new StepDarts(new FastWorld[]{shut}, start, goal, land, new StepMap(land, goal.region()), new StepDarts.Taker() {
+            @Override
+            public void takes(StepArrival arrival) {
+                landed.add(arrival);
+            }
+
+            @Override
+            public void ends(StepArrival from, int[] keys, float[] yaws) {
+            }
+        });
+        long until = System.nanoTime() + MOST_NANOS;
+        darts.run(1L, () -> !landed.isEmpty() || System.nanoTime() > until);
+        StepArrival slime = landed.get(0);
+        assertTrue(slime.player.motionY > 0.0);
+        StepDarts.Place place = darts.hears(slime).place;
+        darts.run(2L, () -> place.extra > 10.0 || darts.quiet > 5 * StepDarts.QUIET || System.nanoTime() > until);
+        assertTrue(place.extra > 10.0);
     }
 
     @Test

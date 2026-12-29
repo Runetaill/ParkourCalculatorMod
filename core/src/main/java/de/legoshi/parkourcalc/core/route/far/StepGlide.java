@@ -167,10 +167,12 @@ final class StepGlide {
         if (p.posY < to.height || missing > HOPE) {
             return 1.0 + Math.max(0.0, missing) + LOW * Math.max(0.0, to.height - p.posY);
         }
+        double above = beside();
         while (ticks < keys.length && !p.onGround && p.posY > to.height - SAME_HEIGHT) {
+            above = p.posY >= to.height ? beside() : above;
             tick(RUN, plan.headings[DEEP] + ASIDE);
         }
-        return there() ? 0.0 : Math.min(1.0, beside() + (p.onGround ? STANDS : SAME_HEIGHT));
+        return there() ? 0.0 : Math.min(1.0, p.onGround ? beside() + STANDS : above + SAME_HEIGHT);
     }
 
     private FastPlayer tick(int pressed, float yaw) {

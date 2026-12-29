@@ -155,8 +155,8 @@ final class StepFlight {
         return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     }
 
-    static double rebounds(double vy) {
-        return falling(-vy) + MovementRules.SPEED_CUT_1_8;
+    static double rests(double vy) {
+        return Math.abs(vy) < MovementRules.SPEED_CUT_1_8 ? 0.0 : vy;
     }
 
     static double[] offSlime(int ticks, double pace) {
@@ -326,7 +326,7 @@ final class StepFlight {
             return;
         }
         double over = leg.y + MovementRules.STEP_HEIGHT;
-        Leg up = leg.with(leg.cells.copy().keep(to.cells));
+        Leg up = leg.with(leg.cells.both(to.cells));
         StepPatch beside = up.cells.around(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         up.cells.keep(beside);
@@ -369,7 +369,7 @@ final class StepFlight {
             leg.cells.widen(leg.steps % 2 == 0, walls);
         }
         for (StepLand.Node rung : land.hanging((int) Math.floor(leg.y))) {
-            int ticks = leg.cells.meets(rung.rects[0]) ? runup(leg, rung) : HopRunup.NEVER;
+            int ticks = leg.cells.meets(blocks.box(rung)) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
                     launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed, leg.least > Double.NEGATIVE_INFINITY);
@@ -392,7 +392,7 @@ final class StepFlight {
                 leg.tick = LONGEST + 1;
             }
         } else if (water != null && leg.cells.meets(water)) {
-            Leg in = leg.with(leg.cells.copy().keep(water));
+            Leg in = leg.with(leg.cells.both(water));
             leg.cells.drop(water);
             in.wet = true;
             in.soaked = leg.swims ? leg.soaked : leg.y - StepBlocks.SOAKED - 1.0 + StepBlocks.WET;
@@ -406,8 +406,8 @@ final class StepFlight {
 
     private boolean bathes(Leg leg, StepPatch cells) {
         boolean out = false;
-        for (int[] at : blocks.pools(leg.y)) {
-            StepLand.Node pool = cells.meets(StepBlocks.around(at[0], at[2])) ? land.pool(at) : from;
+        for (int[] at : blocks.pools(leg.y, cells)) {
+            StepLand.Node pool = land.pool(at);
             int ticks = pool == from ? HopRunup.NEVER : runup(leg, pool);
             if (ticks < HopRunup.NEVER && leg.tick + ticks < bathed.getOrDefault(pool, Integer.MAX_VALUE)) {
                 out |= bathed.put(pool, leg.tick + ticks) == null;

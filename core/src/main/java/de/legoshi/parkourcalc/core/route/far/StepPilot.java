@@ -103,6 +103,7 @@ final class StepPilot {
 
     static final class Edge {
         private int lines;
+        private int presses;
         private volatile int lineLevel;
         private final Set<StepArrival> starts = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<StepArrival, Boolean>());
         final StepMap.Step step;
@@ -724,6 +725,16 @@ final class StepPilot {
         }
         out.level = Math.min(LONGER, turn / ROUND.length);
         out.part = turn;
+        if (!edge.step.doors.isEmpty() && !strolls(edge.step) && edge.presses++ % 4 != 3) {
+            out.tool = "press";
+            out.from = least(edge.step, edge, out.tool);
+            if (out.from == null) {
+                return null;
+            }
+            out.step = pick(out.from, steps(out.from, edge.step, true), out.tool, edge);
+            out.level = tried.get(Arrays.<Object>asList(System.identityHashCode(out.from), out.tool, edge)) - 1;
+            return out;
+        }
         if (strolls(edge.step)) {
             out.tool = "walk";
             out.step = edge.step;
@@ -1021,7 +1032,8 @@ final class StepPilot {
                     exact(Arrays.<Object>asList(System.identityHashCode(from), step), () -> steps.trial(from, step), EXACT_NANOS << Math.min(MOST_FOCUS, ask.level + 1), landings);
                 }
                 if (!step.doors.isEmpty() && landings.isEmpty()) {
-                    StepArrival landing = board.presses.lands(steps, from, from, step, ask.level % StepPresses.ROUNDS, ask.level, 250_000_000L << Math.min(4, ask.level), next, next == null ? 0.0 : pace(step, next, ask));
+                    int rounds = Math.max(StepPresses.QUICK, board.presses.rounds(from, step));
+                    StepArrival landing = board.presses.lands(steps, from, from, step, ask.level % rounds, ask.level / rounds, 250_000_000L << Math.min(4, ask.level / rounds), next, next == null ? 0.0 : pace(step, next, ask));
                     if (landing != null) {
                         landings.add(landing);
                     }

@@ -93,7 +93,9 @@ final class StepBlocks {
     private final StepWalls[][] free;
     private final StepDoors doors;
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
+    private final Map<Integer, StepPools> levels = new HashMap<Integer, StepPools>();
     private final Map<Integer, StepPatch> water = new HashMap<Integer, StepPatch>();
+    private final Map<Integer, StepPatch> deep = new ConcurrentHashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
     StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors) {
@@ -137,6 +139,7 @@ final class StepBlocks {
             }
         }
         connect(tops);
+        pools.forEach((y, all) -> levels.put(y, new StepPools(grid, all)));
         List<StepWalls.Box> all = new ArrayList<StepWalls.Box>(boxes);
         all.addAll(shut);
         rising = all.stream().mapToDouble(box -> box.low).sorted().distinct().toArray();
@@ -344,7 +347,7 @@ final class StepBlocks {
 
     boolean isShut(StepPatch cells, double from, double to) {
         for (StepWalls.Box box : shut) {
-            if (box.stands(from + EDGE, to - EDGE) && cells.meets(box.rect)) {
+            if (box.stands(from + EDGE, to - EDGE) && cells.meets(box.seen)) {
                 return true;
             }
         }
@@ -371,16 +374,36 @@ final class StepBlocks {
         return first == last ? NONE : Arrays.copyOfRange(rising, first, last);
     }
 
-    StepPatch water(double feet) {
-        StepPatch low = water.get((int) Math.floor(feet + WET));
-        StepPatch high = water.get((int) Math.floor(feet + SOAKED));
-        return low == null || low == high ? high : high == null ? low : low.copy().add(high);
+    int[] box(StepLand.Node node) {
+        if (node.box == null) {
+            node.box = StepPatch.box(grid, node.rects[0]);
+        }
+        return node.box;
     }
 
-    List<int[]> pools(double feet) {
+    StepPatch water(double feet) {
+        int y = (int) Math.floor(feet + WET);
+        StepPatch low = water.get(y);
+        StepPatch high = water.get((int) Math.floor(feet + SOAKED));
+        return low == null || low == high ? high : high == null ? low : deep.computeIfAbsent(y, k -> low.copy().add(high));
+    }
+
+    boolean soaks(double[] region, double low, double high, double gap) {
+        int first = (int) Math.floor(low + SOAKED) + 1;
+        int last = (int) Math.floor(high + SOAKED);
+        int[] box = first > last ? null : StepPatch.box(grid, new double[]{region[0] - gap, region[1] + gap, region[2] - gap, region[3] + gap});
+        for (int y = first; y <= last; y++) {
+            if (levels.getOrDefault(y, StepPools.DRY).near(box)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    List<int[]> pools(double feet, StepPatch cells) {
         List<int[]> out = new ArrayList<int[]>();
         for (int y = (int) Math.floor(feet + WET); y <= Math.floor(feet + SOAKED); y++) {
-            out.addAll(pools.getOrDefault(y, Collections.<int[]>emptyList()));
+            out.addAll(levels.getOrDefault(y, StepPools.DRY).met(cells));
         }
         return out;
     }

@@ -9,11 +9,9 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 final class StepFronts {
@@ -21,6 +19,7 @@ final class StepFronts {
     private static final double APART = Double.parseDouble(System.getProperty("apart", "100"));
     private static final int MOST = Integer.getInteger("fronts", 24);
     private static final double REAL = 3.0;
+    private static final int COME = 6;
     private static final int STILL = 20;
     private static final int PARKS = 160;
     private static final int TAPS = 6;
@@ -28,7 +27,10 @@ final class StepFronts {
     private static final int SETTLES = 14;
     private static final int SHUTS = 300;
     private static final double SPOT = 0.12;
-    private static final double EXACT = 2.0e-5;
+    private static final int SPREAD = 720;
+    private static final float FINEST = 0.004F;
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
+    private static final double EXACT = 1.0e-5;
     private static final double DRIFT = 0.05;
 
     static final class Front {
@@ -45,6 +47,8 @@ final class StepFronts {
         StepArrival end;
         boolean goal;
         double linkedAt;
+        boolean joined;
+        final List<StepArrival> come = new ArrayList<StepArrival>();
 
         private Front(String name, StepBoard board, StepPilot pilot, StepLand.Node root) {
             this.name = name;
@@ -79,7 +83,7 @@ final class StepFronts {
     final List<Front> fronts = new ArrayList<Front>();
     private final Front real;
     private final long began = System.nanoTime();
-    private final Set<List<Object>> joined = new HashSet<List<Object>>();
+    private boolean joining;
     private boolean placed;
 
     StepFronts(StepBoard board, StepPilot pilot) {
@@ -109,11 +113,12 @@ final class StepFronts {
 
     private void adds(StepLand.Node node, FastPlayer still, double tick) {
         Front[] out = {null};
+        long since = System.nanoTime();
         RouteEngine.Task task = real.board.task.after(still, 0);
         StepBoard board = new StepBoard(task, (keys, yaws) -> {
             out[0].goal = true;
             return true;
-        }, real.board.map, node, null, StepSearch.MOST_LEVELS, real.board.workers());
+        }, real.board.map, node, null, StepSearch.MOST_LEVELS, real.board.workers(), real.board.steps);
         board.presses = real.board.presses == null ? null : real.board.presses.copied(board, route -> true);
         StepPilot pilot = new StepPilot(board, step -> true, fronts.size());
         if (!board.arrivals().contains(board.start)) {
@@ -123,7 +128,7 @@ final class StepFronts {
         synchronized (this) {
             fronts.add(out[0]);
         }
-        System.out.printf("ROOT %s %.1f %.2f %.1f at %.1f s%n", out[0].name, node.x, node.height, node.z, now());
+        System.out.printf("ROOT %s %.1f %.2f %.1f at %.1f s took %.2f s%n", out[0].name, node.x, node.height, node.z, now(), (System.nanoTime() - since) / 1.0e9);
     }
 
     private FastPlayer rests(StepLand.Node node) {
@@ -208,8 +213,15 @@ final class StepFronts {
         List<StepArrival> all = front.board.arrivals();
         for (; front.seen < all.size(); front.seen++) {
             StepArrival at = all.get(front.seen);
-            for (Front next : fronts) {
-                if (next != front && next != real && next.root.part == at.node.part && at.node.stands() && !loops(next, front) && (front.next == null || front == real && !joined.contains(Arrays.<Object>asList(next, at.node.part)))) {
+            for (int i = fronts.size() - 1; i > fronts.indexOf(front); i--) {
+                Front next = fronts.get(i);
+                if (next.root.part != at.node.part || !at.node.stands()) {
+                    continue;
+                }
+                if (front == real && next.come.size() < COME) {
+                    next.come.add(at);
+                }
+                if (front.next == null || front == real && fronts.indexOf(front.next) < i) {
                     front.next = next;
                     front.end = at;
                     front.linkedAt = now();
@@ -223,36 +235,29 @@ final class StepFronts {
         }
     }
 
-    private static boolean loops(Front from, Front to) {
-        for (Front at = from; at != null; at = at.next) {
-            if (at == to) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private void joins() {
         while (true) {
-            Front next;
-            StepArrival from;
+            Front next = null;
+            StepArrival from = null;
             synchronized (this) {
-                next = real.next;
-                from = real.end;
-                if (next == null || !next.through() || !joined.add(Arrays.<Object>asList(next, next.root.part))) {
+                for (int i = fronts.size() - 1; i > 0 && from == null && !joining; i--) {
+                    next = fronts.get(i);
+                    from = next.through() && !next.joined && !next.come.isEmpty() ? next.come.remove(0) : null;
+                }
+                if (joining || from == null) {
                     return;
                 }
+                joining = true;
             }
-            StepArrival end = next.goal ? next.board.last : next.end;
-            StepArrival at = parks(from, next);
-            System.out.printf("JOIN %s: parked %b at %.1f s%n", next.name, at != null, now());
-            at = at == null ? null : replays(at, next, end);
-            synchronized (this) {
-                real.next = at == null || next.goal ? null : next.next;
-                real.end = at;
-            }
-            if (at == null) {
-                return;
+            try {
+                StepArrival at = parks(from, next);
+                System.out.printf("JOIN %s: parked %b at %.1f s%n", next.name, at != null, now());
+                next.joined = at != null && replays(at, next, next.goal ? next.board.last : next.end) != null;
+            } finally {
+                synchronized (this) {
+                    joining = false;
+                    links(real);
+                }
             }
         }
     }
@@ -337,19 +342,11 @@ final class StepFronts {
             worlds.tick(movement, p, from.tick + tick, key, yaw);
             tick++;
         }
-        for (int round = 0; round < TAPS && tick < PARKS + SHUTS; round++) {
-            double off = Math.hypot(p.posX - goal.posX, p.posZ - goal.posZ);
-            if (off < EXACT) {
-                break;
+        for (int round = 0; round < TAPS && tick < PARKS + SHUTS && Math.hypot(p.posX - goal.posX, p.posZ - goal.posZ) > EXACT; round++) {
+            float[] pair = pair(worlds, movement, p, from.tick + tick, goal);
+            for (float yaw : pair) {
+                tick = taps(worlds, movement, p, from.tick, keys, yaws, tick, yaw);
             }
-            FastPlayer q = p.copy();
-            double toward = Math.toDegrees(Math.atan2(p.posX - goal.posX, goal.posZ - p.posZ));
-            taps(worlds, movement, q, from.tick + tick, null, null, 0, (float) toward);
-            double reach = Math.hypot(q.posX - p.posX, q.posZ - p.posZ);
-            double aside = Math.toDegrees(Math.acos(Math.min(1.0, off / (2.0 * reach))));
-            tick = taps(worlds, movement, p, from.tick, keys, yaws, tick, (float) (toward + aside));
-            toward = Math.toDegrees(Math.atan2(p.posX - goal.posX, goal.posZ - p.posZ));
-            tick = taps(worlds, movement, p, from.tick, keys, yaws, tick, (float) toward);
         }
         double off = Math.hypot(p.posX - goal.posX, p.posZ - goal.posZ);
         while (tick < keys.length && worlds.changes(from.tick + tick)) {
@@ -365,6 +362,48 @@ final class StepFronts {
         StepArrival out = new StepArrival(from, node, p, Arrays.copyOf(keys, tick), Arrays.copyOf(yaws, tick));
         out.laid = false;
         return out;
+    }
+
+    private static float[] pair(StepWorlds worlds, Movement189 movement, FastPlayer from, int tick, FastPlayer goal) {
+        double[][] moves = new double[SPREAD][];
+        FastPlayer p = new FastPlayer();
+        for (int i = 0; i < SPREAD; i++) {
+            p.copyFrom(from);
+            taps(worlds, movement, p, tick, null, null, 0, 360.0F * i / SPREAD);
+            moves[i] = new double[]{p.posX - from.posX, p.posZ - from.posZ};
+        }
+        double x = goal.posX - from.posX;
+        double z = goal.posZ - from.posZ;
+        float[] out = {0.0F, 0.0F};
+        double least = Double.MAX_VALUE;
+        for (int i = 0; i < SPREAD; i++) {
+            for (int k = i; k < SPREAD; k++) {
+                double off = Math.hypot(moves[i][0] + moves[k][0] - x, moves[i][1] + moves[k][1] - z);
+                if (off < least) {
+                    least = off;
+                    out = new float[]{360.0F * i / SPREAD, 360.0F * k / SPREAD};
+                }
+            }
+        }
+        least = off(worlds, movement, from, p, tick, out, goal);
+        for (float turn = 360.0F / SPREAD; turn > FINEST; turn *= 0.5F) {
+            for (int side = 0; side < 8; side++) {
+                float[] next = {out[0] + turn * SIDES[side][0], out[1] + turn * SIDES[side][1]};
+                double off = off(worlds, movement, from, p, tick, next, goal);
+                if (off < least) {
+                    least = off;
+                    out = next;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static double off(StepWorlds worlds, Movement189 movement, FastPlayer from, FastPlayer p, int tick, float[] pair, FastPlayer goal) {
+        p.copyFrom(from);
+        int at = taps(worlds, movement, p, tick, null, null, 0, pair[0]);
+        taps(worlds, movement, p, tick, null, null, at, pair[1]);
+        return Math.hypot(p.posX - goal.posX, p.posZ - goal.posZ);
     }
 
     private static int taps(StepWorlds worlds, Movement189 movement, FastPlayer p, int since, int[] keys, float[] yaws, int tick, float yaw) {
