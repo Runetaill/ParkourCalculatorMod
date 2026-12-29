@@ -53,6 +53,7 @@ final class StepBack {
     private static final int AIMS = 2;
     private static final long LONG_NANOS = 3_000_000_000L;
     private static final long CHAIN_NANOS = 1_000_000_000L;
+    private static final long NEAR_CHAIN_NANOS = 2_000_000_000L;
     private static final int CHAINS = 4;
     private static final int CHAINED = 3;
     private static final double BEHIND = 0.5;
@@ -361,7 +362,7 @@ final class StepBack {
 
     Answer along(StepBoard board, Way way, StepMap.Step step) {
         HopGoal goal = board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to);
-        return new Answer(way.landsFirst ? landedFirst(way, step.to, goal) : chained(way.from, way.over, step.to, goal, WAY_ROUNDS), way.over.size(), 0.0);
+        return new Answer(way.landsFirst ? landedFirst(way, step.to, goal) : flown(way.from, way.over, step.to, goal), way.over.size(), 0.0);
     }
 
     void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
@@ -409,7 +410,7 @@ final class StepBack {
                 break;
             }
             long began = System.nanoTime();
-            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : chained(way.from, way.over, to, goal, WAY_ROUNDS);
+            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : flown(way.from, way.over, to, goal);
             synchronized (jump) {
                 jump.flown += System.nanoTime() - began;
             }
@@ -559,13 +560,17 @@ final class StepBack {
         float[] yaws = (float[]) ask.got[1];
         FastPlayer[] states = ModelReplay.states(world.from(way.from.tick), 0, way.from.player.copy(), keys, yaws);
         StepArrival landing = new StepArrival(way.from, run, states[keys.length], keys, yaws);
-        List<StepArrival> rest = chained(landing, way.over.subList(1, way.over.size()), to, goal, WAY_ROUNDS);
+        List<StepArrival> rest = flown(landing, way.over.subList(1, way.over.size()), to, goal);
         if (rest.isEmpty()) {
             return out;
         }
         out.add(landing);
         out.addAll(rest);
         return out;
+    }
+
+    private List<StepArrival> flown(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal) {
+        return chained(from, nodes, to, goal, WAY_ROUNDS, nodes.size() == 1 ? NEAR_CHAIN_NANOS : CHAIN_NANOS);
     }
 
     private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds) {
