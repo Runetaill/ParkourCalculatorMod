@@ -44,7 +44,7 @@ final class StepWebs {
     private static final double COARSE = 0.1;
     private static final double FINE = 0.005;
     private static final double AHEAD = 4.0;
-    private static final double HOPE = 20.0;
+    private static final double HOPE = 200.0;
     private static final double SPEED = 0.25;
     private static final double RISES = 0.12;
     private static final double FALLS = 0.6;
@@ -175,9 +175,13 @@ final class StepWebs {
     }
 
     void search(StepArrival from) {
+        search(from, SEARCH_NANOS << Math.min(LONGER, from.drifts));
+    }
+
+    void search(StepArrival from, long nanos) {
         Search known = board.halfway(from);
         Search search = known == null ? new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts)) : known;
-        if (!search.runs()) {
+        if (!search.runs(nanos)) {
             board.halfway(search);
         }
     }
@@ -216,8 +220,8 @@ final class StepWebs {
             }
         }
 
-        private boolean runs() {
-            StepClock clock = StepClock.after(SEARCH_NANOS << Math.min(LONGER, from.drifts));
+        private boolean runs(long nanos) {
+            StepClock clock = StepClock.after(nanos);
             if (turns++ == 0) {
                 starts();
             }
@@ -460,7 +464,7 @@ final class StepWebs {
                 if (soaked) {
                     ends(drift, keys, yaw, tick);
                 }
-                if (runs && p.onGround) {
+                if (p.onGround && (runs || tick < RUNS)) {
                     if (tick < RUNS || soaked) {
                         keeps(drift, keys, yaw, tick, 0, true, soaked);
                     }

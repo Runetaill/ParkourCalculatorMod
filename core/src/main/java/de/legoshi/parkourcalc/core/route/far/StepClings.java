@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 final class StepClings {
@@ -14,6 +15,7 @@ final class StepClings {
     private static final int STEERS = 14;
     private static final int LATER = 3;
     private static final double SLIPS = 0.5;
+    private static final double SPOT = 0.25;
 
     private static final class Cling {
         private int ticks;
@@ -49,7 +51,7 @@ final class StepClings {
         Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         FastPlayer p = from.player.copy();
         FastPlayer q = p.copy();
-        Map<StepLand.Node, Cling> found = new HashMap<StepLand.Node, Cling>();
+        Map<List<Object>, Cling> found = new HashMap<List<Object>, Cling>();
         for (int tick = 0; tick < held.keys.length && !board.task.over(); tick++) {
             for (int i = 0; i < (p.onGround || tick < held.keys.length - STEERS ? 0 : StepRuns.HEADINGS); i++) {
                 q.copyFrom(p);
@@ -62,7 +64,7 @@ final class StepClings {
         }
     }
 
-    private void steers(StepArrival held, Movement189 movement, FastPlayer p, int from, float toLadder, Map<StepLand.Node, Cling> found) {
+    private void steers(StepArrival held, Movement189 movement, FastPlayer p, int from, float toLadder, Map<List<Object>, Cling> found) {
         int start = held.before.tick;
         int tick = from;
         while (tick < held.keys.length + LATER && !p.onGround && !StepWorlds.climbs(p, board.worlds(held.before).at(start + tick))) {
@@ -81,7 +83,7 @@ final class StepClings {
         }
     }
 
-    private void holds(StepArrival from, Movement189 movement, FastPlayer p, Cling cling, Map<StepLand.Node, Cling> found) {
+    private void holds(StepArrival from, Movement189 movement, FastPlayer p, Cling cling, Map<List<Object>, Cling> found) {
         double caught = p.posY;
         boolean pressed = false;
         for (int tick = cling.caught; tick < cling.caught + LONGEST; tick++) {
@@ -94,9 +96,10 @@ final class StepClings {
             }
             if (presses || p.onGround) {
                 StepLand.Node node = board.ground.under(p, world);
-                Cling known = found.get(node);
+                List<Object> spot = Arrays.<Object>asList(node, Math.round(p.posX / SPOT), Math.round(p.posZ / SPOT));
+                Cling known = found.get(spot);
                 if (node != null && (known == null || tick + 1 < known.ticks)) {
-                    found.put(node, cling.after(tick + 1));
+                    found.put(spot, cling.after(tick + 1));
                 }
                 pressed = true;
             }

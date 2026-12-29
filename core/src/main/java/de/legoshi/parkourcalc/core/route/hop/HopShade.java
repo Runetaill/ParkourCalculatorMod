@@ -102,7 +102,7 @@ public final class HopShade {
             } else {
                 adds(from, all, way);
             }
-            return !over || cuts(first, high);
+            return count > first && (!over || cuts(first, high));
         }
 
         private boolean cuts(int first, double low, double high) {
@@ -424,6 +424,11 @@ public final class HopShade {
         double front = high(way, floor) * scale;
         return last < low ? HopRunup.least(last - back, lead, low - last - push, most, run, hop)
                 : first > high ? HopRunup.least(front - first, lead, first - high - push, most, run, hop) : 0;
+    }
+
+    double[] reach() {
+        double[] box = box();
+        return new double[]{box[0] - slack, box[1] + slack, box[2] - slack, box[3] + slack};
     }
 
     HopShade within(double[] rect) {

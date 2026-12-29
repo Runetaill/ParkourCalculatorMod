@@ -44,6 +44,10 @@ public final class StepWorlds {
         return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(Math.max(0, tick - since), worlds.length - 1), worlds.length);
     }
 
+    boolean changes(int tick) {
+        return Arrays.stream(from(tick)).distinct().count() > 1;
+    }
+
     FastWorld[] from(int tick) {
         return worlds == null ? new FastWorld[]{world} : later(tick);
     }
@@ -90,6 +94,7 @@ public final class StepWorlds {
         movement.tick(p, keys);
     }
 
+    /** whether the player can stay on the ladder he just touched, or get off it over its top */
     boolean holds(FastPlayer player, int tick) {
         return holds(player, tick, FastMovement.W, HOLDS) || holds(player, tick, FastMovement.W | FastMovement.SNEAK, CLINGS);
     }

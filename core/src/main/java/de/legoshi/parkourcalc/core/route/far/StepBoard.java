@@ -199,7 +199,7 @@ final class StepBoard {
     private final Deque<Job> due = new ArrayDeque<Job>();
     private final Deque<Job> ready = new ArrayDeque<Job>();
     private volatile int best = Integer.MAX_VALUE;
-    private StepArrival last;
+    StepArrival last;
     private Runnable shorter;
     private int picks;
     private long worked;
@@ -228,6 +228,7 @@ final class StepBoard {
     private long nothingNew;
     private long fresh;
     private long newest;
+    private long gainedAt = System.nanoTime();
     private long looked;
     private StepBounces bounces;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
@@ -237,10 +238,15 @@ final class StepBoard {
     private final Set<StepLand.Node> fanned = Collections.newSetFromMap(new IdentityHashMap<StepLand.Node, Boolean>());
     private long searched;
     final StepRoom room;
+    boolean widens;
     volatile StepPresses presses;
     final StepWhy why;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
+        this(task, found, map, map.start, out, levels, workers, new StepMap(map, task.goal.region()));
+    }
+
+    StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, StepLand.Node from, WayOut out, int levels, int workers, StepMap steps) {
         this.task = task;
         this.found = found;
         this.map = map;
@@ -248,18 +254,18 @@ final class StepBoard {
         this.workers = workers;
         this.room = new StepRoom(workers);
         this.worlds = new StepWorlds(task);
-        this.steps = new StepMap(map, task.goal.region());
+        this.steps = steps;
         this.bounces = new StepBounces(steps, map.pace);
         this.ground = new StepGround(map, false);
         this.windows = new StepWindows(this);
         this.wild = new StepWild(this);
         this.scout = StepScout.far(steps, map) ? new StepScout(this) : null;
-        this.start = new StepArrival(map.start, task.origin());
+        this.start = new StepArrival(from, task.origin());
         this.throwsAhead = out == null;
         this.why = StepWhy.of(this);
         put(start);
         if (out != null) {
-            put(new StepArrival(start, map.start, out.player, out.keys(new int[0]), out.yaws(new float[0])));
+            put(new StepArrival(start, from, out.player, out.keys(new int[0]), out.yaws(new float[0])));
         }
     }
 
@@ -291,8 +297,12 @@ final class StepBoard {
         }
     }
 
+    synchronized long quiet() {
+        return best == Integer.MAX_VALUE && map.leads() ? System.nanoTime() - gainedAt : 0L;
+    }
+
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (presses == null && map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (widens || !map.leads() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (presses == null && map.scope.tight() || scout.lost()));
     }
 
     synchronized void takesOver(StepBoard old) {
@@ -1246,6 +1256,7 @@ final class StepBoard {
         }
         fresh = there.isEmpty() ? worked : fresh;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
+        gainedAt = there.isEmpty() ? System.nanoTime() : gainedAt;
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
         }
