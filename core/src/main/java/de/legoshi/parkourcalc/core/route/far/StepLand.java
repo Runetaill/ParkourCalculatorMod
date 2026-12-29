@@ -297,6 +297,7 @@ final class StepLand {
         if (!doors.all.isEmpty()) {
             marks(origin, stopped);
         }
+        blocks.forgetsWalls();
     }
 
     private void marks(FastPlayer origin, BooleanSupplier stopped) {
