@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -336,7 +337,7 @@ final class StepBoard {
                 continue;
             }
             StepArrival before = now.get(at.before);
-            StepLand.Node node = before == null ? null : ground.under(at.player, old.worlds(at).at(at.tick - 1));
+            StepLand.Node node = before == null ? null : place(at, old.worlds(at).at(at.tick - 1));
             StepArrival next = null;
             if (node != null && !node.aim) {
                 next = new StepArrival(before, node, at.player, at.keys, at.yaws);
@@ -349,6 +350,11 @@ final class StepBoard {
             now.put(at, next);
         }
         return now.get(from);
+    }
+
+    private StepLand.Node place(StepArrival at, FastWorld world) {
+        StepLand.Node node = ground.under(at.player, world);
+        return node != null ? node : map.nodes.stream().filter(known -> known.same(at.node)).findFirst().orElse(null);
     }
 
     private void remembers(StepBoard old, StepArrival from, StepArrival next) {
