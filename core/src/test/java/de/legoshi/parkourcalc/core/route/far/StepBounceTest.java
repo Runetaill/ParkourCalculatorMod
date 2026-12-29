@@ -61,6 +61,30 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aBounceThatIsTooWeakForTheWallInBetweenDoesNotReachALowerBlockBehindIt() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(5, -4, 0, STONE);
+        for (int y = -10; y <= 5; y++) {
+            for (int z = -20; z <= 20; z++) {
+                world.set(3, y, z, STONE);
+            }
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(4.7, -3.0, -0.3), new Vec3dCore(6.3, -3.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepLand.Node slime = at(land, 1.0);
+        StepMap.Step over = step(new StepMap(land, goal), slime, at(land, -3.0));
+        assertTrue(StepFlight.apex(slime.bounce) > 6.0);
+        assertTrue(over.carried(slime.bounce));
+        assertFalse(over.carried(StepLand.JUMP));
+        assertFalse(over.carried(0.7));
+    }
+
+    @Test
     public void aJumpOntoASlimeThreeLowerBouncesBackUpToTheSameHeight() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(0, 3, 0, STONE);
@@ -406,7 +430,7 @@ public class StepBounceTest {
         assertTrue(board.leaps.solves(first, on, Double.NEGATIVE_INFINITY, 400_000_000L).isEmpty());
         List<StepArrival> landings = new ArrayList<StepArrival>();
         for (int i = 0; i < 20 && !new StepSearch(board).landsAnew(first, on, landings); i++) {
-            board.start.vainBefore.clear();
+            board.start.notes().vainBefore.clear();
         }
         assertFalse(landings.isEmpty());
         StepArrival last = landings.get(0);

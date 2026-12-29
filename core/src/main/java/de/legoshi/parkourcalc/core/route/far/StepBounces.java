@@ -137,7 +137,7 @@ final class StepBounces {
         }
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
-            if (ticks > 0 && ticks > bounce.step.springs.get(0).needs && bounce.gap < reaches[ticks]) {
+            if (ticks > 0 && vy > bounce.step.springs.get(0).weaker && ticks > bounce.step.springs.get(0).needs && bounce.gap < reaches[ticks]) {
                 adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
         }

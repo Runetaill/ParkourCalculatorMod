@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -178,6 +179,10 @@ final class StepMap {
                 spent += nanos;
                 alike.spent += nanos;
             }
+        }
+
+        long spent() {
+            return spent;
         }
 
         double doubted() {
@@ -761,6 +766,21 @@ final class StepMap {
             }
         }
         return out;
+    }
+
+    List<Step> others(Step step) {
+        List<Step> out = new ArrayList<Step>();
+        for (Step other : from(step.from)) {
+            boolean clicks = other.to == step.to && !other.doors.isEmpty() && other.legs.isEmpty();
+            if (!other.beside && (clicks || other.doors.isEmpty() && rung(other.to, step.to))) {
+                out.add(other);
+            }
+        }
+        return out;
+    }
+
+    private static boolean rung(StepLand.Node rung, StepLand.Node top) {
+        return rung.hangs() && top.stands() && rung.height + 1.0 == top.height && HopRects.gap(rung.region, new double[]{top.x, top.x, top.z, top.z}) <= 0.0;
     }
 
     private static long pair(StepLand.Node from, StepLand.Node to) {
