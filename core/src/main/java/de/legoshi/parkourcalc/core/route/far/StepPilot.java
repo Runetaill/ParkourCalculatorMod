@@ -190,6 +190,7 @@ final class StepPilot {
     }
 
     final StepBoard board;
+    final Map<Integer, Double> dear = new java.util.concurrent.ConcurrentHashMap<Integer, Double>();
     final Map<Integer, List<StepArrival>> pools = new HashMap<Integer, List<StepArrival>>();
     final Map<List<Object>, Edge> edges = new HashMap<List<Object>, Edge>();
     final Map<String, Tool> tools = new HashMap<String, Tool>();
@@ -398,7 +399,36 @@ final class StepPilot {
     }
 
     private double price(Edge edge) {
-        return edge.price(pools.containsKey(edge.step.to.part));
+        return edge.price(pools.containsKey(edge.step.to.part)) + dear(edge.step);
+    }
+
+    private double dear(StepMap.Step step) {
+        return step.from.part == step.to.part ? 0.0 : dear.getOrDefault(step.to.part, 0.0);
+    }
+
+    Map<StepMap.Step, Long> stuck() {
+        Map<StepMap.Step, Long> out = new IdentityHashMap<StepMap.Step, Long>();
+        synchronized (board) {
+            for (Edge edge : edges.values()) {
+                if (!edge.landed && edge.nanos > 0L) {
+                    out.put(edge.step, edge.nanos);
+                }
+            }
+        }
+        return out;
+    }
+
+    void learns(Map<StepMap.Step, Long> stuck, int part, double more) {
+        synchronized (board) {
+            stuck.forEach((step, nanos) -> {
+                spent.computeIfAbsent(around(step), all -> new long[1])[0] += nanos;
+                if (!pools.containsKey(step.to.part)) {
+                    inward.computeIfAbsent(area(step.to), all -> new long[1])[0] += nanos;
+                }
+            });
+            dear.merge(part, more, Double::sum);
+            changed = true;
+        }
     }
 
     private double price(Map<List<Object>, Double> prices, Map<List<Object>, Long> shared, StepMap.Step step) {
@@ -406,7 +436,7 @@ final class StepPilot {
             return StepMap.NEVER;
         }
         Double known = prices.get(key(step));
-        return known != null ? known : price(step, (1.0 - OWN) * shared.getOrDefault(around(step), 0L) + INTO * shared.getOrDefault(Collections.singletonList(area(step.to)), 0L));
+        return known != null ? known : price(step, (1.0 - OWN) * shared.getOrDefault(around(step), 0L) + INTO * shared.getOrDefault(Collections.singletonList(area(step.to)), 0L)) + dear(step);
     }
 
     private double onward(StepMap.Step into, double bounce, double had, StepSpread.Reach now, Map<List<Object>, Double> prices, Map<List<Object>, Long> shared, Map<List<Object>, Double> strongest) {
@@ -494,7 +524,7 @@ final class StepPilot {
                     if (there.containsKey(step.to.part)) {
                         inward.computeIfAbsent(step.to.part, k -> new HashMap<List<Object>, StepMap.Step>()).merge(key(step), step, (old, now2) -> now2.ticks < old.ticks ? now2 : old);
                     }
-                    double cost = step.cost(vy);
+                    double cost = step.cost(vy) + dear.getOrDefault(step.from.part, 0.0);
                     double rest = cost;
                     if (StepBounces.springs(step.to)) {
                         double bounce = bounce(step, vy);
@@ -1508,21 +1538,10 @@ final class StepPilot {
         StepSpread.Reach now = reach;
         double vy = StepLand.JUMP;
         double ticks = 0.0;
-        Set<StepLand.Node> seen = Collections.newSetFromMap(new IdentityHashMap<StepLand.Node, Boolean>());
-        for (StepLand.Node at = from; at != null && !at.aim && seen.add(at); ) {
-            StepMap.Step best = null;
-            double least = StepMap.NEVER;
-            for (StepMap.Step step : board.steps.from(at)) {
-                if (step.beside || StepBounces.springs(at) && !bounces(step, vy)) {
-                    continue;
-                }
-                double left = step.to.aim ? 0.0 : StepBounces.springs(step.to) ? now.beyond(Math.max(0, step.id()), bounce(step, vy)) : now.left(step.to);
-                double all = step.cost(vy) + price(step, 0.0) + left;
-                if (all < least) {
-                    least = all;
-                    best = step;
-                }
-            }
+        Set<List<Object>> seen = new HashSet<List<Object>>();
+        for (StepLand.Node at = from; !at.aim && seen.add(Arrays.<Object>asList(at.id, StepBounces.springs(at) ? Math.round(vy / GRADE) : 0L)); ) {
+            StepMap.Step best = next(at, vy, now, false);
+            best = best == null && StepBounces.springs(at) ? next(at, vy, now, true) : best;
             if (best == null) {
                 return out;
             }
@@ -1532,6 +1551,27 @@ final class StepPilot {
             out.add(new AbstractMap.SimpleEntry<Double, StepLand.Node>(ticks, at));
         }
         return out;
+    }
+
+    private StepMap.Step next(StepLand.Node at, double vy, StepSpread.Reach now, boolean anyhow) {
+        StepMap.Step best = null;
+        double least = StepMap.NEVER;
+        for (StepMap.Step step : board.steps.from(at)) {
+            if (step.beside || !anyhow && StepBounces.springs(at) && !bounces(step, vy)) {
+                continue;
+            }
+            double left = step.to.aim ? 0.0 : StepBounces.springs(step.to) ? anyhow ? now.beyond[Math.max(0, step.id())] : now.beyond(Math.max(0, step.id()), bounce(step, vy)) : now.left(step.to);
+            Edge known;
+            synchronized (board) {
+                known = edges.get(key(step));
+            }
+            double all = step.cost(vy) + (known == null ? price(step, 0.0) + dear(step) : known.landed ? dear(step) : price(known)) + left;
+            if (all < least) {
+                least = all;
+                best = step;
+            }
+        }
+        return best;
     }
 
     String top(int most) {
