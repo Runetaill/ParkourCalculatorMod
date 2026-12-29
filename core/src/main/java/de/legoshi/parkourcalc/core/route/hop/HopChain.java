@@ -713,7 +713,8 @@ public final class HopChain {
     private static String text(HopNode end) {
         StringBuilder out = new StringBuilder();
         for (HopNode at : end.line()) {
-            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.caught ? "w" : "").append(at.kind != HopNode.Kind.PRESS ? "" : at.side);
+            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.caught ? "w" : "").append(at.kind != HopNode.Kind.PRESS && at.kind != HopNode.Kind.CLIMB ? "" : at.side);
+            out.append(at.rung == null || at.before == null || at.before.rung != null ? "" : "y" + Math.round(at.y / NEAR_RUNG));
             out.append(at.pad == null || at.kind != HopNode.Kind.LAND || at.before.pad == at.pad ? "" : "p" + at.pad.id).append(' ');
         }
         return out.toString();
