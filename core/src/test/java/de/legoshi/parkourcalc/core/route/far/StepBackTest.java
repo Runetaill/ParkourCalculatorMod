@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -23,6 +25,7 @@ import static org.junit.Assert.assertTrue;
 public class StepBackTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final long SLICE_NANOS = 200_000_000L;
     private static final int SLICES = 100;
 
@@ -41,9 +44,13 @@ public class StepBackTest {
     }
 
     private StepBoard board(double startX, double startZ, int far) {
+        return board(startX, 1.0, startZ, far, 1.0);
+    }
+
+    private StepBoard board(double startX, double startY, double startZ, int far, double height) {
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, far - 0.3, far + 1.3, true, true),
-                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
-        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(startX, startZ), goal, 1, () -> 0, () -> false, Thread::new);
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(startX, startY, startZ), goal, 1, () -> 0, () -> false, Thread::new);
         return RouteSteps.board(task, (keys, yaws) -> true);
     }
 
@@ -56,8 +63,12 @@ public class StepBackTest {
     }
 
     private FastPlayer stands(double x, double z) {
+        return stands(x, 1.0, z);
+    }
+
+    private FastPlayer stands(double x, double y, double z) {
         FastPlayer out = new FastPlayer();
-        Movement189.on(world).reset(out, x, 1.0, z, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        Movement189.on(world).reset(out, x, y, z, 0.0, -0.0784000015258789, 0.0, -90.0F);
         out.onGround = true;
         return out.following();
     }
@@ -71,6 +82,10 @@ public class StepBackTest {
     }
 
     private void replays(StepBoard board, StepArrival last) {
+        replays(board, last, 1.0);
+    }
+
+    private void replays(StepBoard board, StepArrival last, double height) {
         List<StepArrival> legs = new ArrayList<StepArrival>();
         for (StepArrival leg = last; leg != board.start; leg = leg.before) {
             assertNotNull(leg);
@@ -84,7 +99,7 @@ public class StepBackTest {
             assertEquals(leg.player.posZ, at.posZ, 0.0);
         }
         assertTrue(at.onGround);
-        assertEquals(1.0, at.posY, 0.0);
+        assertEquals(height, at.posY, 0.0);
     }
 
     @Test(timeout = 60000)
@@ -158,5 +173,39 @@ public class StepBackTest {
         StepArrival last = got.landings.get(2);
         assertSame(far, last.node);
         replays(board, last);
+    }
+    @Test(timeout = 60000)
+    public void aBounceThatFallsShortIsLandedFromAnotherLandingOnTheSlime() {
+        world.set(0, 3, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        int[][] keys = {null};
+        float[][] yaws = {null};
+        HopSearch search = new HopSearch(new FastWorld[]{world}, board.start.player.copy(), HopGoal.stand(2.7, 4.3, -0.3, 1.3, 1.0).rising(0.65), () -> keys[0] != null, (pressed, turned, end) -> {
+            keys[0] = pressed.clone();
+            yaws[0] = turned.clone();
+            return true;
+        });
+        search.run(() -> keys[0] != null);
+        assertNotNull(keys[0]);
+        FastPlayer landed = ModelReplay.states(new FastWorld[]{world}, 0, board.start.player.copy(), keys[0], yaws[0])[keys[0].length];
+        StepArrival via = new StepArrival(board.start, slime, landed, keys[0], yaws[0]);
+        assertTrue(String.valueOf(via.player.motionY), via.player.motionY > 0.65);
+        HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 4.0);
+        StepBack.Answer got = board.back.sprung(via, far, goal);
+        for (int i = 1; i < 8 && !got.lands(); i++) {
+            got = board.back.sprung(via, far, goal);
+        }
+        assertTrue(got.lands());
+        assertSame(board.start, got.from);
+        assertEquals(2, got.landings.size());
+        assertSame(slime, got.landings.get(0).node);
+        assertTrue(got.landings.get(0).player.motionY > 0.6);
+        StepArrival last = got.landings.get(1);
+        assertSame(far, last.node);
+        replays(board, last, 4.0);
     }
 }
