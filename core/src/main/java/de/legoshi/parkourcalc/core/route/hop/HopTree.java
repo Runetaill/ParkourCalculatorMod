@@ -775,7 +775,7 @@ final class HopTree {
             cell[axis * 2 + 1] = wall + 1.0;
             next.into = like.into == null ? new double[][]{cell} : HopRects.meet(like.into, cell);
             next.over = like.over == null ? new double[][]{close} : HopRects.meet(like.over, close);
-            if (next.over != null && next.into != null) {
+            if (next.over != null && next.into != null && (ledge == null || node.shade.within(HopRects.hull(next.over)) != null)) {
                 give(next, out);
             }
         }
