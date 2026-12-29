@@ -91,8 +91,9 @@ public final class HopChain {
             return Integer.SIZE - Integer.numberOfLeadingZeros((tick - node.tick) / SHORT_SWIM);
         }
 
-        private boolean waits(Stop to, int presses, int tick) {
-            Object like = Arrays.asList(to, presses, span(tick));
+        private boolean waits(Stop to, int presses, HopNode at) {
+            int tick = at.tick;
+            Object like = Arrays.asList(to, presses, span(tick), at.rung == null ? 0L : Math.round(at.y / NEAR_RUNG));
             Integer first = known.get(like);
             if (first == null || first >= 0 && tick >= first + WAIT) {
                 known.put(like, first == null ? tick : -1);
@@ -232,7 +233,7 @@ public final class HopChain {
 
         private boolean keepsOn() {
             HopNode at = first();
-            return at.before != null && at.before.tick > from.node.tick && at.kind == at.before.kind && at.rises == at.before.rises && at.side == at.before.side && at.flow == null == (at.before.flow == null);
+            return at.before != null && at.before.tick > from.node.tick && goesOn(at.before, at);
         }
 
         private boolean touches() {
@@ -474,29 +475,32 @@ public final class HopChain {
     }
 
     private HopNode again(Way from, HopNode[] line, int first, boolean ends) {
-        HopNode at = from.node;
-        int changes = 0;
-        for (int i = first + 1; i < line.length && at != null; i++) {
-            HopNode next = like(from, at, line[i]);
-            if (next == null && changes < MOST_CHANGES && i + 1 < line.length && isLoose(line[i])) {
-                next = like(from, at, line[i + 1]);
-                i += next == null ? 0 : 1;
-                changes++;
-            }
-            if (next == null && changes <= MOST_CHANGES && isLoose(line[i - 1])) {
-                next = like(from, at, line[i - 1]);
-                i--;
-                changes++;
-            }
-            at = next;
+        return again(from, from.node, line, first + 1, ends, 0);
+    }
+
+    private HopNode again(Way from, HopNode at, HopNode[] line, int i, boolean ends, int changes) {
+        if (at == null || i == line.length) {
+            return at == null || !ends ? at : ended(at);
         }
-        if (at != null && ends) {
-            HopNode last = at.copy(at.shade);
-            last.into = last.into == null ? new double[][]{root.goal.box} : HopRects.meet(last.into, root.goal.box);
-            last.ends = true;
-            return last.into == null || root.goal.within(at) == null || !root.goal.ends(at) ? null : last;
+        HopNode out = again(from, like(from, at, line[i]), line, i + 1, ends, changes);
+        if (out == null && changes < MOST_CHANGES && i + 1 < line.length && isLoose(line[i]) && !goesOn(line[i], line[i + 1])) {
+            out = again(from, like(from, at, line[i + 1]), line, i + 2, ends, changes + 1);
         }
-        return at;
+        if (out == null && changes <= MOST_CHANGES && isLoose(line[i - 1]) && !goesOn(line[i - 1], line[i])) {
+            out = again(from, like(from, at, line[i - 1]), line, i, ends, changes + 1);
+        }
+        return out;
+    }
+
+    private static boolean goesOn(HopNode a, HopNode b) {
+        return a.kind == b.kind && a.rises == b.rises && a.side == b.side && (a.flow == null) == (b.flow == null);
+    }
+
+    private HopNode ended(HopNode at) {
+        HopNode last = at.copy(at.shade);
+        last.into = last.into == null ? new double[][]{root.goal.box} : HopRects.meet(last.into, root.goal.box);
+        last.ends = true;
+        return last.into == null || root.goal.within(at) == null || !root.goal.ends(at) ? null : last;
     }
 
     private void varies(Way start, HopNode[] line, double miss) {
@@ -563,7 +567,7 @@ public final class HopChain {
         begun++;
         HopTail tail = root.like(end);
         HopTail loose = tail.eased(EASED);
-        Line line = new Line(new HopLines(loose == null ? tail : loose, null, MORE_GROUND, 1), before);
+        Line line = new Line(new HopLines(loose == null ? tail : loose, null, MORE_GROUND, 1, true), before);
         if (line.lines.isQuick()) {
             line.fit = desk.fit(line.lines.shape, line.shift, null, null, FARTHEST, FIRST_STEPS);
             if (line.fit != null) {
@@ -666,7 +670,7 @@ public final class HopChain {
                 boolean sank = part.sank();
                 int extra = !arrives && sank ? 2 * AGAIN : arrives || next.rung != null && isAt(next.rung, place + 1) ? 0 : next.kind == HopNode.Kind.PRESS ? part.from.node.kind == HopNode.Kind.PRESS && part.from.node.side == next.side ? AGAIN : 1 : enters ? AGAIN : near ? 1 : 2;
                 Stop to = stop(arrives ? place + 1 : place, next, part.from.extra + extra);
-                if (to != null && (!part.touches() && !sank && !isSoft(next) || part.from.waits(to, presses, next.tick))) {
+                if (to != null && (!part.touches() && !sank && !isSoft(next) || part.from.waits(to, presses, next))) {
                     part.from.legs.add(new Leg(root.like(next), part.from.node.tick, to, extra));
                 }
             }
