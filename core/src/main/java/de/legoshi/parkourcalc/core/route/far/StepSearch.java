@@ -161,6 +161,12 @@ final class StepSearch {
                 takes(landing.before, step, landing);
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
+            List<StepArrival> paired = new ArrayList<StepArrival>();
+            if (!StepBounces.springs(via.node) && unreached(step) && landsAnew(via, step, paired)) {
+                told(via, step, paired.get(0).tick - via.tick, 0, level);
+                takes(paired.get(0).before, step, paired.get(0));
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
             if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
                 told(via, step, 0, 0, level);
                 if (!via.notes().vain.contains(step.to.id)) {
@@ -233,7 +239,8 @@ final class StepSearch {
     }
 
     boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
-        if (!StepBounces.springs(from.node) || !step.to.stands() && !step.to.hangs()) {
+        boolean springs = StepBounces.springs(from.node);
+        if (!springs && !from.node.stands() || !step.to.stands() && !step.to.hangs()) {
             return false;
         }
         List<StepLand.Node> over = new ArrayList<StepLand.Node>();
@@ -246,7 +253,7 @@ final class StepSearch {
                 landings.addAll(board.back.chained(at.before, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, ANEW_NANOS));
             }
         }
-        if (landings.isEmpty()) {
+        if (landings.isEmpty() && springs) {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
         if (landings.isEmpty()) {
