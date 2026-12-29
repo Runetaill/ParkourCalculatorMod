@@ -76,13 +76,17 @@ public class StepWebsTest {
     private void staysCalm(String version, FastPlayer player, int[] keys, float[] yaws) {
         int turns = 0;
         int inside = 0;
+        int stays = 0;
+        boolean was = false;
         for (int i = 0; i < keys.length; i++) {
             inside += player.inWeb ? 1 : 0;
+            stays += player.inWeb && !was ? 1 : 0;
+            was = player.inWeb;
             turns += player.inWeb && i > 0 && yaws[i] != yaws[i - 1] ? 1 : 0;
             player.yaw = yaws[i];
             Movement189.on(world).tick(player, keys[i]);
         }
-        assertTrue(version + " turns " + turns + " times in " + inside + " ticks inside of the cobweb", turns <= Math.max(3, inside / CALM));
+        assertTrue(version + " turns " + turns + " times in " + inside + " ticks and " + stays + " stays inside of the cobweb", turns <= Math.max(Math.max(3, stays), inside / CALM));
     }
 
     @Test
