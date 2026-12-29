@@ -93,6 +93,7 @@ final class StepReach {
     private final double[][] pads;
     private final double middleX;
     private final double middleZ;
+    private final boolean hangs;
     private double onwardX;
     private double onwardZ;
     private final SplittableRandom random = new SplittableRandom(1L);
@@ -100,11 +101,16 @@ final class StepReach {
     boolean stopped;
     long played;
 
-    StepReach(StepWorlds worlds, int tick, double height, double[][] pads) {
+    StepReach(StepWorlds worlds, int tick, StepLand.Node to, double[][] pads) {
+        this(worlds, tick, to.height, to.hangs(), pads);
+    }
+
+    StepReach(StepWorlds worlds, int tick, double height, boolean hangs, double[][] pads) {
         this.worlds = worlds;
         this.tick = tick;
         this.height = height;
         this.pads = pads;
+        this.hangs = hangs;
         this.middleX = (pads[0][0] + pads[0][1]) / 2.0;
         this.middleZ = (pads[0][2] + pads[0][3]) / 2.0;
     }
@@ -129,8 +135,9 @@ final class StepReach {
                     double dz = z - p.posZ - rests * p.motionZ;
                     worlds.tick(movement, p, tick + t, Math.hypot(dx, dz) < SLACK ? 0 : FORWARD, heads(dx, dz));
                     played++;
-                    if (p.onGround || p.posY < height || p.inWeb || p.inWater) {
-                        if (p.onGround && landing.lacks(p, t + 1) < REFUSED) {
+                    boolean there = hangs ? grabs(p) : p.onGround;
+                    if (there || p.onGround || p.posY < height || p.inWeb || p.inWater) {
+                        if (there && landing.lacks(p, t + 1) < REFUSED) {
                             return true;
                         }
                         break;
@@ -139,6 +146,10 @@ final class StepReach {
             }
         }
         return false;
+    }
+
+    private boolean grabs(FastPlayer p) {
+        return p.posY >= height && p.posY < height + 1.0 && off(p.posX, p.posZ) == 0.0;
     }
 
     private static float heads(double x, double z) {
@@ -175,8 +186,8 @@ final class StepReach {
                     float yaw = k < 0 ? heads(alongX, alongZ) : (float) ((k + random.nextDouble()) * 360.0 / grid.yaws);
                     worlds.tick(movement, p, tick + t, key, yaw);
                     played++;
-                    if (p.onGround) {
-                        if (Math.abs(p.posY - height) < SLACK) {
+                    if (p.onGround || hangs && grabs(p)) {
+                        if (hangs ? grabs(p) : Math.abs(p.posY - height) < SLACK) {
                             closest = Math.min(closest, off(p.posX, p.posZ));
                             double lacks = landing.lacks(p, t + 1);
                             if (lacks < REFUSED && (out.size() < most || lacks < out.get(most - 1).lacks)) {
