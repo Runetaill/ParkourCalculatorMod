@@ -29,10 +29,11 @@ final class WayChains {
     private static final double HOP = 0.5;
     private static final double NEW = 0.3;
     private static final double FAILED = 0.6;
-    private static final double MOVED = 0.6;
+    private static final double LATER = 0.6;
+    private static final double SOONER = 0.3;
     private static final int MOST_LATER = 8;
     private static final int MOST_SOONER = 3;
-    private static final int BEHIND = 4;
+    private static final int BEHIND = 6;
     private static final int MOST_LANDED = 3;
 
     static final class Chain {
@@ -205,6 +206,10 @@ final class WayChains {
         return chain.most <= WayLines.LONGEST && tried.getOrDefault(chain.mark(), 0) < chain.most;
     }
 
+    private boolean isBack(List<StepLand.Node> nodes, int i) {
+        return !ways.line.containsKey(nodes.get(i - 1)) && ways.line.containsKey(nodes.get(i));
+    }
+
     private static List<Integer> pair(List<StepLand.Node> nodes, int i) {
         return Arrays.asList(nodes.get(i - 1).id, nodes.get(i).id);
     }
@@ -236,8 +241,10 @@ final class WayChains {
         }, 1, () -> most[0]);
         synchronized (ways) {
             solved += (System.nanoTime() - began) / 1.0e9 - SECONDS;
-            for (int i = 2; best[0] == null && i < chain.nodes.size(); i++) {
-                failed.merge(pair(chain.nodes, i), 1, Integer::sum);
+            for (int i = 1; !joined[0] && i < chain.nodes.size(); i++) {
+                if (best[0] == null ? i > 1 : isBack(chain.nodes, i)) {
+                    failed.merge(pair(chain.nodes, i), 1, Integer::sum);
+                }
             }
         }
         if (best[0] != null && !joined[0]) {
@@ -256,7 +263,7 @@ final class WayChains {
             if (chain.sooner < MOST_SOONER && root != null) {
                 List<StepLand.Node> nodes = new ArrayList<StepLand.Node>(chain.nodes);
                 nodes.add(0, root.node);
-                waits(new Chain(root, nodes, known - root.tick - 1, chain.worth * MOVED, chain.later, chain.sooner + 1));
+                waits(new Chain(root, nodes, known - root.tick - 1, chain.worth * SOONER, chain.later, chain.sooner + 1));
             }
         }
     }
@@ -280,7 +287,7 @@ final class WayChains {
             root = root.before;
             nodes.add(0, root.node);
         }
-        waits(new Chain(root, nodes, next - root.tick - 1, chain.worth * MOVED, chain.later + 1, 0));
+        waits(new Chain(root, nodes, next - root.tick - 1, chain.worth * (chain.later == 0 ? 1.0 : LATER), chain.later + 1, 0));
     }
 
     private void waits(Chain chain) {
