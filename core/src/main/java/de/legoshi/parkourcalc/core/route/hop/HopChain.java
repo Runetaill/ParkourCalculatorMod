@@ -408,7 +408,7 @@ public final class HopChain {
     private Stop stop(int place, HopNode at, int extra) {
         Object high = !isSoft(at) ? (Object) at.y : (Object) Math.round(at.y / (at.kind == HopNode.Kind.PRESS ? NEAR_KICK : NEAR_Y));
         Object fast = !isSoft(at) ? (Object) at.vy : (Object) Math.round(at.vy / NEAR_VY);
-        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null ? null : pool(at));
+        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.caught, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null ? null : pool(at));
         Stop known = stops.get(kind);
         if (known != null || extra > mostExtra) {
             return known;
@@ -557,7 +557,7 @@ public final class HopChain {
     private static String text(HopNode end) {
         StringBuilder out = new StringBuilder();
         for (HopNode at : end.line()) {
-            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.kind != HopNode.Kind.PRESS ? "" : at.side);
+            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.caught ? "w" : "").append(at.kind != HopNode.Kind.PRESS ? "" : at.side);
             out.append(at.pad == null || at.kind != HopNode.Kind.LAND || at.before.pad == at.pad ? "" : "p" + at.pad.id).append(' ');
         }
         return out.toString();

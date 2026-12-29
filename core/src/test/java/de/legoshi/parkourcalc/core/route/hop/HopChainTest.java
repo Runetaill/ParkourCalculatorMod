@@ -25,6 +25,8 @@ public class HopChainTest {
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 0.1875});
     private static final BlockKind PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625});
+    private static final BlockKind HALF_PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 40, 30, 10);
@@ -141,6 +143,21 @@ public class HopChainTest {
         }
         block(8, -1, 0, STONE);
         assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(8, -1, 0)));
+    }
+
+    @Test
+    public void aJumpBesideACobwebStartsWhereThePlayerIsFreeOfIt() {
+        block(1, 0, 5, STONE);
+        block(0, 0, 5, HALF_PANE);
+        block(1, 1, 5, WEB);
+        block(1, 3, 5, STONE);
+        block(-1, 1, 0, SLAB);
+        block(0, 2, 0, STONE);
+        FastPlayer from = on(1, 0, 5);
+        Movement189.on(world).setPosition(from, 0.623, 1.0, 5.204);
+        from.motionX = 0.0586;
+        from.motionZ = -0.0971;
+        assertTrue(lands(from, top(1, 0, 5), HopGoal.stand(-1.0 - OVER, OVER, -OVER, 1.0 + OVER, 1.5)));
     }
 
     @Test
