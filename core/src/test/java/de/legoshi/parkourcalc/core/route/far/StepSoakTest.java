@@ -12,6 +12,7 @@ import org.junit.Test;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class StepSoakTest {
@@ -81,6 +82,38 @@ public class StepSoakTest {
         StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(0.0, 1.0, 0.0), new Vec3dCore(1.0, 2.0, 1.0)), () -> false);
         StepLand.Node pool = land.pool(new int[]{0, 5, 0});
         assertTrue(pool.hops.keySet().stream().anyMatch(node -> node.stands() && node.height == 1.0));
+    }
+
+    @Test
+    public void waterWalledInOnAllSidesIsNotEnteredOverACorner() {
+        assertFalse(entered(true));
+        assertTrue(entered(false));
+    }
+
+    private static boolean entered(boolean walled) {
+        FastWorld world = new FastWorld(-20, -20, -20, 20, 20, 20);
+        for (int x = -4; x <= 6; x++) {
+            for (int z = -4; z <= 4; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        for (int y = 1; y <= 2; y++) {
+            world.set(3, y, 0, WATER);
+            world.set(2, y, 0, STONE);
+            world.set(4, y, 0, STONE);
+            world.set(3, y, 1, STONE);
+            if (walled) {
+                world.set(3, y, -1, STONE);
+            }
+        }
+        for (int y = 3; y <= 6; y++) {
+            world.set(3, y, 0, STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, -2.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(5.0, 1.0, 0.0), new Vec3dCore(6.0, 1.0, 1.0)), () -> false);
+        return land.nodes.stream().anyMatch(node -> node.stands() && node.hops.keySet().stream().anyMatch(to -> to.swims() || to.dips()));
     }
 
     private static StepLand.Node pool(BlockKind above) {

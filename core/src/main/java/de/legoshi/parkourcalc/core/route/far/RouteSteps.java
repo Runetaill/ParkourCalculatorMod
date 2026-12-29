@@ -36,7 +36,7 @@ public final class RouteSteps implements RouteEngine {
     @Override
     public boolean search(Task task, Found found) {
         StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
-        return search(task, wider, wider.next(null), task.tries.least() > 0.0, this::runs);
+        return wider.begins() && search(task, wider, task.tries.least() > 0.0, this::runs);
     }
 
     public static void throwsAhead(Task task, Found found) {
@@ -46,9 +46,10 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    private static boolean search(Task task, StepWider wider, StepBoard first, boolean shows, Predicate<StepBoard> runs) {
+    private static boolean search(Task task, StepWider wider, boolean shows, Predicate<StepBoard> runs) {
         try {
-            for (StepBoard board = first; board != null; board = wider.next(board)) {
+            do {
+                StepBoard board = wider.now();
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
                 }
@@ -64,7 +65,7 @@ public final class RouteSteps implements RouteEngine {
                 if (lands) {
                     return true;
                 }
-            }
+            } while (wider.goesOn());
             return false;
         } finally {
             task.tries.blocks(null);
@@ -88,25 +89,22 @@ public final class RouteSteps implements RouteEngine {
             board.presses = new StepPresses(board, presser, pitch, goesOn, found);
             return board;
         });
-        StepBoard first = wider.next(null);
-        return first == null || !StepScout.far(first.steps, first.map) ? null : new Doors(task, wider, first);
+        return !wider.begins() || !StepScout.far(wider.now().steps, wider.now().map) ? null : new Doors(task, wider);
     }
 
     public static final class Doors {
         public final double left;
         private final Task task;
         private final StepWider wider;
-        private final StepBoard first;
 
-        private Doors(Task task, StepWider wider, StepBoard first) {
-            this.left = first.steps.left(first.map.start);
+        private Doors(Task task, StepWider wider) {
+            this.left = wider.now().steps.left(wider.now().map.start);
             this.task = task;
             this.wider = wider;
-            this.first = first;
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
+            RouteSteps.search(task, wider, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 
