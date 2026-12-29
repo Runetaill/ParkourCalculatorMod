@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,6 +42,7 @@ final class StepLeaps {
     private static final double LEAST_BOUNCE = 0.1;
     private static final long REACH_NANOS = 1_000_000_000L;
     private static final int REACHED = 4;
+    private static final int OTHERS = 32;
     private static final StepReach.Grid[] REACHES = {StepReach.COARSE, StepReach.FINE};
 
     private final StepBoard board;
@@ -120,12 +122,12 @@ final class StepLeaps {
     }
 
     List<StepArrival> solves(StepArrival from, StepMap.Step step, StepMap.Step onward, long nanos) {
-        return flies(from, step) ? reaches(from, step, onward, onward.weakest()) : together(from, new StepMap.Step[]{step, onward}, 1, 0, onward.weakest(), nanos);
+        return flies(from, step) ? goesOn(from, step, onward) : together(from, new StepMap.Step[]{step, onward}, 1, 0, onward.weakest(), nanos);
     }
 
     List<StepArrival> solves(StepArrival from, StepMap.Step step, double springs, long nanos) {
         if (flies(from, step)) {
-            return reaches(from, step, null, springs);
+            return reaches(from, step, null, springs, REACHED);
         }
         List<StepArrival> out = mended(from, step, 0, springs, nanos);
         if (!out.isEmpty() || !step.from.stands() || StepBounces.springs(step.from)) {
@@ -137,6 +139,23 @@ final class StepLeaps {
         return out;
     }
 
+    private List<StepArrival> goesOn(StepArrival from, StepMap.Step step, StepMap.Step onward) {
+        List<StepArrival> all = reaches(from, step, onward, onward.weakest(), OTHERS);
+        all.sort(Comparator.comparingDouble(at -> lacks(onward, at.player)));
+        StepClock until = StepClock.after(REACH_NANOS);
+        for (StepArrival at : all) {
+            if (until.over() || board.task.over()) {
+                return new ArrayList<StepArrival>();
+            }
+            double springs = StepBounces.springs(onward.to) ? StepScout.bounces(onward, at.player.motionY) - StepBoard.ALIKE : Double.NEGATIVE_INFINITY;
+            if (!flies(at, onward) || !reaches(at, onward, null, springs, 1).isEmpty()) {
+                return new ArrayList<StepArrival>(Collections.singletonList(at));
+            }
+        }
+        from.ends(step, onward);
+        return new ArrayList<StepArrival>();
+    }
+
     private double lacks(StepMap.Step onward, FastPlayer p) {
         return StepGoals.lacks(onward, p, board.map.pace);
     }
@@ -145,10 +164,10 @@ final class StepLeaps {
         return StepBounces.springs(step.from) && from.springs() && step.to.stands() && !board.worlds(from).wet(from);
     }
 
-    private List<StepArrival> reaches(StepArrival from, StepMap.Step step, StepMap.Step onward, double springs) {
+    private List<StepArrival> reaches(StepArrival from, StepMap.Step step, StepMap.Step onward, double springs, int most) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLeap leap = leaps.get();
-        if (from.vain.contains(step.to.id)) {
+        if (onward == null && from.vain.contains(step.to.id)) {
             leap.misses(Double.MAX_VALUE);
             return out;
         }
@@ -160,7 +179,7 @@ final class StepLeaps {
             long[] looks = {0L};
             BooleanSupplier stop = () -> looks[0]++ % LOOKS == 0L && (until.over() || board.task.over());
             for (StepReach.Grid grid : REACHES) {
-                for (StepReach.Path path : reach.lands(from.player, grid, REACHED, stop, (p, ticks) -> lands(worlds, from, step, p, ticks, springs, ends) && (onward == null || lacks(onward, p) <= 0.0))) {
+                for (StepReach.Path path : reach.lands(from.player, grid, most, stop, (p, ticks) -> lands(worlds, from, step, p, ticks, springs, ends) && (onward == null || lacks(onward, p) <= 0.0))) {
                     out.add(new StepArrival(from, step.to, path.end, path.keys, path.yaws));
                 }
                 if (!out.isEmpty() || reach.stopped) {
