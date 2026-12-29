@@ -71,6 +71,8 @@ public final class RouteSweep {
     private boolean stopping;
     private Part part;
     private int from;
+    private int seen;
+    private boolean closeUp;
     private int count;
     private int done;
     private int changed;
@@ -129,7 +131,7 @@ public final class RouteSweep {
     private void begins(int next) {
         stage = next;
         kind = stages[next];
-        from = done = pass = passChanged = quiet = broken = 0;
+        from = seen = done = pass = passChanged = quiet = broken = 0;
         seconds = 0.0;
         left = 1_000_000_000L * secondsFor(kind);
         count = plan().count(0);
@@ -151,7 +153,7 @@ public final class RouteSweep {
         quiet = passChanged == 0 ? quiet + 1 : 0;
         if (quiet >= MOST_QUIET || left < LEAST_NANOS) return false;
         pass++;
-        passChanged = done = 0;
+        passChanged = done = seen = 0;
         from = pass % 2 == 0 ? 0 : Math.max(LEAST_TICKS, Math.min(MOST_TICKS, settings.routeSweepTicks)) / SHIFT_SHARE;
         count = plan().count(from);
         return true;
@@ -191,16 +193,28 @@ public final class RouteSweep {
 
     private void next() {
         game.simulateTo(RouteGame.ALL_ROWS);
-        part = left < LEAST_NANOS ? null : plan().next(from);
+        part = left < LEAST_NANOS ? null : nextPart();
         while (part == null) {
             if (!nextPass() && !nextStage()) {
                 finish(Stop.NONE);
                 return;
             }
-            part = plan().next(from);
+            part = nextPart();
         }
         long share = Math.max(LEAST_NANOS, left / Math.max(1, count - done));
         span.sweeps(kind, part.first, part.end, share);
+    }
+
+    private Part nextPart() {
+        SweepPlan plan = plan();
+        Part next = plan.closeUp(seen, from);
+        closeUp = next != null;
+        if (closeUp) return next;
+        next = plan.next(from);
+        if (next != null) return next;
+        next = plan.closeUp(seen, rows.last());
+        closeUp = next != null;
+        return next;
     }
 
     private boolean ends() {
@@ -228,7 +242,13 @@ public final class RouteSweep {
         broken = end == End.BROKEN ? broken + 1 : 0;
         done++;
         tried++;
-        from = Math.max(part.first + 1, part.next - fewer);
+        if (closeUp) {
+            seen = Math.max(part.first + 1, part.next - fewer);
+            from = moved(from, fewer);
+        } else {
+            from = Math.max(part.first + 1, part.next - fewer);
+            seen = moved(seen, fewer);
+        }
         part = null;
         rowsKnown = rowsNow.getAsLong();
         if (broken < MOST_BROKEN || nextStage()) return true;
@@ -313,7 +333,7 @@ public final class RouteSweep {
         Panel panel = Panel.running(name, (float) Math.min(1.0, now / limit), clock(now, limit), null);
         panel.row("Window", String.format(Locale.ROOT, "%d of %d", Math.min(count, done + 1), Math.max(count, done + 1)));
         if (pass > 0) panel.row("Pass", String.valueOf(pass + 1));
-        if (part != null) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", part.first + 1, part.end + 1));
+        if (part != null) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d%s", part.first + 1, part.end + 1, closeUp ? " · close-up" : ""));
         return panel.row("So far", summary());
     }
 

@@ -101,26 +101,59 @@ public class SweepPlanTest {
         assertTrue(plan().next(0).end <= 72);
     }
 
-    @Test
-    public void waterGetsATightWindowOfItsOwn() {
-        water = row -> row >= 200 && row < 210;
-        ground = row -> row % HOP == 0 && !water.test(row);
-        int tight = 0;
-        boolean[] covered = new boolean[last + 1];
-        for (Part part : parts()) {
-            for (int row = part.first; row < part.end; row++) covered[row] = true;
-            if (part.end <= 200 || part.first >= 210) continue;
-            tight++;
-            assertTrue(part.first + " to " + part.end, part.first >= 180 && part.end >= 210 && part.end - part.first <= 40);
-        }
-        assertEquals("one window has the water", 1, tight);
-        for (int row = 0; row < last - 40; row++) assertTrue("row " + row, covered[row]);
+    private static String text(Part part) {
+        return part == null ? "none" : part.first + " to " + part.end;
     }
 
     @Test
-    public void aLongSwimIsCutIntoShortWindows() {
+    public void waterDoesNotChangeTheWindowsButGetsACloseUpAfterThem() {
+        List<Part> dry = parts();
+        water = row -> row >= 200 && row < 210;
+        SweepPlan plan = plan();
+        int count = 0;
+        int closeUps = 0;
+        int seen = 0;
+        int at = 0;
+        for (Part part = plan.next(0); part != null; part = plan.next(at)) {
+            assertEquals(text(dry.get(count++)), text(part));
+            at = part.next;
+            Part close = plan.closeUp(seen, at);
+            if (close == null) continue;
+            closeUps++;
+            seen = close.next;
+            assertTrue("after the last window that has the water", at >= 210 && part.first < 210);
+            assertTrue(text(close), close.first >= 188 && close.first <= 200 && close.end >= 210 && close.end - close.first <= 40);
+        }
+        assertEquals(1, closeUps);
+        assertEquals("the budget counts it", dry.size() + 1, plan.count(0));
+    }
+
+    @Test
+    public void waterNextToAClickKeepsTheClickOut() {
+        water = row -> row >= 200 && row < 210;
+        clicks[195] = clicks[230] = true;
+        Part close = plan().closeUp(0, last);
+        assertEquals("196 to 216", text(close));
+    }
+
+    @Test
+    public void aLongSwimWithoutGroundGetsNoCloseUp() {
         water = row -> row >= 100 && row < 300;
-        for (Part part : parts()) if (part.end > 100 && part.first < 300) assertTrue(part.first + " to " + part.end, part.end - part.first <= 50);
+        ground = row -> row % HOP == 0 && !water.test(row);
+        assertNull(plan().closeUp(0, last));
+    }
+
+    @Test
+    public void aLongSwimWithGroundGetsSeveral() {
+        water = row -> row >= 100 && row < 300;
+        int count = 0;
+        int reached = 0;
+        for (Part part = plan().closeUp(0, last); part != null; part = plan().closeUp(part.next, last)) {
+            count++;
+            reached = part.end;
+            assertTrue(text(part), part.end - part.first <= 50);
+        }
+        assertTrue(count + " up to " + reached, count >= 4 && reached >= 290);
     }
 
     @Test

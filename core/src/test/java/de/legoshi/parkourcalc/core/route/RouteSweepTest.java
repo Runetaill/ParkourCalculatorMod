@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.SlowSolverTests;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
@@ -22,6 +23,14 @@ public class RouteSweepTest extends RouteBench {
     private static final int CLICK = 90;
 
     private boolean lastLandingBreaks;
+    private boolean wet;
+
+    @Override
+    public TickState stateAt(int row) {
+        TickState at = super.stateAt(row);
+        if (!wet || at == null || row < 30 || row > 36) return at;
+        return new TickState(at.position, at.onGround, false, false, at.yaw, null, at.velocity, false, Double.NaN, false, Float.NaN, Float.NaN, Medium.WATER, Double.NaN, 0);
+    }
 
     @Override
     public void simulateTo(int row) {
@@ -259,5 +268,25 @@ public class RouteSweepTest extends RouteBench {
         assertSame(click, stateAt(clicked()));
         assertTrue("the click row is untouched", RouteRows.same(clickRow, inputs.get(clicked())));
         assertEquals("one undo step", 1, stored);
+    }
+
+    @Test
+    public void waterGetsACloseUpInTheSweep() {
+        rounds();
+        wet = true;
+        TickState click = stateAt(CLICK);
+        now += 10 * SECOND;
+        keys.sweep(Run.IMPROVE);
+        boolean closeUp = false;
+        long late = System.currentTimeMillis() + 60_000L;
+        while (keys.sweep().isRunning() && System.currentTimeMillis() < late) {
+            search.poll();
+            keys.poll();
+            if (!closeUp && keys.sweep().isRunning()) closeUp = box().contains("close-up");
+            LockSupport.parkNanos(1_000_000L);
+        }
+        assertFalse(keys.sweep().isRunning());
+        assertTrue(closeUp);
+        assertSame(click, stateAt(clicked()));
     }
 }
