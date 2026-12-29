@@ -734,7 +734,6 @@ final class StepDarts {
         for (int i = 0; i <= legs.size(); i++) {
             int to = i < legs.size() ? cuts[i] : keys.length;
             Aim by = i < legs.size() ? legs.get(i).by : aim;
-            Place place = i < legs.size() ? legs.get(i).place : aim.place;
             if (to <= since || to >= states.length) {
                 return false;
             }
@@ -746,14 +745,12 @@ final class StepDarts {
                 return true;
             }
             StepLand.Node under = ground.under(states[to], at.world(this, to - since));
-            if (i < legs.size() && under != place.node) {
-                continue;
-            }
-            if (i == legs.size()) {
-                place = under == null ? null : places[under.id];
-                if (place == null || place.aims.length == 0) {
+            Place place = under == null ? null : places[under.id];
+            if (place == null || place.aims.length == 0 || i < legs.size() && place == at.place) {
+                if (i == legs.size()) {
                     return false;
                 }
+                continue;
             }
             Held next = new Held(new StepArrival(at.at, place.node, states[to].copy(), pressed, turned), at, by, place, null);
             place.landings++;
