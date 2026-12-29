@@ -48,9 +48,9 @@ final class WayEnds {
             return false;
         }
         FastPlayer from = landing.before.player;
-        long until = System.nanoTime() + REST_NANOS;
+        StepClock clock = StepClock.after(REST_NANOS);
         boolean[] taken = {false};
-        rest.joins(states(from, landing.keys, landing.yaws), () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, rejoined) -> {
+        rest.joins(states(from, landing.keys, landing.yaws), () -> clock.over() || over.getAsBoolean(), (keys, yaws, rejoined) -> {
             int then = at + rejoined;
             RowsReturn.Result on = null;
             if (then < way.keys.length) {

@@ -180,11 +180,11 @@ public final class StepWays {
             for (WayChains.Chain chain = chained(); chain != null; chain = over.getAsBoolean() ? null : chained()) {
                 wide.solves(chain);
             }
-            long began = System.nanoTime();
+            long began = StepClock.nanos();
             try {
                 asks(job);
             } finally {
-                ends(job, (System.nanoTime() - began) / 1.0e9);
+                ends(job, (StepClock.nanos() - began) / 1.0e9);
             }
         }
     }
@@ -521,9 +521,9 @@ public final class StepWays {
             ask = open.remove(key);
         }
         ask = ask == null ? new WayAsk(world, scenes, from, job.edge.to, goal(job.edge.to), job.most + lead, task::over) : ask;
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
         boolean isSpent = ask.run(job.seconds);
-        double seconds = (System.nanoTime() - began) / 1.0e9;
+        double seconds = (StepClock.nanos() - began) / 1.0e9;
         if (!isSpent) {
             keeps(key, ask);
         }

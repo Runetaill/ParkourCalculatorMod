@@ -138,11 +138,11 @@ final class WayChains {
         if (now < Math.max(quiet, paused) || solved - before > SHARE * (now - quiet)) {
             return null;
         }
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
         List<Chain> all = planned();
         all.addAll(waiting);
         Chain out = all.stream().max(Comparator.comparingDouble((Chain chain) -> chain.worth)).orElse(null);
-        solved += (System.nanoTime() - began) / 1.0e9;
+        solved += (StepClock.nanos() - began) / 1.0e9;
         if (out == null) {
             paused = now + PAUSE;
             return null;
@@ -215,10 +215,11 @@ final class WayChains {
     }
 
     void solves(Chain chain) {
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
         StepLand.Node end = chain.end();
         WayEnds rest;
         Integer known;
+        StepClock clock = StepClock.after((long) (chain.seconds() * 1.0e9));
         synchronized (ways) {
             ways.looks();
             rest = ways.ends;
@@ -229,7 +230,7 @@ final class WayChains {
         boolean[] joined = {false};
         StepArrival[] best = {null};
         List<HopGoal> goals = chain.nodes.stream().map(ways::goal).collect(Collectors.toList());
-        HopChain.lands(scenes, task.world, chain.root.player.copy(), goals, () -> System.nanoTime() - began > chain.seconds() * 1.0e9 || task.over(), (keys, yaws, player) -> {
+        HopChain.lands(scenes, task.world, chain.root.player.copy(), goals, () -> clock.over() || task.over(), (keys, yaws, player) -> {
             if (keys.length <= most[0]) {
                 StepArrival landing = new StepArrival(chain.root, end, player.copy(), keys, yaws);
                 best[0] = best[0] == null || keys.length < best[0].keys.length ? landing : best[0];
@@ -240,7 +241,7 @@ final class WayChains {
             return joined[0] || landed[0] >= MOST_LANDED;
         }, 1, () -> most[0]);
         synchronized (ways) {
-            solved += (System.nanoTime() - began) / 1.0e9 - SECONDS;
+            solved += (StepClock.nanos() - began) / 1.0e9 - SECONDS;
             for (int i = 1; !joined[0] && i < chain.nodes.size(); i++) {
                 if (best[0] == null ? i > 1 : isBack(chain.nodes, i)) {
                     failed.merge(pair(chain.nodes, i), 1, Integer::sum);
