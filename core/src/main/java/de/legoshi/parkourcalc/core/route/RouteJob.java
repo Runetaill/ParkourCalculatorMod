@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
+import de.legoshi.parkourcalc.core.route.known.KnownClick;
 import de.legoshi.parkourcalc.core.route.known.KnownLeg;
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
@@ -46,6 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class RouteJob {
@@ -272,7 +274,13 @@ final class RouteJob {
     private void keeps() {
         Path way = clicks != null || pressed ? null : raw;
         Played played = way == null ? null : played(way);
-        if (played != null) ways.whole(origin, played.keys, played.yaws, played.end());
+        if (played != null) ways.whole(origin, played.keys, played.yaws, Collections.<KnownClick>emptyList(), played.end());
+        RoutePresser.Pressed found = clicks == null && pressed ? newest : null;
+        if (found != null) {
+            FastWorld[] seen = found.worlds.on(RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS), 0);
+            FastPlayer[] states = ModelReplay.states(seen, 0, origin, found.keys, found.yaws);
+            ways.whole(origin, found.keys, found.yaws, Arrays.stream(found.clicks).mapToObj(click -> KnownClick.looks(click, found.pitches[click])).collect(Collectors.toList()), states[states.length - 1]);
+        }
         Thread keeper = new Thread(() -> {
             try {
                 ways.write();
@@ -287,12 +295,23 @@ final class RouteJob {
     private boolean recalls() {
         if (ways == null || clicks != null || isKnownWithClicks()) return false;
         for (KnownLeg leg : ways.wholes(origin)) {
-            if (!over() && lands(leg.keys, leg.yaws)) {
+            if (!over() && (leg.clicks.isEmpty() ? lands(leg.keys, leg.yaws) : ask.presses && presses(leg))) {
                 RouteWhy.says("KNOWN route of %d ticks from an earlier press", leg.keys.length);
                 break;
             }
         }
         return ticks > LONG_TICKS;
+    }
+
+    private boolean presses(KnownLeg leg) {
+        FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
+        double[] pitches = new double[leg.keys.length];
+        leg.clicks.forEach(click -> pitches[click.tick] = click.pitch());
+        RoutePresser.Known known = new RoutePresser.Known(leg.keys, leg.yaws, pitches, leg.clicks.stream().mapToInt(click -> click.tick).toArray());
+        RoutePresser.Pressed found = presser.pressed(pressing(1, plain, this::over), ask.pitch, back != null, known);
+        if (found == null || !lands(found, plain)) return false;
+        walks(found);
+        return true;
     }
 
     private void watch() {
@@ -393,7 +412,8 @@ final class RouteJob {
 
     private void search() throws InterruptedException {
         if (recalls()) {
-            shorten(best(), this::over);
+            if (pressed) shorten(walked);
+            else shorten(best(), this::over);
             return;
         }
         boolean apart = isApart();

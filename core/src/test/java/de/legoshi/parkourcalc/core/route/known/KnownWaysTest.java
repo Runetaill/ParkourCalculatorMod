@@ -111,10 +111,10 @@ public class KnownWaysTest {
     @Test
     public void onlyTheShortestWholeRouteToAPlaceIsKept() {
         KnownWays ways = KnownWays.open(file, world, start());
-        ways.whole(start(), new int[30], new float[30], end(start(), 4.5));
-        ways.whole(start(), new int[20], new float[20], end(start(), 4.7));
-        ways.whole(start(), new int[25], new float[25], end(start(), 4.4));
-        ways.whole(start(), new int[40], new float[40], end(start(), 8.5));
+        ways.whole(start(), new int[30], new float[30], Collections.<KnownClick>emptyList(), end(start(), 4.5));
+        ways.whole(start(), new int[20], new float[20], Collections.<KnownClick>emptyList(), end(start(), 4.7));
+        ways.whole(start(), new int[25], new float[25], Collections.<KnownClick>emptyList(), end(start(), 4.4));
+        ways.whole(start(), new int[40], new float[40], Collections.<KnownClick>emptyList(), end(start(), 8.5));
         List<KnownLeg> all = ways.wholes(start());
         assertEquals(2, all.size());
         assertEquals(20, all.get(0).keys.length);
