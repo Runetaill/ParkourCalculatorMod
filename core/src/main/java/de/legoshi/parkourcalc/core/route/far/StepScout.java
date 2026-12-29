@@ -713,6 +713,9 @@ final class StepScout {
                 return;
             }
             hopeless = from.vain.contains(step.to.id);
+            if (hopeless && steps.landsAnew(from, step, landings)) {
+                return;
+            }
             closest = board.leaps.closest();
             ahead.look.closest = Math.min(ahead.look.closest, closest);
         } else if (!hopeless && ahead.level == 0 && step.ticks > FAR_TICKS) {
