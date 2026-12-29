@@ -306,11 +306,25 @@ final class StepBlocks {
         }
     }
 
+    private static int under(List<StepWalls.Box> column, double height) {
+        int low = 0;
+        int high = column.size();
+        while (low < high) {
+            int middle = low + high >>> 1;
+            if (column.get(middle).y < height) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
+    }
+
     private double[][] open(Top top) {
         List<double[]> out = new ArrayList<double[]>(Collections.singletonList(top.rect));
         for (int[] beside : AROUND) {
             List<StepWalls.Box> column = columns.at(top.x + beside[0], top.z + beside[1]);
-            for (int i = 0; i < column.size() && !out.isEmpty(); i++) {
+            for (int i = under(column, top.height - TALL); i < column.size() && column.get(i).y < top.height + TALL && !out.isEmpty(); i++) {
                 StepWalls.Box box = column.get(i);
                 if (box.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(box.rect, top.rect)) {
                     out = HopRects.without(out, box.rect);

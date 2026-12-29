@@ -70,6 +70,7 @@ final class StepLand {
         StepLaunches.Job jobs;
         private volatile Map<Double, Flown> flown;
         private volatile int[] beside;
+        private volatile double soaked = Double.NEGATIVE_INFINITY;
         volatile int[] box;
 
         private Node(Kind kind, double height, double[][] rects, double[] region) {
@@ -360,7 +361,8 @@ final class StepLand {
     private final Map<Long, Node> wet = new ConcurrentHashMap<Long, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
     private final Map<Integer, List<Node>> ladders = new HashMap<Integer, List<Node>>();
-    private final Map<Integer, Rungs> rungs = new HashMap<Integer, Rungs>();
+    private final int lowest;
+    private final Rungs[] rungs;
     private final Queue<Notes> notes = new ConcurrentLinkedQueue<Notes>();
     private StepLaunches launches;
     private final PriorityQueue<Object[]> open = new PriorityQueue<Object[]>((a, b) -> Double.compare((Double) a[0], (Double) b[0]));
@@ -403,7 +405,9 @@ final class StepLand {
             cells.put(Arrays.asList(rung[0], rung[1], rung[2]), node);
             ladders.computeIfAbsent(rung[1], k -> new ArrayList<Node>()).add(node);
         }
-        ladders.forEach((y, all) -> rungs.put(y, new Rungs(blocks.grid, all)));
+        this.lowest = ladders.keySet().stream().mapToInt(y -> y).min().orElse(0);
+        this.rungs = new Rungs[ladders.keySet().stream().mapToInt(y -> y - lowest + 1).max().orElse(0)];
+        ladders.forEach((y, all) -> rungs[y - lowest] = new Rungs(blocks.grid, all));
         this.ends = on(goal);
         if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
             ends.add(air());
@@ -658,7 +662,7 @@ final class StepLand {
     }
 
     Node[] hanging(int y, StepPatch cells) {
-        Rungs level = rungs.get(y);
+        Rungs level = y < lowest || y >= lowest + rungs.length ? null : rungs[y - lowest];
         return level == null || !cells.meets(level.box) ? NOBODY : level.nodes;
     }
 
@@ -673,11 +677,21 @@ final class StepLand {
     }
 
     boolean within(Node node, double low, double high) {
-        if (beside(node, low, floor(high, false)) || blocks.soaks(node.region, low, high, BLIP)) {
+        if (beside(node, low, floor(high, false)) || soaks(node, low, high)) {
             return true;
         }
         int y = (int) Math.floor(high);
         return y > Math.floor(low) && hanging(y).stream().anyMatch(rung -> HopRects.gap(node.region, rung.region) < BLIP);
+    }
+
+    private boolean soaks(Node node, double low, double high) {
+        double known = node.soaked;
+        if (known > high) {
+            return false;
+        }
+        boolean out = blocks.soaks(node.region, low, high, BLIP);
+        node.soaked = out ? known : Math.max(known, Math.nextUp(high));
+        return out;
     }
 
     private boolean beside(Node node, double low, int end) {
