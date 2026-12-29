@@ -178,6 +178,14 @@ final class StepFlight {
         return new double[]{carry, reach};
     }
 
+    static double fastest(double bounce, double pace) {
+        double speed = (running(pace) + RUN_PUSH * pace + MovementRules.SPRINT_JUMP_PUSH) * GRIP;
+        for (double vy = falling(DROP); vy > -bounce; vy = falling(vy)) {
+            speed = (speed + MovementRules.SPRINT_AIR_PUSH) * MovementRules.AIR_DRAG;
+        }
+        return speed;
+    }
+
     static double most(int ticks, double pace, double place, double speed, double from, double motion) {
         double places = 0.0;
         double speeds = 1.0;

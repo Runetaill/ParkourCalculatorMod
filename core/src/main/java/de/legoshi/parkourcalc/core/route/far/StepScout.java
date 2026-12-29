@@ -760,7 +760,7 @@ final class StepScout {
             return;
         }
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
-        boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
+        boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.outOfReach(step, from.player, board.map.pace) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         if (hopeless) {
             from.notes().vain.add(step.to.id);
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {

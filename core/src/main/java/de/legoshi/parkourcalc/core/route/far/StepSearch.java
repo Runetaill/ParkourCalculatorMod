@@ -138,6 +138,11 @@ final class StepSearch {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
+        if (StepGoals.outOfReach(step, via.player, board.map.pace)) {
+            told(via, step, 0, 0, level);
+            board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
+            return StepBoard.DONE;
+        }
         if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
             StepMap.Step onward = board.scout.onward(step, via.player.motionY);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
