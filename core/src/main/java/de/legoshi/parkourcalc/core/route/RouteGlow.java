@@ -45,7 +45,8 @@ public final class RouteGlow implements WorldMarks.Glow {
     private static final double BEAT = 1.1;
     private static final double DRAW_SECONDS = 0.6;
     private static final double GAIN_SECONDS = 1.0;
-    private static final double RING_SECONDS = 0.9;
+    private static final double RING_SECONDS = 0.5;
+    private static final double FOUND_SECONDS = 1.0;
     private static final double BACK_SECONDS = 0.6;
     private static final double LAST_SECONDS = 3.0;
     private static final double PAD_SECONDS = 0.35;
@@ -57,7 +58,6 @@ public final class RouteGlow implements WorldMarks.Glow {
     private static final double LOOK_HALF = 0.06;
     private static final int PALE = 0xCDD6F4;
     private static final int ARC_POINTS = 31;
-    private static final int[] NOTHING = {-1, -1};
 
     private static final class Shown {
         private final double[] way;
@@ -217,12 +217,8 @@ public final class RouteGlow implements WorldMarks.Glow {
         return search.isRunning() ? 1.0 : 1.0 - GlowPen.ease((since(foundAt) - stays) / BACK_SECONDS);
     }
 
-    private double foundSeconds() {
-        return 1.0 / pace(now) + BACK_SECONDS;
-    }
-
     private boolean isFinding() {
-        return now != null && wasFound && since(foundAt) < foundSeconds();
+        return now != null && wasFound && since(foundAt) < FOUND_SECONDS + BACK_SECONDS;
     }
 
     private boolean isWorking() {
@@ -246,12 +242,6 @@ public final class RouteGlow implements WorldMarks.Glow {
         return 0xFF000000 | BoxStyle.rgb(color);
     }
 
-    public int[] hidden() {
-        if (!shown() || now == null || isSearching()) return NOTHING;
-        if (!search.isRunning() && since(foundAt) > foundSeconds() - BACK_SECONDS) return NOTHING;
-        return new int[]{span.startedFrom() + 1, span.startedFrom() + now.size() - 1};
-    }
-
     @Override
     public void render(GlowPen pen) {
         if (isSearching()) {
@@ -267,10 +257,6 @@ public final class RouteGlow implements WorldMarks.Glow {
 
     private double beat() {
         return search.isRunning() ? since(gainedAt) * BEAT % 1.0 : 0.0;
-    }
-
-    private static double pace(Shown way) {
-        return pace(way.size());
     }
 
     private static double pace(int points) {
@@ -483,12 +469,12 @@ public final class RouteGlow implements WorldMarks.Glow {
     private void found(GlowPen pen) {
         int green = BoxStyle.rgb(settings.routeFound);
         int blue = BoxStyle.rgb(settings.routeSearch);
-        double run = since(foundAt) * pace(now);
+        double run = since(foundAt) / FOUND_SECONDS;
         int n = now.size();
-        double left = search.isRunning() ? 1.0 : 1.0 - GlowPen.ease((since(foundAt) - 1.0 / pace(now)) / BACK_SECONDS);
+        double left = search.isRunning() ? 1.0 : 1.0 - GlowPen.ease((since(foundAt) - FOUND_SECONDS) / BACK_SECONDS);
         bright(pen, now.way, i -> i < run * n ? green : blue, 0.72, i -> left, run);
         for (int i = 0; i < n; i++) {
-            double q = (run - (double) i / n) / pace(now) / RING_SECONDS;
+            double q = (run - (double) i / n) * FOUND_SECONDS / RING_SECONDS;
             if (now.lands[i] && q > 0.0 && q < 1.0) {
                 pen.ring(now.way[3 * i], now.way[3 * i + 1] - 0.06, now.way[3 * i + 2], 0.2 + q * 0.7, 0.16, green, 1.0 - q);
             }
