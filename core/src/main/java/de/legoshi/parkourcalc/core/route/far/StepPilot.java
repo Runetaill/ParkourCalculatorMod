@@ -84,8 +84,8 @@ final class StepPilot {
     private static final long GLIDE_NANOS = 100_000_000L;
     private static final String[] ROUND = {"quick", "exact", "corner", "swift", "crawl", "chain", "quick", "corner", "focus", "more", "pair", "line", "back", "quick", "corner", "swift", "crawl", "focus", "exact", "corner", "chain", "more", "line", "back", "kicks", "swims", "runs"};
 
-    private static final String[][] KINDS = {{"quick", "exact", "corner", "quick", "crawl", "exact", "corner", "chain", "kicks", "swims", "runs"}, {"swift", "more", "pair"}, {"line", "back"}, {"focus"}};
-    private static final double[] SHARES = Arrays.stream(System.getProperty("shares", "1,0.5,2,0.5").split(",")).mapToDouble(Double::parseDouble).toArray();
+    private static final String[][] KINDS = {{"quick", "exact", "corner", "quick", "crawl", "exact", "corner", "chain", "kicks", "swims", "runs"}, {"swift", "more"}, {"line"}, {"focus"}, {"pair"}, {"back"}};
+    private static final double[] SHARES = Arrays.stream(System.getProperty("shares", "1,0.2,1.5,0.5,1.5,0.2").split(",")).mapToDouble(Double::parseDouble).toArray();
     private static final long PASSED_NANOS = 2_000_000L;
     private static final boolean SHARED = !"0".equals(System.getProperty("shared"));
     private static final int ALIKE = Integer.getInteger("alike", 2);
@@ -440,7 +440,7 @@ final class StepPilot {
         return out;
     }
 
-    private void plans() {
+    void plans() {
         long began = System.nanoTime();
         Map<List<Object>, Double> prices = new HashMap<List<Object>, Double>();
         Map<List<Object>, Long> shared = new HashMap<List<Object>, Long>();
