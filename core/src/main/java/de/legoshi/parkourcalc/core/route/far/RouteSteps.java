@@ -244,6 +244,7 @@ public final class RouteSteps implements RouteEngine {
 
         private void work() {
             for (StepBoard.Job job = next(); job != null; job = next()) {
+                long began = System.nanoTime();
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
                     try (RouteTimes.Span soaked = RouteTimes.span("kicks from every new place in water")) {
                         kicks.searchSoaked();
@@ -251,6 +252,9 @@ public final class RouteSteps implements RouteEngine {
                     work(job);
                 } finally {
                     board.done(job);
+                    if (board.why != null) {
+                        board.why.worked(job, System.nanoTime() - began);
+                    }
                     if (ahead != null) {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
