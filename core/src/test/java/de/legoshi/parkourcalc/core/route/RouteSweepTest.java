@@ -42,13 +42,13 @@ public class RouteSweepTest extends RouteBench {
         }
         inputs.get(CLICK).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
         settings.routeBudgetMs = 5000;
-        settings.routeSweepSeconds = 12;
+        settings.routeSweepSeconds = settings.routeSweepSmoothSeconds = 12;
         settings.routeSweepTicks = 40;
     }
 
-    private void sweepToTheEnd(Run kind) {
+    private void sweepToTheEnd(Run... stages) {
         now += 10 * SECOND;
-        keys.sweep(kind);
+        keys.sweep(stages);
         assertTrue(lastSaid(), keys.isBusy());
         long late = System.currentTimeMillis() + 60_000L;
         while (keys.sweep().isRunning() && System.currentTimeMillis() < late) {
@@ -231,7 +231,7 @@ public class RouteSweepTest extends RouteBench {
         rounds();
         List<InputRow> before = RouteRows.copies(inputs.getRows());
         settings.routeSweepTicks = 80;
-        settings.routeSweepSeconds = 6;
+        settings.routeSweepSmoothSeconds = 6;
         now += 10 * SECOND;
         keys.sweep(Run.SMOOTH);
         lastLandingBreaks = true;
@@ -244,5 +244,20 @@ public class RouteSweepTest extends RouteBench {
         }
         assertTrue(box(), box().contains("Undone") && box().contains("Nothing smoother found"));
         for (int i = 0; i < ROWS; i++) assertTrue("row " + i, RouteRows.same(before.get(i), inputs.get(i)));
+    }
+
+    @Test
+    public void improveThenSmoothRunsBothForTheirOwnTime() {
+        rounds();
+        InputRow clickRow = inputs.get(CLICK).copy();
+        TickState click = stateAt(CLICK);
+        settings.routeSweepSeconds = 10;
+        settings.routeSweepSmoothSeconds = 14;
+        sweepToTheEnd(Run.IMPROVE, Run.SMOOTH);
+        assertTrue(box(), inputs.size() < ROWS);
+        assertTrue(box(), box().contains("fewer, smoothed"));
+        assertSame(click, stateAt(clicked()));
+        assertTrue("the click row is untouched", RouteRows.same(clickRow, inputs.get(clicked())));
+        assertEquals("one undo step", 1, stored);
     }
 }

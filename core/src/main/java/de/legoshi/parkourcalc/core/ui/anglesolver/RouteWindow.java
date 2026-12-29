@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.RouteGame.Key;
 import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
 import de.legoshi.parkourcalc.core.route.RouteSweep;
+import de.legoshi.parkourcalc.core.route.SweepTime;
 import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.theme.ColorFade;
@@ -102,19 +103,23 @@ public final class RouteWindow implements RenderInterface {
     private static final String BUDGET = "Budget";
     private static final String WINDOW = "Window";
     private static final String OVERLAP = "Overlap %";
-    private static final String WHOLE_BUDGET = "Total s";
+    private static final String IMPROVE_TIME = "Improve for";
+    private static final String SMOOTH_TIME = "Smooth for";
     private static final String IMPROVE_ALL = "Improve globally";
     private static final String SMOOTH_ALL = "Smooth globally";
+    private static final String BOTH = "Improve, then smooth globally";
     private static final String WINDOW_TIP = "How many ticks of the TAS are worked on at a time. A window ends on the ground, so it can be a bit shorter or longer.";
     private static final String OVERLAP_TIP = "How much of a window the next one works on again, in percent.";
-    private static final String WHOLE_BUDGET_TIP = "Seconds for the whole TAS, shared equally by the windows. What a window does not need goes to the ones after it.";
+    private static final String TIME_TIP = "Time for the whole TAS, such as 6h, 1h 30m or 90 for seconds. The windows share it equally."
+            + " Time that is left goes into more passes, until two in a row find nothing.";
+    private static final String BOTH_TIP = "Improves the whole TAS first, then smooths it, each for its own time. Stop ends both.";
     private static final String IMPROVE_ALL_TIP = "Goes over the whole TAS and takes ticks out wherever it can.";
     private static final String SMOOTH_ALL_TIP = "Goes over the whole TAS and makes the camera calmer. The number of ticks stays the same.";
     private static final String ALL_TIP = " Clicks and the rows they need stay as they are. Ctrl+Z brings all of it back.";
     private static final String WIDEST = "After End";
     private static final String WIDEST_VALUE = "At ticks 11118, 11130 and 11142";
     private static final String STOP = "Stop";
-    private static final String[] LABELS = {TICKS, GOAL, CLICKS, BUDGET, WINDOW, OVERLAP, WHOLE_BUDGET};
+    private static final String[] LABELS = {TICKS, GOAL, CLICKS, BUDGET, WINDOW, OVERLAP, IMPROVE_TIME, SMOOTH_TIME};
     private static final Run[] RUNS = Run.values();
     private static final String[] BUTTONS = {"Search", "Improve", "Smooth"};
     private static final String[] BUTTON_TIPS = {
@@ -158,6 +163,8 @@ public final class RouteWindow implements RenderInterface {
     private boolean budgetTyped;
     private int budgetShown = -1;
     private int sweepTyped;
+    private final ImString improveText = new ImString(16);
+    private final ImString smoothText = new ImString(16);
 
     public RouteWindow(RouteKeys keys, Function<Key, String> keyName, Settings settings, Runnable onSettingsChanged) {
         this.keys = keys;
@@ -334,7 +341,8 @@ public final class RouteWindow implements RenderInterface {
         Controls.pushInputFrameHeight();
         settings.routeSweepTicks = number(WINDOW, WINDOW_TIP, labelW, settings.routeSweepTicks, RouteSweep.LEAST_TICKS, RouteSweep.MOST_TICKS);
         settings.routeSweepOverlap = number(OVERLAP, OVERLAP_TIP, labelW, settings.routeSweepOverlap, 0, RouteSweep.MOST_OVERLAP);
-        settings.routeSweepSeconds = number(WHOLE_BUDGET, WHOLE_BUDGET_TIP, labelW, settings.routeSweepSeconds, RouteSweep.LEAST_SECONDS, RouteSweep.MOST_SECONDS);
+        settings.routeSweepSeconds = time(IMPROVE_TIME, improveText, labelW, settings.routeSweepSeconds);
+        settings.routeSweepSmoothSeconds = time(SMOOTH_TIME, smoothText, labelW, settings.routeSweepSmoothSeconds);
         Controls.popInputFrameHeight();
         ThemeManager.pushTextColor(ThemeManager.textMutedColor());
         ImGui.text(keys.sweep().estimate());
@@ -342,18 +350,34 @@ public final class RouteWindow implements RenderInterface {
         if (busy) ImGui.endDisabled();
         float gap = ImGui.getStyle().getItemSpacingX();
         float width = (ImGui.getContentRegionAvailX() - gap) * 0.5f;
-        sweep(IMPROVE_ALL, IMPROVE_ALL_TIP + ALL_TIP, Run.IMPROVE, width, busy);
+        sweep(IMPROVE_ALL, IMPROVE_ALL_TIP + ALL_TIP, width, busy, Run.IMPROVE);
         ImGui.sameLine(0f, gap);
-        sweep(SMOOTH_ALL, SMOOTH_ALL_TIP + ALL_TIP, Run.SMOOTH, width, busy);
+        sweep(SMOOTH_ALL, SMOOTH_ALL_TIP + ALL_TIP, width, busy, Run.SMOOTH);
+        sweep(BOTH, BOTH_TIP + ALL_TIP, 2f * width + gap, busy, Run.IMPROVE, Run.SMOOTH);
     }
 
-    private void sweep(String label, String tip, Run kind, float width, boolean busy) {
+    private void sweep(String label, String tip, float width, boolean busy, Run... stages) {
         if (busy || host.rowCount() <= RouteSweep.LEAST_TICKS / 2) {
             Controls.disabledButton(label, width);
             return;
         }
-        if (Controls.secondaryButton(label, width)) keys.sweep(kind);
+        if (Controls.secondaryButton(label, width)) keys.sweep(stages);
         TooltipUtil.onHover(tip);
+    }
+
+    private int time(String label, ImString text, float labelW, int value) {
+        String id = "##routeSweep" + label;
+        SolverWidgets.rowLabel(label, labelW);
+        if (!typing.contains(id)) text.set(SweepTime.format(value));
+        ImGui.setNextItemWidth(ImGui.getContentRegionAvail().x);
+        ImGui.inputText(id, text, ImGuiInputTextFlags.AutoSelectAll);
+        TooltipUtil.onHover(TIME_TIP);
+        if (ImGui.isItemActive()) typing.add(id);
+        else typing.remove(id);
+        int typed = ImGui.isItemDeactivatedAfterEdit() ? SweepTime.parse(text.get()) : -1;
+        int now = typed < 0 ? value : Math.max(RouteSweep.LEAST_SECONDS, Math.min(RouteSweep.MOST_SECONDS, typed));
+        if (now != value) onSettingsChanged.run();
+        return now;
     }
 
     private int number(String label, String tip, float labelW, int value, int least, int most) {

@@ -65,10 +65,10 @@ public final class RouteKeys {
         return sweep;
     }
 
-    public void sweep(Run kind) {
+    public void sweep(Run... stages) {
         if (search.isBusy() || !ready()) return;
         unsaid = End.NONE;
-        sweep.start(kind);
+        sweep.start(stages);
         startedAt = clock.getAsLong();
     }
 

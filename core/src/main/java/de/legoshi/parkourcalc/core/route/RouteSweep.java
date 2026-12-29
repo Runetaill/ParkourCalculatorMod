@@ -24,6 +24,9 @@ public final class RouteSweep {
     public static final int LEAST_SECONDS = 5;
     public static final int MOST_SECONDS = 86_400;
     private static final int MOST_BROKEN = 2;
+    private static final int MOST_QUIET = 2;
+    private static final double LONG_SECONDS = 600.0;
+    private static final int SHIFT_SHARE = 4;
     private static final long LEAST_NANOS = 200_000_000L;
 
     private enum Stop { NONE, USER, EDITED, BROKEN }
@@ -55,6 +58,14 @@ public final class RouteSweep {
         }
     };
 
+    private Run[] stages;
+    private int stage;
+    private int pass;
+    private int passChanged;
+    private int quiet;
+    private int tried;
+    private int smoothed;
+    private double secondsBefore;
     private Run kind;
     private boolean running;
     private boolean stopping;
@@ -91,28 +102,59 @@ public final class RouteSweep {
         return stopping;
     }
 
-    void start(Run wanted) {
+    void start(Run... wanted) {
         if (search.isBusy()) return;
-        kind = wanted;
-        from = done = changed = undone = saved = broken = 0;
-        seconds = 0.0;
+        stages = wanted;
+        tried = changed = undone = saved = smoothed = 0;
+        secondsBefore = 0.0;
         stopping = false;
         part = null;
         result = null;
-        count = plan().count(0);
+        begins(0);
+        while (count == 0 && stage + 1 < stages.length) begins(stage + 1);
         if (count == 0) {
             game.say(null, "Route · no ticks to " + verb() + " between your clicks", HudMessageStyle.COLOR_WARN);
             return;
         }
         ticksBefore = span.rowCount();
         turnsBefore = turns();
-        left = 1_000_000_000L * Math.max(LEAST_SECONDS, Math.min(MOST_SECONDS, settings.routeSweepSeconds));
         marks = span.marks();
         game.storeUndo();
         span.beginSweep();
         rowsKnown = rowsNow.getAsLong();
         running = true;
         poll();
+    }
+
+    private void begins(int next) {
+        stage = next;
+        kind = stages[next];
+        from = done = pass = passChanged = quiet = broken = 0;
+        seconds = 0.0;
+        left = 1_000_000_000L * secondsFor(kind);
+        count = plan().count(0);
+    }
+
+    private int secondsFor(Run run) {
+        return Math.max(LEAST_SECONDS, Math.min(MOST_SECONDS, run == Run.IMPROVE ? settings.routeSweepSeconds : settings.routeSweepSmoothSeconds));
+    }
+
+    private boolean nextStage() {
+        if (stage + 1 >= stages.length) return false;
+        secondsBefore += seconds;
+        begins(stage + 1);
+        return true;
+    }
+
+    /** Time that is left goes into another pass, with windows that begin elsewhere every second time. */
+    private boolean nextPass() {
+        quiet = passChanged == 0 ? quiet + 1 : 0;
+        if (quiet >= MOST_QUIET || left < LEAST_NANOS) return false;
+        pass++;
+        passChanged = done = 0;
+        from = pass % 2 == 0 ? 0 : Math.max(LEAST_TICKS, Math.min(MOST_TICKS, settings.routeSweepTicks)) / SHIFT_SHARE;
+        count = plan().count(from);
+        return true;
     }
 
     private SweepPlan plan() {
@@ -149,10 +191,13 @@ public final class RouteSweep {
 
     private void next() {
         game.simulateTo(RouteGame.ALL_ROWS);
-        part = plan().next(from);
-        if (part == null || left < LEAST_NANOS) {
-            finish(Stop.NONE);
-            return;
+        part = left < LEAST_NANOS ? null : plan().next(from);
+        while (part == null) {
+            if (!nextPass() && !nextStage()) {
+                finish(Stop.NONE);
+                return;
+            }
+            part = plan().next(from);
         }
         long share = Math.max(LEAST_NANOS, left / Math.max(1, count - done));
         span.sweeps(kind, part.first, part.end, share);
@@ -176,14 +221,17 @@ public final class RouteSweep {
             fewer = part.end - part.first - search.foundTicks();
             saved += fewer;
             changed++;
+            passChanged++;
+            if (kind == Run.SMOOTH) smoothed++;
             for (int i = 0; i < marks.length; i++) marks[i] = moved(marks[i], fewer);
         }
         broken = end == End.BROKEN ? broken + 1 : 0;
         done++;
+        tried++;
         from = Math.max(part.first + 1, part.next - fewer);
         part = null;
         rowsKnown = rowsNow.getAsLong();
-        if (broken < MOST_BROKEN) return true;
+        if (broken < MOST_BROKEN || nextStage()) return true;
         finish(Stop.BROKEN);
         return false;
     }
@@ -209,8 +257,11 @@ public final class RouteSweep {
     }
 
     private String summary() {
-        if (changed == 0) return kind == Run.IMPROVE ? "nothing shorter found" : "nothing smoother found";
-        return kind == Run.IMPROVE ? RoutePanel.count(saved) + " fewer" : "smoothed " + changed + (changed == 1 ? " window" : " windows");
+        boolean improves = stages[0] == Run.IMPROVE;
+        if (changed == 0) return improves ? "nothing shorter found" : "nothing smoother found";
+        String calmer = "smoothed " + smoothed + (smoothed == 1 ? " window" : " windows");
+        if (!improves) return calmer;
+        return (saved == 0 ? "nothing shorter found" : RoutePanel.count(saved) + " fewer") + (smoothed == 0 ? "" : ", " + calmer);
     }
 
     private Panel result(Stop why, String failure) {
@@ -221,11 +272,15 @@ public final class RouteSweep {
         if (why == Stop.EDITED) panel.text("Stopped: the TAS changed.");
         if (why == Stop.BROKEN && failure != null) panel.text(failure);
         if (saved > 0) panel.row("Ticks", ticksBefore + " to " + (ticksBefore - saved));
-        panel.row("Windows", String.format(Locale.ROOT, "%d of %d changed", changed, done));
+        panel.row("Windows", String.format(Locale.ROOT, "%d of %d changed", changed, tried));
         if (undone > 0) panel.row("Undone", undone + ", a later landing was missed");
         double turns = why == Stop.EDITED ? Double.NaN : turns();
         if (!Double.isNaN(turns) && !Double.isNaN(turnsBefore)) panel.row("Turns", String.format(Locale.ROOT, "%.0f° to %.0f° in all", turnsBefore, turns));
-        return panel.row("Runtime", ConstraintText.duration((long) (seconds * 1.0e9)));
+        return panel.row("Runtime", secondsBefore + seconds < LONG_SECONDS ? ConstraintText.duration((long) ((secondsBefore + seconds) * 1.0e9)) : SweepTime.format((int) (secondsBefore + seconds)));
+    }
+
+    private static String clock(double now, double limit) {
+        return limit < LONG_SECONDS ? RunLook.clock(now, limit) : SweepTime.format((int) now) + " / " + SweepTime.format((int) Math.round(limit));
     }
 
     private double turns() {
@@ -254,8 +309,10 @@ public final class RouteSweep {
         double now = seconds + (part == null ? 0.0 : search.elapsedSeconds());
         double limit = Math.max(1.0, seconds + left / 1.0e9);
         String name = stopping ? "Stopping" : kind == Run.IMPROVE ? "Improve globally" : "Smooth globally";
-        Panel panel = Panel.running(name, (float) Math.min(1.0, now / limit), RunLook.clock(now, limit), null);
+        if (!stopping && stages.length > 1) name += " · " + (stage + 1) + " of " + stages.length;
+        Panel panel = Panel.running(name, (float) Math.min(1.0, now / limit), clock(now, limit), null);
         panel.row("Window", String.format(Locale.ROOT, "%d of %d", Math.min(count, done + 1), Math.max(count, done + 1)));
+        if (pass > 0) panel.row("Pass", String.valueOf(pass + 1));
         if (part != null) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", part.first + 1, part.end + 1));
         return panel.row("So far", summary());
     }
@@ -270,6 +327,7 @@ public final class RouteSweep {
         int ticks = Math.max(LEAST_TICKS, Math.min(MOST_TICKS, settings.routeSweepTicks));
         double stride = ticks * (1.0 - Math.max(0, Math.min(MOST_OVERLAP, settings.routeSweepOverlap)) / 100.0);
         int windows = 1 + (int) Math.ceil(Math.max(0, span.rowCount() - 1 - ticks) / stride);
-        return String.format(Locale.ROOT, "About %d %s, %.1f s each", windows, windows == 1 ? "window" : "windows", (double) settings.routeSweepSeconds / windows);
+        return String.format(Locale.ROOT, "About %d %s\n%s each to improve, %s to smooth", windows, windows == 1 ? "window" : "windows",
+                SweepTime.format(Math.max(1, secondsFor(Run.IMPROVE) / windows)), SweepTime.format(Math.max(1, secondsFor(Run.SMOOTH) / windows)));
     }
 }
