@@ -77,7 +77,7 @@ final class StepMap {
         private volatile double[] bounces;
         private double cost;
         private boolean asked;
-        private final int[] missed = new int[StepSearch.MOST_LEVELS];
+        private int[] missed;
         private int failures;
         private long spent;
         private int starts;
@@ -342,7 +342,7 @@ final class StepMap {
 
         int deeper(int level) {
             int out = level;
-            while ((!asked || cost >= NEVER) && out + 1 < missed.length && missed[out] >= ENOUGH) {
+            while ((!asked || cost >= NEVER) && missed != null && out + 1 < missed.length && missed[out] >= ENOUGH) {
                 out++;
             }
             return out;
@@ -351,6 +351,7 @@ final class StepMap {
         void misses(int possible, int level, double speed) {
             weak = Math.max(weak, speed);
             starts += level == 0 ? 1 : 0;
+            missed = missed == null ? new int[StepSearch.MOST_LEVELS] : missed;
             missed[level]++;
             cost = asked ? cost : UNKNOWN;
             asked = true;
