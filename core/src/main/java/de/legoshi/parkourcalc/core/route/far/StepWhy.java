@@ -281,6 +281,14 @@ final class StepWhy {
         RouteWhy.says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
     }
 
+    void helped(String tool, int level, StepMap.Step step, long nanos, int kept, boolean first) {
+        RouteWhy.says("HELP %s level %d %d ms %d kept%s %s", tool, level, nanos / 1000000L, kept, first ? " first" : "", step == null ? "" : where(step.from) + " to " + where(step.to));
+    }
+
+    private static String where(StepLand.Node node) {
+        return String.format(Locale.ROOT, "%s(%.1f %.2f %.1f)", node.aim ? "GOAL" : node.kind, node.x, node.height, node.z);
+    }
+
     private static String name(StepArrival at) {
         return String.format(Locale.ROOT, "%.3f %.3f moving %.3f %.3f tick %d%s", at.player.posX, at.player.posZ, at.player.motionX, at.player.motionZ, at.tick, at.guessed ? " guessed" : "");
     }
