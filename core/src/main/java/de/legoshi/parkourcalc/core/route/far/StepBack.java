@@ -56,6 +56,8 @@ final class StepBack {
     private static final int CHAINS = 4;
     private static final int CHAINED = 3;
     private static final double BEHIND = 0.5;
+    private static final double NEAR_UP = 2.0;
+    private static final double NEAR_ALONG = 6.0;
     private static final int WAYS = 4;
     private static final int STARTS = 2;
     private static final int MOST_WAYS = 48;
@@ -205,7 +207,7 @@ final class StepBack {
     private final Function<StepArrival, StepWorlds> worlds;
     private final Function<StepLand.Node, HopGoal> goals;
     private final Function<StepArrival, StepLand.Node> places;
-    private final BiFunction<StepLand.Node, StepLand.Node, List<Way>> ways;
+    private final BiFunction<StepArrival, StepLand.Node, List<Way>> ways;
     private final BooleanSupplier over;
     private final Map<List<Object>, Jump> jumps = new ConcurrentHashMap<List<Object>, Jump>();
 
@@ -217,7 +219,7 @@ final class StepBack {
         this(scenes, worlds, goals, places, (at, to) -> Collections.<Way>emptyList(), over);
     }
 
-    StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, Function<StepArrival, StepLand.Node> places, BiFunction<StepLand.Node, StepLand.Node, List<Way>> ways,
+    StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, Function<StepArrival, StepLand.Node> places, BiFunction<StepArrival, StepLand.Node, List<Way>> ways,
             BooleanSupplier over) {
         this.scenes = scenes;
         this.worlds = worlds;
@@ -230,31 +232,35 @@ final class StepBack {
     static StepBack on(StepBoard board) {
         Function<StepArrival, StepLand.Node> places = at -> at.node.stands() ? at.node : board.ground.under(at.player, board.worlds(at).at(at.tick));
         return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node), places,
-                (at, to) -> ways(board, places.apply(board.start), at, to), () -> board.task.over());
+                (via, to) -> ways(board, places.apply(board.start), places.apply(via), to, via), () -> board.task.over());
     }
 
     static List<Way> ways(StepBoard board, StepLand.Node first, StepLand.Node at, StepLand.Node to) {
+        return ways(board, first, at, to, null);
+    }
+
+    static List<Way> ways(StepBoard board, StepLand.Node first, StepLand.Node at, StepLand.Node to, StepArrival via) {
         List<Way> near = new ArrayList<Way>();
         List<Way> far = new ArrayList<Way>();
         List<Way> loops = new ArrayList<Way>();
         double[] heading = toward(at, to);
         List<Way> sides = new ArrayList<Way>();
         for (StepLand.Node before : behind(board, at, heading)) {
-            List<StepArrival> there = starts(board, first, before);
+            List<StepArrival> there = starts(board, first, before, via);
             for (StepArrival from : there) {
                 near.add(new Way(from, Collections.singletonList(at)));
             }
             for (StepLand.Node side : there.isEmpty() ? beside(board, before, at) : Collections.<StepLand.Node>emptyList()) {
-                for (StepArrival from : starts(board, first, side)) {
+                for (StepArrival from : starts(board, first, side, via)) {
                     sides.add(new Way(from, Arrays.asList(before, at), true));
                 }
             }
             for (StepLand.Node run : behind(board, before, heading)) {
-                for (StepArrival from : starts(board, first, run)) {
+                for (StepArrival from : starts(board, first, run, via)) {
                     far.add(new Way(from, Arrays.asList(before, at)));
                 }
                 if (board.step(before, run) != null) {
-                    for (StepArrival from : starts(board, first, before)) {
+                    for (StepArrival from : starts(board, first, before, via)) {
                         loops.add(new Way(from, Arrays.asList(run, before, at)));
                     }
                 }
@@ -285,7 +291,7 @@ final class StepBack {
             into = new ArrayList<StepMap.Step>(board.steps.into(at));
         }
         into.removeIf(step -> step.from == at || !step.from.stands() || !step.doors.isEmpty() || along(step.from, at, heading) < BEHIND);
-        into.sort((a, b) -> Double.compare(along(b.from, at, heading), along(a.from, at, heading)));
+        into.sort((a, b) -> near(a.from, at) != near(b.from, at) ? (near(a.from, at) ? -1 : 1) : Double.compare(along(b.from, at, heading), along(a.from, at, heading)));
         for (StepMap.Step step : into) {
             if (out.size() < WAYS && !out.contains(step.from)) {
                 out.add(step.from);
@@ -308,20 +314,29 @@ final class StepBack {
         return out;
     }
 
+    private static boolean near(StepLand.Node from, StepLand.Node to) {
+        return Math.abs(from.height - to.height) <= NEAR_UP && Math.hypot(from.x - to.x, from.z - to.z) <= NEAR_ALONG;
+    }
+
     private static double along(StepLand.Node from, StepLand.Node to, double[] heading) {
         double[] way = toward(from, to);
         return way[0] * heading[0] + way[1] * heading[1];
     }
 
-    private static List<StepArrival> starts(StepBoard board, StepLand.Node first, StepLand.Node node) {
+    private static List<StepArrival> starts(StepBoard board, StepLand.Node first, StepLand.Node node, StepArrival via) {
         synchronized (board) {
             List<StepArrival> there = board.there(node);
             List<StepArrival> out = new ArrayList<StepArrival>();
             if (first == node && board.start.player.onGround) {
                 out.add(board.start);
             }
+            for (StepArrival own = via == null ? null : via.before; own != null && out.isEmpty(); own = own.before) {
+                if (own.node == node && own.player.onGround && !own.guessed && own != board.start) {
+                    out.add(own);
+                }
+            }
             for (StepArrival at : there) {
-                if (out.size() < STARTS && at.player.onGround && !at.guessed) {
+                if (out.size() < STARTS && at.player.onGround && !at.guessed && !out.contains(at)) {
                     out.add(at);
                 }
             }
@@ -375,7 +390,7 @@ final class StepBack {
             first = jump.calls++ % 2 == 0;
         }
         if (looks) {
-            List<Way> found = ways.apply(place(via), to);
+            List<Way> found = ways.apply(via, to);
             synchronized (jump) {
                 for (Way way : found) {
                     if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
