@@ -115,6 +115,10 @@ final class StepLeaps {
         return together(from, new StepMap.Step[]{step}, springs, nanos);
     }
 
+    List<StepArrival> swift(StepArrival from, StepMap.Step step, StepLand.Node next, double pace, double springs, long nanos) {
+        return joined(from, new StepMap.Step[]{step}, 0, 0, springs, nanos, next, pace);
+    }
+
     List<StepArrival> hops(StepArrival from, StepMap.Step step, double springs, long nanos) {
         return mended(from, step, HOPS, springs, nanos);
     }
@@ -223,6 +227,10 @@ final class StepLeaps {
     }
 
     private List<StepArrival> joined(StepArrival from, StepMap.Step[] all, int onward, int hops, double springs, long nanos) {
+        return joined(from, all, onward, hops, springs, nanos, null, 0.0);
+    }
+
+    private List<StepArrival> joined(StepArrival from, StepMap.Step[] all, int onward, int hops, double springs, long nanos, StepLand.Node ahead, double pace) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepMap.Step[] steps = Arrays.copyOf(all, all.length - onward);
         StepMap.Step last = steps[steps.length - 1];
@@ -251,6 +259,14 @@ final class StepLeaps {
             } else if (steps[i].to.boosts()) {
                 leaves(legs[hops + i], steps[i].to.x - steps[i].from.x, steps[i].to.z - steps[i].from.z);
             }
+        }
+        if (ahead != null) {
+            StepLeap.Leg end = legs[legs.length - 1];
+            double x = ahead.x - end.to.x;
+            double z = ahead.z - end.to.z;
+            double far = Math.max(EDGE, Math.hypot(x, z));
+            end.onward = new double[]{x / far, z / far};
+            end.pace = pace;
         }
         StepLeap leap = leaps.get();
         if (vain(from, legs)) {

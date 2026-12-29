@@ -45,7 +45,7 @@ final class StepWebs {
     private static final double COARSE = 0.1;
     private static final double FINE = 0.005;
     private static final double AHEAD = 4.0;
-    private static final double HOPE = 20.0;
+    private static final double HOPE = 200.0;
     private static final double SPEED = 0.25;
     private static final double RISES = 0.12;
     private static final double FALLS = 0.6;
@@ -154,7 +154,11 @@ final class StepWebs {
     }
 
     void search(StepArrival from) {
-        new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts)).run();
+        search(from, SEARCH_NANOS << Math.min(LONGER, from.drifts));
+    }
+
+    void search(StepArrival from, long nanos) {
+        new Search(from, WIDTH << Math.min(MOST_WIDE, 2 * from.drifts), nanos).run();
     }
 
     private final class Search {
@@ -172,10 +176,10 @@ final class StepWebs {
         private int aimed = Integer.MAX_VALUE;
         private double least = StepMap.NEVER;
 
-        private Search(StepArrival from, int width) {
+        private Search(StepArrival from, int width, long nanos) {
             this.from = from;
             this.width = width;
-            this.clock = StepClock.after(SEARCH_NANOS << Math.min(LONGER, from.drifts));
+            this.clock = StepClock.after(nanos);
             this.movement = Movement189.on(board.worlds(from).at(from.tick));
             this.p = from.player.copy();
             synchronized (board) {
@@ -315,7 +319,7 @@ final class StepWebs {
                 if (soaked) {
                     ends(drift, keys, yaw, tick);
                 }
-                if (runs && p.onGround) {
+                if (p.onGround && (runs || tick < RUNS)) {
                     if (tick < RUNS || soaked) {
                         keeps(drift, keys, yaw, tick, 0, true, soaked);
                     }
@@ -353,7 +357,9 @@ final class StepWebs {
             if (end.speed > some[1].speed && ticks <= some[0].ticks + LATER) {
                 some[1] = end;
             }
-            least = Math.min(least, end.total);
+            if (node.part != from.node.part) {
+                least = Math.min(least, Math.max(end.total, ticks + board.steps.left(node)));
+            }
             if (end.total < some[2].total) {
                 some[2] = end;
             }

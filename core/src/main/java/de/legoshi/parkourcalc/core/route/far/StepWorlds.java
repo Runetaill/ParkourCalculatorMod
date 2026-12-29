@@ -42,6 +42,10 @@ public final class StepWorlds {
         return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(Math.max(0, tick - since), worlds.length - 1), worlds.length);
     }
 
+    boolean changes(int tick) {
+        return Arrays.stream(from(tick)).distinct().count() > 1;
+    }
+
     FastWorld[] from(int tick) {
         return worlds == null ? new FastWorld[]{world} : later(tick);
     }
@@ -74,15 +78,28 @@ public final class StepWorlds {
         movement.tick(p, keys);
     }
 
+    /** whether the player can stay on the ladder he just touched, or get off it over its top */
     boolean holds(FastPlayer player, int tick) {
         Movement189 movement = Movement189.on(at(tick));
-        for (float yaw = 0.0F; yaw < FULL_TURN; yaw += QUARTER_TURN) {
-            FastPlayer p = player.copy();
-            for (int i = 0; i < HOLDS; i++) {
-                tick(movement, p, tick + i, FastMovement.W, yaw);
-            }
-            if (p.posY >= player.posY || climbs(p, at(tick + HOLDS))) {
-                return true;
+        double top = Math.floor(player.posY) + 1.0;
+        for (int keys : new int[]{FastMovement.W, FastMovement.W | FastMovement.SNEAK}) {
+            for (float yaw = 0.0F; yaw < FULL_TURN; yaw += QUARTER_TURN / 2) {
+                FastPlayer p = player.copy();
+                int held = 0;
+                while (held < HOLDS) {
+                    tick(movement, p, tick + held, keys, yaw);
+                    held++;
+                    if (p.posY >= top) {
+                        return true;
+                    }
+                    if (!climbs(p, at(tick + held))) {
+                        held = -1;
+                        break;
+                    }
+                }
+                if (held == HOLDS) {
+                    return true;
+                }
             }
         }
         return false;

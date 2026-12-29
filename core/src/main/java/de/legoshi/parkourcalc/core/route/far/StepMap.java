@@ -566,6 +566,10 @@ final class StepMap {
         }
     }
 
+    Step within(StepLand.Node from, StepLand.Node to, double ticks) {
+        return new Step(from, to, new Way(to, ticks), new Alike(), false);
+    }
+
     private static boolean alongside(StepLand.Node a, StepLand.Node b) {
         return a.part == b.part;
     }
@@ -804,6 +808,10 @@ final class StepMap {
 
     StepSpread.Reach reach(ToDoubleFunction<Step> more, boolean[] wanted, double around) {
         return spread.reach(null, more, wanted, around);
+    }
+
+    StepSpread.Reach reach(ToDoubleFunction<Step> more, StepSpread.Stronger stronger) {
+        return spread.reach(null, more, stronger, null, 0.0);
     }
 
     private float[][] timely(boolean surely) {
