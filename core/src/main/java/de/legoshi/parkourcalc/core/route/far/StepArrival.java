@@ -48,6 +48,7 @@ final class StepArrival {
     final Set<Integer> busy = new HashSet<Integer>();
     final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> vain = ConcurrentHashMap.newKeySet();
+    private final Set<Long> dead = ConcurrentHashMap.newKeySet();
     final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
     double crowd;
     int tried;
@@ -128,6 +129,18 @@ final class StepArrival {
             System.arraycopy(at.yaws, 0, out, at.tick - at.yaws.length, at.yaws.length);
         }
         return out;
+    }
+
+    void ends(StepMap.Step step, StepMap.Step onward) {
+        dead.add(both(step, onward));
+    }
+
+    boolean fails(StepMap.Step step, StepMap.Step onward) {
+        return vain.contains(step.to.id) || onward != null && dead.contains(both(step, onward));
+    }
+
+    private static long both(StepMap.Step step, StepMap.Step onward) {
+        return (long) step.to.id << 32 | onward.to.id;
     }
 
     boolean springs() {

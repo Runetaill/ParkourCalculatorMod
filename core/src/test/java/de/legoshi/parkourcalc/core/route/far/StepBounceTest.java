@@ -90,6 +90,24 @@ public class StepBounceTest {
     }
 
     @Test
+    public void theStrengthOfABounceIsTheOneTheGameGives() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 0, 0, SLIME);
+        Movement189 movement = new Movement189(world);
+        for (int drop = 0; drop <= 18; drop += 6) {
+            for (double speed = StepLand.JUMP; speed < 1.6; speed += 0.0037) {
+                FastPlayer p = new FastPlayer();
+                movement.setPosition(p, 0.5, 1.0 + drop, 0.5);
+                p.motionY = speed;
+                for (boolean falls = false; !falls || p.motionY < 0.0; falls |= p.motionY < 0.0) {
+                    movement.tick(p, 0);
+                }
+                assertEquals(p.motionY, StepBounces.strength(speed, -drop), 1.0e-9);
+            }
+        }
+    }
+
+    @Test
     public void aWeakArrivalStaysWeakThroughAChainOfSlimes() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(-1, 29, 0, STONE);

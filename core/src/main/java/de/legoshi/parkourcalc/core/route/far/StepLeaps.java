@@ -168,7 +168,9 @@ final class StepLeaps {
                 }
             }
             leap.misses(reach.closest);
-            if (out.isEmpty() && !reach.stopped && (springs == Double.NEGATIVE_INFINITY || reach.closest > 0.0)) {
+            if (onward != null && out.isEmpty() && !reach.stopped) {
+                from.ends(step, onward);
+            } else if (out.isEmpty() && !reach.stopped && (springs == Double.NEGATIVE_INFINITY || reach.closest > 0.0)) {
                 from.vain.add(step.to.id);
             }
             if (board.why != null) {

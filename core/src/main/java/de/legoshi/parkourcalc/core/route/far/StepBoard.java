@@ -71,7 +71,7 @@ final class StepBoard {
     private static final long LOOK_MILLIS = 100L;
     private static final long WILD_QUIET = 2_000_000_000L;
     private static final double LOST_SHARE = 4.0;
-    private static final double ALIKE = 0.005;
+    static final double ALIKE = 0.005;
     private static final double UNTRIED_SHARE = 0.4;
     private static final double UNTRIED_TICKS = 0.05;
     private static final long UNTRIED_AGAIN = 5_000_000L;
@@ -638,7 +638,7 @@ final class StepBoard {
         double[] after = scout.after(all);
         double most = out == null ? Math.nextUp(least + REFUTED) : out.worth;
         for (StepArrival from : there) {
-            if (springs && scout.left(all, after, from.player.motionY) > least) {
+            if (springs && ahead(from) > least) {
                 continue;
             }
             for (int i = 0; i < after.length; i++) {
@@ -647,10 +647,10 @@ final class StepBoard {
                     continue;
                 }
                 int level = from.levels.getOrDefault(slot(step), 0);
-                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? latest(step.to) <= from.tick + step.ticks && !scout.stuck(step.to) : scout.asks(step))) {
+                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? isThere(from, step) && !scout.stuck(step.to) : scout.asks(step))) {
                     continue;
                 }
-                double worth = step.cost(from.player.motionY) + after[i] + again(from, step, level) + CROWD * from.crowd;
+                double worth = (springs ? scout.ends(step, from.player.motionY) : step.cost(from.player.motionY) + after[i]) + again(from, step, level) + CROWD * from.crowd;
                 if (worth < most && opens(from, step) < StepMap.GONE) {
                     out = new Job(from, step, level, worth);
                     most = worth;
@@ -658,6 +658,10 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    private boolean isThere(StepArrival from, StepMap.Step step) {
+        return (StepBounces.springs(from.node) && StepBounces.springs(step.to) ? soonest(from, step) : latest(step.to)) <= from.tick + step.ticks;
     }
 
     private Job overdue(Predicate<Job> wanted) {
@@ -938,10 +942,8 @@ final class StepBoard {
         for (List<StepArrival> there : at.values()) {
             StepLand.Node node = there.get(0).node;
             boolean springs = StepBounces.springs(node);
-            List<StepMap.Step> all = springs ? steps.known(node) : Collections.<StepMap.Step>emptyList();
-            double[] after = scout.after(all);
             for (StepArrival from : springs ? there : there.subList(0, 1)) {
-                double left = springs ? scout.left(all, after, from.player.motionY) : ahead(from);
+                double left = ahead(from);
                 if (out == null || left < least) {
                     out = from;
                     least = left;
@@ -952,7 +954,7 @@ final class StepBoard {
     }
 
     private double ahead(StepArrival from) {
-        return scout.left(from.node, from.player.motionY);
+        return scout.left(from);
     }
 
     synchronized boolean lands(StepArrival from, StepMap.Step step) {
@@ -1182,7 +1184,7 @@ final class StepBoard {
             if (known.covers(next)) {
                 return false;
             }
-            if (!next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds(known).wet(known) == worlds(next).wet(next) && next.player.motionY < known.player.motionY + StepMap.STRONGER && pace(next) < pace(known) + FASTER) {
+            if (!next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds(known).wet(known) == worlds(next).wet(next) && (StepBounces.springs(next.node) ? !bouncesFurther(next, known) : next.player.motionY < known.player.motionY + StepMap.STRONGER) && pace(next) < pace(known) + FASTER) {
                 aside.add(next);
                 return false;
             }
@@ -1191,6 +1193,10 @@ final class StepBoard {
         learns(next);
         notifyAll();
         return true;
+    }
+
+    private boolean bouncesFurther(StepArrival next, StepArrival known) {
+        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && next.tick + bounces.way(next.node, next.player.motionY).left < known.tick + bounces.way(known.node, known.player.motionY).left;
     }
 
     private void learns(StepArrival next) {
