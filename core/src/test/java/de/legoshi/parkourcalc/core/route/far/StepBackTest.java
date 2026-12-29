@@ -37,19 +37,27 @@ public class StepBackTest {
     }
 
     private StepBoard board(double start, int far) {
+        return board(start, 0.5, far);
+    }
+
+    private StepBoard board(double startX, double startZ, int far) {
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, far - 0.3, far + 1.3, true, true),
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
-        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(start), goal, 1, () -> 0, () -> false, Thread::new);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, stands(startX, startZ), goal, 1, () -> 0, () -> false, Thread::new);
         return RouteSteps.board(task, (keys, yaws) -> true);
+    }
+
+    private StepLand.Node top(StepBoard board, int x, int z) {
+        return board.map.nodes.stream().filter(node -> node.stands() && node.region[0] < x + 0.5 && node.region[1] > x + 0.5 && node.region[2] < z + 0.5 && node.region[3] > z + 0.5).findFirst().get();
     }
 
     private StepLand.Node top(StepBoard board, int x) {
         return board.map.nodes.stream().filter(node -> node.stands() && node.region[0] < x + 0.5 && node.region[1] > x + 0.5).findFirst().get();
     }
 
-    private FastPlayer stands(double x) {
+    private FastPlayer stands(double x, double z) {
         FastPlayer out = new FastPlayer();
-        Movement189.on(world).reset(out, x, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        Movement189.on(world).reset(out, x, 1.0, z, 0.0, -0.0784000015258789, 0.0, -90.0F);
         out.onGround = true;
         return out.following();
     }
@@ -120,5 +128,35 @@ public class StepBackTest {
         assertSame(far, last.node);
         replays(board, last);
         assertTrue(last.player.posX + " " + last.player.posZ, last.player.posX >= 10.7 && last.player.posX <= 12.3 && last.player.posZ >= -0.3 && last.player.posZ <= 1.3);
+    }
+
+    @Test(timeout = 60000)
+    public void aRunUpBlockNobodyStandsOnYetIsLandedOnFirst() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(1, 0, -3, STONE);
+        world.set(6, 0, 0, STONE);
+        world.set(10, 0, 0, STONE);
+        StepBoard board = board(1.5, -2.5, 10);
+        StepLand.Node side = top(board, 1, -3);
+        StepLand.Node run = top(board, 1, 0);
+        StepLand.Node takeoff = top(board, 6, 0);
+        StepLand.Node far = top(board, 10, 0);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        List<StepBack.Way> ways = StepBack.ways(board, side, takeoff, far);
+        StepBack.Way way = ways.stream().filter(one -> one.landsFirst).findFirst().get();
+        assertSame(board.start, way.from);
+        assertEquals(Arrays.asList(run, takeoff), way.over);
+        StepBack.Answer got = board.back.along(board, way, step);
+        assertTrue(got.lands());
+        assertSame(board.start, got.from);
+        assertEquals(3, got.landings.size());
+        assertSame(run, got.landings.get(0).node);
+        assertSame(takeoff, got.landings.get(1).node);
+        StepArrival last = got.landings.get(2);
+        assertSame(far, last.node);
+        replays(board, last);
     }
 }
