@@ -159,6 +159,14 @@ public class StepTurnsTest {
     }
 
     @Test
+    public void runsInAllDirectionsStartOncePerBlock() {
+        StepBoard board = board(1);
+        assertTrue(board.fans(board.start.node));
+        board.fanned(board.start.node, 1L);
+        assertFalse(board.fans(board.start.node));
+    }
+
+    @Test
     public void jumpsNobodyTriedComeFirst() {
         StepBoard board = crowded(8);
         Set<StepMap.Alike> asked = new HashSet<StepMap.Alike>();
