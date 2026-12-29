@@ -170,8 +170,8 @@ final class WayLines {
         HopGoal goal = goals.apply(next == null ? hops.get(hops.size() - 1).node : next);
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepArrival[] whole = {null};
-        long began = System.nanoTime();
-        int[] runs = line.lands(from.player.copy(), goal, ticks, tries, () -> System.nanoTime() - began > nanos || over.getAsBoolean(), (keys, yaws, end) -> {
+        StepClock clock = StepClock.after(nanos);
+        int[] runs = line.lands(from.player.copy(), goal, ticks, tries, () -> clock.over() || over.getAsBoolean(), (keys, yaws, end) -> {
             whole[0] = new StepArrival(from, null, end, keys, yaws);
             return keys.length == ticks;
         });
@@ -210,13 +210,13 @@ final class WayLines {
         if (turn >= GUESSES.length * GUESS_SECONDS.length) {
             return;
         }
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
         int kind = GUESSES[turn % GUESSES.length];
         if (guesses(edge, like, kind, GUESS_SECONDS[turn / GUESSES.length] * (kind == BEHIND ? BEHIND_SHARE : 1.0))) {
             return;
         }
         edge.guess(turn + 1 < GUESSES.length ? 0 : -1);
-        edge.wastes((System.nanoTime() - began) / 1.0e9);
+        edge.wastes((StepClock.nanos() - began) / 1.0e9);
     }
 
     private boolean guesses(WayEdge edge, FastPlayer like, int kind, double seconds) {

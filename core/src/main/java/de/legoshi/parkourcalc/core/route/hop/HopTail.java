@@ -47,6 +47,16 @@ public final class HopTail {
     }
 
     static HopScene scene(HopScenes scenes, FastWorld world, FastPlayer first, double[][] places) {
+        int[][] room = room(places);
+        return scenes.around(world, room[0], room[1], first);
+    }
+
+    static HopScene apart(HopScenes scenes, FastWorld world, FastPlayer first, double[][] places) {
+        int[][] room = room(places);
+        return scenes.apart(world, room[0], room[1], first);
+    }
+
+    private static int[][] room(double[][] places) {
         int[] low = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
         int[] high = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         for (double[] at : places) {
@@ -55,7 +65,7 @@ public final class HopTail {
                 high[k] = Math.max(high[k], (int) Math.ceil(at[k]) + AROUND[k]);
             }
         }
-        return scenes.around(world, low, high, first);
+        return new int[][]{low, high};
     }
 
     public static HopTail of(HopScenes scenes, FastWorld world, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
