@@ -62,6 +62,18 @@ public final class ModelReplay {
         return out;
     }
 
+    public static int[] letsGo(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, FastPlayer end) {
+        int last = keys.length - 1;
+        if (!end.onGround || end.jumpTicks <= 1 || last < 0 || (keys[last] & FastMovement.JUMP) == 0) {
+            return keys;
+        }
+        int[] out = keys.clone();
+        out[last] &= ~FastMovement.JUMP;
+        FastPlayer p = states(worlds, 0, from, out, yaws)[keys.length];
+        boolean same = p.onGround && p.posX == end.posX && p.posY == end.posY && p.posZ == end.posZ && p.motionX == end.motionX && p.motionY == end.motionY && p.motionZ == end.motionZ;
+        return same ? out : keys;
+    }
+
     public static FastPlayer[] still(FastPlayer[] states) {
         FastPlayer[] out = new FastPlayer[states.length];
         for (int i = 0; i < out.length; i++) {

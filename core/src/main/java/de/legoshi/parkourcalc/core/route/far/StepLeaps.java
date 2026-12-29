@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
@@ -38,6 +39,8 @@ final class StepLeaps {
     private static final double STRAIGHT = 0.05;
     private static final double STRAIGHT_AT = 0.26;
     private static final double HOPS_EASED = 0.4;
+    private static final double STAIR_AT = 0.24;
+    private static final double STAIR_EASED = 0.8;
     private static final long MEND_NANOS = 60_000_000L;
     private static final double LEAST_BOUNCE = 0.1;
     private static final long REACH_NANOS = 1_000_000_000L;
@@ -318,6 +321,22 @@ final class StepLeaps {
         if (!out.isEmpty() || step.to.boosts() || step.to.dips()) {
             return out;
         }
+        return mends(from, step, springs);
+    }
+
+    List<StepArrival> climbs(StepArrival from, StepMap.Step stair, StepMap.Step step, long nanos) {
+        List<StepArrival> out = together(from, new StepMap.Step[]{stair, step}, 0, HOPS, Double.NEGATIVE_INFINITY, nanos);
+        return out.isEmpty() ? mends(from, step, Double.NEGATIVE_INFINITY) : out;
+    }
+
+    static boolean stair(StepMap.Step stair, StepMap.Step step) {
+        double up = stair.to.height - stair.from.height;
+        return stair.from.stands() && stair.to.stands() && !stair.from.slime && !stair.to.slime && stair.doors.isEmpty() && up > 0.0 && up <= MovementRules.STEP_HEIGHT
+                && (step.to.stands() || step.to.hangs()) && HopRects.gap(stair.from.rects, stair.to.rects) <= STRAIGHT && HopRects.gap(step.from.rects, step.to.rects) > CORNER;
+    }
+
+    private List<StepArrival> mends(StepArrival from, StepMap.Step step, double springs) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
         List<StepLeap.Near> nears = new ArrayList<StepLeap.Near>(leaps.get().nears);
         nears.sort(Comparator.comparingDouble(near -> near.miss));
         boolean ends = board.ends(step);
@@ -367,8 +386,9 @@ final class StepLeaps {
         boolean ends = board.ends(last);
         StepWorlds worlds = board.worlds(from);
         StepLeap.Leg[] legs = new StepLeap.Leg[hops + steps.length];
+        boolean climbs = hops > 0 && steps.length > 1 && stair(steps[0], steps[1]);
         for (int i = 0; i < hops; i++) {
-            legs[i] = i < hops - 1 ? new StepLeap.Leg(steps[0].edge, pads(steps[0].edge), Double.NEGATIVE_INFINITY) : hop(steps[0].edge, steps[0].to, CORNER);
+            legs[i] = i < hops - 1 ? new StepLeap.Leg(steps[0].edge, pads(steps[0].edge), Double.NEGATIVE_INFINITY) : hop(steps[0].edge, climbs ? steps[1].to : steps[0].to, CORNER);
         }
         for (int i = 0; i < steps.length; i++) {
             StepLand.Node to = steps[i].to;
@@ -391,6 +411,12 @@ final class StepLeaps {
                 legs[hops + i].pace = STRAIGHT_AT;
                 legs[hops + i].eased = EASED;
             }
+            if (climbs && i == 0) {
+                legs[hops] = hop(steps[0].to, steps[1].to, STRAIGHT);
+                legs[hops].pads = pads(steps[1].to);
+                legs[hops].pace = STAIR_AT;
+                legs[hops].eased = STAIR_EASED;
+            }
             if (steps[i].to.boosts() && i + 1 < steps.length) {
                 goesOn(legs[hops + i], steps[i + 1].to);
             } else if (steps[i].to.boosts()) {
@@ -406,7 +432,7 @@ final class StepLeaps {
         long since = leap.played;
         long[] looks = {0L};
         boolean[] over = {false};
-        boolean cuts = legs.length > 1 && Arrays.stream(steps).noneMatch(step -> step.from.boosts() || StepBounces.springs(step.from) || step.to.boosts() || step.to.dips());
+        boolean cuts = legs.length > 1 && !climbs && Arrays.stream(steps).noneMatch(step -> step.from.boosts() || StepBounces.springs(step.from) || step.to.boosts() || step.to.dips());
         BooleanSupplier stop = () -> {
             if (looks[0]++ % LOOKS == 0L) {
                 over[0] = until.over() || board.task.over() || cuts && hopeless(leap.played - since, leap.closest);
