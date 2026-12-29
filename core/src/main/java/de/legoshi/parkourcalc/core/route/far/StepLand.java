@@ -743,7 +743,22 @@ final class StepLand {
             }
         }
         leaves(flight, out, new double[]{y + 1.0 - StepBlocks.WET, y}, node.kicks ? OUT : BOBS);
+        if (!blocks.wets(x, y - 1, z)) {
+            sinks(flight, out);
+        }
         return out;
+    }
+
+    private void sinks(StepFlight flight, Launch out) {
+        Node node = out.node;
+        double low = node.height - StepBlocks.SOAKED;
+        StepPatch free = new StepPatch(blocks.grid).add(node.rects[0], false);
+        for (Node floor : standing(low, node.height - StepBlocks.WET)) {
+            if (floor.cells.meets(free.copy().drop(blocks.walls(floor.height, node.height + StepBlocks.TALL - StepBlocks.SOAKED, out.shut)))) {
+                out.hop(floor, STROKE, true, 0.0);
+            }
+        }
+        flight.leaps(free.drop(blocks.walls(low, low + StepBlocks.TALL, out.shut)), low, StepFlight.DROP, BESIDE, true, STROKE);
     }
 
     private void climb(Launch out, int x, int y, int z, int ticks) {

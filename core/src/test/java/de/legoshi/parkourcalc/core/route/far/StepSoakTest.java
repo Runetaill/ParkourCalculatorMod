@@ -64,6 +64,25 @@ public class StepSoakTest {
         assertTrue(land.nodes.stream().anyMatch(node -> node.stands() && node.hops.containsKey(pool.dip)));
     }
 
+    @Test
+    public void floatingWaterInAShaftIsLeftBySinkingToTheFloor() {
+        FastWorld world = new FastWorld(-20, -20, -20, 20, 20, 20);
+        for (int y = 0; y < 10; y++) {
+            for (int cell = 0; cell < 9; cell++) {
+                if (cell != 4 || y == 0) {
+                    world.set(cell / 3 - 1, y, cell % 3 - 1, STONE);
+                }
+            }
+        }
+        world.set(0, 5, 0, WATER);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, -0.5, 10.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(0.0, 1.0, 0.0), new Vec3dCore(1.0, 2.0, 1.0)), () -> false);
+        StepLand.Node pool = land.pool(new int[]{0, 5, 0});
+        assertTrue(pool.hops.keySet().stream().anyMatch(node -> node.stands() && node.height == 1.0));
+    }
+
     private static StepLand.Node pool(BlockKind above) {
         FastWorld world = new FastWorld(-20, -20, -20, 20, 20, 20);
         world.set(-6, 0, 0, STONE);
