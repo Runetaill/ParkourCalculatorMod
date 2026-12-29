@@ -1087,7 +1087,8 @@ final class StepBoard {
         if (!next.before.moved && Arrays.equals(turned, next.yaws)) {
             return true;
         }
-        FastPlayer p = worlds(next).plays(next.before, next.keys, turned);
+        FastPlayer p = worlds(next.before).clicked(next.before.tick, next.keys.length, next.clicks).plays(next.before, next.keys, turned);
+        if (!next.clicks.isEmpty() && System.getProperty("refused") != null) System.out.printf("LAYS clicks %d own %b settled %b moved %b y %.3f now %.3f old %.3f%n", next.clicks.size(), next.same(p), next.same(worlds(next).plays(next.before, next.keys, turned)), next.before.moved, next.player.posY, p.posY, worlds(next).plays(next.before, next.keys, turned).posY);
         if (!next.same(p)) {
             return false;
         }
