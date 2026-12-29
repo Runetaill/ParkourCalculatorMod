@@ -1,16 +1,19 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopChain;
+import de.legoshi.parkourcalc.core.route.known.KnownHop;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -45,6 +48,9 @@ final class StepFronts {
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
     private static final double EXACT = 1.0e-5;
     private static final double DRIFT = 0.05;
+    private static final double ASKED = 0.5;
+    private static final double CLOSER = 0.3;
+    private static final int MOST_KEPT = 48;
 
     static final class Front {
         final String name;
@@ -112,9 +118,66 @@ final class StepFronts {
     private boolean replacing;
     private boolean placed;
 
-    StepFronts(StepBoard board, StepPilot pilot) {
+    private final StepKnown known;
+    private final List<Map.Entry<StepMap.Step, Double>> prices = new ArrayList<Map.Entry<StepMap.Step, Double>>();
+
+    StepFronts(StepBoard board, StepPilot pilot, StepKnown known) {
+        this.known = known;
         this.real = new Front("real", board, pilot, board.start.node);
         fronts.add(real);
+        if (known != null) {
+            known.playsAll();
+            for (StepLand.Node node : board.map.nodes) {
+                for (StepMap.Step step : node.stands() || node.hangs() || node.dips() ? board.steps.from(node) : Collections.<StepMap.Step>emptyList()) {
+                    KnownHop asked = step.beside || known.lands(step) ? null : known.asked(step);
+                    if (!step.beside && known.lands(step)) {
+                        prices.add(new AbstractMap.SimpleEntry<StepMap.Step, Double>(step, -1.0));
+                    } else if (asked != null) {
+                        prices.add(new AbstractMap.SimpleEntry<StepMap.Step, Double>(step, asked.never ? 1.0e6 : ASKED * asked.asked));
+                    }
+                }
+            }
+            knows(pilot);
+            StepKnown.Root root = known.root(board.start.player);
+            System.out.printf("KNOWN roots %d hops landed %d prices %d, start known %b takes %d of %d%n", known.roots.size(), known.landed.size(), prices.size(), root != null, root == null ? 0 : known.gives(root, board), root == null ? 0 : root.ways().size());
+        }
+    }
+
+    private void knows(StepPilot pilot) {
+        prices.forEach(price -> pilot.knows(price.getKey(), price.getValue() < 0.0, price.getValue()));
+    }
+
+    synchronized void keeps() {
+        if (known == null) {
+            return;
+        }
+        Set<List<Object>> done = new HashSet<List<Object>>();
+        Map<List<Object>, StepMap.Step> steps = new HashMap<List<Object>, StepMap.Step>();
+        Map<List<Object>, Double> asked = new HashMap<List<Object>, Double>();
+        for (Front front : fronts) {
+            List<StepArrival> wanted = new ArrayList<StepArrival>();
+            if (front.board.last != null) {
+                wanted.add(front.board.last);
+            }
+            wanted.addAll(front.ends.values());
+            int all = known.keeps(front.board, wanted);
+            System.out.printf("KEEPS %s %d of %d%n", front.name, all, front.board.arrivals().size());
+            synchronized (front.board) {
+                front.pilot.edges.forEach((key, edge) -> {
+                    if (edge.landed) {
+                        done.add(key);
+                    } else if (edge.turns > 0) {
+                        steps.put(key, edge.step);
+                        asked.merge(key, (edge.nanos - edge.given) / 1.0e9, Double::sum);
+                    }
+                });
+            }
+        }
+        steps.forEach((key, step) -> {
+            if (!done.contains(key)) {
+                known.says(step, asked.get(key));
+            }
+        });
     }
 
     private double now() {
@@ -124,16 +187,24 @@ final class StepFronts {
     private void places(Front from) {
         List<Map.Entry<Double, StepLand.Node>> line = from.pilot.line(from.root);
         System.out.printf("LINE from %s: %d places %.0f ticks to the goal %b%n", from.name, line.size(), line.isEmpty() ? 0.0 : line.get(line.size() - 1).getKey(), !line.isEmpty() && line.get(line.size() - 1).getValue().aim);
-        Set<Integer> known = new HashSet<Integer>();
+        System.out.printf("LINE known roots on it %d%n", known == null ? 0 : line.stream().filter(at -> known.root(at.getValue()) != null).count());
+        Set<Integer> rooted = new HashSet<Integer>();
         synchronized (this) {
-            fronts.forEach(front -> known.add(front.root.part));
+            fronts.forEach(front -> rooted.add(front.root.part));
         }
         double last = 0.0;
         double all = line.isEmpty() ? 0.0 : line.get(line.size() - 1).getKey();
         for (int i = 0; i < line.size() && fronts.size() <= MOST; i++) {
             double tick = line.get(i).getKey();
-            if (known.contains(line.get(i).getValue().part)) {
+            if (rooted.contains(line.get(i).getValue().part)) {
                 last = tick;
+                continue;
+            }
+            StepKnown.Root kept = known == null ? null : known.root(line.get(i).getValue());
+            if (kept != null && tick - last >= CLOSER * APART) {
+                last = tick;
+                rooted.add(kept.node.part);
+                adds(kept);
                 continue;
             }
             if (tick - last < APART * NEAREST) {
@@ -141,7 +212,7 @@ final class StepFronts {
             }
             Map.Entry<Double, StepLand.Node> best = null;
             FastPlayer stands = null;
-            for (int k = i; k < line.size() && line.get(k).getKey() - last < APART * FURTHEST && !known.contains(line.get(k).getValue().part); k++) {
+            for (int k = i; k < line.size() && line.get(k).getKey() - last < APART * FURTHEST && !rooted.contains(line.get(k).getValue().part); k++) {
                 Map.Entry<Double, StepLand.Node> at = line.get(k);
                 if (all - at.getKey() > 0.5 * APART && at.getValue().stands() && !at.getValue().slime && (best == null || room(at.getValue()) > room(best.getValue()) + 0.5)) {
                     FastPlayer still = rests(at.getValue());
@@ -151,9 +222,37 @@ final class StepFronts {
             }
             if (best != null) {
                 last = best.getKey();
-                known.add(best.getValue().part);
+                rooted.add(best.getValue().part);
                 adds(best.getValue(), stands);
             }
+        }
+        adds(rooted);
+    }
+
+    private void adds(StepKnown.Root kept) {
+        adds(kept.node, kept.start.player);
+        Front front = fronts.get(fronts.size() - 1);
+        System.out.printf("ROOT %s knows %d, takes %d%n", front.name, kept.ways().size(), known.gives(kept, front.board));
+    }
+
+    private void adds(Set<Integer> rooted) {
+        List<Front> open = new ArrayList<Front>();
+        synchronized (this) {
+            open.addAll(fronts);
+        }
+        while (known != null && !open.isEmpty()) {
+            Front from = open.remove(0);
+            Set<Integer> there = from.board.arrivals().stream().map(at -> at.node.part).collect(Collectors.toSet());
+            for (StepKnown.Root kept : known.roots) {
+                if (there.contains(kept.node.part) && real.board.steps.plain(kept.node) < from.left && fronts.size() <= MOST_KEPT && rooted.add(kept.node.part)) {
+                    adds(known.root(kept.node));
+                    open.add(fronts.get(fronts.size() - 1));
+                }
+            }
+        }
+        synchronized (this) {
+            fronts.forEach(front -> front.seen = 0);
+            fronts.forEach(this::links);
         }
     }
 
@@ -189,6 +288,7 @@ final class StepFronts {
         if (!board.arrivals().contains(board.start)) {
             pilot.puts(board.start);
         }
+        knows(pilot);
         out[0] = new Front(String.format("%.0f", board.steps.plain(node)), board, pilot, node);
         synchronized (this) {
             fronts.add(out[0]);

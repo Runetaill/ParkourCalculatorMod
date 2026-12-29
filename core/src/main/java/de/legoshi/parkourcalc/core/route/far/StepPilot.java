@@ -115,6 +115,8 @@ final class StepPilot {
         final long[] into;
         long nanos;
         boolean landed;
+        boolean known;
+        long given;
         boolean entered;
         double strongest = -1.0;
         boolean stronger;
@@ -130,6 +132,7 @@ final class StepPilot {
         private void springs(double vy) {
             if (strongest >= 0.0 && vy > strongest + GRADE) {
                 nanos = 0L;
+                given = 0L;
                 stronger = true;
             }
         }
@@ -150,7 +153,7 @@ final class StepPilot {
         }
 
         double price(boolean reached) {
-            return StepPilot.price(step, OWN * nanos + (1.0 - OWN) * around[0] + (reached ? 0.0 : INTO * into[0]));
+            return known ? OWN * AGAIN * TICKS_PER_SECOND * nanos / 1.0e9 : StepPilot.price(step, OWN * nanos + (1.0 - OWN) * around[0] + (reached ? 0.0 : INTO * into[0]));
         }
     }
 
@@ -399,6 +402,17 @@ final class StepPilot {
         return FIRST + (step.doors.isEmpty() ? 0.0 : DOORS) + (step.blips ? BLIPS : 0.0) + AGAIN * TICKS_PER_SECOND * nanos / 1.0e9;
     }
 
+    void knows(StepMap.Step step, boolean lands, double asked) {
+        synchronized (board) {
+            Edge edge = edge(step);
+            edge.known |= lands;
+            if (!lands && edge.turns == 0) {
+                edge.given = (long) (asked * 1.0e9);
+                edge.spends(edge.given, false);
+            }
+        }
+    }
+
     private double price(Edge edge) {
         return edge.price(pools.containsKey(edge.step.to.part)) + dear(edge.step);
     }
@@ -417,8 +431,8 @@ final class StepPilot {
         Map<StepMap.Step, Long> out = new IdentityHashMap<StepMap.Step, Long>();
         synchronized (board) {
             for (Edge edge : edges.values()) {
-                if (!edge.landed && edge.nanos > 0L) {
-                    out.put(edge.step, edge.nanos);
+                if (!edge.landed && edge.nanos > edge.given) {
+                    out.put(edge.step, edge.nanos - edge.given);
                 }
             }
         }
