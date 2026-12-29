@@ -39,6 +39,7 @@ public class StepBounceTest {
     private static final double WEAK = 0.68;
     private static final double HARD = 3000.0;
     private static final double RESTS = -0.0784000015258789;
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     @Test
@@ -82,6 +83,29 @@ public class StepBounceTest {
         StepLand.Node slime = at(land, 1.0);
         StepMap.Step over = step(new StepMap(land, goal), slime, at(land, -3.0));
         assertTrue(StepFlight.apex(slime.bounce) > 6.0);
+        assertTrue(over.carried(slime.bounce));
+        assertFalse(over.carried(StepLand.JUMP));
+        assertFalse(over.carried(0.7));
+    }
+
+    @Test
+    public void aBounceThatIsTooWeakForTheWallInBetweenDoesNotReachTheWaterBehindIt() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(5, 0, 0, WATER);
+        for (int y = -10; y <= 5; y++) {
+            for (int z = -20; z <= 20; z++) {
+                world.set(3, y, z, STONE);
+            }
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(5.0, 0.0, 0.0), new Vec3dCore(6.0, 1.0, 1.0));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepLand.Node slime = at(land, 1.0);
+        StepMap.Step over = new StepMap(land, goal).from(slime).stream().filter(step -> step.swims).findFirst().get();
         assertTrue(over.carried(slime.bounce));
         assertFalse(over.carried(StepLand.JUMP));
         assertFalse(over.carried(0.7));

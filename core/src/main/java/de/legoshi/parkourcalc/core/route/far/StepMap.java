@@ -66,6 +66,7 @@ final class StepMap {
         final double bounce;
         final List<StepLand.Hop> springs;
         private final double rises;
+        private final double weaker;
         final boolean rushed;
         final Alike alike;
         private final Alike rung;
@@ -104,6 +105,7 @@ final class StepMap {
             this.bounce = to.bounce > 0.0 ? strongest(from, to, swims) : 0.0;
             this.springs = way.springs;
             this.rises = way.rises;
+            this.weaker = way.weaker;
             this.rushed = way.rushed;
             this.alike = alike;
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
@@ -127,11 +129,15 @@ final class StepMap {
         }
 
         boolean carried(double speed) {
-            return springs.isEmpty() && rises <= 0.0 || speed >= carrying || carries(speed);
+            return falls() || speed >= carrying || carries(speed);
+        }
+
+        private boolean falls() {
+            return springs.isEmpty() && rises <= 0.0 && weaker <= 0.0;
         }
 
         private boolean carries(double speed) {
-            if (StepFlight.apex(Math.max(speed, StepLand.JUMP)) < rises) {
+            if (StepFlight.apex(Math.max(speed, StepLand.JUMP)) < rises || Math.max(speed, StepLand.JUMP) <= weaker) {
                 return false;
             }
             for (StepLand.Hop hop : springs) {
@@ -145,7 +151,7 @@ final class StepMap {
 
         double weakest() {
             if (weakest < 0.0) {
-                double out = springs.isEmpty() && rises <= 0.0 ? 0.0 : StepLand.JUMP;
+                double out = falls() ? 0.0 : StepLand.JUMP;
                 while (out > 0.0 && out < from.bounce && !carries(out)) {
                     out += GRADES;
                 }
@@ -398,6 +404,7 @@ final class StepMap {
         private final boolean swims;
         private final List<StepLand.Hop> springs;
         private final double rises;
+        private final double weaker;
         private final boolean rushed;
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
@@ -414,6 +421,7 @@ final class StepMap {
             this.swims = false;
             this.springs = Collections.emptyList();
             this.rises = 0.0;
+            this.weaker = 0.0;
             this.rushed = false;
             this.edge = null;
             this.left = false;
@@ -426,6 +434,7 @@ final class StepMap {
             this.swims = shut.swims;
             this.springs = shut.springs;
             this.rises = shut.rises;
+            this.weaker = shut.weaker;
             this.rushed = shut.rushed;
             this.edge = shut.edge;
             this.left = shut.left;
@@ -439,6 +448,7 @@ final class StepMap {
             this.edge = before.left ? before.edge : hop.from;
             this.left = before.left || !alongside(hop.from, hop.to);
             this.rises = before.at.bounce > 0.0 && hop.swims ? Math.max(before.rises, hop.soaked - hop.from.height) : before.rises;
+            this.weaker = before.at.bounce > 0.0 && hop.swims ? Math.max(before.weaker, hop.weaker) : before.weaker;
             this.rushed = before.rushed || hop.rushed;
             if (before.at.bounce > 0.0 && !hop.swims) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
