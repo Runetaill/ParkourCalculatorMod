@@ -42,8 +42,8 @@ final class StepSprings {
     }
 
     static boolean goesOn(StepWorlds worlds, int tick, FastPlayer p, StepMap.Step next, double[][] lands, BooleanSupplier stop) {
-        StepReach reach = new StepReach(worlds, tick, next.to.height, lands);
-        StepReach.Landing there = (at, ticks) -> at.posY == next.to.height && off(lands, at.posX, at.posZ) == 0.0 ? 0.0 : StepReach.REFUSED;
+        StepReach reach = new StepReach(worlds, tick, next.to, lands);
+        StepReach.Landing there = (at, ticks) -> (next.to.hangs() || at.posY == next.to.height) && off(lands, at.posX, at.posZ) == 0.0 ? 0.0 : StepReach.REFUSED;
         boolean[] found = {reach.glides(p, there)};
         if (!found[0]) {
             reach.lands(p, StepReach.COARSE, 1, () -> found[0] || stop.getAsBoolean(), (at, ticks) -> {
