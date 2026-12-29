@@ -138,6 +138,15 @@ final class StepSearch {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
+        if (level < QUICK && via.before != null && StepBounces.springs(via.node) && StepGoals.tooSlow(step, via.player, board.map.pace)) {
+            told(via, step, 0, 0, level);
+            List<StepArrival> again = new ArrayList<StepArrival>();
+            if (!via.notes().vain.add(step.to.id) || !landsAnew(via, step, again)) {
+                return level + 1;
+            }
+            again.forEach(landing -> takes(landing.before, step, landing));
+            return StepBoard.DONE;
+        }
         if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
             StepMap.Step onward = board.scout.onward(step, via.player.motionY);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
@@ -257,6 +266,9 @@ final class StepSearch {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
         if (landings.isEmpty()) {
+            if (springs && board.back.barren(from, step.to)) {
+                step.refutes(from.player.motionY);
+            }
             return false;
         }
         for (StepArrival landing : landings) {
