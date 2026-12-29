@@ -32,8 +32,9 @@ final class StepBoard {
     static final int DONE = 199;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
-    private static final long SWUM_FREE = 1_000_000_000L;
+    private static final long FREE_NANOS = 1_000_000_000L;
     private static final double SWUM_SHARE = 0.05;
+    private static final double FAN_SHARE = 0.1;
     private static final double GREED = 1.3;
     private static final double AGAIN = 6.0;
     private static final double ROUND = 2.0;
@@ -231,6 +232,8 @@ final class StepBoard {
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
     private final List<StepArrival> soaked = new ArrayList<StepArrival>();
     private long swum;
+    private long fanning;
+    private final Set<StepLand.Node> fanned = Collections.newSetFromMap(new IdentityHashMap<StepLand.Node, Boolean>());
     private long searched;
     final StepRoom room;
     volatile StepPresses presses;
@@ -367,12 +370,21 @@ final class StepBoard {
     }
 
     synchronized StepArrival soaked() {
-        if (soaked.isEmpty() || swum > SWUM_FREE + SWUM_SHARE * searched) {
+        if (soaked.isEmpty() || swum > FREE_NANOS + SWUM_SHARE * searched) {
             return null;
         }
         StepArrival out = Collections.min(soaked, Comparator.comparingDouble(at -> steps.left(at.node)));
         soaked.remove(out);
         return out;
+    }
+
+    synchronized boolean fans(StepLand.Node node) {
+        return !fanned.contains(node) && fanning <= FREE_NANOS + FAN_SHARE * searched;
+    }
+
+    synchronized void fanned(StepLand.Node node, long nanos) {
+        fanned.add(node);
+        fanning += nanos;
     }
 
     synchronized void swum(long nanos) {
