@@ -188,6 +188,7 @@ final class StepBack {
         final List<End> ends = new ArrayList<End>();
         final List<FastPlayer> shown = new ArrayList<FastPlayer>();
         final Map<StepArrival, Round> rounds = new WeakHashMap<StepArrival, Round>();
+        final Map<StepArrival, Boolean> alone = new WeakHashMap<StepArrival, Boolean>();
         int asked;
         int landed;
         StepArrival kept;
@@ -704,6 +705,7 @@ final class StepBack {
         boolean bounces = asks(via, to) && via.before != null && place(via) != null && place(via).slime && via.player.motionY > SPRUNG;
         List<StepArrival> out = Collections.<StepArrival>emptyList();
         Jump jump = bounces ? jump(via, to) : null;
+        bounces = bounces && !alone(jump, via, goal);
         Set<Long> seen = new HashSet<Long>();
         for (StepArrival from = bounces ? strongest(jump, via, seen) : null; from != null && out.isEmpty(); from = strongest(jump, via, seen)) {
             Sprung sprung;
@@ -717,6 +719,22 @@ final class StepBack {
             }
         }
         return new Answer(out, out.isEmpty() ? 0 : 1, out.isEmpty() ? Double.POSITIVE_INFINITY : 0.0);
+    }
+
+    private boolean alone(Jump jump, StepArrival via, HopGoal goal) {
+        synchronized (jump) {
+            Boolean had = jump.alone.get(via);
+            if (had != null) {
+                return had;
+            }
+        }
+        Ask ask = new Ask(worlds.apply(via), via.tick, via.player.copy(), goal, LOOK_NANOS);
+        ask.run(over);
+        boolean lands = ask.got[0] != null && ((int[]) ask.got[0]).length > 0;
+        synchronized (jump) {
+            jump.alone.put(via, lands);
+        }
+        return lands;
     }
 
     private static long strength(StepArrival at) {
