@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -200,7 +201,11 @@ final class StepLeaps {
         if (flies(from, step)) {
             return reaches(from, step, null, springs);
         }
-        List<StepArrival> out = mended(from, step, 0, springs, nanos);
+        List<StepArrival> out = step.to.hangs() && bounces(from, step) ? grabs(from, step, springs) : new ArrayList<StepArrival>();
+        if (!out.isEmpty()) {
+            return out;
+        }
+        out = mended(from, step, 0, springs, nanos);
         if (!out.isEmpty() || !step.from.stands() || StepBounces.springs(step.from)) {
             return out;
         }
@@ -217,7 +222,7 @@ final class StepLeaps {
     }
 
     private double[][] works(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double bounce) {
-        return next.to.stands() && StepBounces.springs(next.from) ? springs.pads(worlds, tick, into, next, lands(next), bounce) : new double[0][];
+        return (next.to.stands() || next.to.hangs()) && StepBounces.springs(next.from) ? springs.pads(worlds, tick, into, next, lands(next), bounce) : new double[0][];
     }
 
     private double[][] lands(StepMap.Step step) {
@@ -225,7 +230,11 @@ final class StepLeaps {
     }
 
     private boolean flies(StepArrival from, StepMap.Step step) {
-        return StepBounces.springs(step.from) && from.springs() && step.to.stands() && !board.worlds(from).wet(from);
+        return step.to.stands() && bounces(from, step);
+    }
+
+    private boolean bounces(StepArrival from, StepMap.Step step) {
+        return StepBounces.springs(step.from) && from.springs() && !board.worlds(from).wet(from);
     }
 
     private List<StepArrival> reaches(StepArrival from, StepMap.Step step, StepMap.Step onward, double springs) {
@@ -248,13 +257,22 @@ final class StepLeaps {
         return out;
     }
 
+    private List<StepArrival> grabs(StepArrival from, StepMap.Step step, double springs) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        List<Integer> alone = Collections.singletonList(step.to.id);
+        if (!from.vainBefore.contains(alone) && !soars(from, from.player, new int[0], new float[0], step, null, springs, out).stopped && out.isEmpty()) {
+            from.vainBefore.add(alone);
+        }
+        return out;
+    }
+
     private StepReach soars(StepArrival from, FastPlayer start, int[] keys, float[] yaws, StepMap.Step step, StepMap.Step onward, double springs, List<StepArrival> out) {
         try (RouteTimes.Span span = RouteTimes.span("reach of a bounce")) {
             boolean ends = board.ends(step);
             StepWorlds worlds = board.worlds(from);
             int since = keys.length;
             double[][] works = onward == null ? null : works(worlds, from.tick, step, onward, StepScout.bounces(step, from.player.motionY));
-            StepReach reach = new StepReach(worlds, from.tick + since, step.to.height, works == null || works.length == 0 ? lands(step) : works).onward(onward == null ? new double[2] : StepSprings.way(onward));
+            StepReach reach = new StepReach(worlds, from.tick + since, step.to, works == null || works.length == 0 ? lands(step) : works).onward(onward == null ? new double[2] : StepSprings.way(onward));
             StepClock until = StepClock.after(REACH_NANOS);
             long[] looks = {0L};
             BooleanSupplier stop = () -> looks[0]++ % LOOKS == 0L && (until.over() || board.task.over());
@@ -407,7 +425,7 @@ final class StepLeaps {
     }
 
     private boolean goesOn(StepWorlds worlds, int tick, FastPlayer p, StepMap.Step next) {
-        return !next.to.stands() || !StepBounces.springs(next.from) || StepSprings.goesOn(worlds, tick, p, next, lands(next), board.task::over);
+        return !next.to.stands() && !next.to.hangs() || !StepBounces.springs(next.from) || StepSprings.goesOn(worlds, tick, p, next, lands(next), board.task::over);
     }
 
     private static StepLeap.Leg hop(StepLand.Node on, StepLand.Node next, double corner) {
