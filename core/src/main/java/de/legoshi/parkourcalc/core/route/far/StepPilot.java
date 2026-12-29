@@ -33,7 +33,10 @@ final class StepPilot {
 
     private static final double TICKS_PER_SECOND = Double.parseDouble(System.getProperty("rate", "500"));
     private static final double AGAIN = 1.5;
-    private static final double BLIPS = Double.parseDouble(System.getProperty("blips", "400"));
+    private static final long DOUBTS = (long) (1.0e9 * Double.parseDouble(System.getProperty("doubts", "0.3")));
+    static final boolean PROBES = !"0".equals(System.getProperty("probes"));
+    private static final double FAILS = Double.parseDouble(System.getProperty("fails", "400"));
+    private static final double BLIPS = PROBES ? 0.0 : Double.parseDouble(System.getProperty("blips", "400"));
     private static final double FIRST = 5.0;
     private static final double OWN = 0.5;
     private static final double SHORT = Double.parseDouble(System.getProperty("short", "0.2"));
@@ -191,6 +194,7 @@ final class StepPilot {
 
     final StepBoard board;
     private volatile java.util.function.ToDoubleFunction<StepMap.Step> priced;
+    StepProbe probe;
     final Map<Integer, Double> dear = new java.util.concurrent.ConcurrentHashMap<Integer, Double>();
     final Map<Integer, List<StepArrival>> pools = new HashMap<Integer, List<StepArrival>>();
     final Map<List<Object>, Edge> edges = new HashMap<List<Object>, Edge>();
@@ -233,6 +237,7 @@ final class StepPilot {
         this.allowed = allowed;
         this.luck = new Random(seed);
         this.areas = areas(board.map.nodes);
+        this.probe = new StepProbe(board, this::goal);
         reads();
     }
 
@@ -404,7 +409,7 @@ final class StepPilot {
     }
 
     private double dear(StepMap.Step step) {
-        return step.from.part == step.to.part ? 0.0 : dear.getOrDefault(step.to.part, 0.0);
+        return step.from.part == step.to.part ? 0.0 : dear.getOrDefault(step.to.part, 0.0) + (PROBES && probe.fails(step) ? FAILS : 0.0);
     }
 
     String worst(int most) {
@@ -413,26 +418,8 @@ final class StepPilot {
         }
     }
 
-    Map<StepMap.Step, Long> stuck() {
-        Map<StepMap.Step, Long> out = new IdentityHashMap<StepMap.Step, Long>();
+    void dears(int part, double more) {
         synchronized (board) {
-            for (Edge edge : edges.values()) {
-                if (!edge.landed && edge.nanos > 0L) {
-                    out.put(edge.step, edge.nanos);
-                }
-            }
-        }
-        return out;
-    }
-
-    void learns(Map<StepMap.Step, Long> stuck, int part, double more) {
-        synchronized (board) {
-            stuck.forEach((step, nanos) -> {
-                spent.computeIfAbsent(around(step), all -> new long[1])[0] += nanos;
-                if (!pools.containsKey(step.to.part)) {
-                    inward.computeIfAbsent(area(step.to), all -> new long[1])[0] += nanos;
-                }
-            });
             dear.merge(part, more, Double::sum);
             changed = true;
         }
@@ -457,7 +444,7 @@ final class StepPilot {
                 continue;
             }
             double left = StepBounces.springs(step.to) ? now.beyond(Math.max(0, step.id()), bounce) : step.to.aim ? 0.0 : now.left(step.to);
-            out = Math.min(out, step.ticks + left + (weaker ? price(step, 0.0) : price(prices, shared, step)));
+            out = Math.min(out, step.ticks + left + (weaker ? price(step, 0.0) + dear(step) : price(prices, shared, step)));
         }
         return out;
     }
@@ -507,7 +494,7 @@ final class StepPilot {
 
             @Override
             public double more(StepMap.Step step) {
-                return allowed.test(step) ? price(step, 0.0) : StepMap.NEVER;
+                return allowed.test(step) ? price(step, 0.0) + dear(step) : StepMap.NEVER;
             }
         });
         priced = step -> price(prices, shared, step);
@@ -611,7 +598,11 @@ final class StepPilot {
         int before = board.arrivals().size();
         boolean was = ask.edge != null && ask.edge.landed;
         try {
-            runs(ask, steps, webs, runs, swims, kicks, clings);
+            if (PROBES && ask.edge != null && ask.edge.step != null && !ask.edge.landed && ask.edge.nanos > DOUBTS && probe.asks(ask.edge.step)) {
+                changed |= !probe.lands(ask.edge.step);
+            } else {
+                runs(ask, steps, webs, runs, swims, kicks, clings);
+            }
         } finally {
             synchronized (board) {
                 boolean fresh = reads();
@@ -1541,32 +1532,22 @@ final class StepPilot {
         return out.toString();
     }
 
-    List<Map.Entry<Double, StepLand.Node>> line(StepLand.Node from) {
-        List<Map.Entry<Double, StepLand.Node>> out = new ArrayList<Map.Entry<Double, StepLand.Node>>();
+    List<Map.Entry<Double, StepMap.Step>> line(StepLand.Node from) {
+        List<Map.Entry<Double, StepMap.Step>> out = new ArrayList<Map.Entry<Double, StepMap.Step>>();
         StepSpread.Reach now = reach;
         double vy = StepLand.JUMP;
         double ticks = 0.0;
         StepMap.Step into = null;
         Set<List<Object>> seen = new HashSet<List<Object>>();
-        for (StepLand.Node at = from; !at.aim && seen.add(Arrays.<Object>asList(at.id, StepBounces.springs(at) ? Math.round(vy / GRADE) : 0L)); ) {
+        for (StepLand.Node at = from; !at.aim && seen.add(Arrays.<Object>asList(at.id, StepBounces.springs(at) ? Math.round(vy / GRADE) : 0L)); at = into.to) {
             StepMap.Step best = next(at, vy, now, into);
             if (best == null) {
-                System.out.printf("LINE stops at %s %.1f %.2f %.1f slime %b vy %.3f left %.0f after %d%n", at.kind, at.x, at.height, at.z, at.slime, vy, now.left(at), out.size());
                 return out;
             }
             ticks += best.cost(vy);
             into = best;
             vy = StepBounces.springs(best.to) ? bounce(best, vy) : StepLand.JUMP;
-            at = best.to;
-            out.add(new AbstractMap.SimpleEntry<Double, StepLand.Node>(ticks, at));
-        }
-        if (!out.isEmpty() && !out.get(out.size() - 1).getValue().aim) {
-            StepLand.Node at = out.get(out.size() - 1).getValue();
-            System.out.printf("LINE loops at %s %.1f %.2f %.1f slime %b vy %.3f left %.0f after %d%n", at.kind, at.x, at.height, at.z, at.slime, vy, now.left(at), out.size());
-            for (int i = Math.max(0, out.size() - 8); i < out.size(); i++) {
-                StepLand.Node one = out.get(i).getValue();
-                System.out.printf("     %s %.1f %.2f %.1f slime %b left %.0f%n", one.kind, one.x, one.height, one.z, one.slime, now.left(one));
-            }
+            out.add(new AbstractMap.SimpleEntry<Double, StepMap.Step>(ticks, best));
         }
         return out;
     }
