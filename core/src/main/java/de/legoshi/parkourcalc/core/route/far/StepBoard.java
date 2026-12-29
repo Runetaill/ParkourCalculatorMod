@@ -194,7 +194,7 @@ final class StepBoard {
     private final Deque<Job> due = new ArrayDeque<Job>();
     private final Deque<Job> ready = new ArrayDeque<Job>();
     private volatile int best = Integer.MAX_VALUE;
-    private StepArrival last;
+    StepArrival last;
     private Runnable shorter;
     private int picks;
     private long worked;
@@ -232,6 +232,10 @@ final class StepBoard {
     final StepWhy why;
 
     StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, WayOut out, int levels, int workers) {
+        this(task, found, map, map.start, out, levels, workers);
+    }
+
+    StepBoard(RouteEngine.Task task, RouteEngine.Found found, StepLand map, StepLand.Node from, WayOut out, int levels, int workers) {
         this.task = task;
         this.found = found;
         this.map = map;
@@ -245,12 +249,12 @@ final class StepBoard {
         this.windows = new StepWindows(this);
         this.wild = new StepWild(this);
         this.scout = StepScout.far(steps, map) ? new StepScout(this) : null;
-        this.start = new StepArrival(map.start, task.origin());
+        this.start = new StepArrival(from, task.origin());
         this.throwsAhead = out == null;
         this.why = StepWhy.of(this);
         put(start);
         if (out != null) {
-            put(new StepArrival(start, map.start, out.player, out.keys(new int[0]), out.yaws(new float[0])));
+            put(new StepArrival(start, from, out.player, out.keys(new int[0]), out.yaws(new float[0])));
         }
     }
 

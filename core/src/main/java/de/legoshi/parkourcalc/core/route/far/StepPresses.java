@@ -40,6 +40,10 @@ final class StepPresses {
         this.found = found;
     }
 
+    StepPresses copied(StepBoard other, RoutePresser.Found taken) {
+        return new StepPresses(other, presser, pitch, goesOn, taken);
+    }
+
     int rounds(StepArrival via, StepMap.Step step) {
         return board.map.doors.asks(step.from, step.to, step.doors, board.worlds(via).at(via.tick)).size();
     }

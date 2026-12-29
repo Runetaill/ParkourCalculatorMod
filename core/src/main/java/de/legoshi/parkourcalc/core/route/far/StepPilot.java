@@ -1491,6 +1491,37 @@ final class StepPilot {
         return out.toString();
     }
 
+    List<Map.Entry<Double, StepLand.Node>> line(StepLand.Node from) {
+        List<Map.Entry<Double, StepLand.Node>> out = new ArrayList<Map.Entry<Double, StepLand.Node>>();
+        StepSpread.Reach now = reach;
+        double vy = StepLand.JUMP;
+        double ticks = 0.0;
+        Set<StepLand.Node> seen = Collections.newSetFromMap(new IdentityHashMap<StepLand.Node, Boolean>());
+        for (StepLand.Node at = from; at != null && !at.aim && seen.add(at); ) {
+            StepMap.Step best = null;
+            double least = StepMap.NEVER;
+            for (StepMap.Step step : board.steps.from(at)) {
+                if (step.beside || StepBounces.springs(at) && !bounces(step, vy)) {
+                    continue;
+                }
+                double left = step.to.aim ? 0.0 : StepBounces.springs(step.to) ? now.beyond(Math.max(0, step.id()), bounce(step, vy)) : now.left(step.to);
+                double all = step.cost(vy) + price(step, 0.0) + left;
+                if (all < least) {
+                    least = all;
+                    best = step;
+                }
+            }
+            if (best == null) {
+                return out;
+            }
+            ticks += best.cost(vy);
+            vy = StepBounces.springs(best.to) ? bounce(best, vy) : StepLand.JUMP;
+            at = best.to;
+            out.add(new AbstractMap.SimpleEntry<Double, StepLand.Node>(ticks, at));
+        }
+        return out;
+    }
+
     String top(int most) {
         StringBuilder out = new StringBuilder();
         synchronized (board) {
