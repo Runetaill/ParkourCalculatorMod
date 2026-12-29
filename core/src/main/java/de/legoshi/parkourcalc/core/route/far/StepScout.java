@@ -612,7 +612,7 @@ final class StepScout {
             }
         } finally {
             if (board.why != null) {
-                board.why.tried(ahead.step, !landings.isEmpty(), ahead.look.closest < OFF ? ahead.look.closest : Double.MAX_VALUE, System.nanoTime() - began, RouteWhy.note(), String.format(Locale.ROOT, " level %d from %.2f up%s", ahead.level, ahead.from.player.motionY, landings.isEmpty() ? "" : String.format(Locale.ROOT, " lands %.2f up", landings.get(0).player.motionY)));
+                board.why.tried(ahead.step, !landings.isEmpty(), ahead.look.closest < OFF ? ahead.look.closest : Double.MAX_VALUE, System.nanoTime() - began, RouteWhy.note(), String.format(Locale.ROOT, " level %d from %s%s", ahead.level, StepWhy.state(ahead.from), landings.isEmpty() ? "" : String.format(Locale.ROOT, " lands %.2f up", landings.get(0).player.motionY)));
             }
             synchronized (board) {
                 ahead.look.spent += StepClock.nanos() - worked;

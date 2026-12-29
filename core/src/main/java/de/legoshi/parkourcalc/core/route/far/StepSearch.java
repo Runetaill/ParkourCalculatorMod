@@ -86,7 +86,7 @@ final class StepSearch {
                 via.levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
                 if (board.why != null) {
-                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), String.format(Locale.ROOT, " depth %d from %.2f up out of %s, strongest there %.2f up of %.2f", level, via.player.motionY, via.before == null ? "start" : String.format(Locale.ROOT, "%.1f %.0f", via.before.node.x, via.before.node.height), board.there(step.to).stream().mapToDouble(at -> at.player.motionY).max().orElse(Double.NaN), step.bounce));
+                    board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), String.format(Locale.ROOT, " depth %d from %s out of %s, strongest there %.2f up of %.2f", level, StepWhy.state(via), via.before == null ? "start" : String.format(Locale.ROOT, "%.1f %.0f", via.before.node.x, via.before.node.height), board.there(step.to).stream().mapToDouble(at -> at.player.motionY).max().orElse(Double.NaN), step.bounce));
                 }
                 board.notifyAll();
             }
