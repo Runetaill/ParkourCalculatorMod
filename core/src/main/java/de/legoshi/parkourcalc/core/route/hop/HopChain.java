@@ -47,11 +47,13 @@ public final class HopChain {
     private static final double NEAR_KICK = 0.1;
     private static final double NEAR_RUNG = 0.1;
     private static final int MOST_AIR = 90;
-    private static final int MOST_EXTRA = 8;
+    private static final int[] MOST_EXTRA = {4, 4, 8, 8};
     private static final int MOST_ROOMS = 6;
     private static final int MOST_OPEN = 100_000;
     private static final int NEVER = 1_000_000;
     private static final int[] MOST_GROWN = {1_500, 25_000, 25_000, 100_000};
+    public static final int ROUNDS = MOST_GROWN.length;
+    private static final int[] MOST_WALKED = {1_500, 25_000, 25_000, Integer.MAX_VALUE};
     private static final int[] MOST_LINES = {60, 400, 400, Integer.MAX_VALUE};
     private static final double PAST = 0.91;
     private static final double FASTEST = 0.36;
@@ -279,6 +281,8 @@ public final class HopChain {
 
     private final int mostGrown;
     private final int mostLines;
+    private final int mostExtra;
+    private final int mostWalked;
     private final int alike;
     private final boolean slides;
     private final int turns;
@@ -299,6 +303,7 @@ public final class HopChain {
     private final PriorityQueue<Line> lines = new PriorityQueue<Line>(Comparator.comparingDouble((Line line) -> line.fit.miss));
     private long grown;
     private int begun;
+    private int walked;
 
     private HopChain(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, int round) {
         this.alike = ALIKE[round];
@@ -306,6 +311,8 @@ public final class HopChain {
         slides = alike > ALIKE[0];
         mostGrown = MOST_GROWN[round];
         mostLines = MOST_LINES[round];
+        mostExtra = MOST_EXTRA[round];
+        mostWalked = MOST_WALKED[round];
         this.places = places;
         this.over = over;
         HopGoal goal = places.get(places.size() - 1);
@@ -319,8 +326,12 @@ public final class HopChain {
     }
 
     public static boolean lands(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, HopLine.Landed landed) {
+        return lands(scenes, world, from, places, over, landed, ROUNDS);
+    }
+
+    public static boolean lands(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, HopLine.Landed landed, int rounds) {
         boolean cut = true;
-        for (int round = 0; round < MOST_GROWN.length && !over.getAsBoolean(); round++) {
+        for (int round = 0; round < Math.min(rounds, ROUNDS) && !over.getAsBoolean(); round++) {
             if (!cut && ALIKE[round] == ALIKE[round - 1]) {
                 continue;
             }
@@ -328,7 +339,7 @@ public final class HopChain {
             if (chain.lands(landed)) {
                 return true;
             }
-            cut = !chain.parts.isEmpty() || chain.begun >= chain.mostLines;
+            cut = !chain.parts.isEmpty() || chain.begun >= chain.mostLines || chain.walked >= chain.mostWalked;
         }
         return false;
     }
@@ -354,7 +365,8 @@ public final class HopChain {
         boolean fresh = true;
         boolean varies = false;
         while (!over.getAsBoolean() && begun < mostLines) {
-            if (ends.isEmpty() && !ways.isEmpty()) {
+            if (ends.isEmpty() && !ways.isEmpty() && walked < mostWalked) {
+                walked++;
                 goes(ways.poll());
             } else if (!varied.isEmpty() && (varies || ends.isEmpty())) {
                 varies = false;
@@ -392,7 +404,7 @@ public final class HopChain {
         Object fast = !isSoft(at) ? (Object) at.vy : (Object) Math.round(at.vy / NEAR_VY);
         Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null ? null : pool(at));
         Stop known = stops.get(kind);
-        if (known != null || extra > MOST_EXTRA) {
+        if (known != null || extra > mostExtra) {
             return known;
         }
         Stop out = new Stop(place, at.before == null ? at : anywhere(at), extra, first != null && first.node.flow == null && !places.get(place).swims);
@@ -441,7 +453,7 @@ public final class HopChain {
 
     private void goesOn(Way way, Stop stop) {
         for (Leg leg : stop.legs) {
-            if (leg.left() < NEVER && way.extra + leg.extra <= MOST_EXTRA && ways.size() < MOST_OPEN) {
+            if (leg.left() < NEVER && way.extra + leg.extra <= mostExtra && ways.size() < MOST_OPEN) {
                 ways.add(new Way(way, leg));
             }
         }
