@@ -32,6 +32,8 @@ public class StepTurnsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+
     private static final float FAR = 3000.0F;
 
     private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
@@ -254,6 +256,33 @@ public class StepTurnsTest {
             }
         }
         assertTrue(looks + " looks ahead", tried);
+    }
+
+    @Test(timeout = 60000)
+    public void theRungIsTriedBeforeTheTopOfTheLadderAgain() {
+        FastWorld course = new FastWorld(-10, -10, -10, 20, 20, 10);
+        for (int x = -1; x <= 1; x++) {
+            course.set(x, 1, 0, STONE);
+        }
+        course.set(5, 0, 0, STONE);
+        course.set(5, 1, 0, STONE);
+        course.set(4, 0, 0, LADDER);
+        FastPlayer player = new FastPlayer();
+        Movement189.on(course).reset(player, 0.5, 2.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 2.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(course, null, player, goal, 2, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        StepMap.Step top = board.steps.from(board.map.start).stream().filter(step -> step.to.stands() && step.to.height == 1.0).findFirst().get();
+        StepMap.Step rung = board.steps.others(top).get(0);
+        assertTrue(rung.to.hangs());
+        StepArrival from = board.there(board.map.start).get(0);
+        assertFalse(board.yields(from, top));
+        top.spends(2_000L);
+        assertTrue(board.yields(from, top));
+        assertFalse(board.yields(from, rung));
+        rung.spends(2_000L);
+        assertFalse(board.yields(from, top));
     }
 
     private boolean waitsLess(StepBoard board) {
