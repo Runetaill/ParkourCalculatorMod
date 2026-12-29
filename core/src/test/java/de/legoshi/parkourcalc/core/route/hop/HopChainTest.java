@@ -19,6 +19,7 @@ public class HopChainTest {
     private static final double REST = -0.0784000015258789;
     private static final double OVER = 0.3;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind CHEST = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
@@ -97,6 +98,19 @@ public class HopChainTest {
     }
 
     @Test
+    public void aLadderBehindACornerIsHeldUntilThePlayerIsBackAtItsWall() {
+        block(2, 0, 1, CHEST);
+        for (int y = 0; y < 5; y++) {
+            block(1, y, 0, STONE);
+            block(2, y, 0, STONE);
+            block(2, y, 2, STONE);
+        }
+        block(0, 2, 0, LADDER);
+        HopGoal chest = HopGoal.stand(2.0 - OVER, 3.0 + OVER, 1.0, 2.0, 0.875);
+        assertTrue(lands(on(2, 0, 1, 0.875), chest, HopGoal.ladder(0, 2, 0), HopGoal.stand(0.875 - OVER, 1.0, -OVER, 1.0 + OVER, 3.0)));
+    }
+
+    @Test
     public void aLadderIsLeftForTheBlockBelow() {
         block(0, 0, 0, STONE);
         block(1, 2, 0, LADDER);
@@ -126,8 +140,12 @@ public class HopChainTest {
     }
 
     private FastPlayer on(int x, int y, int z) {
+        return on(x, y, z, 1.0);
+    }
+
+    private FastPlayer on(int x, int y, int z, double high) {
         FastPlayer out = new FastPlayer();
-        Movement189.on(world).setPosition(out, x + 0.5, y + 1.0, z + 0.5);
+        Movement189.on(world).setPosition(out, x + 0.5, y + high, z + 0.5);
         out.onGround = true;
         out.motionY = REST;
         return out;
