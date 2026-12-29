@@ -111,16 +111,8 @@ final class StepTrial {
         return best;
     }
 
-    int size() {
-        return Arrays.stream(searches).mapToInt(HopSearch::size).sum();
-    }
-
     boolean paused() {
         return !over && !dropped && !best;
-    }
-
-    boolean exhausted() {
-        return over && !dropped;
     }
 
     long spent() {

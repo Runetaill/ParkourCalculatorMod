@@ -18,8 +18,6 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
-    private static final double PILOT_TICKS = 600.0;
-    private static final long PILOT_QUIET = 8_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -247,11 +245,7 @@ public final class RouteSteps implements RouteEngine {
         private final StepWalks walks;
         private final StepSwims swims;
         private final StepKicks kicks;
-        private final StepClings clings;
         private StepAhead ahead;
-        private volatile StepPilot pilot;
-        private final boolean far;
-        private int hands;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -261,25 +255,9 @@ public final class RouteSteps implements RouteEngine {
             this.walks = new StepWalks(board);
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
-            this.clings = new StepClings(board);
-            this.far = board.map.leads() && board.steps.plain(board.map.start) >= PILOT_TICKS;
-        }
-
-        private boolean pilots(int hand) {
-            if (!far || hand % 2 == 0 || board.quiet() < PILOT_QUIET || board.task.over()) {
-                return false;
-            }
-            synchronized (this) {
-                pilot = pilot == null ? new StepPilot(board, 1L) : pilot;
-            }
-            return pilot.run(steps, webs, runs, swims, kicks, clings);
         }
 
         private void work() {
-            int hand;
-            synchronized (this) {
-                hand = hands++;
-            }
             for (StepBoard.Job job = next(); job != null; job = next()) {
                 long began = System.nanoTime();
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
@@ -295,8 +273,6 @@ public final class RouteSteps implements RouteEngine {
                     if (ahead != null) {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
-                }
-                while (pilots(hand)) {
                 }
             }
         }

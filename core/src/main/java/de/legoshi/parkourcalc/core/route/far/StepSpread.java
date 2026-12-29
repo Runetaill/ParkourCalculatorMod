@@ -128,17 +128,7 @@ final class StepSpread {
         first[back.size()] = at;
     }
 
-    interface Stronger {
-        double needs(StepMap.Step step);
-
-        double more(StepMap.Step step);
-    }
-
     Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around) {
-        return reach(still, more, null, wanted, around);
-    }
-
-    Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, Stronger stronger, boolean[] wanted, double around) {
         Reach out = new Reach(springs.length, all.length);
         Heap open = new Heap();
         for (StepLand.Node aim : aims) {
@@ -155,7 +145,7 @@ final class StepSpread {
             if (at < 0) {
                 int way = -1 - at;
                 if (tick <= out.beyond(out.step[way], out.needs[way])) {
-                    reaches(out, open, out.step[way], tick, out.needs[way], still, more, stronger);
+                    reaches(out, open, out.step[way], tick, out.needs[way], still, more);
                 }
                 continue;
             }
@@ -166,27 +156,19 @@ final class StepSpread {
                 most = Math.min(most, tick + around);
             }
             for (int i = first[at]; i < first[at + 1]; i++) {
-                reaches(out, open, steps[i], tick, 0.0, still, more, stronger);
+                reaches(out, open, steps[i], tick, 0.0, still, more);
             }
         }
         return out;
     }
 
-    private void reaches(Reach out, Heap open, int id, double after, double need, boolean[] still, ToDoubleFunction<StepMap.Step> more, Stronger stronger) {
+    private void reaches(Reach out, Heap open, int id, double after, double need, boolean[] still, ToDoubleFunction<StepMap.Step> more) {
         int node = from[id];
         if (still != null && !still[node] || !springs[node] && after + least[id] >= out.left[node]) {
             return;
         }
         StepMap.Step step = all[id];
-        reaches(out, open, step, after + more.applyAsDouble(step), need, still);
-        double needs = springs[node] && stronger != null ? stronger.needs(step) : 0.0;
-        if (needs > 0.0) {
-            reaches(out, open, step, after + stronger.more(step), Math.max(need, needs), still);
-        }
-    }
-
-    private void reaches(Reach out, Heap open, StepMap.Step step, double ticks, double need, boolean[] still) {
-        int node = step.from.id;
+        double ticks = after + more.applyAsDouble(step);
         double there = ticks + step.cost(step.from.bounce);
         if (there < out.left[node]) {
             out.left[node] = there;
