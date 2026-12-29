@@ -174,14 +174,17 @@ final class StepLand {
         boolean swims;
         double bounce;
         final int needs;
+        private final int springs;
         double soaked = Double.POSITIVE_INFINITY;
         boolean rushed = true;
         List<StepDoors.Door> doors = Collections.emptyList();
 
-        private Hop(Node from, Node to, int needs) {
+        private Hop(Node from, Node to, double pace) {
+            double gap = from.slime ? HopRects.gap(from.rects, to.rects) : 0.0;
             this.from = from;
             this.to = to;
-            this.needs = needs;
+            this.needs = from.slime ? StepFlight.needs(gap, pace) : 0;
+            this.springs = from.slime ? StepFlight.springs(gap, pace) : 0;
         }
     }
 
@@ -560,7 +563,7 @@ final class StepLand {
         }
         Hop hop = from.hops.get(to);
         if (hop == null) {
-            hop = new Hop(from, to, from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0);
+            hop = new Hop(from, to, pace);
             hop.ticks = ticks;
             hop.swims = swims;
             from.hops.put(to, hop);
@@ -803,16 +806,15 @@ final class StepLand {
 
     private static int soonest(Hop hop) {
         for (double bounce = JUMP; bounce < hop.from.bounce; bounce += WEAKER) {
-            int ticks = flies(bounce, hop);
-            if (ticks > 0) {
-                return ticks;
+            if (carries(bounce, hop)) {
+                return flies(bounce, hop);
             }
         }
         return hop.ticks;
     }
 
     static boolean carries(double bounce, Hop hop) {
-        return flies(bounce, hop) > 0;
+        return flies(bounce, hop) > hop.springs || flies(JUMP, hop) > 0;
     }
 
     static int flies(double bounce, Hop hop) {

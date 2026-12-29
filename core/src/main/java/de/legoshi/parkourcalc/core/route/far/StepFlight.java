@@ -18,6 +18,7 @@ final class StepFlight {
     private static final double RUN = 0.36;
     private static final double HOPS = 0.29;
     private static final double EASY = 0.5;
+    private static final double LANDS = 0.31;
     private static final double QUICKER = 0.11;
     private static final double RUN_PUSH = 0.13;
     private static final double GRIP = 0.6 * MovementRules.AIR_DRAG;
@@ -127,6 +128,14 @@ final class StepFlight {
             far += speed;
             speed = speed * drag + MovementRules.SPRINT_AIR_PUSH;
             drag = MovementRules.AIR_DRAG;
+            ticks++;
+        }
+        return ticks;
+    }
+
+    static int springs(double gap, double pace) {
+        int ticks = 0;
+        for (double[] off = offSlime(0, pace); off[0] * LANDS * pace + off[1] < gap; off = offSlime(ticks, pace)) {
             ticks++;
         }
         return ticks;
