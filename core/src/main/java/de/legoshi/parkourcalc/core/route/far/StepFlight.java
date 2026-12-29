@@ -262,9 +262,9 @@ final class StepFlight {
 
     private void flies(Leg first) {
         due.add(first);
-        while (!due.isEmpty()) {
+        while (!due.isEmpty() && !launch.isOver()) {
             Leg leg = due.poll();
-            while (!leg.cells.empty() && leg.tick <= LONGEST && (leg.vy > 0.0 || leg.y >= leg.least && leg.y >= stop(leg))) {
+            while (!launch.isOver() && !leg.cells.empty() && leg.tick <= LONGEST && (leg.vy > 0.0 || leg.y >= leg.least && leg.y >= stop(leg))) {
                 drifts(leg);
                 climbs(leg);
             }

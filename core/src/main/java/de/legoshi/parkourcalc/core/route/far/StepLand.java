@@ -12,6 +12,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -138,6 +139,7 @@ final class StepLand {
         final int shut;
         final double bounce;
         private final Notes notes;
+        private Set<Node> missed;
         private double weaker;
         private Flown now = new Flown();
         private final List<Seen> seen = now.seen;
@@ -156,7 +158,7 @@ final class StepLand {
         }
 
         void hop(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
-            now.seen.add(new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, null));
+            sees(new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, null));
         }
 
         void lands(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
@@ -164,8 +166,23 @@ final class StepLand {
                 Seen out = new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null);
                 notes.lastAt[to.id] = notes.flights;
                 notes.last[to.id] = out;
-                now.seen.add(out);
+                sees(out);
             }
+        }
+
+        private void sees(Seen one) {
+            if (missed == null) {
+                now.seen.add(one);
+                return;
+            }
+            missed.remove(one.to);
+            if (dives(node, one.to)) {
+                missed.remove(one.to.dip);
+            }
+        }
+
+        boolean isOver() {
+            return missed != null && missed.isEmpty();
         }
 
         boolean known(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
@@ -299,7 +316,7 @@ final class StepLand {
     final StepScope scope;
     final StepBlocks blocks;
     final StepDoors doors;
-    private final StepCrew crew;
+    final StepCrew crew;
     final List<Node> nodes = new ArrayList<Node>();
     final Node start;
     List<Node> aims;
@@ -379,34 +396,47 @@ final class StepLand {
     }
 
     private void marks(Node node, FastPlayer origin) {
-        Set<Node> closed = null;
-        Map<Integer, Set<Node>> alone = new HashMap<Integer, Set<Node>>();
+        Map<Hop, List<StepDoors.Door>> shut = new LinkedHashMap<Hop, List<StepDoors.Door>>();
         for (Hop hop : node.hops.values()) {
             if (hop.to.when != null && (hop.to.moved() || hop.to.door == node.door && node.moved())) {
                 hop.doors = Collections.singletonList(doors.all.get(hop.to.door));
             }
             List<StepDoors.Door> between = node.part == hop.to.part ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
-            if (between.isEmpty()) {
-                continue;
+            if (!between.isEmpty()) {
+                shut.put(hop, between);
             }
-            closed = closed == null ? probed(node, origin, StepDoors.ALL) : closed;
-            if (closed.contains(hop.to)) {
-                continue;
+        }
+        Set<Node> closed = missed(node, origin, StepDoors.ALL, shut.keySet());
+        shut.keySet().removeIf(hop -> !closed.contains(hop.to));
+        Map<Integer, List<Hop>> crossed = new HashMap<Integer, List<Hop>>();
+        shut.forEach((hop, between) -> {
+            for (int i = 0; i < between.size() && between.size() > 1; i++) {
+                crossed.computeIfAbsent(between.get(i).id, k -> new ArrayList<Hop>()).add(hop);
             }
-            List<StepDoors.Door> needed = between.stream().filter(door -> !alone.computeIfAbsent(door.id, k -> probed(node, origin, door.id)).contains(hop.to)).collect(Collectors.toList());
+        });
+        Map<Integer, Set<Node>> alone = new HashMap<Integer, Set<Node>>();
+        crossed.forEach((door, hops) -> alone.put(door, missed(node, origin, door, hops)));
+        shut.forEach((hop, between) -> {
+            List<StepDoors.Door> needed = between.stream().filter(door -> between.size() > 1 && alone.get(door.id).contains(hop.to)).collect(Collectors.toList());
             needed = needed.isEmpty() ? new ArrayList<StepDoors.Door>(between) : needed;
             hop.doors.stream().filter(door -> !between.contains(door)).forEach(needed::add);
             hop.doors = needed;
-        }
+        });
     }
 
-    private Set<Node> probed(Node node, FastPlayer origin, int shut) {
+    private Set<Node> missed(Node node, FastPlayer origin, int shut, Collection<Hop> hops) {
         Set<Node> out = new HashSet<Node>();
-        for (Seen seen : (node == start ? begun(origin, shut) : launched(node, node.bounce, shut)).seen) {
-            if (dives(node, seen.to)) {
-                out.add(seen.to.dip);
+        hops.forEach(hop -> out.add(hop.to));
+        if (!out.isEmpty()) {
+            Notes known = notes();
+            Launch launch = new Launch(node, node.bounce, shut, known);
+            launch.missed = out;
+            if (node == start) {
+                begun(origin, shut, launch);
+            } else {
+                launches(launch);
             }
-            out.add(seen.to);
+            notes.add(known);
         }
         return out;
     }
