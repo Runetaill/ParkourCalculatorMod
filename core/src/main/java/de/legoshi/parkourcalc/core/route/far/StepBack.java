@@ -472,6 +472,10 @@ final class StepBack {
         return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
     }
 
+    HopGoal goal(StepLand.Node node) {
+        return goals.apply(node);
+    }
+
     Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
         if (!asks(via, step.to) || place(via) == null) {
             return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
@@ -499,6 +503,10 @@ final class StepBack {
     }
 
     private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds) {
+        return chained(from, nodes, to, goal, rounds, CHAIN_NANOS);
+    }
+
+    List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLand.Node first = from.node.hangs() ? from.node : place(from);
         if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
@@ -512,7 +520,7 @@ final class StepBack {
         stops.add(goal);
         StepWorlds world = worlds.apply(from);
         Object[] won = {null, null};
-        long until = System.nanoTime() + CHAIN_NANOS;
+        long until = System.nanoTime() + nanos;
         try (RouteTimes.Span span = RouteTimes.span("plans a chain of jumps onto a takeoff")) {
             HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
                 won[0] = keys.clone();

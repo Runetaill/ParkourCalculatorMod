@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -53,6 +54,9 @@ final class StepSearch {
     private static final int RUN_UPS = 3;
     private static final double PACE = 0.05;
     private static final double DEEPER = 0.15;
+    private static final int ANEW = 2;
+    private static final long ANEW_NANOS = 300_000_000L;
+    private static final int ALONG = -1;
 
     private final StepBoard board;
     private final StepClings clings;
@@ -155,7 +159,14 @@ final class StepSearch {
             }
             if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
                 told(via, step, 0, 0, level);
-                return via.vain.contains(step.to.id) ? StepBoard.DONE : level + 1;
+                if (!via.vain.contains(step.to.id)) {
+                    return level + 1;
+                }
+                List<StepArrival> again = new ArrayList<StepArrival>();
+                if (landsAnew(via, step, again)) {
+                    again.forEach(landing -> takes(landing.before, step, landing));
+                }
+                return StepBoard.DONE;
             }
         }
         StepArrival glided = level == 0 ? null : glides(via, step);
@@ -215,6 +226,35 @@ final class StepSearch {
         }
         int round = via.glided.merge(step.to.id, 1, Integer::sum) - 1;
         return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+    }
+
+    boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
+        if (!StepBounces.springs(from.node) || !step.to.stands() && !step.to.hangs()) {
+            return false;
+        }
+        List<StepLand.Node> over = new ArrayList<StepLand.Node>();
+        List<Integer> places = new ArrayList<Integer>(Arrays.asList(ALONG, step.to.id));
+        StepArrival at = from;
+        for (int back = 1; back <= ANEW && at.before != null && landings.isEmpty(); back++, at = at.before) {
+            over.add(0, at.node);
+            places.add(at.node.id);
+            if (at.before.vainBefore.add(new ArrayList<Integer>(places))) {
+                landings.addAll(board.back.chained(at.before, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, ANEW_NANOS));
+            }
+        }
+        if (landings.isEmpty()) {
+            return false;
+        }
+        for (StepArrival landing : landings) {
+            StepMap.Step into = landing.node == step.to ? null : board.step(landing.before.node, landing.node);
+            landing.asks(landing.before, into == null ? step : into);
+            landing.further = landing.node != step.to;
+            if (landing.further && !landing.guessed) {
+                board.takes(landing);
+            }
+        }
+        landings.subList(0, landings.size() - 1).clear();
+        return true;
     }
 
     private boolean unreached(StepMap.Step step) {

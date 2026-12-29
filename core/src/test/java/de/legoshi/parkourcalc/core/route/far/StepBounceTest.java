@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
@@ -14,9 +15,11 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
@@ -30,6 +33,7 @@ public class StepBounceTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind PLATE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.4, 1});
+    private static final BlockKind HALF = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final AABB STAIR_TOP = new AABB(new Vec3dCore(34.7, 18.4, -0.3), new Vec3dCore(36.3, 18.4, 1.3));
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
@@ -366,6 +370,59 @@ public class StepBounceTest {
         assertSame(low, StepGoals.easiest(board.steps, high, 0.926, 1.0));
         assertFalse(StepGoals.reaches(low, 0.809, 1.0));
         assertSame(high, StepGoals.easiest(board.steps, high, 0.809, 1.0));
+    }
+
+    @Test(timeout = 60000)
+    public void aSlimeIsLandedOnAgainWhenNothingGoesOnFromTheFirstSpot() {
+        StepBoard board = aroundAPillar();
+        StepLand.Node slime = at(board.map, 1.0);
+        StepLand.Node pane = board.map.nodes.stream().filter(node -> node.stands() && node.height == 3.0 && node.x > 2.0).findFirst().get();
+        StepMap.Step on = step(board.steps, slime, pane);
+        FastPlayer landed = board.start.player.copy();
+        new Movement189(board.task.world).setPosition(landed, 0.004, 1.0, 0.988);
+        landed.motionX = 0.135;
+        landed.motionY = 0.6897;
+        landed.motionZ = -0.185;
+        landed.onGround = true;
+        StepArrival first = new StepArrival(board.start, slime, landed, new int[20], new float[20]);
+        assertTrue(board.leaps.solves(first, on, Double.NEGATIVE_INFINITY, 400_000_000L).isEmpty());
+        List<StepArrival> landings = new ArrayList<StepArrival>();
+        for (int i = 0; i < 20 && !new StepSearch(board).landsAnew(first, on, landings); i++) {
+            board.start.vainBefore.clear();
+        }
+        assertFalse(landings.isEmpty());
+        StepArrival last = landings.get(0);
+        assertSame(pane, last.node);
+        assertSame(slime, last.before.node);
+        FastPlayer at = board.start.player.copy();
+        for (StepArrival leg : Arrays.asList(last.before, last)) {
+            at = ModelReplay.states(new FastWorld[]{board.task.world}, 0, at, leg.keys, leg.yaws)[leg.keys.length];
+            assertEquals(leg.player.posX, at.posX, 0.0);
+            assertEquals(leg.player.posZ, at.posZ, 0.0);
+        }
+        assertEquals(3.0, at.posY, 0.0);
+    }
+
+    private static StepBoard aroundAPillar() {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 40, 20);
+        world.set(0, 0, 0, SLIME);
+        world.set(0, 4, 5, HALF);
+        for (int y = 2; y <= 5; y++) {
+            world.set(0, y, 3, STONE);
+            world.set(-1, y, 3, BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625}));
+            world.set(1, y, 3, BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625}));
+        }
+        for (int y = 1; y <= 5; y++) {
+            world.set(-1, y, -2, STONE);
+            world.set(1, y, -2, STONE);
+        }
+        world.set(2, 2, -2, BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625}));
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, -0.258, 4.5, 5.983, 0.007, -0.0784000015258789, -0.283, 180.0F);
+        start.onGround = true;
+        start.sprinting = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 2.0, 2.8, true, true), Constraint.range(Constraint.Field.Z, -1.85, -1.15, true, true)), 3.0);
+        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
     }
 
     private static StepLand.Node rung(StepLand land, double height) {
