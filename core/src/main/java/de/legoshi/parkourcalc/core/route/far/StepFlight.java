@@ -59,6 +59,7 @@ final class StepFlight {
         private double stop = Double.NEGATIVE_INFINITY;
         private double clear = Double.NaN;
         private StepWalls walls;
+        private boolean meetsDoor;
 
         private Leg(StepPatch cells) {
             this.cells = cells;
@@ -83,6 +84,7 @@ final class StepFlight {
             out.least = least;
             out.clear = clear;
             out.walls = walls;
+            out.meetsDoor = meetsDoor;
             return out;
         }
     }
@@ -91,27 +93,27 @@ final class StepFlight {
     private final StepBlocks blocks;
     private final StepLand.Launch launch;
     private final StepLand.Node from;
-    private final double[][] rects;
     private final double run;
     private final double push;
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
     private final int shut;
+    private final StepWalls[][] walls;
     private boolean rushed;
 
-    StepFlight(StepLand land, StepLand.Launch launch, double[][] rects) {
+    StepFlight(StepLand land, StepLand.Launch launch) {
         this.launch = launch;
         this.shut = launch.shut;
         this.land = land;
         this.blocks = land.blocks;
+        this.walls = blocks.shut(shut);
         this.from = launch.node;
-        this.rects = rects;
         this.run = running(land.pace);
         this.push = RUN_PUSH * land.pace;
     }
 
     private StepWalls walls(double from, double to) {
-        return blocks.walls(from, to, shut);
+        return blocks.walls(from, to, shut, walls);
     }
 
     static double running(double pace) {
@@ -174,6 +176,14 @@ final class StepFlight {
             speed *= drag;
         }
         return new double[]{carry, reach};
+    }
+
+    static double fastest(double bounce, double pace) {
+        double speed = (running(pace) + RUN_PUSH * pace + MovementRules.SPRINT_JUMP_PUSH) * GRIP;
+        for (double vy = falling(DROP); vy > -bounce; vy = falling(vy)) {
+            speed = (speed + MovementRules.SPRINT_AIR_PUSH) * MovementRules.AIR_DRAG;
+        }
+        return speed;
     }
 
     static double most(int ticks, double pace, double place, double speed, double from, double motion) {
@@ -264,9 +274,9 @@ final class StepFlight {
 
     private void flies(Leg first) {
         due.add(first);
-        while (!due.isEmpty()) {
+        while (!due.isEmpty() && !launch.isOver()) {
             Leg leg = due.poll();
-            while (!leg.cells.empty() && leg.tick <= LONGEST && (leg.vy > 0.0 || leg.y >= leg.least && leg.y >= stop(leg))) {
+            while (!launch.isOver() && !leg.cells.empty() && leg.tick <= LONGEST && (leg.vy > 0.0 || leg.y >= leg.least && leg.y >= stop(leg))) {
                 drifts(leg);
                 climbs(leg);
             }
@@ -274,7 +284,10 @@ final class StepFlight {
     }
 
     private void looks(Leg leg, double low, double high) {
-        from.passes |= !from.passes && shut == StepDoors.NONE && blocks.isShut(leg.cells, low, high);
+        if (shut == StepDoors.NONE && !(leg.meetsDoor && launch.passes()) && blocks.isShut(leg.cells, low, high)) {
+            leg.meetsDoor = true;
+            launch.meetsDoor();
+        }
     }
 
     private double stop(Leg leg) {
@@ -321,16 +334,23 @@ final class StepFlight {
     private void lands(Leg leg, StepLand.Floor floor) {
         double[] last = null;
         int runup = 0;
-        for (int i = 0; i < floor.nodes.length; i++) {
+        for (int i = leg.cells.near(floor.whole, 0) ? 0 : floor.nodes.length; i < floor.nodes.length; i++) {
+            if (i % StepLand.Floor.PART == 0 && !leg.cells.near(floor.parts, i / StepLand.Floor.PART)) {
+                i += StepLand.Floor.PART - 1;
+                continue;
+            }
             StepLand.Node to = leg.cells.near(floor.boxes, i) ? floor.nodes[i] : null;
             if (to == null || !leg.cells.meets(to.cells)) {
                 continue;
             }
-            if (to != from && to.part != from.part && leg.far + SPARE >= to.gap(this, rects)) {
-                runup = to.floor == last ? runup : runup(leg, to);
-                last = to.floor;
-                if (runup < HopRunup.NEVER) {
-                    launch.hop(to, leg.tick + runup, leg.swims, to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0, leg.soaked, rushed, leg.least > Double.NEGATIVE_INFINITY);
+            if (to != from && to.part != from.part) {
+                double bounce = to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0;
+                if (!launch.known(to, leg.tick, leg.swims, bounce, leg.soaked, false, false, !leg.meetsDoor) && leg.far + SPARE >= launch.gap(to)) {
+                    runup = to.floor == last ? runup : runup(leg, to);
+                    last = to.floor;
+                    if (runup < HopRunup.NEVER) {
+                        launch.lands(to, leg.tick + runup, leg.swims, bounce, leg.soaked, rushed, leg.least > Double.NEGATIVE_INFINITY, !leg.meetsDoor);
+                    }
                 }
             }
             blips(leg, to);
@@ -348,7 +368,9 @@ final class StepFlight {
         }
         double over = leg.y + MovementRules.STEP_HEIGHT;
         Leg up = leg.with(leg.cells.both(to.cells));
-        StepPatch beside = up.cells.around(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
+        StepPatch beside = up.cells.around();
+        up.meetsDoor |= shut == StepDoors.NONE && blocks.isShut(beside, to.height, over + StepBlocks.TALL);
+        beside.keep(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         up.cells.keep(beside);
         if (!up.cells.empty()) {
@@ -389,13 +411,14 @@ final class StepFlight {
         for (int most = (int) Math.round(leg.far / StepPatch.SIZE); leg.steps < most; leg.steps++) {
             leg.cells.widen(leg.steps % 2 == 0, walls);
         }
-        for (StepLand.Node rung : land.hanging((int) Math.floor(leg.y))) {
-            int ticks = leg.cells.meets(blocks.box(rung)) && leg.far + SPARE >= rung.gap(this, rects) ? runup(leg, rung) : HopRunup.NEVER;
+        looks(leg, leg.y, leg.y + StepBlocks.TALL);
+        for (StepLand.Node rung : land.hanging((int) Math.floor(leg.y), leg.cells)) {
+            int ticks = leg.cells.meets(blocks.box(rung)) && leg.far + SPARE >= launch.gap(rung) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
-                    launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed, leg.least > Double.NEGATIVE_INFINITY);
+                    launch.lands(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed, leg.least > Double.NEGATIVE_INFINITY, !leg.meetsDoor);
                 }
-                if (from.bounce <= 0.0 || leg.vy <= 0.0) {
+                if (launch.bounce <= 0.0 || leg.vy <= 0.0) {
                     leg.cells.drop(rung.rects[0]);
                 }
             }
@@ -416,10 +439,11 @@ final class StepFlight {
             Leg in = leg.with(leg.cells.both(water));
             leg.cells.drop(water);
             in.wet = true;
+            in.meetsDoor = true;
             in.soaked = leg.swims ? leg.soaked : leg.y - StepBlocks.SOAKED - 1.0 + StepBlocks.WET;
             in.swims = true;
             in.speed = Math.min(in.speed, SWUM);
-            if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && from.bounce > 0.0) {
+            if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && launch.bounce > 0.0) {
                 due.add(in);
             }
         }

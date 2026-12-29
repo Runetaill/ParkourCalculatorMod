@@ -31,16 +31,29 @@ final class StepCrew {
                 work.accept(i);
             }
         };
-        List<Thread> beside = new ArrayList<Thread>();
-        for (int i = Math.min(hands(), count / EACH); i > 1; i--) {
-            beside.add(task.beside(() -> {
+        List<Thread> beside = helps(takes, Math.min(hands(), count / EACH));
+        takes.run();
+        waits(beside);
+    }
+
+    List<Thread> helps(Runnable work) {
+        return helps(work, hands());
+    }
+
+    private List<Thread> helps(Runnable work, int hands) {
+        List<Thread> out = new ArrayList<Thread>();
+        for (int i = hands; i > 1; i--) {
+            out.add(task.beside(() -> {
                 try (RouteTimes.Span span = RouteTimes.span("helps with the map")) {
-                    takes.run();
+                    work.run();
                 }
             }));
         }
-        takes.run();
-        for (Thread thread : beside) {
+        return out;
+    }
+
+    void waits(List<Thread> helpers) {
+        for (Thread thread : helpers) {
             try {
                 thread.join();
             } catch (InterruptedException e) {
