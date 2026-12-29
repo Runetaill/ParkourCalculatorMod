@@ -90,7 +90,7 @@ final class StepBlocks {
     private final double[] ending;
     private final StepWalls.Index index;
     private final Map<Integer, StepWalls[][]> walls = new ConcurrentHashMap<Integer, StepWalls[][]>();
-    private final StepWalls[][] free;
+    private volatile StepWalls[][] free;
     private final StepDoors doors;
     final Map<Integer, List<int[]>> pools = new HashMap<Integer, List<int[]>>();
     private final Map<Integer, StepPools> levels = new HashMap<Integer, StepPools>();
@@ -329,6 +329,9 @@ final class StepBlocks {
     }
 
     StepWalls walls(double from, double to, int door) {
+        if (index.full()) {
+            forgetsWalls();
+        }
         StepWalls[][] walls = door == StepDoors.NONE ? free : this.walls.computeIfAbsent(door, k -> new StepWalls[ending.length + 1][]);
         int above = first(ending, from + EDGE, false);
         int below = first(rising, to - EDGE, true);
@@ -343,6 +346,12 @@ final class StepBlocks {
             all[below] = out;
         }
         return out;
+    }
+
+    void forgetsWalls() {
+        index.forgets();
+        walls.clear();
+        free = new StepWalls[ending.length + 1][];
     }
 
     boolean isShut(StepPatch cells, double from, double to) {
