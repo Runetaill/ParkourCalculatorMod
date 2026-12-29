@@ -191,8 +191,12 @@ final class StepFlight {
     }
 
     static double apex(double vy) {
+        return apex(vy, 0.0);
+    }
+
+    static double apex(double vy, double cut) {
         double out = 0.0;
-        for (double up = vy; up > 0.0; up = falling(up)) {
+        for (double up = vy; up > cut; up = falling(up)) {
             out += up;
         }
         return out;
@@ -312,6 +316,7 @@ final class StepFlight {
         leg.y = next;
         leg.clear = next;
         leg.vy = slows(leg, leg.vy);
+        leg.vy = !leg.wet && Math.abs(leg.vy) < land.cut ? 0.0 : leg.vy;
     }
 
     private static double slows(Leg leg, double vy) {

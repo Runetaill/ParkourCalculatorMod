@@ -250,6 +250,7 @@ final class StepLand {
     final double jump;
     final double pace;
     final double apex;
+    final double cut;
 
     StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, BooleanSupplier stopped) {
         this(world, timeline, origin, goal, StepScope.FIRST, stopped);
@@ -265,7 +266,8 @@ final class StepLand {
         this.scope = scope;
         this.goal = goal;
         this.jump = Movement189.jumpMotion(origin.jumpBoost);
-        this.apex = StepFlight.apex(jump);
+        this.cut = world.rules().speedCut;
+        this.apex = StepFlight.apex(jump, cut);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
         this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room, doors);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
