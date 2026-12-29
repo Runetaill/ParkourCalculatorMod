@@ -79,6 +79,13 @@ public class HopLinesTest {
         assertTrue(walls(tail, 6) > 0);
     }
 
+    @Test
+    public void aLineWhoseFirstJumpIsAtTheStartKnowsItsWalls() {
+        floor(-1, 12, 0);
+        FastPlayer[] states = run(0.5, 18, 0, FastMovement.W, -90.0F, 2);
+        assertEquals(0, walls(tail(Arrays.copyOfRange(states, 2, states.length), 0.3), 0));
+    }
+
     private static int walls(HopTail tail, int extra) {
         LineShape shape = LineShape.of(tail, landings(tail), extra);
         return Arrays.stream(shape.walls).mapToInt(walls -> walls == null ? 0 : walls.length).sum();
