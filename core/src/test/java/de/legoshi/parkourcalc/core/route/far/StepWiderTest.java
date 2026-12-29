@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertFalse;
@@ -78,6 +79,25 @@ public class StepWiderTest {
             block(25 - 3 * i, 8 + (i + 3) / 4, i == 1 ? 3 : 4);
         }
         lands(on(1, 10, 4));
+    }
+
+    @Test(timeout = 60000)
+    public void theFirstMapIsLetGoOnceTheWiderOneTakesOver() {
+        fill(STONE, -1, 0, -1, 1, 0, 1);
+        for (int i = 1; i <= 8; i++) {
+            block(1 + 3 * i, i, 0);
+            block(25 - 3 * i, 8 + (i + 3) / 4, i == 1 ? 3 : 4);
+        }
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(1, 10, 4), 2, () -> 0, () -> false, Thread::new);
+        StepWider wider = new StepWider(task, (now, scope, than) -> RouteSteps.board(now, (keys, yaws) -> false, scope, than));
+        assertTrue(wider.begins());
+        WeakReference<StepBoard> first = new WeakReference<StepBoard>(wider.now());
+        wider.looks();
+        assertTrue(wider.goesOn());
+        while (first.get() != null) {
+            System.gc();
+        }
+        assertTrue(wider.now().map.leads());
     }
 
     @Test
