@@ -33,6 +33,7 @@ public final class PressLeg implements StepPresser {
     private static final long GUIDE_NANOS = 150_000_000L;
     private static final double LOSS = 0.2;
     private static final int SHIFTS = 2;
+    private static final int STAYS = 6;
     private static final int[] STRAIGHT = {FastMovement.W | FastMovement.SPRINT, FastMovement.W, FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP, FastMovement.W | FastMovement.JUMP, 0};
 
     private final HopScenes scenes;
@@ -141,6 +142,12 @@ public final class PressLeg implements StepPresser {
             if (!guides.isEmpty()) {
                 RouteWhy.notes(starts.isEmpty() ? "the button is never in reach and sight on the way" : "clicked, but the way after the click does not land");
             }
+            if (!guides.isEmpty() && doors.size() == 1) {
+                stays(at, doors.get(0), opened, starts);
+                if (best != null || stopped.getAsBoolean()) {
+                    return;
+                }
+            }
             starts.sort((a, b) -> Double.compare(a.rank, b.rank));
             for (int turn = 0; turn < TURNS && best == null; turn++) {
                 for (Start start : starts) {
@@ -152,6 +159,46 @@ public final class PressLeg implements StepPresser {
                         start.over = goes(start.way, start.search, FIRST_NANOS << turn);
                     }
                 }
+            }
+        }
+
+        private void stays(PressWay at, List<PressedBlocks> door, FastWorld[] opened, List<Start> starts) {
+            List<Stay> stays = new ArrayList<Stay>();
+            for (int tick = STAYS; tick < LATER; tick += STAYS) {
+                stays.add(new Stay(at, opened, tick));
+            }
+            for (long spent = 0L; spent < patience && !stays.isEmpty() && best == null && !stopped.getAsBoolean(); spent += FIRST_NANOS) {
+                stays.removeIf(stay -> best == null && stay.ends(door, starts));
+            }
+        }
+
+        private final class Stay {
+            private final PressWay at;
+            private final FastWorld[] worlds;
+            private final List<PressWay> guides = new ArrayList<PressWay>();
+            private final HopSearch search;
+
+            private Stay(PressWay at, FastWorld[] opened, int tick) {
+                this.at = at;
+                worlds = opened.clone();
+                System.arraycopy(at.worlds, 0, worlds, 0, Math.min(tick, worlds.length));
+                search = guide(at, worlds, guides);
+            }
+
+            private boolean ends(List<PressedBlocks> door, List<Start> starts) {
+                boolean over = goes(at, search, FIRST_NANOS);
+                if (guides.isEmpty()) {
+                    return over;
+                }
+                List<Start> now = new ArrayList<Start>();
+                for (PressedBlocks press : door) {
+                    starts(at, press, worlds, guides, now);
+                }
+                for (int i = 0; i < now.size() && best == null && !stopped.getAsBoolean(); i++) {
+                    follows(now.get(i));
+                }
+                starts.addAll(now);
+                return true;
             }
         }
 

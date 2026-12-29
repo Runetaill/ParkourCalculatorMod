@@ -148,6 +148,28 @@ public class PressLegTest {
         assertTrue(leg.player.posX > 5.7);
     }
 
+    @Test
+    public void aWayAroundAnOpenHatchIsPlannedWithTheHatchThereUntilItsClick() {
+        for (int x = 0; x < 4; x++) {
+            for (int y = 0; y < 4; y++) {
+                world.set(x, y, 2, STONE);
+            }
+        }
+        world.set(3, 0, 1, BlockKind.of("minecraft:stained_glass_pane", 14, 0.6F, new double[]{0.4375, 0, 0.5, 0.5625, 1, 1}));
+        world.set(3, 0, 3, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        world.set(4, 2, 2, BlockKind.of("minecraft:trapdoor", 15, 0.6F, new double[]{0, 0, 0, 0.1875, 1, 1}));
+        FastPlayer from = start();
+        new Movement189(world).setPosition(from, 3.845, 1.0, 3.423);
+        int[] at = {4, 2, 2};
+        FastWorld[] plain = new FastWorld[90];
+        Arrays.fill(plain, world);
+        long until = System.nanoTime() + 5_000_000_000L;
+        StepPresser.Leg leg = new PressLeg(new HopScenes()).press(from, plain, Collections.singletonList(PressedBlocks.findByHand(world, at, at)), HopGoal.stand(3.4375, 3.5625, 1.5, 2.0, 1.0), 90, null, 4, () -> System.nanoTime() > until);
+        assertNotNull(leg);
+        assertEquals(1, leg.clicks.size());
+        assertTrue(leg.clicks.get(0).tick > 0);
+    }
+
     private FastPlayer[] landsWithOneClick() {
         List<RoutePresser.Pressed> seen = Collections.synchronizedList(new ArrayList<RoutePresser.Pressed>());
         assertTrue(searches(seen));
