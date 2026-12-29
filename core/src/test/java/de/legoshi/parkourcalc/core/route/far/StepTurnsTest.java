@@ -242,7 +242,7 @@ public class StepTurnsTest {
             if (job.ahead == null) {
                 tried = job.runs() && !job.step.landed();
                 if (job.step != null) {
-                    job.from.busy.remove(board.slot(job.step));
+                    job.from.notes().busy.remove(board.slot(job.step));
                 }
                 board.done(job);
             } else if (looks++ < 4) {
