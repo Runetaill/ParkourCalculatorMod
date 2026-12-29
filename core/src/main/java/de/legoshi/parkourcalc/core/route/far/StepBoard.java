@@ -219,6 +219,7 @@ final class StepBoard {
     private long nothingNew;
     private long fresh;
     private long newest;
+    private long gainedAt = System.nanoTime();
     private long looked;
     private StepBounces bounces;
     private final List<StepArrival> aside = new ArrayList<StepArrival>();
@@ -279,6 +280,10 @@ final class StepBoard {
         if (known > 0 && known < best) {
             shorter.run();
         }
+    }
+
+    synchronized long quiet() {
+        return best == Integer.MAX_VALUE && map.leads() ? System.nanoTime() - gainedAt : 0L;
     }
 
     synchronized boolean stuck() {
@@ -1144,6 +1149,7 @@ final class StepBoard {
         }
         fresh = there.isEmpty() ? worked : fresh;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
+        gainedAt = there.isEmpty() ? System.nanoTime() : gainedAt;
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
         }

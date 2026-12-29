@@ -21,6 +21,10 @@ final class StepScope {
         return level < 2;
     }
 
+    StepScope widest() {
+        return level + 1 < ROOMS.length ? new StepScope(ROOMS.length - 1) : null;
+    }
+
     StepScope wider() {
         return level + 1 < ROOMS.length ? new StepScope(level + 1) : null;
     }

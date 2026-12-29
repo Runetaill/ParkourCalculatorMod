@@ -291,4 +291,5 @@ final class StepCorner {
     private double gauss() {
         return Math.sqrt(-2.0 * Math.log(1.0 - luck.nextDouble())) * Math.cos(2.0 * Math.PI * luck.nextDouble());
     }
+    String debug() { return ""; }
 }

@@ -69,6 +69,9 @@ final class StepPilot {
     private static final int MOST_THROWN = 2;
     private static final double GRADE = Double.parseDouble(System.getProperty("grade", "0.004"));
     private static final double SAME = 3.0;
+    private static final boolean ANEW = Boolean.parseBoolean(System.getProperty("anew", "true"));
+    private static final double STUCK = Double.parseDouble(System.getProperty("stuck", "300"));
+    private static final long ENTERED_NANOS = (long) (Double.parseDouble(System.getProperty("entered", "0.5")) * 1.0e9);
     private static final double FAR_WALK = 8.0;
     private static final int NEARER = 6;
     private static final int MOST_PICKS = 6;
@@ -109,6 +112,7 @@ final class StepPilot {
         final long[] into;
         long nanos;
         boolean landed;
+        boolean entered;
         double strongest = -1.0;
         boolean stronger;
 
@@ -264,13 +268,28 @@ final class StepPilot {
             if (at.before != null) {
                 for (StepMap.Step step : board.steps.known(at.before.node)) {
                     if (step.to.part == at.node.part && !step.beside) {
-                        edge(step).landed = true;
+                        Edge edge = edge(step);
+                        if (ANEW && !edge.entered && pool.size() > 1 && !at.node.slime) {
+                            entered(at.node.part);
+                        }
+                        edge.entered = true;
+                        edge.landed = true;
                     }
                 }
             }
         }
         changed |= fresh;
         return fresh;
+    }
+
+    private void entered(int part) {
+        for (Edge edge : edges.values()) {
+            if (edge.step.from.part == part && !edge.landed) {
+                edge.nanos = Math.min(edge.nanos, ENTERED_NANOS);
+                edge.around[0] = Math.min(edge.around[0], ENTERED_NANOS);
+                edge.into[0] = Math.min(edge.into[0], ENTERED_NANOS);
+            }
+        }
     }
 
     private Edge edge(StepMap.Step step) {
@@ -401,18 +420,40 @@ final class StepPilot {
         return out;
     }
 
+    private double anew(StepMap.Step into, Map<Integer, List<StepArrival>> there, StepSpread.Reach now, Map<List<Object>, Double> prices, Map<List<Object>, Long> shared, Map<Integer, Double> entries) {
+        double out = StepMap.UNKNOWN;
+        if (!ANEW || prices.getOrDefault(key(into), 1.0) == 0.0) {
+            return out;
+        }
+        for (StepMap.Step step : board.steps.from(into.to)) {
+            if (!step.beside && step.to.part != step.from.part && !there.containsKey(step.to.part) && allowed.test(step)) {
+                double stuck = price(prices, shared, step);
+                if (stuck >= STUCK) {
+                    out = Math.min(out, step.ticks + (step.to.aim ? 0.0 : now.left(step.to)) + Math.min(stuck, entries.getOrDefault(into.to.part, 0.0)));
+                }
+            }
+        }
+        return out;
+    }
+
     private void plans() {
         long began = System.nanoTime();
         Map<List<Object>, Double> prices = new HashMap<List<Object>, Double>();
         Map<List<Object>, Long> shared = new HashMap<List<Object>, Long>();
         Map<List<Object>, Double> strongest = new HashMap<List<Object>, Double>();
         Map<Integer, List<StepArrival>> there = new HashMap<Integer, List<StepArrival>>();
+        Map<List<Object>, StepMap.Step> asked = new HashMap<List<Object>, StepMap.Step>();
         synchronized (board) {
             changed = false;
             spent.forEach((key, nanos) -> shared.put(key, nanos[0]));
             inward.forEach((area, nanos) -> shared.put(Collections.singletonList(area), nanos[0]));
             edges.values().stream().filter(edge -> edge.step.from.slime).forEach(edge -> strongest.put(key(edge.step), edge.strongest));
             edges.forEach((key, edge) -> prices.put(key, edge.landed ? 0.0 : price(edge)));
+            edges.forEach((key, edge) -> {
+                if (!edge.landed && edge.turns > 0) {
+                    asked.put(key, edge.step);
+                }
+            });
             pools.forEach((part, pool) -> there.put(part, new ArrayList<StepArrival>(pool)));
         }
         StepSpread.Reach now = board.steps.reach(step -> price(prices, shared, step), new StepSpread.Stronger() {
@@ -427,6 +468,8 @@ final class StepPilot {
                 return allowed.test(step) ? price(step, 0.0) : StepMap.NEVER;
             }
         });
+        Map<Integer, Double> entries = new HashMap<Integer, Double>();
+        asked.forEach((key, step) -> entries.merge(step.to.part, prices.get(key) - FIRST, Double::sum));
         Map<List<Object>, Double> rests = new HashMap<List<Object>, Double>();
         Map<List<Object>, StepMap.Step> steps = new HashMap<List<Object>, StepMap.Step>();
         Map<Integer, Map<List<Object>, StepMap.Step>> inward = new HashMap<Integer, Map<List<Object>, StepMap.Step>>();
@@ -456,10 +499,7 @@ final class StepPilot {
                         }
                         rest += onward(step, bounce, most, now, prices, shared, strongest);
                     } else if (!step.to.aim) {
-                        if (there.containsKey(step.to.part)) {
-                            continue;
-                        }
-                        rest += now.left(step.to);
+                        rest += there.containsKey(step.to.part) ? anew(step, there, now, prices, shared, entries) : now.left(step.to);
                     }
                     if (rest < StepMap.NEVER && rest < rests.getOrDefault(key(step), StepMap.UNKNOWN)) {
                         rests.put(key(step), rest);

@@ -33,7 +33,7 @@ final class StepWider {
     }
 
     void looks() {
-        for (StepScope scope = now.map.scope.wider(); scope != null; scope = scope.wider()) {
+        for (StepScope scope = now.widens ? now.map.scope.widest() : now.map.scope.wider(); scope != null; scope = scope.wider()) {
             while (!now.stuck()) {
                 if (over || task.over()) {
                     return;
