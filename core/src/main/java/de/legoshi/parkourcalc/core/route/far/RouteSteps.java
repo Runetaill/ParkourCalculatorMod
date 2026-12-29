@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -20,6 +21,7 @@ public final class RouteSteps implements RouteEngine {
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
+    private final KnownWays ways;
     private volatile boolean leads;
 
     public RouteSteps() {
@@ -27,14 +29,19 @@ public final class RouteSteps implements RouteEngine {
     }
 
     public RouteSteps(BooleanSupplier onlyAhead, BooleanSupplier over) {
+        this(onlyAhead, over, null);
+    }
+
+    public RouteSteps(BooleanSupplier onlyAhead, BooleanSupplier over, KnownWays ways) {
         this.onlyAhead = onlyAhead;
         this.over = over;
+        this.ways = ways;
     }
 
     @Override
     public boolean search(Task task, Found found) {
         StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
-        return wider.begins() && search(task, wider, task.tries.least() > 0.0, this::runs);
+        return wider.begins() && search(task, wider, task.tries.least() > 0.0, ways, this::runs);
     }
 
     public static void throwsAhead(Task task, Found found) {
@@ -44,7 +51,7 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    private static boolean search(Task task, StepWider wider, boolean shows, Predicate<StepBoard> runs) {
+    private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
             do {
                 StepBoard board = wider.now();
@@ -55,7 +62,15 @@ public final class RouteSteps implements RouteEngine {
                 if (board.why != null) {
                     board.why.begins();
                 }
-                boolean lands = runs.test(board);
+                StepKnown known = StepKnown.starts(ways, board);
+                boolean lands;
+                try {
+                    lands = runs.test(board);
+                } finally {
+                    if (known != null) {
+                        known.keeps(board);
+                    }
+                }
                 if (board.why != null) {
                     board.why.ends();
                 }
@@ -70,7 +85,7 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, RoutePresser.Found found) {
+    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, RoutePresser.Found found) {
         StepDoors doors = StepDoors.in(task.world, hints);
         if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
             return null;
@@ -87,22 +102,24 @@ public final class RouteSteps implements RouteEngine {
             board.presses = new StepPresses(board, presser, pitch, goesOn, found);
             return board;
         });
-        return !wider.begins() || !StepScout.far(wider.now().steps, wider.now().map) ? null : new Doors(task, wider);
+        return !wider.begins() || !StepScout.far(wider.now().steps, wider.now().map) ? null : new Doors(task, wider, ways);
     }
 
     public static final class Doors {
         public final double left;
         private final Task task;
         private final StepWider wider;
+        private final KnownWays ways;
 
-        private Doors(Task task, StepWider wider) {
+        private Doors(Task task, StepWider wider, KnownWays ways) {
             this.left = wider.now().steps.left(wider.now().map.start);
             this.task = task;
             this.wider = wider;
+            this.ways = ways;
         }
 
         public void run() {
-            RouteSteps.search(task, wider, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
+            RouteSteps.search(task, wider, true, ways, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 

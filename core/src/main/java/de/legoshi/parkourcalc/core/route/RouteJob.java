@@ -11,6 +11,8 @@ import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
+import de.legoshi.parkourcalc.core.route.known.KnownLeg;
+import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -31,6 +33,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.io.IOException;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -119,6 +123,7 @@ final class RouteJob {
     private final RowsBack back;
     private final RowsClicks clicks;
     private volatile RowsCut cut;
+    private volatile KnownWays ways;
     private final long began = System.nanoTime();
     private final RouteViewer viewer;
     private final Object looking = new Object();
@@ -219,6 +224,7 @@ final class RouteJob {
 
     void run() {
         RouteWhy.begins("SEARCH from row %d, %d threads, %.0f s, clicks allowed %b", ask.first, ask.threads, ask.budget / 1.0e9, ask.presses);
+        ways = ask.ways == null || ask.smooths ? null : KnownWays.open(Paths.get(ask.ways), worlds[0], origin);
         tell(false);
         Thread smoother = group.thread("pkc-route-calm", this::smooth);
         smoother.start();
@@ -242,6 +248,7 @@ final class RouteJob {
             RouteTimes.says("of the whole search");
             notifyAll();
         }
+        if (ways != null) keeps();
         try {
             smoother.join();
             boolean calms = smoothsFully() && ticks > 0 && !pressed && stops < 2 && !group.halted();
@@ -260,6 +267,32 @@ final class RouteJob {
             tell(false);
             group.halt();
         }
+    }
+
+    private void keeps() {
+        Path way = clicks != null || pressed ? null : raw;
+        Played played = way == null ? null : played(way);
+        if (played != null) ways.whole(origin, played.keys, played.yaws, played.end());
+        Thread keeper = new Thread(() -> {
+            try {
+                ways.write();
+            } catch (IOException | RuntimeException e) {
+                e.printStackTrace();
+            }
+        }, "pkc-route-keep");
+        keeper.setPriority(Thread.MIN_PRIORITY);
+        keeper.start();
+    }
+
+    private boolean recalls() {
+        if (ways == null || clicks != null || isKnownWithClicks()) return false;
+        for (KnownLeg leg : ways.wholes(origin)) {
+            if (!over() && lands(leg.keys, leg.yaws)) {
+                RouteWhy.says("KNOWN route of %d ticks from an earlier press", leg.keys.length);
+                break;
+            }
+        }
+        return ticks > LONG_TICKS;
     }
 
     private void watch() {
@@ -359,6 +392,10 @@ final class RouteJob {
     }
 
     private void search() throws InterruptedException {
+        if (recalls()) {
+            shorten(best(), this::over);
+            return;
+        }
         boolean apart = isApart();
         RouteSteps.Doors doors = apart ? doors() : null;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
@@ -499,7 +536,7 @@ final class RouteJob {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = task(ask.threads, this::over).with(() -> waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
-        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, found -> {
+        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
             return taken;
@@ -597,7 +634,7 @@ final class RouteJob {
     }
 
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
-        RouteSteps blocks = new RouteSteps(alone, ends);
+        RouteSteps blocks = new RouteSteps(alone, ends, ways);
         blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
