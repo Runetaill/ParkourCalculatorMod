@@ -17,7 +17,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
-    private static final double PILOT_TICKS = 800.0;
+    private static final double PILOT_TICKS = 600.0;
     private static final long PILOT_QUIET = 8_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
@@ -106,7 +106,7 @@ public final class RouteSteps implements RouteEngine {
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(left >= PILOT_TICKS ? piloted(board) : helped(crew(board, task::over, () -> false))));
+            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 
@@ -199,18 +199,6 @@ public final class RouteSteps implements RouteEngine {
         return crew;
     }
 
-    private static Crew helped(Crew crew) {
-        crew.helped = true;
-        return crew;
-    }
-
-    private static Crew piloted(StepBoard board) {
-        Crew crew = new Crew(board);
-        crew.pilot = new StepPilot(board, step -> true, 1L);
-        board.widens = true;
-        return crew;
-    }
-
     private static boolean run(Crew crew) {
         try {
             work(crew, crew.board.workers);
@@ -247,7 +235,7 @@ public final class RouteSteps implements RouteEngine {
         private final StepClings clings;
         private StepAhead ahead;
         private volatile StepPilot pilot;
-        private boolean helped;
+        private final boolean far;
         private int hands;
 
         private Crew(StepBoard board) {
@@ -259,36 +247,23 @@ public final class RouteSteps implements RouteEngine {
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
             this.clings = new StepClings(board);
+            this.far = board.map.leads() && board.steps.plain(board.map.start) >= PILOT_TICKS;
         }
 
-        private boolean turns(int hand) {
-            if (!helped || hand == 0 && board.workers > 1) {
+        private boolean pilots(int hand) {
+            if (!far || hand % 2 == 0 || board.quiet() < PILOT_QUIET || board.task.over()) {
                 return false;
             }
-            synchronized (board) {
-                if (pilot == null && board.quiet() > PILOT_QUIET) {
-                    pilot = new StepPilot(board, step -> true, 1L);
-                }
+            synchronized (this) {
+                pilot = pilot == null ? new StepPilot(board, step -> true, 1L) : pilot;
             }
-            return pilot != null;
-        }
-
-        private void pilots(int hand) {
-            while (board.best() == Integer.MAX_VALUE && !board.task.over()) {
-                if (hand >= Math.max(1, board.task.hands()) || !pilot.run(steps, webs, runs, swims, kicks, clings)) {
-                    LockSupport.parkNanos(WAIT_NANOS);
-                }
-            }
+            return pilot.run(steps, webs, runs, swims, kicks, clings);
         }
 
         private void work() {
             int hand;
             synchronized (this) {
                 hand = hands++;
-            }
-            if (pilot != null && !helped) {
-                pilots(hand);
-                return;
             }
             for (StepBoard.Job job = next(); job != null; job = next()) {
                 long began = System.nanoTime();
@@ -306,9 +281,7 @@ public final class RouteSteps implements RouteEngine {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
                 }
-                if (turns(hand)) {
-                    pilots(hand);
-                    return;
+                while (pilots(hand)) {
                 }
             }
         }
