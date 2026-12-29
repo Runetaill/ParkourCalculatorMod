@@ -152,7 +152,7 @@ public final class HopChain {
 
         private boolean takes(HopNode next, HopNode touched, int presses, int most) {
             Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, touched.rung != null && next.y >= touched.rung.top ? climbed(next) : -1, next.rung == null || next.before.rung != null ? null : next.y, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
-            return known.merge(like, 1, Integer::sum) <= most;
+            return (most > ALIKE[1] || !changes(next)) && known.merge(like, 1, Integer::sum) <= most;
         }
 
         private static List<Long> sides(HopNode at, double near) {
