@@ -388,6 +388,18 @@ final class StepBlocks {
         return low == null || low == high ? high : high == null ? low : deep.computeIfAbsent(y, k -> low.copy().add(high));
     }
 
+    boolean soaks(double[] region, double low, double high, double gap) {
+        int first = (int) Math.floor(low + SOAKED) + 1;
+        int last = (int) Math.floor(high + SOAKED);
+        int[] box = first > last ? null : StepPatch.box(grid, new double[]{region[0] - gap, region[1] + gap, region[2] - gap, region[3] + gap});
+        for (int y = first; y <= last; y++) {
+            if (levels.getOrDefault(y, StepPools.DRY).near(box)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     List<int[]> pools(double feet, StepPatch cells) {
         List<int[]> out = new ArrayList<int[]>();
         for (int y = (int) Math.floor(feet + WET); y <= Math.floor(feet + SOAKED); y++) {

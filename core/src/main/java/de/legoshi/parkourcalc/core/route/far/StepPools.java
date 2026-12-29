@@ -33,6 +33,20 @@ final class StepPools {
         return word << 16 | part;
     }
 
+    boolean near(int[] box) {
+        for (int word = box[0] >> TILE; word <= box[1] >> TILE && !tiles.isEmpty(); word++) {
+            for (int part = box[2] >> TILE; part <= box[3] >> TILE; part++) {
+                for (int i : tiles.getOrDefault(tile(word, part), Collections.<Integer>emptyList())) {
+                    int[] pool = boxes[i];
+                    if (pool[0] <= box[1] && pool[1] >= box[0] && pool[2] <= box[3] && pool[3] >= box[2]) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     List<int[]> met(StepPatch cells) {
         int[] span = new int[4];
         cells.box(span, 0);
