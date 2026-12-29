@@ -307,6 +307,7 @@ final class StepBoard {
     synchronized void takesOver(StepBoard old) {
         Map<StepArrival, StepArrival> now = new IdentityHashMap<StepArrival, StepArrival>();
         List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
+        Map<Integer, List<StepLand.Node>> places = map.nodes.stream().collect(Collectors.groupingBy(node -> Arrays.hashCode(node.region)));
         int starts = 0;
         for (StepArrival from : old.arrivals()) {
             if (from.before == null) {
@@ -315,7 +316,7 @@ final class StepBoard {
                 remembers(old, from, same);
                 continue;
             }
-            StepArrival next = takesOver(old, from, now, known);
+            StepArrival next = takesOver(old, from, now, known, places);
             if (next == null) {
                 continue;
             }
@@ -334,7 +335,7 @@ final class StepBoard {
         }
     }
 
-    private StepArrival takesOver(StepBoard old, StepArrival from, Map<StepArrival, StepArrival> now, List<StepArrival> starts) {
+    private StepArrival takesOver(StepBoard old, StepArrival from, Map<StepArrival, StepArrival> now, List<StepArrival> starts, Map<Integer, List<StepLand.Node>> places) {
         Deque<StepArrival> chain = new ArrayDeque<StepArrival>();
         for (StepArrival at = from; at != null && !now.containsKey(at); at = at.before) {
             chain.push(at);
@@ -345,7 +346,7 @@ final class StepBoard {
                 continue;
             }
             StepArrival before = now.get(at.before);
-            StepLand.Node node = before == null ? null : place(at, old.worlds(at).at(at.tick - 1));
+            StepLand.Node node = before == null ? null : place(at, old.worlds(at).at(at.tick - 1), places);
             StepArrival next = null;
             if (node != null && !node.aim) {
                 next = new StepArrival(before, node, at.player, at.keys, at.yaws);
@@ -360,9 +361,9 @@ final class StepBoard {
         return now.get(from);
     }
 
-    private StepLand.Node place(StepArrival at, FastWorld world) {
+    private StepLand.Node place(StepArrival at, FastWorld world, Map<Integer, List<StepLand.Node>> places) {
         StepLand.Node node = ground.under(at.player, world);
-        return node != null ? node : map.nodes.stream().filter(known -> known.same(at.node)).findFirst().orElse(null);
+        return node != null ? node : places.getOrDefault(Arrays.hashCode(at.node.region), Collections.emptyList()).stream().filter(known -> known.same(at.node)).findFirst().orElse(null);
     }
 
     private void remembers(StepBoard old, StepArrival from, StepArrival next) {
