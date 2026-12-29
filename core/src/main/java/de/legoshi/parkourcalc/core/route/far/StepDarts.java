@@ -727,14 +727,13 @@ final class StepDarts {
         return out;
     }
 
-    private boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
+    boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
         FastPlayer[] states = from.states(this, keys, yaws);
         Held at = from;
         int since = 0;
         for (int i = 0; i <= legs.size(); i++) {
             int to = i < legs.size() ? cuts[i] : keys.length;
             Aim by = i < legs.size() ? legs.get(i).by : aim;
-            Place place = i < legs.size() ? legs.get(i).place : aim.place;
             if (to <= since || to >= states.length) {
                 return false;
             }
@@ -745,12 +744,13 @@ final class StepDarts {
                 ends(at, aim, pressed, turned);
                 return true;
             }
-            if (i == legs.size()) {
-                StepLand.Node under = ground.under(states[to], at.world(this, to - since));
-                place = under == null ? null : places[under.id];
-                if (place == null || place.aims.length == 0) {
+            StepLand.Node under = ground.under(states[to], at.world(this, to - since));
+            Place place = under == null ? null : places[under.id];
+            if (place == null || place.aims.length == 0 || i < legs.size() && place == at.place) {
+                if (i == legs.size()) {
                     return false;
                 }
+                continue;
             }
             Held next = new Held(new StepArrival(at.at, place.node, states[to].copy(), pressed, turned), at, by, place, null);
             place.landings++;

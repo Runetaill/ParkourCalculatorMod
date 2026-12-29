@@ -730,7 +730,23 @@ final class StepBoard {
     }
 
     private boolean offered(StepArrival from, StepMap.Step step, int level) {
-        return !(step.beside && from.notes().levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && !(from.slips && step.to.height >= from.node.height) && open(step, level) && !from.notes().busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY));
+        return !(step.beside && from.notes().levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && !(from.slips && step.to.height >= from.node.height) && open(step, level) && !from.notes().busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY)) && !yields(from, step);
+    }
+
+    boolean yields(StepArrival from, StepMap.Step step) {
+        if (step.landed() || step.spent() == 0L || step.beside || !step.doors.isEmpty()) {
+            return false;
+        }
+        long spent = 0L;
+        boolean asks = false;
+        for (StepMap.Step other : steps.others(step)) {
+            if (other.landed()) {
+                return false;
+            }
+            spent += other.spent();
+            asks |= from.leadsTo(other) && open(other, from.notes().levels.getOrDefault(slot(other), 0)) && opens(from, other) < StepMap.GONE;
+        }
+        return asks && spent < step.spent();
     }
 
     private Job pick() {
