@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
@@ -26,7 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-final class StepSearch {
+final class StepSearch implements HeapFloor.Eased {
 
     private static final long RUN_UP_NANOS = 2_000_000_000L;
     private static final class Level {
@@ -71,6 +72,14 @@ final class StepSearch {
     StepSearch(StepBoard board) {
         this.board = board;
         this.clings = new StepClings(board);
+        HeapFloor.eases(this);
+    }
+
+    @Override
+    public void eases() {
+        synchronized (board) {
+            rests.clear();
+        }
     }
 
     void search(StepArrival via, StepMap.Step step) {
