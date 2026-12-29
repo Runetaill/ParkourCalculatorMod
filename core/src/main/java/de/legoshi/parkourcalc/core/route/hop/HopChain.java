@@ -78,7 +78,6 @@ public final class HopChain {
 
     private static final class Stop {
         private final int place;
-        private final int extra;
         private final boolean wet;
         private final HopNode node;
         private final List<Leg> legs = new ArrayList<Leg>();
@@ -86,6 +85,17 @@ public final class HopChain {
         private final List<HopNode> arrived = new ArrayList<HopNode>();
         private int left = NEVER;
         private int grown;
+        private int sunk;
+        private int extra;
+
+        private void starts(int cheaper) {
+            extra = cheaper;
+            grown = 0;
+            sunk = 0;
+            legs.clear();
+            known.clear();
+            arrived.clear();
+        }
 
         private int span(int tick) {
             return Integer.SIZE - Integer.numberOfLeadingZeros((tick - node.tick) / SHORT_SWIM);
@@ -201,7 +211,7 @@ public final class HopChain {
         }
 
         private Part(Stop from, List<HopNode> nodes, int stay, int air, int turns, int presses) {
-            cost = from.node.tick + ticks(nodes.get(0), from.node.tick) - PLACE_TICKS * from.place + EXTRA_TICKS * from.extra + from.grown / FAIR + (from.node.flow != null && from.wet ? WATER_TICKS : 0);
+            cost = from.node.tick + ticks(nodes.get(0), from.node.tick) - PLACE_TICKS * from.place + EXTRA_TICKS * from.extra + (from.grown + (nodes.get(0).caught ? from.sunk : 0)) / FAIR + (from.node.flow != null && from.wet ? WATER_TICKS : 0);
             this.presses = presses;
             this.turns = turns;
             this.from = from;
@@ -447,8 +457,13 @@ public final class HopChain {
     private Stop stop(int place, HopNode at, int extra) {
         Object high = !isSoft(at) ? (Object) at.y : (Object) Math.round(at.y / (at.kind == HopNode.Kind.PRESS ? NEAR_KICK : NEAR_Y));
         Object fast = !isSoft(at) ? (Object) at.vy : (Object) Math.round(at.vy / NEAR_VY);
-        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null || at.over == null ? null : pool(at));
+        Object kind = Arrays.<Object>asList(place, at.kind, at.caught, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null || at.over == null ? null : pool(at));
         Stop known = stops.get(kind);
+        if (known != null && extra < known.extra) {
+            known.starts(extra);
+            parts.removeIf(part -> part.from == known);
+            parts.add(new Part(known, Collections.singletonList(known.node), 0, 0));
+        }
         if (known != null || extra > mostExtra) {
             return known;
         }
@@ -469,7 +484,7 @@ public final class HopChain {
     }
 
     private HopNode anywhere(HopNode at) {
-        double[] hull = at.rung != null ? at.rung.cell().clone() : HopRects.hull(at.flow != null ? at.over : at.into != null ? at.into : at.pad.rects());
+        double[] hull = at.rung != null ? at.rung.cell().clone() : HopRects.hull(at.flow != null && at.over != null ? at.over : at.into != null ? at.into : at.pad.rects());
         double[] here = at.shade.box();
         for (int side = 0; side < hull.length; side++) {
             hull[side] = Double.isInfinite(hull[side]) ? here[side] : hull[side];
@@ -657,6 +672,7 @@ public final class HopChain {
         }
         grown += part.nodes.size();
         part.from.grown += part.nodes.size();
+        part.from.sunk += at.caught ? part.nodes.size() : 0;
         for (Map<Object, HopNode> nodes : alike.values()) {
             goesOn(part, widest(nodes.values()));
         }
