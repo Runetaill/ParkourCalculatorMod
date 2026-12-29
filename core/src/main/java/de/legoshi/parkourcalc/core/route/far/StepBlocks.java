@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -47,6 +48,7 @@ final class StepBlocks {
         final double[] rect;
         final double[] block;
         final int x;
+        final int y;
         final int z;
         final int flags;
         BitSet when;
@@ -54,11 +56,12 @@ final class StepBlocks {
         double[][] open;
         int surface = -1;
 
-        private Top(double height, double[] block, int x, int z, int flags, BitSet when, int door) {
+        private Top(double height, double[] block, int x, int y, int z, int flags, BitSet when, int door) {
             this.height = height;
             this.block = block;
             this.rect = new double[]{block[0] - MovementRules.HALF_WIDTH, block[1] + MovementRules.HALF_WIDTH, block[2] - MovementRules.HALF_WIDTH, block[3] + MovementRules.HALF_WIDTH};
             this.x = x;
+            this.y = y;
             this.z = z;
             this.flags = flags;
             this.when = when;
@@ -213,7 +216,7 @@ final class StepBlocks {
         for (int i = 0; i < kind.boxCount; i++) {
             double[] b = Arrays.copyOfRange(kind.boxes, i * 6, i * 6 + 6);
             int flags = kind.flags & KINDS | worlds.get(0).at(x, (int) Math.floor(y + b[4] - UNDER), z).flags & BlockKind.SLIME;
-            Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, z, flags, when, when == null ? StepDoors.NONE : doors.at(x, y, z));
+            Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, y, z, flags, when, when == null ? StepDoors.NONE : doors.at(x, y, z));
             tops.add(top);
             if (top.door != StepDoors.NONE && when.get(0)) {
                 StepWalls.Box box = new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, top.door);
@@ -272,7 +275,9 @@ final class StepBlocks {
                 Top at = due.poll();
                 all.add(at);
                 for (int i = 0; i < 9; i++) {
-                    for (Top next : known.at(at.x + i % 3 - 1, at.z + i / 3 - 1)) {
+                    List<Top> column = known.at(at.x + i % 3 - 1, at.z + i / 3 - 1);
+                    for (int k = under(column, top -> top.y, at.height - TALL); k < column.size() && column.get(k).y <= at.height; k++) {
+                        Top next = column.get(k);
                         if (next.surface < 0 && next.height == at.height && next.flags == at.flags && Objects.equals(next.when, at.when) && next.door == at.door && HopRects.touch(next.rect, at.rect)) {
                             next.surface = first.surface;
                             due.add(next);
@@ -306,12 +311,12 @@ final class StepBlocks {
         }
     }
 
-    private static int under(List<StepWalls.Box> column, double height) {
+    private static <T> int under(List<T> column, ToIntFunction<T> y, double height) {
         int low = 0;
         int high = column.size();
         while (low < high) {
             int middle = low + high >>> 1;
-            if (column.get(middle).y < height) {
+            if (y.applyAsInt(column.get(middle)) < height) {
                 low = middle + 1;
             } else {
                 high = middle;
@@ -324,7 +329,7 @@ final class StepBlocks {
         List<double[]> out = new ArrayList<double[]>(Collections.singletonList(top.rect));
         for (int[] beside : AROUND) {
             List<StepWalls.Box> column = columns.at(top.x + beside[0], top.z + beside[1]);
-            for (int i = under(column, top.height - TALL); i < column.size() && column.get(i).y < top.height + TALL && !out.isEmpty(); i++) {
+            for (int i = under(column, box -> box.y, top.height - TALL); i < column.size() && column.get(i).y < top.height + TALL && !out.isEmpty(); i++) {
                 StepWalls.Box box = column.get(i);
                 if (box.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(box.rect, top.rect)) {
                     out = HopRects.without(out, box.rect);
