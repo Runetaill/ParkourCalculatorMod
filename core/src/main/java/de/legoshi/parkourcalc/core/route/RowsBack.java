@@ -47,6 +47,7 @@ final class RowsBack {
     private final Played old;
     private final int most;
     private final RowsClicks clicks;
+    private final double mostTurn;
 
     RowsBack(RouteAsk ask, RouteGoal goal, FastPlayer from, FastWorld[] now) {
         this(ask, goal, from, now, null);
@@ -61,6 +62,15 @@ final class RowsBack {
         int room = 0;
         while (room < Math.min(MOST, ask.later.size()) && ask.later.get(room).sameEffects(ask.later.get(0)) && !RouteRows.clicks(ask.later.get(room))) room++;
         most = room;
+        List<InputRow> all = new ArrayList<InputRow>(ask.old);
+        all.addAll(behind());
+        mostTurn = ask.shortens || ask.smooths ? Math.max(RouteWinding.MOST, RouteWinding.largest(all, from.yaw, 0, all.size())) : Double.POSITIVE_INFINITY;
+    }
+
+    boolean levels(List<InputRow> route, List<InputRow> after) {
+        List<InputRow> all = new ArrayList<InputRow>(route);
+        all.addAll(after);
+        return RouteWinding.level(all, from.yaw, route.size(), old.yaws[0], (double) old.yaws[0] - ask.end.yaw, mostTurn) != RouteWinding.Result.IMPOSSIBLE;
     }
 
     List<InputRow> behind() {
@@ -148,7 +158,7 @@ final class RowsBack {
             Path way = new Path(Arrays.copyOf(now.keys, n + rest), FacingTurn.unwound(from.yaw, Arrays.copyOf(now.yaws, n + rest)), turnBefore, n, goal.region(), clicks == null ? null : clicks.views, behind(now, n, rest));
             double bar = best[0] - (room == 0 ? 0.0 : CLEARLY * RouteCalmed.worth(on, way));
             calmer.calm(on, way, (keys, yaws) -> {
-                Fit next = whole.closed(keys, yaws, task::over);
+                Fit next = whole.closed(keys, yaws, task::over, false);
                 if (next == null || next.broken > fit.broken) return false;
                 Played then = whole(next, whole.worlds);
                 double worth = RouteCalmed.worth(task, all.with(then.keys, then.yaws));
@@ -175,6 +185,10 @@ final class RowsBack {
         rows.addAll(fit.after);
         rows.addAll(ask.later.subList(fit.after.size(), Math.max(fit.after.size(), most)));
         return RouteRows.play(rows, from, worlds);
+    }
+
+    private static double apart(FastPlayer p, FastPlayer q) {
+        return Math.max(Math.max(Math.abs(p.posX - q.posX), Math.abs(p.posZ - q.posZ)), Math.max(Math.abs(p.motionX - q.motionX), Math.abs(p.motionZ - q.motionZ)));
     }
 
     static final class Fit {
@@ -211,11 +225,15 @@ final class RowsBack {
         private final float[] yaws;
         private final FastPlayer[] states;
         private final FastWorld[] worlds;
+        private final FastWorld[] before;
+        private final FastWorld[] later;
         private final FastPlayer start;
         private final FastPlayer came;
 
         Joined(List<InputRow> found, Played route, FastWorld[] before, FastWorld[] later, int lead) {
             this.lead = lead;
+            this.before = before;
+            this.later = later;
             skipped = found.size() - lead;
             rows = new ArrayList<InputRow>(found);
             rows.addAll(ask.later);
@@ -241,7 +259,7 @@ final class RowsBack {
                 RowsReturn.Result back = RowsReturn.back(worlds, start.copy(), keys, yaws, states, lead, came, lead + least, lead + most, late);
                 if (back.keys == null) break;
                 least = back.ticks - lead + 1 + 2 * again;
-                Fit fit = written(back.keys, back.yaws, back.ticks);
+                Fit fit = written(back.keys, back.yaws, back.ticks, late, false);
                 if (fit == null || ask.smooths && fit.broken > 0) continue;
                 if (fit.beats(best)) best = fit;
                 if (best.calm()) break;
@@ -249,7 +267,7 @@ final class RowsBack {
             return best;
         }
 
-        private Fit closed(int[] newKeys, float[] newYaws, BooleanSupplier late) {
+        private Fit closed(int[] newKeys, float[] newYaws, BooleanSupplier late, boolean again) {
             int n = newKeys.length;
             int[] allKeys = keys.clone();
             float[] allYaws = yaws.clone();
@@ -259,7 +277,7 @@ final class RowsBack {
             FastPlayer[] played = ModelReplay.states(worlds, 0, start, newKeys, newYaws);
             FastPlayer p = played[n];
             System.arraycopy(played, 0, all, 0, n);
-            Fit plain = written(newKeys, newYaws, n);
+            Fit plain = written(newKeys, newYaws, n, late, true);
             if (plain != null && plain.broken == 0) return plain;
             for (int k = 0; k < NUDGED.length + WINDOWS.length; k++) {
                 boolean nudges = k < NUDGED.length;
@@ -275,7 +293,7 @@ final class RowsBack {
                 if (back.keys == null) continue;
                 System.arraycopy(back.keys, 0, allKeys, s, back.ticks);
                 System.arraycopy(back.yaws, 0, allYaws, s, back.ticks);
-                Fit fit = written(allKeys, allYaws, s + back.ticks);
+                Fit fit = written(allKeys, allYaws, s + back.ticks, late, again);
                 if (fit != null && fit.broken == 0) return fit;
                 System.arraycopy(newKeys, 0, allKeys, 0, n);
                 System.arraycopy(newYaws, 0, allYaws, 0, n);
@@ -283,7 +301,11 @@ final class RowsBack {
             return plain;
         }
 
-        private Fit written(int[] newKeys, float[] newYaws, int ticks) {
+        private float before(int i) {
+            return i == lead ? ask.end.yaw : i == 0 ? start.yaw : yaws[i - 1];
+        }
+
+        private Fit written(int[] newKeys, float[] newYaws, int ticks, BooleanSupplier late, boolean again) {
             List<InputRow> all = RouteRows.copies(rows.subList(skipped, rows.size()));
             float facing = start.yaw;
             double largest = 0.0;
@@ -291,20 +313,39 @@ final class RowsBack {
                 InputRow row = all.get(i);
                 if (i < ticks) RouteRows.press(row, newKeys[i]);
                 float want = i < ticks ? newYaws[i] : yaws[i];
-                boolean wasSpin = FacingTurn.isSpin(i == 0 ? start.yaw : yaws[i - 1], yaws[i]);
+                boolean wasSpin = FacingTurn.isSpin(before(i), yaws[i]);
                 if (i < ticks && !wasSpin && FacingTurn.isSpin(facing, want)) want = FacingTurn.follow(facing, want);
                 float turn = FacingTurn.by(facing, want);
                 if (i > 0) largest = Math.max(largest, Math.abs(Math.IEEEremainder(turn, 360.0)));
                 row.setYaw(row.isYawLocked() ? Float.valueOf(want) : turn == 0.0F ? null : Float.valueOf(turn));
                 facing = row.isYawLocked() ? want : facing + turn;
             }
-            Played played = RouteRows.play(all, start, worlds);
+            List<InputRow> route = RouteRows.copies(rows.subList(0, skipped));
+            FastPlayer begins = start;
+            if (ticks < keys.length) {
+                List<InputRow> whole = new ArrayList<InputRow>(route);
+                whole.addAll(all);
+                double turnWas = (double) yaws[ticks] - before(ticks);
+                RouteWinding.Result level = RouteWinding.level(whole, from.yaw, skipped + ticks, yaws[ticks], turnWas, mostTurn);
+                if (level == RouteWinding.Result.IMPOSSIBLE) return null;
+                if (level == RouteWinding.Result.TURNED) {
+                    begins = RouteRows.play(route, from, before).end();
+                    if (lead == 0) RouteRows.affect(begins, ask.later.get(0));
+                    largest = RouteWinding.largest(whole, from.yaw, 1, skipped + ticks + 1);
+                }
+            }
+            Played played = RouteRows.play(all, begins, worlds);
+            if (begins != start && !again && ticks > 0 && apart(played.states[ticks], states[ticks]) > RowsReturn.SAME) {
+                List<InputRow> found = new ArrayList<InputRow>(route);
+                found.addAll(all.subList(0, lead));
+                Joined turned = new Joined(found, RouteRows.play(found, from, before), before, later, lead);
+                return turned.closed(Arrays.copyOf(played.keys, ticks), Arrays.copyOf(played.yaws, ticks), late, true);
+            }
             if (lead > 0 && !goal.reached(played.probe(lead, worlds[0]))) return null;
             if (skipped == 0 && clicks != null && !clicks.aims(all, played)) return null;
             for (int i = lead + 1; i < played.states.length; i++) {
                 if (!near(played.states[i], states[i], i < ticks ? Double.POSITIVE_INFINITY : STAYS) || Math.abs(played.states[i].posY - states[i].posY) > SAME) return null;
             }
-            List<InputRow> route = new ArrayList<InputRow>(rows.subList(0, skipped));
             route.addAll(all.subList(0, lead));
             return new Fit(route, all.subList(lead, Math.min(all.size(), ticks + 1)), largest, broken(played.states, lead));
         }

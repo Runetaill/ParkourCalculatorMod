@@ -859,7 +859,10 @@ final class RouteJob {
             }
             return null;
         }
-        if (now == null) route.after = back.turned(played);
+        if (now == null) {
+            route.after = back.turned(played);
+            if (!back.levels(plain, route.after)) return null;
+        }
         return new Offer(fitted(route, now), now);
     }
 

@@ -69,7 +69,12 @@ public class RowsBackTest {
     }
 
     private RowsBack back() {
+        return back(false);
+    }
+
+    private RowsBack back(boolean shortens) {
         RouteAsk ask = new RouteAsk();
+        ask.shortens = shortens;
         ask.later = RouteRows.copies(rows.subList(SPAN, rows.size()));
         for (InputRow row : rows.subList(0, SPAN)) {
             game.applyInput(row);
@@ -160,6 +165,37 @@ public class RowsBackTest {
         all.addAll(fit.after);
         all.addAll(rows.subList(SPAN + fit.after.size(), rows.size()));
         assertEquals(old.end().posX, RouteRows.play(all, start, worlds).end().posX, 1.0e-5);
+    }
+
+    private static List<InputRow> spun(float... turns) {
+        List<InputRow> found = new ArrayList<InputRow>();
+        for (int i = 0; i < SPAN; i++) found.add(row(i < turns.length ? turns[i] : 0.0F));
+        return found;
+    }
+
+    @Test
+    public void aRouteThatSpinsOnceMoreStillEndsAtTheOldAngle() {
+        Played old = RouteRows.play(rows, start, worlds);
+        List<InputRow> found = spun(170.0F, 170.0F, 20.0F);
+        RowsBack.Fit fit = back(true).fit(found, RouteRows.play(found, start, worlds), worlds, worlds, true, () -> false);
+        assertNotNull(fit);
+        Played now = whole(fit);
+        for (int i = SPAN + fit.ticks() + 1; i <= rows.size(); i++) {
+            assertEquals("tick " + i, old.states[i].yaw, now.states[i].yaw, 1.0e-3);
+            assertEquals("tick " + i, old.states[i].posX, now.states[i].posX, 2.0e-3);
+        }
+        for (int i = 1; i <= rows.size(); i++) assertTrue("tick " + i, Math.abs(now.states[i].yaw - now.states[i - 1].yaw) <= RouteWinding.MOST);
+    }
+
+    @Test
+    public void aShorterRouteNeverSpinsBackInOneRow() {
+        List<InputRow> found = spun(60.0F, 60.0F, 60.0F, 60.0F, 60.0F, 60.0F);
+        Played played = RouteRows.play(found, start, worlds);
+        RowsBack.Fit fit = back(true).fit(found, played, worlds, worlds, true, () -> false);
+        assertTrue("only a bend without a wide turn", fit == null || fit.turn <= RouteWinding.MOST);
+        List<InputRow> after = back(true).turned(played);
+        assertEquals("without the check the next row turns all the way back", -360.0F, after.get(0).getYaw(), 10.0F);
+        assertFalse(back(true).levels(found, after));
     }
 
     @Test

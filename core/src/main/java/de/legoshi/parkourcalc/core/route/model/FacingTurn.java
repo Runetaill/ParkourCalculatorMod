@@ -16,7 +16,13 @@ public final class FacingTurn {
         if (pushesAlike(facing, target)) {
             return 0.0F;
         }
-        double want = near(facing, target);
+        return toward(facing, target, near(facing, target));
+    }
+
+    public static float toward(float facing, float target, double want) {
+        if (Math.abs(want - facing) < CELL && pushesAlike(facing, target)) {
+            return 0.0F;
+        }
         float goal = (float) want;
         float delta = (float) (want - facing);
         float up = delta;
