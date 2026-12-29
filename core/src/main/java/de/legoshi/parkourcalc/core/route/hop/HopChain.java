@@ -35,6 +35,7 @@ public final class HopChain {
     private static final int WAIT = 8;
     private static final double NEAR_SPEED = 0.06;
     private static final double WORTH = 1.0;
+    private static final double FAR = 1.0e8;
     private static final int MOST_PRESSES = 1;
     private static final int FAIR = 50;
     private static final int WATER_TICKS = 40;
@@ -63,7 +64,7 @@ public final class HopChain {
     private static final int MORE_SWIMS = 4;
     private static final int SHORT_SWIM = 4;
     private static final int FIRST_STEPS = 1000;
-    private static final int MORE_STEPS = 150;
+    private static final int MORE_STEPS = 50;
     private static final double EASED = 0.3;
     private static final double FARTHEST = 3.0;
     private static final double BETTER = 1.0e-4;
@@ -86,6 +87,7 @@ public final class HopChain {
         private final List<HopNode> arrived = new ArrayList<HopNode>();
         private int left = NEVER;
         private int grown;
+        private int sunk;
 
         private int span(int tick) {
             return Integer.SIZE - Integer.numberOfLeadingZeros((tick - node.tick) / SHORT_SWIM);
@@ -126,7 +128,7 @@ public final class HopChain {
         }
 
         private boolean takes(HopNode next, HopNode touched, int presses, int most) {
-            Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
+            Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, touched.rung != null && next.y >= touched.rung.top ? climbed(next) : -1, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
             return known.merge(like, 1, Integer::sum) <= most;
         }
 
@@ -196,13 +198,15 @@ public final class HopChain {
         private final int turns;
         private final int presses;
         private final int cost;
+        private final boolean sank;
 
         private Part(Stop from, List<HopNode> nodes, int stay, int air) {
             this(from, nodes, stay, air, 0, 0);
         }
 
         private Part(Stop from, List<HopNode> nodes, int stay, int air, int turns, int presses) {
-            cost = from.node.tick + ticks(nodes.get(0), from.node.tick) - PLACE_TICKS * from.place + EXTRA_TICKS * from.extra + from.grown / FAIR + (from.node.flow != null && from.wet ? WATER_TICKS : 0);
+            sank = sank(nodes.get(0), from);
+            cost = from.node.tick + ticks(nodes.get(0), from.node.tick) - PLACE_TICKS * from.place + EXTRA_TICKS * from.extra + (sank ? from.sunk : from.grown) / FAIR + (from.node.flow != null && from.wet ? WATER_TICKS : 0);
             this.presses = presses;
             this.turns = turns;
             this.from = from;
@@ -223,8 +227,8 @@ public final class HopChain {
             return isSoft(at) ? at : null;
         }
 
-        private boolean sank() {
-            HopNode at = first();
+        private static boolean sank(HopNode end, Stop from) {
+            HopNode at = end;
             while (at.tick > from.node.tick && !at.caught) {
                 at = at.before;
             }
@@ -392,6 +396,7 @@ public final class HopChain {
                     return true;
                 } else if (line.fit.miss < Math.min(WORTH, line.before - BETTER)) {
                     varies(start, line.lines.root.end().line(), line.fit.miss);
+                    touches(start, line);
                 }
             } else {
                 return false;
@@ -403,7 +408,7 @@ public final class HopChain {
     private Stop stop(int place, HopNode at, int extra) {
         Object high = !isSoft(at) ? (Object) at.y : (Object) Math.round(at.y / (at.kind == HopNode.Kind.PRESS ? NEAR_KICK : NEAR_Y));
         Object fast = !isSoft(at) ? (Object) at.vy : (Object) Math.round(at.vy / NEAR_VY);
-        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null ? null : pool(at));
+        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.caught, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null ? null : pool(at));
         Stop known = stops.get(kind);
         if (known != null || extra > mostExtra) {
             return known;
@@ -525,10 +530,34 @@ public final class HopChain {
         }
     }
 
+    private void touches(Way start, Line line) {
+        HopTail tail = line.lines.shifted(line.shift);
+        HopNode[] nodes = tail == null ? new HopNode[0] : tail.end().line();
+        int[] slots = line.lines.shape.nodes(line.shift, Math.max(0, nodes.length - 1));
+        for (int i = 1; i < nodes.length; i++) {
+            HopNode at = nodes[i].kind == HopNode.Kind.FLY && meets(line.fit, slots[i]) ? again(start, Arrays.copyOf(nodes, i), 0, false) : null;
+            for (HopNode wall : at == null ? Collections.<HopNode>emptyList() : start.grown.computeIfAbsent(at, this::nexts)) {
+                if (wall.kind != HopNode.Kind.PRESS || wall.flow != null || Math.abs(line.fit.limits[4 * slots[i] + wall.side] + (wall.side < 2 ? tail.start.posX : tail.start.posZ) - wall.wall) > LEVEL) {
+                    continue;
+                }
+                HopNode[] next = nodes.clone();
+                next[i] = wall;
+                HopNode end = again(start, next, 0, true);
+                if (end != null && seen.add(text(end) + i + Arrays.deepToString(wall.into))) {
+                    varied.add(new Varied(end, line.fit.miss));
+                }
+            }
+        }
+    }
+
+    private static boolean meets(LineDesk.Fit fit, int slot) {
+        return Arrays.stream(fit.limits, 4 * slot, 4 * slot + 4).anyMatch(limit -> Math.abs(limit) < FAR);
+    }
+
     private static String text(HopNode end) {
         StringBuilder out = new StringBuilder();
         for (HopNode at : end.line()) {
-            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.kind != HopNode.Kind.PRESS ? "" : at.side);
+            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.caught ? "w" : "").append(at.kind != HopNode.Kind.PRESS ? "" : at.side);
             out.append(at.pad == null || at.kind != HopNode.Kind.LAND || at.before.pad == at.pad ? "" : "p" + at.pad.id).append(' ');
         }
         return out.toString();
@@ -611,7 +640,8 @@ public final class HopChain {
             });
         }
         grown += part.nodes.size();
-        part.from.grown += part.nodes.size();
+        part.from.grown += part.sank ? 0 : part.nodes.size();
+        part.from.sunk += part.sank ? part.nodes.size() : 0;
         for (Map<Object, HopNode> nodes : alike.values()) {
             goesOn(part, widest(nodes.values()));
         }
@@ -631,7 +661,7 @@ public final class HopChain {
         HopNode at = part.first();
         HopNode next = nodes.get(0);
         int place = part.from.place;
-        if (at.caught != next.caught && !next.ground && !part.from.crosses(next, alike)) {
+        if (at.caught != next.caught && (at.ground || !next.ground) && !part.from.crosses(next, alike)) {
             return;
         }
         if (at.ground && next.ground && next.kind == HopNode.Kind.LAND && next.pad == at.pad && next.y == at.y && next.vy <= 0.0) {
@@ -646,7 +676,7 @@ public final class HopChain {
         boolean last = place + 2 == places.size();
         boolean arrives = false;
         for (HopNode node : nodes) {
-            if (isOn(node, place + 1)) {
+            if (isOn(node, place + 1) || !last && isOnFloor(node, place + 1)) {
                 arrives = true;
                 if (last) {
                     ends(part.from, node);
@@ -665,12 +695,10 @@ public final class HopChain {
         }
         boolean enters = climbs || !catches && isSoft(next) && !isSoft(at) && at.kind != HopNode.Kind.START || next.flow != null && next.kind == HopNode.Kind.PRESS;
         if (next.ground || enters) {
-            if (!(arrives && last) && (arrives || enters || nodes.stream().anyMatch(node -> isOn(node, place)))) {
-                boolean near = enters || at.ground || at.kind == HopNode.Kind.EDGE;
-                boolean sank = part.sank();
-                int extra = !arrives && sank ? 2 * AGAIN : arrives || next.rung != null && isAt(next.rung, place + 1) ? 0 : next.kind == HopNode.Kind.PRESS ? part.from.node.kind == HopNode.Kind.PRESS && part.from.node.side == next.side ? AGAIN : 1 : enters ? AGAIN : near ? 1 : 2;
+            if (!(arrives && last) && (arrives || enters || nodes.stream().anyMatch(node -> isOn(node, place) || isOnFloor(node, place)))) {
+                int extra = !arrives && part.sank ? 2 * AGAIN : arrives || next.rung != null && isAt(next.rung, place + 1) ? 0 : next.kind == HopNode.Kind.PRESS ? part.from.node.kind == HopNode.Kind.PRESS && part.from.node.side == next.side ? AGAIN : 1 : enters ? AGAIN : 1;
                 Stop to = stop(arrives ? place + 1 : place, next, part.from.extra + extra);
-                if (to != null && (!part.touches() && !sank && !isSoft(next) || part.from.waits(to, presses, next))) {
+                if (to != null && (!part.touches() && !part.sank && !isSoft(next) || part.from.waits(to, presses, next))) {
                     part.from.legs.add(new Leg(root.like(next), part.from.node.tick, to, extra));
                 }
             }
@@ -706,6 +734,11 @@ public final class HopChain {
 
     private boolean isOn(HopNode node, int place) {
         return places.get(place).ends(node) && places.get(place).within(node) != null;
+    }
+
+    private boolean isOnFloor(HopNode node, int place) {
+        HopGoal goal = places.get(place);
+        return node.ground && node.pad != null && !goal.climbs && goal.level(node.y) && Arrays.stream(node.pad.tops).anyMatch(top -> HopRects.touch(top, goal.box));
     }
 
     private boolean follows(HopNode at, HopNode next, Stop from) {
@@ -761,6 +794,14 @@ public final class HopChain {
 
     private static int order(HopNode node) {
         return node.kind == HopNode.Kind.SLIDE ? 0 : node.kind == HopNode.Kind.CLIMB ? 1 : node.kind == HopNode.Kind.HANG ? 2 : -1;
+    }
+
+    private static int climbed(HopNode node) {
+        HopNode at = node;
+        while (at != null && at.kind != HopNode.Kind.CLIMB) {
+            at = at.before;
+        }
+        return at == null ? -1 : at.side;
     }
 
     private static int hangs(HopNode at) {
