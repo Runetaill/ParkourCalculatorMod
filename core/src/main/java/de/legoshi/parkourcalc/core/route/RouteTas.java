@@ -251,7 +251,6 @@ final class RouteTas {
         return out;
     }
 
-    /** Rows no window of a sweep may replace: clicks, teleports and, when ticks go away, blocks that wait on a click. */
     boolean[] fixedRows(boolean timed) {
         boolean[] out = new boolean[inputs.size()];
         for (int i = 0; i < out.length; i++) {
@@ -269,7 +268,6 @@ final class RouteTas {
         return out;
     }
 
-    /** Whether the row plays with other effects or another item than the one before it. */
     boolean isOtherStretch(int row) {
         InputRow now = inputs.get(row);
         InputRow before = inputs.get(row - 1);

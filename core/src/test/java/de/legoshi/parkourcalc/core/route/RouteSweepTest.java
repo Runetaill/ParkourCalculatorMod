@@ -38,7 +38,6 @@ public class RouteSweepTest extends RouteBench {
         if (lastLandingBreaks) floatsAtTheEnd = false;
     }
 
-    /** Rounds on the floor with a shaking camera: several full turns, slack everywhere, one click. */
     private void rounds() {
         search.setPlaceAt(row -> row > inputs.size() ? null : stateAt(row).position);
         inputs.clear();

@@ -173,7 +173,6 @@ public final class RouteSearchController {
         forgetResult();
     }
 
-    /** One window of a sweep: it has its own share of the time and has to meet the rows behind it again. */
     void sweepSpan(int first, int last, boolean smooths, long budgetNanos) {
         share = budgetNanos;
         press(first, last, smooths ? Job.SMOOTH : Job.SHORTEN);

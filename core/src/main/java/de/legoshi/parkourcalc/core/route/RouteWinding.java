@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.List;
 
-/** The facing of a player never wraps, so rows behind a new route need its full turns to add up as before. */
 final class RouteWinding {
 
     enum Result { KEPT, TURNED, IMPOSSIBLE }

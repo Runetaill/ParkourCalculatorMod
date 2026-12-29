@@ -3,7 +3,6 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.sim.TickState;
 
-/** Chooses the windows of a sweep. Each ends on the ground where the rows behind it have the least to make up for. */
 final class SweepPlan {
 
     interface Rows {
@@ -74,10 +73,6 @@ final class SweepPlan {
         return null;
     }
 
-    /**
-     * A short window of its own for the next slow stretch, once no window from until on has a part of it.
-     * Its next is where to look for more of them.
-     */
     Part closeUp(int from, int until) {
         int last = rows.last();
         for (int slow = from; slow < Math.min(until, last); slow++) {
@@ -149,7 +144,6 @@ final class SweepPlan {
         return !unbent[row] && rows.endsAt(row);
     }
 
-    /** A wall fixes the place and speed on its axis by itself, ground and free rows give the return room to steer. */
     double worth(int end) {
         int last = rows.last();
         if (end == last) return ROOM_WORTH + 2.0 * WALL_WORTH;

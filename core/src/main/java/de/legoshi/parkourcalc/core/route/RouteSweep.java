@@ -15,7 +15,6 @@ import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
 import java.util.Locale;
 import java.util.function.LongSupplier;
 
-/** Improves or smooths the whole TAS, one window after the other. */
 public final class RouteSweep {
 
     public static final int LEAST_TICKS = 20;
@@ -148,7 +147,6 @@ public final class RouteSweep {
         return true;
     }
 
-    /** Time that is left goes into another pass, with windows that begin elsewhere every second time. */
     private boolean nextPass() {
         quiet = passChanged == 0 ? quiet + 1 : 0;
         if (quiet >= MOST_QUIET || left < LEAST_NANOS) return false;
@@ -342,7 +340,6 @@ public final class RouteSweep {
         return String.format(Locale.ROOT, "%s route %d/%d · %s", kind == Run.IMPROVE ? "Improving" : "Smoothing", Math.min(count, done + 1), Math.max(count, done + 1), summary());
     }
 
-    /** Close to what the plan will choose, cheap enough for every frame. */
     public String estimate() {
         int ticks = Math.max(LEAST_TICKS, Math.min(MOST_TICKS, settings.routeSweepTicks));
         double stride = ticks * (1.0 - Math.max(0, Math.min(MOST_OVERLAP, settings.routeSweepOverlap)) / 100.0);
