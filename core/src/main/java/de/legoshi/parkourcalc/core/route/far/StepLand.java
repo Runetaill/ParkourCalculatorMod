@@ -24,10 +24,13 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 final class StepLand {
@@ -275,8 +278,11 @@ final class StepLand {
     }
 
     static final class Floor {
+        static final int PART = 16;
         final Node[] nodes;
         final int[] boxes;
+        final int[] parts;
+        final int[] whole;
 
         private Floor(List<Node> nodes) {
             this.nodes = nodes.toArray(new Node[0]);
@@ -284,6 +290,22 @@ final class StepLand {
             for (int i = 0; i < this.nodes.length; i++) {
                 this.nodes[i].cells.box(boxes, 4 * i);
             }
+            this.parts = hulls(boxes, PART);
+            this.whole = hulls(parts, Integer.MAX_VALUE);
+        }
+
+        private static int[] hulls(int[] boxes, int size) {
+            int count = boxes.length / 4;
+            int[] out = new int[4 * ((count - 1) / size + 1)];
+            for (int i = 0; i < count; i++) {
+                int at = 4 * (i / size);
+                boolean first = i % size == 0;
+                for (int side = 0; side < 4; side++) {
+                    int own = boxes[4 * i + side];
+                    out[at + side] = first ? own : side % 2 == 0 ? Math.min(out[at + side], own) : Math.max(out[at + side], own);
+                }
+            }
+            return out;
         }
     }
 
@@ -322,7 +344,7 @@ final class StepLand {
     List<Node> aims;
     private final List<Node> ends;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
-    private double[] heights;
+    private StepHeights heights;
     List<Floor> levels;
     StepLows lows;
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
@@ -353,7 +375,7 @@ final class StepLand {
         this.jump = Movement189.jumpMotion(origin.jumpBoost);
         this.apex = StepFlight.apex(jump);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
-        this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room, doors);
+        this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room, doors, crew);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         for (int i = 0; i < blocks.surfaces.size(); i++) {
@@ -532,20 +554,48 @@ final class StepLand {
         }
         double[] floor = HopRects.hull(tops.stream().flatMap(top -> Arrays.stream(top.open)).toArray(double[][]::new));
         made.forEach(node -> node.floor = floor);
+        joins(made);
+    }
+
+    private void joins(List<Node> made) {
         double[][] hulls = made.stream().map(node -> HopRects.hull(node.rects)).toArray(double[][]::new);
+        Map<List<Integer>, List<Integer>> places = new HashMap<List<Integer>, List<Integer>>();
+        Map<Integer, List<Node>> parts = new HashMap<Integer, List<Node>>();
+        for (int i = 0; i < made.size(); i++) {
+            int own = i;
+            around(hulls[i], place -> places.computeIfAbsent(place, k -> new ArrayList<Integer>()).add(own));
+            parts.put(made.get(i).part, new ArrayList<Node>(Collections.singletonList(made.get(i))));
+        }
         for (int i = 0; i < made.size(); i++) {
             Node a = made.get(i);
+            int own = i;
+            SortedSet<Integer> near = new TreeSet<Integer>();
+            around(hulls[i], place -> places.get(place).stream().filter(j -> j > own && HopRects.touch(hulls[own], hulls[j])).forEach(near::add));
+            if (near.isEmpty()) {
+                continue;
+            }
             StepPatch beside = a.cells.copy();
             beside.widen(false, null);
-            for (int j = i + 1; j < made.size(); j++) {
+            for (int j : near) {
                 Node b = made.get(j);
-                if (HopRects.touch(hulls[i], hulls[j]) && beside.meets(b.cells)) {
+                if (beside.meets(b.cells)) {
                     int ticks = walk(a, b);
                     hop(a, b, ticks, false, 0.0);
                     hop(b, a, ticks, false, 0.0);
-                    int old = b.part;
-                    made.stream().filter(node -> node.part == old).forEach(node -> node.part = a.part);
+                    if (a.part != b.part) {
+                        List<Node> joined = parts.remove(b.part);
+                        joined.forEach(node -> node.part = a.part);
+                        parts.get(a.part).addAll(joined);
+                    }
                 }
+            }
+        }
+    }
+
+    private static void around(double[] hull, Consumer<List<Integer>> takes) {
+        for (int x = (int) Math.floor(hull[0] / TILE); x <= Math.floor(hull[1] / TILE); x++) {
+            for (int z = (int) Math.floor(hull[2] / TILE); z <= Math.floor(hull[3] / TILE); z++) {
+                takes.accept(Arrays.asList(x, z));
             }
         }
     }
@@ -586,10 +636,10 @@ final class StepLand {
 
     int floor(double height, boolean same) {
         if (heights == null) {
-            heights = floors.keySet().stream().mapToDouble(Double::doubleValue).toArray();
+            heights = new StepHeights(floors.keySet().stream().mapToDouble(Double::doubleValue).toArray());
             levels = floors.values().stream().map(Floor::new).collect(Collectors.toList());
         }
-        return StepBlocks.first(heights, height, same);
+        return heights.first(height, same);
     }
 
     List<Node> hanging(int y) {

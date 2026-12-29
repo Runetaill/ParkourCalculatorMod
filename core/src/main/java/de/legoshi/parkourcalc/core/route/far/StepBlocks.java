@@ -16,12 +16,10 @@ import java.util.BitSet;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -86,8 +84,8 @@ final class StepBlocks {
     private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
     private final Columns<StepWalls.Box> columns;
     private final double seen;
-    private final double[] rising;
-    private final double[] ending;
+    private final StepHeights rising;
+    private final StepHeights ending;
     private final StepWalls.Index index;
     private final Map<Integer, StepWalls[][]> walls = new ConcurrentHashMap<Integer, StepWalls[][]>();
     private final StepWalls[][] free;
@@ -98,7 +96,7 @@ final class StepBlocks {
     private final Map<Integer, StepPatch> deep = new ConcurrentHashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
-    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors) {
+    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors, StepCrew crew) {
         this.doors = doors;
         AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
@@ -120,13 +118,13 @@ final class StepBlocks {
         }
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0, 1.0);
         columns = new Columns<StepWalls.Box>();
-        Set<List<Integer>> changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
+        BitSet changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
         seen = last[1] + 1.0 - TALL;
         List<Top> tops = new ArrayList<Top>();
         for (int x = low[0]; x <= high[0]; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
                 for (int y = low[1]; y <= high[1] + 2; y++) {
-                    boolean changes = !changing.isEmpty() && changing.contains(Arrays.asList(x, y, z));
+                    boolean changes = changing.get(cell(x, y, z));
                     if (changes || world.at(x, y, z) != BlockKind.EMPTY) {
                         block(x, y, z, changes, origin, tops);
                     }
@@ -138,18 +136,22 @@ final class StepBlocks {
                 }
             }
         }
-        connect(tops);
+        connect(tops, crew);
         pools.forEach((y, all) -> levels.put(y, new StepPools(grid, all)));
         List<StepWalls.Box> all = new ArrayList<StepWalls.Box>(boxes);
         all.addAll(shut);
-        rising = all.stream().mapToDouble(box -> box.low).sorted().distinct().toArray();
-        ending = all.stream().mapToDouble(box -> box.high).sorted().distinct().toArray();
-        free = new StepWalls[ending.length + 1][];
+        rising = new StepHeights(all.stream().mapToDouble(box -> box.low).sorted().distinct().toArray());
+        ending = new StepHeights(all.stream().mapToDouble(box -> box.high).sorted().distinct().toArray());
+        free = new StepWalls[ending.count() + 1][];
         index = new StepWalls.Index(grid, all);
     }
 
-    private Set<List<Integer>> versions(FastWorld world, FastWorld[] timeline) {
-        Set<List<Integer>> changing = new HashSet<List<Integer>>();
+    private int cell(int x, int y, int z) {
+        return ((x - low[0]) * (high[2] - low[2] + 1) + z - low[2]) * (high[1] - low[1] + 3) + y - low[1];
+    }
+
+    private BitSet versions(FastWorld world, FastWorld[] timeline) {
+        BitSet changing = new BitSet();
         worlds.add(world);
         since.add(0);
         for (int t = 0; timeline != null && t < Math.min(HORIZON, timeline.length); t++) {
@@ -162,13 +164,13 @@ final class StepBlocks {
         return changing;
     }
 
-    private boolean differs(FastWorld a, FastWorld b, Set<List<Integer>> changing) {
+    private boolean differs(FastWorld a, FastWorld b, BitSet changing) {
         boolean out = false;
         for (int y = low[1]; y <= high[1] + 2; y++) {
             for (int z = low[2]; z <= high[2]; z++) {
                 for (int x = low[0]; x <= high[0]; x++) {
-                    if (!a.at(x, y, z).equals(b.at(x, y, z))) {
-                        changing.add(Arrays.asList(x, y, z));
+                    if (a.at(x, y, z) != b.at(x, y, z) && !a.at(x, y, z).equals(b.at(x, y, z))) {
+                        changing.set(cell(x, y, z));
                         out = true;
                     }
                 }
@@ -244,11 +246,14 @@ final class StepBlocks {
                 && p.posX > top.rect[0] + EDGE && p.posX < top.rect[1] - EDGE && p.posZ > top.rect[2] + EDGE && p.posZ < top.rect[3] - EDGE;
     }
 
-    private void connect(List<Top> tops) {
+    private void connect(List<Top> tops, StepCrew crew) {
         Columns<Top> known = new Columns<Top>();
         List<Top> open = new ArrayList<Top>();
-        for (Top top : tops) {
+        crew.each(tops.size(), i -> {
+            Top top = tops.get(i);
             top.open = top.height <= Math.min(high[1] + 1.0, seen) ? open(top) : new double[0][];
+        });
+        for (Top top : tops) {
             if (top.open.length > 0) {
                 open.add(top);
                 known.add(top.x, top.z, top);
@@ -329,12 +334,19 @@ final class StepBlocks {
     }
 
     StepWalls walls(double from, double to, int door) {
-        StepWalls[][] walls = door == StepDoors.NONE ? free : this.walls.computeIfAbsent(door, k -> new StepWalls[ending.length + 1][]);
-        int above = first(ending, from + EDGE, false);
-        int below = first(rising, to - EDGE, true);
+        return walls(from, to, door, shut(door));
+    }
+
+    StepWalls[][] shut(int door) {
+        return door == StepDoors.NONE ? free : walls.computeIfAbsent(door, k -> new StepWalls[ending.count() + 1][]);
+    }
+
+    StepWalls walls(double from, double to, int door, StepWalls[][] walls) {
+        int above = ending.first(from + EDGE, false);
+        int below = rising.first(to - EDGE, true);
         StepWalls[] all = walls[above];
         if (all == null) {
-            all = new StepWalls[rising.length + 1];
+            all = new StepWalls[rising.count() + 1];
             walls[above] = all;
         }
         StepWalls out = all[below];
@@ -354,24 +366,10 @@ final class StepBlocks {
         return false;
     }
 
-    static int first(double[] sorted, double least, boolean same) {
-        int low = 0;
-        int high = sorted.length;
-        while (low < high) {
-            int middle = low + high >>> 1;
-            if (sorted[middle] > least || same && sorted[middle] == least) {
-                high = middle;
-            } else {
-                low = middle + 1;
-            }
-        }
-        return low;
-    }
-
     double[] roofs(double from, double to) {
-        int first = first(rising, from + TALL - EDGE, true);
-        int last = first(rising, to + TALL - EDGE, true);
-        return first == last ? NONE : Arrays.copyOfRange(rising, first, last);
+        int first = rising.first(from + TALL - EDGE, true);
+        int last = rising.first(to + TALL - EDGE, true);
+        return first == last ? NONE : rising.between(first, last);
     }
 
     int[] box(StepLand.Node node) {

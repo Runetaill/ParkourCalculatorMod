@@ -96,6 +96,7 @@ final class StepFlight {
     private final Deque<Leg> due = new ArrayDeque<Leg>();
     private final Map<StepLand.Node, Integer> bathed = new HashMap<StepLand.Node, Integer>();
     private final int shut;
+    private final StepWalls[][] walls;
     private boolean rushed;
 
     StepFlight(StepLand land, StepLand.Launch launch) {
@@ -103,13 +104,14 @@ final class StepFlight {
         this.shut = launch.shut;
         this.land = land;
         this.blocks = land.blocks;
+        this.walls = blocks.shut(shut);
         this.from = launch.node;
         this.run = running(land.pace);
         this.push = RUN_PUSH * land.pace;
     }
 
     private StepWalls walls(double from, double to) {
-        return blocks.walls(from, to, shut);
+        return blocks.walls(from, to, shut, walls);
     }
 
     static double running(double pace) {
@@ -321,7 +323,11 @@ final class StepFlight {
     private void lands(Leg leg, StepLand.Floor floor) {
         double[] last = null;
         int runup = 0;
-        for (int i = 0; i < floor.nodes.length; i++) {
+        for (int i = leg.cells.near(floor.whole, 0) ? 0 : floor.nodes.length; i < floor.nodes.length; i++) {
+            if (i % StepLand.Floor.PART == 0 && !leg.cells.near(floor.parts, i / StepLand.Floor.PART)) {
+                i += StepLand.Floor.PART - 1;
+                continue;
+            }
             StepLand.Node to = leg.cells.near(floor.boxes, i) ? floor.nodes[i] : null;
             if (to == null || !leg.cells.meets(to.cells)) {
                 continue;
