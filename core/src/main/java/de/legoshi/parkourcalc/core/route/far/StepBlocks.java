@@ -28,6 +28,7 @@ final class StepBlocks {
     static final double TALL = MovementRules.HEIGHT;
     static final double WET = 0.4;
     static final double SOAKED = 1.4;
+    private static final double[] CUBE = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
     private static final double SIDE = 14.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
@@ -205,8 +206,23 @@ final class StepBlocks {
     private void floods(int x, int y, int z) {
         if (wets(x, y, z)) {
             pools.computeIfAbsent(y, k -> new ArrayList<int[]>()).add(new int[]{x, y, z});
-            water.computeIfAbsent(y, k -> new StepPatch(grid)).add(around(x, z), false);
+            StepPatch cells = water.computeIfAbsent(y, k -> new StepPatch(grid));
+            cells.add(new double[]{x - MovementRules.HALF_WIDTH, x + 1.0 + MovementRules.HALF_WIDTH, z, z + 1.0}, false);
+            cells.add(new double[]{x, x + 1.0, z - MovementRules.HALF_WIDTH, z + 1.0 + MovementRules.HALF_WIDTH}, false);
+            for (int i = 0; i < 4; i++) {
+                int east = i % 2;
+                int south = i / 2;
+                if (!fills(x + 2 * east - 1, y, z) || !fills(x, y, z + 2 * south - 1)) {
+                    double west = east == 0 ? x - MovementRules.HALF_WIDTH : x + 1.0;
+                    double north = south == 0 ? z - MovementRules.HALF_WIDTH : z + 1.0;
+                    cells.add(new double[]{west, west + MovementRules.HALF_WIDTH, north, north + MovementRules.HALF_WIDTH}, false);
+                }
+            }
         }
+    }
+
+    private boolean fills(int x, int y, int z) {
+        return worlds.stream().allMatch(world -> Arrays.equals(world.at(x, y, z).boxes, CUBE));
     }
 
     private void boxes(BlockKind kind, BitSet when, int x, int y, int z, FastPlayer origin, List<Top> tops) {
