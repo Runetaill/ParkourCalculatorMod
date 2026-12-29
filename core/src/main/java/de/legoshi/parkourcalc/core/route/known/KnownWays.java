@@ -6,7 +6,6 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -77,9 +76,9 @@ public final class KnownWays {
         return out;
     }
 
-    public void whole(FastPlayer start, int[] keys, float[] yaws, FastPlayer end) {
+    public void whole(FastPlayer start, int[] keys, float[] yaws, List<KnownClick> clicks, FastPlayer end) {
         for (KnownLeg leg : wholes(start)) {
-            if (Math.floor(leg.x) != Math.floor(end.posX) || Math.floor(leg.z) != Math.floor(end.posZ) || Math.abs(leg.y - end.posY) > 0.5) {
+            if (leg.clicks.isEmpty() != clicks.isEmpty() || Math.floor(leg.x) != Math.floor(end.posX) || Math.floor(leg.z) != Math.floor(end.posZ) || Math.abs(leg.y - end.posY) > 0.5) {
                 continue;
             }
             if (leg.keys.length <= keys.length) {
@@ -90,7 +89,7 @@ public final class KnownWays {
                 file.legs(rules).remove(leg);
             }
         }
-        uses(after(root(start, NOWHERE), keys, yaws, Collections.<KnownClick>emptyList(), end, NOWHERE));
+        uses(after(root(start, NOWHERE), keys, yaws, clicks, end, NOWHERE));
     }
 
     public void uses(KnownLeg leg) {

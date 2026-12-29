@@ -31,6 +31,14 @@ public final class KnownClick {
         this.after = after;
     }
 
+    public static KnownClick looks(int tick, float pitch) {
+        return new KnownClick(0, 0, 0, tick, 0, 0, Float.floatToIntBits(pitch));
+    }
+
+    public float pitch() {
+        return Float.intBitsToFloat(after);
+    }
+
     public PressedBlocks blocks(FastWorld world) {
         int[] at = {x, y, z};
         List<PressedBlocks> all = new ArrayList<PressedBlocks>(PressedBlocks.findSwitches(world, at, at));
