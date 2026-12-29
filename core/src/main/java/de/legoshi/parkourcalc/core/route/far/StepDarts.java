@@ -727,7 +727,7 @@ final class StepDarts {
         return out;
     }
 
-    private boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
+    boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
         FastPlayer[] states = from.states(this, keys, yaws);
         Held at = from;
         int since = 0;
@@ -745,8 +745,11 @@ final class StepDarts {
                 ends(at, aim, pressed, turned);
                 return true;
             }
+            StepLand.Node under = ground.under(states[to], at.world(this, to - since));
+            if (i < legs.size() && under != place.node) {
+                continue;
+            }
             if (i == legs.size()) {
-                StepLand.Node under = ground.under(states[to], at.world(this, to - since));
                 place = under == null ? null : places[under.id];
                 if (place == null || place.aims.length == 0) {
                     return false;

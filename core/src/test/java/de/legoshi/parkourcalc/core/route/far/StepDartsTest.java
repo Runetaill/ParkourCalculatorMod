@@ -90,6 +90,21 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void aRepairedWayThatFliesPastABlockIsNotNotedAsLandedOnIt() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepDarts.Held end = course.darts.hears(course.copies(other.last));
+        StepDarts.Held leg = end.before;
+        int[] keys = StepShortcuts.joined(leg.at.keys, end.at.keys);
+        float[] yaws = StepShortcuts.joined(leg.at.yaws, end.at.yaws);
+        assertTrue(course.darts.joins(leg.before, Arrays.asList(leg), end.by, keys, yaws, new int[]{leg.at.keys.length - 1}));
+        assertEquals(end.at.tick, course.lasts.get(0).tick);
+        assertTrue(course.lasts.stream().allMatch(at -> at.player.onGround));
+    }
+
+    @Test(timeout = 60000)
     public void aPlaceWhoseOnlyJumpOnNeverComesNearIsRankedFartherFromTheGoal() {
         long until = System.nanoTime() + MOST_NANOS;
         Course open = new Course(-1, 0, false);
