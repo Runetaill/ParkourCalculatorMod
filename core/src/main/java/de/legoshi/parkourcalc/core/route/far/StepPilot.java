@@ -33,6 +33,7 @@ final class StepPilot {
 
     private static final double TICKS_PER_SECOND = Double.parseDouble(System.getProperty("rate", "500"));
     private static final double AGAIN = 1.5;
+    private static final double BLIPS = Double.parseDouble(System.getProperty("blips", "400"));
     private static final double FIRST = 5.0;
     private static final double OWN = 0.5;
     private static final double SHORT = Double.parseDouble(System.getProperty("short", "0.2"));
@@ -102,6 +103,7 @@ final class StepPilot {
 
     static final class Edge {
         private int lines;
+        private volatile int lineLevel;
         private final Set<StepArrival> starts = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<StepArrival, Boolean>());
         final StepMap.Step step;
         int turns;
@@ -115,6 +117,8 @@ final class StepPilot {
         boolean entered;
         double strongest = -1.0;
         boolean stronger;
+        private final Map<List<?>, Integer> used = new HashMap<List<?>, Integer>();
+        private final List<Line> kept = new ArrayList<Line>();
 
         private Edge(StepMap.Step step, long[] around, long[] into) {
             this.step = step;
@@ -389,7 +393,7 @@ final class StepPilot {
     }
 
     private static double price(StepMap.Step step, double nanos) {
-        return FIRST + (step.doors.isEmpty() ? 0.0 : DOORS) + AGAIN * TICKS_PER_SECOND * nanos / 1.0e9;
+        return FIRST + (step.doors.isEmpty() ? 0.0 : DOORS) + (step.blips ? BLIPS : 0.0) + AGAIN * TICKS_PER_SECOND * nanos / 1.0e9;
     }
 
     private double price(Edge edge) {
@@ -1123,8 +1127,9 @@ final class StepPilot {
         if (System.getProperty("corner") != null) System.out.printf("CORNER back %d %.1f %.1f > %.1f %.1f %.1f thrown %d mended %d on %d landed %d nearest %.3f%n", between.size(), ask.step.from.x, ask.step.from.z, ask.step.to.x, ask.step.to.height, ask.step.to.z, corner.thrown, corner.mended, corner.mendedOn, landings.size(), corner.nearest());
     }
 
-    private static final int[] BACKS = {2, 1, 3, 0};
-    private static final int MOST_LINES = Integer.getInteger("lines", 16);
+    private static final int[] BACKS = {1, 1, 2, 1, 3, 0};
+    private static final int MOST_LINES = Integer.getInteger("lines", 48);
+    private static final long MOST_LINE_NANOS = 1_000_000_000L;
     private final java.util.ArrayDeque<Line> lines = new java.util.ArrayDeque<Line>();
 
     private static final class Line {
@@ -1133,6 +1138,7 @@ final class StepPilot {
         private final StepLand.Node to;
         private final HopChain.Search search;
         private long nanos;
+        private Edge edge;
 
         private Line(StepArrival start, List<StepLand.Node> between, StepLand.Node to, HopChain.Search search) {
             this.start = start;
@@ -1142,27 +1148,54 @@ final class StepPilot {
         }
     }
 
-    private Line kept(StepLand.Node from, StepLand.Node to) {
+    private Line kept(Edge edge) {
         synchronized (lines) {
-            Line best = lines.stream().filter(one -> one.to == to && one.between.isEmpty() == (one.start.node == from) && (one.between.isEmpty() ? one.start.node : one.between.get(one.between.size() - 1)) == from)
-                    .min(Comparator.comparingLong(one -> one.nanos / (1 + one.between.size()))).orElse(null);
+            Line best = edge.kept.stream().filter(one -> one.nanos < limit(one, edge.lineLevel)).max(Comparator.comparingLong(one -> one.nanos)).orElse(null);
+            edge.kept.remove(best);
             lines.remove(best);
             return best;
         }
     }
 
-    private void keeps(Line line) {
+    private static long limit(Line line, int level) {
+        return (1 + line.between.size()) * MOST_LINE_NANOS << level;
+    }
+
+    private void keeps(Edge edge, Line line) {
+        Map<Edge, Double> scores = new HashMap<Edge, Double>();
+        synchronized (board) {
+            jobs.forEach(job -> scores.merge(job.edge, job.score(), Math::min));
+        }
         synchronized (lines) {
+            line.edge = edge;
+            edge.kept.add(line);
             lines.addLast(line);
             if (lines.size() > MOST_LINES) {
-                lines.removeFirst();
+                Line worst = lines.stream().max(Comparator.comparingDouble(one -> one.edge.landed ? StepMap.NEVER : scores.getOrDefault(one.edge, StepMap.UNKNOWN))).get();
+                lines.remove(worst);
+                worst.edge.kept.remove(worst);
             }
         }
     }
 
+    private Line next(Ask ask) {
+        for (int i = 0; i < 2; i++) {
+            Line kept = kept(ask.edge);
+            Line line = kept == null ? begins(ask) : kept;
+            if (line != null) {
+                return line;
+            }
+            ask.edge.lineLevel++;
+        }
+        return kept(ask.edge);
+    }
+
     private void line(Ask ask, List<StepArrival> landings) {
-        Line kept = luck(3) == 0 ? null : kept(ask.step.from, ask.step.to);
-        Line line = kept == null ? begins(ask) : kept;
+        Line line = next(ask);
+        if (line == null) {
+            return;
+        }
+        boolean kept = line.nanos > 0L;
         long began = System.nanoTime();
         long end = began + (LINE_NANOS << Math.min(3, ask.level));
         HopGoal goal = goal(line.to);
@@ -1178,32 +1211,71 @@ final class StepPilot {
         });
         line.nanos += System.nanoTime() - began;
         if (!line.search.isDone()) {
-            keeps(line);
+            keeps(ask.edge, line);
         }
         if (System.getProperty("watch") != null && Math.hypot(ask.edge.step.from.x - WATCH[0], ask.edge.step.from.z - WATCH[1]) < 0.7) {
             StringBuilder via = new StringBuilder();
             for (StepLand.Node n : line.between) via.append(String.format("%s %.1f %.2f %.1f, ", n.kind, n.x, n.height, n.z));
-            System.out.printf("LINE kept %b start %s %.1f %.2f %.1f (%.2f %.2f v %.3f %.3f) via %s to %.1f %.2f %.1f tries %d landings %d %.2f of %.2f s%n", kept != null, line.start.node.kind, line.start.node.x, line.start.node.height, line.start.node.z, line.start.player.posX, line.start.player.posZ, line.start.player.motionX, line.start.player.motionZ, via, ask.step.to.x, ask.step.to.height, ask.step.to.z, tries[0], landings.size(), (System.nanoTime() - began) / 1e9, line.nanos / 1e9);
+            System.out.printf("LINE kept %b start %s %.1f %.2f %.1f (%.2f %.2f v %.3f %.3f) via %s to %.1f %.2f %.1f tries %d landings %d %.2f of %.2f s%n", kept, line.start.node.kind, line.start.node.x, line.start.node.height, line.start.node.z, line.start.player.posX, line.start.player.posZ, line.start.player.motionX, line.start.player.motionZ, via, ask.step.to.x, ask.step.to.height, ask.step.to.z, tries[0], landings.size(), (System.nanoTime() - began) / 1e9, line.nanos / 1e9);
+        }
+    }
+
+    private List<StepArrival> entry(Edge edge, int back) {
+        synchronized (board) {
+            Map<List<StepLand.Node>, List<List<StepArrival>>> all = new LinkedHashMap<List<StepLand.Node>, List<List<StepArrival>>>();
+            for (StepArrival last : pools.getOrDefault(edge.step.from.part, Collections.<StepArrival>emptyList())) {
+                List<StepArrival> hops = new ArrayList<StepArrival>();
+                List<StepLand.Node> nodes = new ArrayList<StepLand.Node>();
+                StepArrival at = last;
+                while (at != null && hops.size() <= back) {
+                    if (hops.isEmpty() || hops.get(0).node.part != at.node.part) {
+                        hops.add(0, at);
+                        nodes.add(0, at.node);
+                    }
+                    at = at.before;
+                }
+                if (hops.size() == back + 1 && nodes.stream().noneMatch(node -> node.swims() || node.dips())) {
+                    all.computeIfAbsent(nodes, k -> new ArrayList<List<StepArrival>>()).add(hops);
+                }
+            }
+            List<StepLand.Node> best = all.keySet().stream().min(Comparator.comparingInt(nodes -> edge.used.getOrDefault(nodes, 0))).orElse(null);
+            if (best == null || edge.used.getOrDefault(best, 0) > edge.lineLevel) {
+                return null;
+            }
+            edge.used.merge(best, 1, Integer::sum);
+            List<StepArrival> out = all.get(best).stream().min(Comparator.comparingInt(hops -> edge.used.getOrDefault(Collections.singletonList(hops.get(0)), 0))).get();
+            edge.used.merge(Collections.singletonList(out.get(0)), 1, Integer::sum);
+            return out;
         }
     }
 
     private Line begins(Ask ask) {
-        int back = BACKS[ask.edge.lines++ % BACKS.length];
-        StepArrival from = ask.from;
-        StepArrival strolled = null;
-        List<HopGoal> places = new ArrayList<HopGoal>();
-        HopGoal goal = goal(ask.step.to);
-        places.add(goal);
-        places.add(0, goal(from.node));
-        for (int i = 0; i < back && from.before != null && !from.before.node.swims() && !from.before.node.dips(); i++) {
-            from = from.before;
-            places.add(0, goal(from.node));
-        }
-        if (from.node.stands() && !from.node.slime && places.size() > 1 && !ask.edge.starts.add(from)) {
-            StepLand.Node next = from == ask.from ? ask.step.to : ask.from.node;
-            for (StepArrival at = ask.from; at != from; at = at.before) {
-                next = at.node;
+        for (int i = 0; i < BACKS.length; i++) {
+            Line line = begins(ask, BACKS[ask.edge.lines++ % BACKS.length]);
+            if (line != null) {
+                return line;
             }
+        }
+        return null;
+    }
+
+    private Line begins(Ask ask, int back) {
+        List<StepArrival> hops = entry(ask.edge, back);
+        if (hops == null) {
+            return null;
+        }
+        StepArrival from = hops.get(0);
+        StepArrival strolled = null;
+        List<StepLand.Node> between = new ArrayList<StepLand.Node>();
+        List<HopGoal> places = new ArrayList<HopGoal>();
+        places.add(goal(from.node));
+        for (StepArrival hop : hops.subList(1, hops.size())) {
+            between.add(hop.node);
+            places.add(goal(hop.node));
+        }
+        places.add(goal(ask.step.to));
+        if (from.node.stands() && !from.node.slime && places.size() > 1 && !ask.edge.starts.add(from)) {
+            StepLand.Node next = between.isEmpty() ? ask.step.to : between.get(0);
             List<Map.Entry<StepLand.Node, double[]>> spots = StepStroll.spots(from.node, Collections.singleton(next));
             if (spots.size() > 1) {
                 Map.Entry<StepLand.Node, double[]> spot = spots.get(luck(spots.size()));
@@ -1213,10 +1285,6 @@ final class StepPilot {
                     strolled = there.get(0);
                 }
             }
-        }
-        List<StepLand.Node> between = new ArrayList<StepLand.Node>();
-        for (StepArrival at = ask.from; at != from; at = at.before) {
-            between.add(0, at.node);
         }
         StepArrival start = strolled == null ? from : strolled;
         from = start;
@@ -1412,7 +1480,7 @@ final class StepPilot {
             }
             for (Job job : open.subList(0, Math.min(most, open.size()))) {
                 StepMap.Step step = job.edge.step;
-                out.append(String.format("      %s %.1f %.2f %.1f > %s %.1f %.2f %.1f  %d t doors %d pool %d turns %d %.2f s rest %.0f price %.0f%n", step.from.kind, step.from.x, step.from.height, step.from.z, step.to.kind, step.to.x, step.to.height, step.to.z, step.ticks, step.doors.size(), pools.getOrDefault(step.from.part, Collections.<StepArrival>emptyList()).size(), job.edge.turns, job.edge.nanos / 1e9, job.rest, price(job.edge)));
+                out.append(String.format("      %s %.1f %.2f %.1f > %s %.1f %.2f %.1f  %d t doors %d blips %b pool %d turns %d %.2f s rest %.0f price %.0f%n", step.from.kind, step.from.x, step.from.height, step.from.z, step.to.kind, step.to.x, step.to.height, step.to.z, step.ticks, step.doors.size(), step.blips, pools.getOrDefault(step.from.part, Collections.<StepArrival>emptyList()).size(), job.edge.turns, job.edge.nanos / 1e9, job.rest, price(job.edge)));
             }
         }
         return out.toString();

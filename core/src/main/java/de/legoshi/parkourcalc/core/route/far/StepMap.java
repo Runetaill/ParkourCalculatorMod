@@ -64,6 +64,7 @@ final class StepMap {
         final List<StepLand.Hop> springs;
         private final double rises;
         final boolean rushed;
+        final boolean blips;
         final Alike alike;
         private final Alike rung;
         final List<StepDoors.Door> doors;
@@ -102,6 +103,7 @@ final class StepMap {
             this.springs = way.springs;
             this.rises = way.rises;
             this.rushed = way.rushed;
+            this.blips = way.blips;
             this.alike = alike;
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
@@ -380,6 +382,7 @@ final class StepMap {
         private final List<StepLand.Hop> springs;
         private final double rises;
         private final boolean rushed;
+        private final boolean blips;
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
         private final boolean left;
@@ -396,6 +399,7 @@ final class StepMap {
             this.springs = Collections.emptyList();
             this.rises = 0.0;
             this.rushed = false;
+            this.blips = false;
             this.edge = null;
             this.left = false;
         }
@@ -408,6 +412,7 @@ final class StepMap {
             this.springs = shut.springs;
             this.rises = shut.rises;
             this.rushed = shut.rushed;
+            this.blips = shut.blips;
             this.edge = shut.edge;
             this.left = shut.left;
         }
@@ -421,6 +426,7 @@ final class StepMap {
             this.left = before.left || !alongside(hop.from, hop.to);
             this.rises = before.at.bounce > 0.0 && hop.swims ? Math.max(before.rises, hop.soaked - hop.from.height) : before.rises;
             this.rushed = before.rushed || hop.rushed;
+            this.blips = before.blips || hop.blips;
             if (before.at.bounce > 0.0 && !hop.swims) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
