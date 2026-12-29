@@ -882,7 +882,7 @@ final class StepLand {
                 continue;
             }
             if (ends.contains(node)) {
-                most = Math.min(most, node.there + scope.spare);
+                most = Math.min(most, node.there + scope.spare(node.there));
                 launches.upTo(most);
             }
             if (launches(node, node.bounce)) {
