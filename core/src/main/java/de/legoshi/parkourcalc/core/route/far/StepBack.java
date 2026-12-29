@@ -292,7 +292,21 @@ final class StepBack {
                     out.add(at);
                 }
             }
+            for (StepMap.Step step : board.steps.into(node)) {
+                double up = StepBounces.strength(StepLand.JUMP, node.height - step.from.height);
+                if (step.from != node && step.doors.isEmpty() && up > SPRUNG && via.before != null && !board.there(step.from).isEmpty()) {
+                    out.add(risen(via, up));
+                }
+            }
         }
+        return out;
+    }
+
+    private static StepArrival risen(StepArrival via, double up) {
+        FastPlayer player = via.player.copy();
+        player.motionY = up;
+        StepArrival out = new StepArrival(via.before, via.node, player, via.keys, via.yaws);
+        out.worlds = via.worlds;
         return out;
     }
 
