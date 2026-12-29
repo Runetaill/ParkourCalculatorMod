@@ -365,7 +365,7 @@ public final class StepWays {
 
     private boolean isOpen(Job job) {
         int to = job.edge.to.id;
-        return !job.from.busy.contains(to) && job.level >= job.from.levels.getOrDefault(to, 0) && job.from.tick + job.edge.ticks + left[to] < way.keys.length;
+        return !job.from.busy.contains(to) && job.level >= job.from.levels.getOrDefault(to, 0) && job.from.tick + job.edge.least() + left[to] < way.keys.length;
     }
 
     private List<Job> jobs() {
@@ -406,7 +406,7 @@ public final class StepWays {
         int to = edge.to.id;
         int level = from.levels.getOrDefault(to, 0);
         double room = way.keys.length - from.tick;
-        if (level >= BACK.length || from.busy.contains(to) || edge.ticks + left[to] >= room) {
+        if (level >= BACK.length || from.busy.contains(to) || edge.least() + left[to] >= room) {
             return null;
         }
         int possible = from.possible.getOrDefault(to, 0);
