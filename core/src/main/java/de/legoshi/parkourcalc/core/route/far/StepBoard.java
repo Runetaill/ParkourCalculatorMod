@@ -725,7 +725,7 @@ final class StepBoard {
     }
 
     private boolean offered(StepArrival from, StepMap.Step step, int level) {
-        return !(step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && open(step, level) && !from.busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY));
+        return !(step.beside && from.levels.getOrDefault(AIM, 0) < StepSearch.QUICK) && from.leadsTo(step) && !(from.slips && step.to.height >= from.node.height) && open(step, level) && !from.busy.contains(slot(step)) && (from.node.bounce <= 0.0 || step.carried(from.player.motionY));
     }
 
     private Job pick() {
@@ -1141,6 +1141,7 @@ final class StepBoard {
         if (!turns(next)) {
             return false;
         }
+        next.slips = next.node.hangs() && !worlds(next).holds(next.player, next.tick);
         boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
         return (ends || wants(next)) && takes(next, ends);
     }
@@ -1189,7 +1190,9 @@ final class StepBoard {
             }
         }
         put(next);
-        learns(next);
+        if (!next.slips) {
+            learns(next);
+        }
         notifyAll();
         return true;
     }

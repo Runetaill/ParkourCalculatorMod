@@ -56,6 +56,7 @@ final class StepArrival {
     double sure;
     boolean drifting;
     boolean further;
+    boolean slips;
     boolean runsUp;
     volatile boolean moved;
     volatile boolean laid;
