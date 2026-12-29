@@ -1216,8 +1216,12 @@ final class StepBoard {
         return true;
     }
 
-    private boolean bouncesFurther(StepArrival next, StepArrival known) {
-        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && bounces.way(next.node, next.player.motionY).left < bounces.way(known.node, known.player.motionY).left;
+    boolean bouncesFurther(StepArrival next, StepArrival known) {
+        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && (bounces.way(next.node, next.player.motionY).left < bounces.way(known.node, known.player.motionY).left || passesFailed(next, known));
+    }
+
+    private boolean passesFailed(StepArrival next, StepArrival known) {
+        return steps.known(next.node).stream().anyMatch(step -> known.player.motionY < step.unfailed() && next.player.motionY >= step.unfailed());
     }
 
     private void learns(StepArrival next) {
