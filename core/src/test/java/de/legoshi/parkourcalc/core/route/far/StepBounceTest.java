@@ -90,6 +90,27 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aBounceHasToCarryTheWholeWayAcross() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(1, 1, 3, STONE);
+        world.set(7, 1, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 2.0, -0.3), new Vec3dCore(8.3, 2.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepLand.Node slime = at(land, 1.0);
+        StepMap.Step near = map.from(slime).stream().filter(step -> step.to.stands() && step.to.height == 2.0 && step.to.z > 2.0).findFirst().get();
+        StepMap.Step far = map.from(slime).stream().filter(step -> step.to.stands() && step.to.height == 2.0 && step.to.x > 6.0).findFirst().get();
+        assertTrue(near.carried(0.6));
+        assertFalse(far.carried(0.6));
+        assertTrue(far.carried(1.0));
+    }
+
+    @Test
     public void aWeakArrivalStaysWeakThroughAChainOfSlimes() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(-1, 29, 0, STONE);
