@@ -290,7 +290,7 @@ public final class HopChain {
     private final HopScene scene;
     private final HopTail root;
     private final List<HopGoal> places;
-    private final BooleanSupplier over;
+    private BooleanSupplier over = () -> false;
     private final LineDesk desk = new LineDesk();
     private final PriorityQueue<Part> parts = new PriorityQueue<Part>(Comparator.comparingInt((Part part) -> part.cost));
     private final PriorityQueue<Way> ways = new PriorityQueue<Way>(Comparator.comparingInt((Way way) -> way.cost + way.leg.left()));
@@ -304,8 +304,11 @@ public final class HopChain {
     private long grown;
     private int begun;
     private int walked;
+    private Way start;
+    private boolean fresh = true;
+    private boolean varies;
 
-    private HopChain(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, int round) {
+    private HopChain(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, int round) {
         this.alike = ALIKE[round];
         this.turns = MOST_TURNS[round];
         slides = alike > ALIKE[0];
@@ -314,7 +317,6 @@ public final class HopChain {
         mostExtra = MOST_EXTRA[round];
         mostWalked = MOST_WALKED[round];
         this.places = places;
-        this.over = over;
         HopGoal goal = places.get(places.size() - 1);
         tree = new HopTree(goal, from);
         scene = HopTail.scene(scenes, world, from, around(from, places));
@@ -330,18 +332,56 @@ public final class HopChain {
     }
 
     public static boolean lands(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, HopLine.Landed landed, int rounds) {
-        boolean cut = true;
-        for (int round = 0; round < Math.min(rounds, ROUNDS) && !over.getAsBoolean(); round++) {
-            if (!cut && ALIKE[round] == ALIKE[round - 1]) {
-                continue;
-            }
-            HopChain chain = new HopChain(scenes, world, from, places, over, round);
-            if (chain.lands(landed)) {
-                return true;
-            }
-            cut = !chain.parts.isEmpty() || chain.begun >= chain.mostLines || chain.walked >= chain.mostWalked;
+        return new Search(scenes, world, from, places, rounds).lands(over, landed);
+    }
+
+    public static final class Search {
+
+        private final HopScenes scenes;
+        private final FastWorld world;
+        private final FastPlayer from;
+        private final List<HopGoal> places;
+        private final int rounds;
+        private HopChain chain;
+        private int round;
+        private boolean cut = true;
+
+        public Search(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places) {
+            this(scenes, world, from, places, ROUNDS);
         }
-        return false;
+
+        private Search(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, int rounds) {
+            this.scenes = scenes;
+            this.world = world;
+            this.from = from;
+            this.places = places;
+            this.rounds = Math.min(rounds, ROUNDS);
+        }
+
+        public boolean lands(BooleanSupplier over, HopLine.Landed landed) {
+            while (round < rounds && !over.getAsBoolean()) {
+                if (chain == null && !cut && ALIKE[round] == ALIKE[round - 1]) {
+                    round++;
+                    continue;
+                }
+                chain = chain == null ? new HopChain(scenes, world, from, places, round) : chain;
+                chain.over = over;
+                if (chain.lands(landed)) {
+                    return true;
+                }
+                if (over.getAsBoolean()) {
+                    return false;
+                }
+                cut = !chain.parts.isEmpty() || chain.begun >= chain.mostLines || chain.walked >= chain.mostWalked;
+                chain = null;
+                round++;
+            }
+            return false;
+        }
+
+        public boolean isDone() {
+            return round >= rounds;
+        }
     }
 
     private static double[][] around(FastPlayer from, List<HopGoal> places) {
@@ -358,12 +398,15 @@ public final class HopChain {
         while (!parts.isEmpty() && grown < mostGrown && !over.getAsBoolean()) {
             grows(parts.poll());
         }
-        measures();
-        Way start = new Way(null, null);
-        start.node = first.node;
-        goesOn(start, first);
-        boolean fresh = true;
-        boolean varies = false;
+        if (start == null) {
+            if (over.getAsBoolean()) {
+                return false;
+            }
+            measures();
+            start = new Way(null, null);
+            start.node = first.node;
+            goesOn(start, first);
+        }
         while (!over.getAsBoolean() && begun < mostLines) {
             if (ends.isEmpty() && !ways.isEmpty() && walked < mostWalked) {
                 walked++;
@@ -380,15 +423,17 @@ public final class HopChain {
                 fresh = true;
                 Line line = lines.poll();
                 if (line.fit.miss <= 0.0 && line.fit.miss > -SPARE && !line.asked) {
-                    line.asked = true;
                     if (lands(line, landed)) {
                         return true;
                     }
+                    line.asked = !over.getAsBoolean();
                     lines.add(line);
-                } else if (line.fit.miss > -SPARE && closer(line)) {
+                } else if (line.fit.miss > -SPARE && closer(line) || over.getAsBoolean()) {
                     lines.add(line);
                 } else if (line.fit.miss < NEARLY && lands(line, landed)) {
                     return true;
+                } else if (over.getAsBoolean()) {
+                    lines.add(line);
                 } else if (line.fit.miss < Math.min(WORTH, line.before - BETTER)) {
                     varies(start, line.lines.root.end().line(), line.fit.miss);
                 }
@@ -402,7 +447,7 @@ public final class HopChain {
     private Stop stop(int place, HopNode at, int extra) {
         Object high = !isSoft(at) ? (Object) at.y : (Object) Math.round(at.y / (at.kind == HopNode.Kind.PRESS ? NEAR_KICK : NEAR_Y));
         Object fast = !isSoft(at) ? (Object) at.vy : (Object) Math.round(at.vy / NEAR_VY);
-        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null ? null : pool(at));
+        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null || at.over == null ? null : pool(at));
         Stop known = stops.get(kind);
         if (known != null || extra > mostExtra) {
             return known;
@@ -587,8 +632,12 @@ public final class HopChain {
     private boolean lands(Line line, HopLine.Landed landed) {
         HopLines.Line exact = line.lines.exact(line.shift, line.fit, over);
         boolean[] out = {false};
-        if (exact != null && exact.at.miss < LANDS && tried.add(Arrays.asList(exact.tail.end().tick, Math.round(exact.at.miss / SAME)))) {
+        Object kind = exact == null ? null : Arrays.asList(exact.tail.end().tick, Math.round(exact.at.miss / SAME));
+        if (exact != null && exact.at.miss < LANDS && tried.add(kind)) {
             new HopPath(exact.tail.start, exact.tail.goal, () -> out[0] || over.getAsBoolean()).opens(exact.tail.end(), (keys, yaws, end) -> out[0] |= landed.take(keys, yaws, end));
+            if (!out[0] && over.getAsBoolean()) {
+                tried.remove(kind);
+            }
         }
         return out[0];
     }

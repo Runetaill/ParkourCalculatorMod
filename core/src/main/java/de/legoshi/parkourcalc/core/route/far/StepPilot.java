@@ -33,6 +33,7 @@ final class StepPilot {
     private static final double AGAIN = 1.5;
     private static final double FIRST = 5.0;
     private static final double OWN = 0.5;
+    private static final double SHORT = Double.parseDouble(System.getProperty("short", "0.2"));
     private static final double INTO = Double.parseDouble(System.getProperty("into", "0.5"));
     private static final double WEBS = 0.15;
     private static final double AGAIN_WEBS = 100.0;
@@ -76,6 +77,14 @@ final class StepPilot {
     private static final long GLIDE_NANOS = 100_000_000L;
     private static final String[] ROUND = {"quick", "exact", "corner", "swift", "crawl", "chain", "quick", "corner", "focus", "more", "pair", "line", "back", "quick", "corner", "swift", "crawl", "focus", "exact", "corner", "chain", "more", "line", "back", "kicks", "swims", "runs"};
 
+    private static final String[][] KINDS = {{"quick", "exact", "corner", "quick", "crawl", "exact", "corner", "chain", "kicks", "swims", "runs"}, {"swift", "more", "pair"}, {"line", "back"}, {"focus"}};
+    private static final double[] SHARES = Arrays.stream(System.getProperty("shares", "1,0.5,2,0.5").split(",")).mapToDouble(Double::parseDouble).toArray();
+    private static final long PASSED_NANOS = 2_000_000L;
+    private static final boolean SHARED = !"0".equals(System.getProperty("shared"));
+    private static final int ALIKE = Integer.getInteger("alike", 2);
+    private static final List<String> WORN = Arrays.asList("quick", "exact", "corner", "crawl", "chain");
+    private static final String[] FRESHER = {"swift", "more", "line"};
+
     private static final double[] WATCH = Arrays.stream(System.getProperty("watch", "0,0").split(",")).mapToDouble(Double::parseDouble).toArray();
 
     static final class Tool {
@@ -86,9 +95,13 @@ final class StepPilot {
     }
 
     static final class Edge {
+        private int lines;
+        private final Set<StepArrival> starts = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<StepArrival, Boolean>());
         final StepMap.Step step;
         int turns;
         int busy;
+        final long[] shares = new long[SHARES.length];
+        final int[] rounds = new int[SHARES.length];
         final long[] around;
         final long[] into;
         long nanos;
@@ -106,6 +119,15 @@ final class StepPilot {
             if (strongest >= 0.0 && vy > strongest + GRADE) {
                 nanos = 0L;
                 stronger = true;
+            }
+        }
+
+        private void shares(String tool, long took) {
+            for (int i = 0; i < KINDS.length; i++) {
+                if (Arrays.asList(KINDS[i]).contains(tool)) {
+                    shares[i] += took;
+                    return;
+                }
             }
         }
 
@@ -174,7 +196,7 @@ final class StepPilot {
     private final Map<Integer, Integer> drifted = new HashMap<Integer, Integer>();
     private final Random luck;
     private List<Job> jobs = Collections.emptyList();
-    private StepSpread.Reach reach;
+    StepSpread.Reach reach;
     private boolean planning;
     private boolean changed = true;
     private long allNanos;
@@ -252,7 +274,7 @@ final class StepPilot {
         return edges.computeIfAbsent(key(step), k -> new Edge(step, spent.computeIfAbsent(around(step), all -> new long[1]), inward.computeIfAbsent(area(step.to), all -> new long[1])));
     }
 
-    private static List<Object> key(StepMap.Step step) {
+    static List<Object> key(StepMap.Step step) {
         return strolls(step) ? Arrays.<Object>asList(step.from.part, step.to) : Arrays.<Object>asList(step.from.part, step.to.part, step.doors);
     }
 
@@ -511,6 +533,7 @@ final class StepPilot {
                 if (took > 4e9) System.out.printf("SLOWASK %s l%d %.1f s %s > %s%n", ask.tool, ask.level, took / 1e9, ask.from == null ? "" : ask.from.node.kind + " " + ask.from.node.x + " " + ask.from.node.height + " " + ask.from.node.z, ask.step == null ? "" : ask.step.to.kind + " " + ask.step.to.x + " " + ask.step.to.height + " " + ask.step.to.z);
                 if (ask.edge != null) {
                     ask.edge.busy--;
+                    ask.edge.shares(ask.tool, took);
                     ask.edge.spends(took, pools.containsKey(ask.edge.step.to.part));
                 } else {
                     webNanos += took;
@@ -641,8 +664,17 @@ final class StepPilot {
         int turn = edge.turns++;
         Ask out = new Ask();
         out.edge = edge;
-        out.tool = edge.stronger || turn % LINES == 1 && StepBounces.springs(edge.step.from) ? "line" : ROUND[turn % ROUND.length];
+        out.tool = edge.stronger || turn < ROUND.length && turn % LINES == 1 && StepBounces.springs(edge.step.from) ? "line" : ROUND[turn % ROUND.length];
         edge.stronger = false;
+        int kind = -1;
+        if (SHARED && turn >= ROUND.length && !strolls(edge.step)) {
+            kind = 0;
+            for (int i = 1; i < SHARES.length; i++) {
+                kind = edge.shares[i] / SHARES[i] < edge.shares[kind] / SHARES[kind] ? i : kind;
+            }
+            edge.shares[kind] += PASSED_NANOS;
+            out.tool = KINDS[kind][edge.rounds[kind]++ % KINDS[kind].length];
+        }
         out.level = Math.min(LONGER, turn / ROUND.length);
         out.part = turn;
         if (strolls(edge.step)) {
@@ -664,6 +696,10 @@ final class StepPilot {
             return out;
         }
         StepArrival best = least(edge.step, edge, out.tool);
+        if (best != null && ALIKE > 0 && out.level > 0 && WORN.contains(out.tool) && tried.get(Arrays.<Object>asList(System.identityHashCode(best), out.tool, edge)) > ALIKE) {
+            out.tool = FRESHER[luck.nextInt(FRESHER.length)];
+            best = least(edge.step, edge, out.tool);
+        }
         if (best == null) {
             return null;
         }
@@ -803,14 +839,25 @@ final class StepPilot {
         int off = luck.nextInt(pool.size());
         boolean springs = StepBounces.springs(want.from);
         double most = springs ? pool.stream().mapToDouble(one -> one.player.motionY).max().getAsDouble() : 0.0;
+        boolean runs = want.from.stands() && !springs && !want.to.swims() && SHORT > 0.0;
+        double[] short0 = new double[runs ? pool.size() : 0];
+        double fewest = Double.MAX_VALUE;
+        for (int i = 0; i < short0.length; i++) {
+            StepArrival one = pool.get(i);
+            List<StepMap.Step> onward = one.player.onGround ? steps(one, want, false) : Collections.<StepMap.Step>emptyList();
+            short0[i] = onward.isEmpty() ? Double.MAX_VALUE : Math.max(0.0, StepGoals.lacks(onward.get(0), one.player, board.map.pace));
+            fewest = Math.min(fewest, short0[i]);
+        }
         for (int i = 0; i < pool.size(); i++) {
-            StepArrival one = pool.get(luck.nextInt(3) == 0 ? (i + off) % pool.size() : i);
+            int at = luck.nextInt(3) == 0 ? (i + off) % pool.size() : i;
+            StepArrival one = pool.get(at);
             int asked = tried.getOrDefault(Arrays.<Object>asList(System.identityHashCode(one), tool, edge), 0);
             List<StepMap.Step> onward = steps(one, want, open);
             if (onward.isEmpty()) {
                 continue;
             }
             asked += Math.max(0, onward.get(0).ticks - want.ticks) / NEARER;
+            asked += runs && short0[at] < Double.MAX_VALUE ? (int) Math.ceil((short0[at] - fewest) / SHORT) : 0;
             asked += springs ? (int) ((most - one.player.motionY) / StepMap.STRONGER) : 0;
             if (asked < least) {
                 least = asked;
@@ -1032,8 +1079,72 @@ final class StepPilot {
         if (System.getProperty("corner") != null) System.out.printf("CORNER back %d %.1f %.1f > %.1f %.1f %.1f thrown %d mended %d on %d landed %d nearest %.3f%n", between.size(), ask.step.from.x, ask.step.from.z, ask.step.to.x, ask.step.to.height, ask.step.to.z, corner.thrown, corner.mended, corner.mendedOn, landings.size(), corner.nearest());
     }
 
+    private static final int[] BACKS = {2, 1, 3, 0};
+    private static final int MOST_LINES = Integer.getInteger("lines", 24);
+    private final java.util.ArrayDeque<Line> lines = new java.util.ArrayDeque<Line>();
+
+    private static final class Line {
+        private final StepArrival start;
+        private final List<StepLand.Node> between;
+        private final StepLand.Node to;
+        private final HopChain.Search search;
+        private long nanos;
+
+        private Line(StepArrival start, List<StepLand.Node> between, StepLand.Node to, HopChain.Search search) {
+            this.start = start;
+            this.between = between;
+            this.to = to;
+            this.search = search;
+        }
+    }
+
+    private Line kept(StepLand.Node from, StepLand.Node to) {
+        synchronized (lines) {
+            Line best = lines.stream().filter(one -> one.to == to && one.between.isEmpty() == (one.start.node == from) && (one.between.isEmpty() ? one.start.node : one.between.get(one.between.size() - 1)) == from)
+                    .min(Comparator.comparingLong(one -> one.nanos / (1 + one.between.size()))).orElse(null);
+            lines.remove(best);
+            return best;
+        }
+    }
+
+    private void keeps(Line line) {
+        synchronized (lines) {
+            lines.addLast(line);
+            if (lines.size() > MOST_LINES) {
+                lines.removeFirst();
+            }
+        }
+    }
+
     private void line(Ask ask, List<StepArrival> landings) {
-        int back = ask.part / ROUND.length % 2 == 0 && ask.level < 1 ? 1 : luck(MOST_BACK + 1);
+        Line kept = luck(3) == 0 ? null : kept(ask.step.from, ask.step.to);
+        Line line = kept == null ? begins(ask) : kept;
+        long began = System.nanoTime();
+        long end = began + (LINE_NANOS << Math.min(3, ask.level));
+        HopGoal goal = goal(line.to);
+        int[] tries = {0};
+        line.search.lands(() -> System.nanoTime() > end || board.task.over(), (keys, yaws, last) -> {
+            tries[0]++;
+            FastPlayer landed = board.worlds(line.start).plays(line.start, keys, yaws);
+            boolean on = goal.reached(landed, board.worlds(line.start).at(line.start.tick + keys.length - 1));
+            if (on) {
+                landings.add(legs(line.start, line.to, line.between, keys, yaws));
+            }
+            return on;
+        });
+        line.nanos += System.nanoTime() - began;
+        if (!line.search.isDone()) {
+            keeps(line);
+        }
+        if (System.getProperty("watch") != null && Math.hypot(ask.edge.step.from.x - WATCH[0], ask.edge.step.from.z - WATCH[1]) < 0.7) {
+            StringBuilder via = new StringBuilder();
+            for (StepLand.Node n : line.between) via.append(String.format("%s %.1f %.2f %.1f, ", n.kind, n.x, n.height, n.z));
+            System.out.printf("LINE kept %b start %s %.1f %.2f %.1f (%.2f %.2f v %.3f %.3f) via %s to %.1f %.2f %.1f tries %d landings %d %.2f of %.2f s%n", kept != null, line.start.node.kind, line.start.node.x, line.start.node.height, line.start.node.z, line.start.player.posX, line.start.player.posZ, line.start.player.motionX, line.start.player.motionZ, via, ask.step.to.x, ask.step.to.height, ask.step.to.z, tries[0], landings.size(), (System.nanoTime() - began) / 1e9, line.nanos / 1e9);
+        }
+    }
+
+    private Line begins(Ask ask) {
+        int back = BACKS[ask.edge.lines++ % BACKS.length];
         StepArrival from = ask.from;
         StepArrival strolled = null;
         List<HopGoal> places = new ArrayList<HopGoal>();
@@ -1044,7 +1155,7 @@ final class StepPilot {
             from = from.before;
             places.add(0, goal(from.node));
         }
-        if (from.node.stands() && !from.node.slime && places.size() > 1 && luck(2) == 0) {
+        if (from.node.stands() && !from.node.slime && places.size() > 1 && !ask.edge.starts.add(from)) {
             StepLand.Node next = from == ask.from ? ask.step.to : ask.from.node;
             for (StepArrival at = ask.from; at != from; at = at.before) {
                 next = at.node;
@@ -1065,23 +1176,7 @@ final class StepPilot {
         }
         StepArrival start = strolled == null ? from : strolled;
         from = start;
-        long end = System.nanoTime() + (LINE_NANOS << Math.min(3, ask.level));
-        long dbg = System.nanoTime();
-        int[] tries = {0};
-        HopChain.lands(board.scenes, board.worlds(from).at(from.tick), from.player.copy(), places, () -> System.nanoTime() > end || board.task.over(), (keys, yaws, last) -> {
-            tries[0]++;
-            FastPlayer landed = board.worlds(start).plays(start, keys, yaws);
-            boolean on = goal.reached(landed, board.worlds(start).at(start.tick + keys.length - 1));
-            if (on) {
-                landings.add(legs(start, ask.step.to, between, keys, yaws));
-            }
-            return on;
-        });
-        if (System.getProperty("watch") != null && Math.hypot(ask.edge.step.from.x - WATCH[0], ask.edge.step.from.z - WATCH[1]) < 0.7) {
-            StringBuilder via = new StringBuilder();
-            for (StepLand.Node n : between) via.append(String.format("%s %.1f %.2f %.1f, ", n.kind, n.x, n.height, n.z));
-            System.out.printf("LINE %b back %d start %s %.1f %.2f %.1f (%.2f %.2f v %.3f %.3f) via %s to %.1f %.2f %.1f tries %d landings %d %.2f s%n", strolled != null, back, start.node.kind, start.node.x, start.node.height, start.node.z, start.player.posX, start.player.posZ, start.player.motionX, start.player.motionZ, via, ask.step.to.x, ask.step.to.height, ask.step.to.z, tries[0], landings.size(), (System.nanoTime() - dbg) / 1e9);
-        }
+        return new Line(start, between, ask.step.to, new HopChain.Search(board.scenes, board.worlds(from).at(from.tick), from.player.copy(), places));
     }
 
     private StepArrival legs(StepArrival start, StepLand.Node to, List<StepLand.Node> between, int[] keys, float[] yaws) {
