@@ -128,7 +128,7 @@ public final class HopChain {
         }
 
         private boolean takes(HopNode next, HopNode touched, int presses, int most) {
-            Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
+            Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, touched.rung != null && next.y >= touched.rung.top ? climbed(next) : -1, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
             return known.merge(like, 1, Integer::sum) <= most;
         }
 
@@ -794,6 +794,14 @@ public final class HopChain {
 
     private static int order(HopNode node) {
         return node.kind == HopNode.Kind.SLIDE ? 0 : node.kind == HopNode.Kind.CLIMB ? 1 : node.kind == HopNode.Kind.HANG ? 2 : -1;
+    }
+
+    private static int climbed(HopNode node) {
+        HopNode at = node;
+        while (at != null && at.kind != HopNode.Kind.CLIMB) {
+            at = at.before;
+        }
+        return at == null ? -1 : at.side;
     }
 
     private static int hangs(HopNode at) {

@@ -27,6 +27,7 @@ public class HopChainTest {
     private static final BlockKind PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625});
     private static final BlockKind HALF_PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
+    private static final BlockKind UPPER_SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 40, 30, 10);
@@ -143,6 +144,23 @@ public class HopChainTest {
         }
         block(8, -1, 0, STONE);
         assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(8, -1, 0)));
+    }
+
+    @Test
+    public void aLadderBetweenWallsIsClimbedUntilThePlayerStandsOnIt() {
+        block(-1, 0, 0, UPPER_SLAB);
+        block(-1, 1, 0, STONE);
+        block(-1, 2, 0, SLAB);
+        block(0, 0, 0, LADDER);
+        block(1, -1, 0, STONE);
+        block(1, 0, 0, STONE);
+        block(1, 1, 0, STONE);
+        block(1, 2, 0, SLAB);
+        FastPlayer from = hanging(0.3, 0.249);
+        from.motionY = 0.1176;
+        from.motionZ = -0.15;
+        Movement189.on(world).setPosition(from, 0.3, 0.249, 0.94);
+        assertTrue(lands(from, HopGoal.ladder(0, 0, 0), HopGoal.stand(0.875 - OVER, 1.0, -OVER, 1.0 + OVER, 1.0)));
     }
 
     @Test
