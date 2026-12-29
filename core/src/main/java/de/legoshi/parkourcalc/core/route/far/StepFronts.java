@@ -181,7 +181,10 @@ final class StepFronts {
             out[0].goal = true;
             return true;
         }, real.board.map, node, null, StepSearch.MOST_LEVELS, real.board.workers(), real.board.steps);
-        board.presses = real.board.presses == null ? null : real.board.presses.copied(board, route -> true);
+        board.presses = real.board.presses == null ? null : real.board.presses.copied(board, route -> {
+            out[0].goal = true;
+            return true;
+        });
         StepPilot pilot = new StepPilot(board, step -> true, fronts.size());
         if (!board.arrivals().contains(board.start)) {
             pilot.puts(board.start);
