@@ -492,7 +492,7 @@ final class StepLand {
     }
 
     boolean within(Node node, double low, double high) {
-        if (beside(node, low, floor(high, false))) {
+        if (beside(node, low, floor(high, false)) || blocks.soaks(node.region, low, high, BLIP)) {
             return true;
         }
         int y = (int) Math.floor(high);
