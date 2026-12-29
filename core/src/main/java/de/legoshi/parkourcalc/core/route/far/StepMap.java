@@ -180,7 +180,15 @@ final class StepMap {
             }
         }
 
+        double doubted() {
+            return asked && cost < NEVER ? 0.0 : price() - price(0.0);
+        }
+
         private double price() {
+            return price(doubts);
+        }
+
+        private double price(double doubts) {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
             double failed = FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures));
             for (Step leg : legs) {

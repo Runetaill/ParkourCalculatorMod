@@ -198,6 +198,41 @@ public class StepTurnsTest {
         assertFalse(waitsLess(board));
     }
 
+    @Test
+    public void theExactSearchTriesAStuckJumpWhileTheLookAheadStillFails() throws InterruptedException {
+        FastWorld course = new FastWorld(-10, -10, -10, 90, 20, 10);
+        for (int x = 0; x <= 80; x += 4) {
+            course.set(x, 0, 0, STONE);
+        }
+        FastPlayer player = new FastPlayer();
+        Movement189.on(course).reset(player, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 79.7, 81.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+        boolean[] over = new boolean[1];
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(course, null, player.following(), goal, 8, () -> 0, () -> over[0], Thread::new), (keys, yaws) -> true);
+        StepSearch steps = new StepSearch(board);
+        int looks = 0;
+        boolean tried = false;
+        for (int i = 0; i < 40 && !tried; i++) {
+            StepBoard.Job job = board.next();
+            if (job.ahead == null) {
+                tried = job.runs() && !job.step.landed();
+                if (job.step != null) {
+                    job.from.busy.remove(board.slot(job.step));
+                }
+                board.done(job);
+            } else if (looks++ < 4) {
+                over[0] = true;
+                board.scout.search(steps, job.ahead);
+                over[0] = false;
+                board.done(job);
+                Thread.sleep(50L);
+            }
+        }
+        assertTrue(looks + " looks ahead", tried);
+    }
+
     private boolean waitsLess(StepBoard board) {
         StepArrival last = null;
         for (int i = 0; i < 6; i++) {
