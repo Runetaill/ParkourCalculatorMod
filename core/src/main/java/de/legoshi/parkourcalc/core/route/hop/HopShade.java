@@ -426,6 +426,11 @@ public final class HopShade {
                 : first > high ? HopRunup.least(front - first, lead, first - high - push, most, run, hop) : 0;
     }
 
+    double[] reach() {
+        double[] box = box();
+        return new double[]{box[0] - slack, box[1] + slack, box[2] - slack, box[3] + slack};
+    }
+
     HopShade within(double[] rect) {
         double[] box = slack == 0.0 ? rect : new double[]{rect[0] - slack, rect[1] + slack, rect[2] - slack, rect[3] + slack};
         boolean whole = true;

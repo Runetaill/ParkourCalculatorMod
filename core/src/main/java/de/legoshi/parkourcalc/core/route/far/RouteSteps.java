@@ -17,6 +17,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
+    private static final double PILOT_TICKS = 800.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -104,7 +105,7 @@ public final class RouteSteps implements RouteEngine {
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
+            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(left >= PILOT_TICKS ? piloted(board) : crew(board, task::over, () -> false)));
         }
     }
 
@@ -197,6 +198,13 @@ public final class RouteSteps implements RouteEngine {
         return crew;
     }
 
+    private static Crew piloted(StepBoard board) {
+        Crew crew = new Crew(board);
+        crew.pilot = new StepPilot(board, step -> true, 1L);
+        board.widens = true;
+        return crew;
+    }
+
     private static boolean run(Crew crew) {
         try {
             work(crew, crew.board.workers);
@@ -230,7 +238,9 @@ public final class RouteSteps implements RouteEngine {
         private final StepWalks walks;
         private final StepSwims swims;
         private final StepKicks kicks;
+        private final StepClings clings;
         private StepAhead ahead;
+        private StepPilot pilot;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -240,9 +250,22 @@ public final class RouteSteps implements RouteEngine {
             this.walks = new StepWalks(board);
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
+            this.clings = new StepClings(board);
+        }
+
+        private void pilots() {
+            while (board.best() == Integer.MAX_VALUE && !board.task.over()) {
+                if (!pilot.run(steps, webs, runs, swims, kicks, clings)) {
+                    LockSupport.parkNanos(WAIT_NANOS);
+                }
+            }
         }
 
         private void work() {
+            if (pilot != null) {
+                pilots();
+                return;
+            }
             for (StepBoard.Job job = next(); job != null; job = next()) {
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
                     try (RouteTimes.Span soaked = RouteTimes.span("kicks from every new place in water")) {

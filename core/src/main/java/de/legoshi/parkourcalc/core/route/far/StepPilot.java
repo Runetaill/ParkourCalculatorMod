@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
@@ -25,6 +26,7 @@ import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.function.Predicate;
 
 final class StepPilot {
@@ -62,6 +64,7 @@ final class StepPilot {
     private static final int MOST_RESTED = 32;
     private static final int MOST_FOCUSED = 200_000;
     private static final int MOST_KEPT = 50_000;
+    private static final long MOST_NODES = Runtime.getRuntime().maxMemory() / 24_000L;
     private static final int MOST_BACK = 4;
     private static final int MOST_THROWN = 2;
     private static final double GRADE = Double.parseDouble(System.getProperty("grade", "0.004"));
@@ -1021,8 +1024,9 @@ final class StepPilot {
     private void lands(Ask ask, StepMap.Step step, List<StepArrival> landings, StepClings clings) {
         for (StepArrival landing : landings) {
             if (System.getProperty("watch") != null && Math.hypot(ask.edge.step.from.x - WATCH[0], ask.edge.step.from.z - WATCH[1]) < 0.7) System.out.printf("  LANDED %s %.2f %.2f %.2f v %.3f %.3f %.3f ticks %d%n", ask.tool, landing.player.posX, landing.player.posY, landing.player.posZ, landing.player.motionX, landing.player.motionY, landing.player.motionZ, landing.keys.length);
-            takes(landing, step, clings);
-            if (landing.node.part == ask.edge.step.to.part && !slips(landing)) {
+            boolean kept = takes(landing, step, clings);
+            if (!kept && System.getProperty("refused") != null) System.out.printf("REFUSED %s %s %.1f %.2f %.1f > %s %.1f %.2f %.1f laid %b%n", ask.tool, step.from.kind, step.from.x, step.from.height, step.from.z, landing.node.kind, landing.node.x, landing.node.height, landing.node.z, landing.laid);
+            if (kept && landing.node.part == ask.edge.step.to.part && !slips(landing)) {
                 synchronized (board) {
                     changed |= strolls(ask.edge.step);
                     ask.edge.landed = true;
@@ -1080,7 +1084,7 @@ final class StepPilot {
     }
 
     private static final int[] BACKS = {2, 1, 3, 0};
-    private static final int MOST_LINES = Integer.getInteger("lines", 24);
+    private static final int MOST_LINES = Integer.getInteger("lines", 16);
     private final java.util.ArrayDeque<Line> lines = new java.util.ArrayDeque<Line>();
 
     private static final class Line {
@@ -1262,7 +1266,7 @@ final class StepPilot {
             int most = board.room.rests();
             synchronized (board) {
                 focuses.putIfAbsent(ask.edge, new SoftReference<Focus>(focus));
-                keeps(focuses, most);
+                keeps(focuses, most, one -> one.trial.size());
             }
         }
     }
@@ -1290,15 +1294,21 @@ final class StepPilot {
             int most = board.room.rests();
             synchronized (board) {
                 rested.put(key, new SoftReference<StepTrial>(trial));
-                keeps(rested, most);
+                keeps(rested, most, StepTrial::size);
             }
         }
         return trial.exhausted();
     }
 
-    private static void keeps(Map<?, ?> paused, int most) {
-        for (Iterator<?> oldest = paused.keySet().iterator(); paused.size() > most; ) {
-            oldest.next();
+    private static <K, V> void keeps(Map<K, SoftReference<V>> paused, int most, ToIntFunction<V> size) {
+        long nodes = 0L;
+        for (SoftReference<V> one : paused.values()) {
+            V kept = one.get();
+            nodes += kept == null ? 0 : size.applyAsInt(kept);
+        }
+        for (Iterator<SoftReference<V>> oldest = paused.values().iterator(); paused.size() > most || nodes > HeapFloor.room(MOST_NODES) && paused.size() > 1; ) {
+            V kept = oldest.next().get();
+            nodes -= kept == null ? 0 : size.applyAsInt(kept);
             oldest.remove();
         }
     }
@@ -1309,7 +1319,7 @@ final class StepPilot {
         }
     }
 
-    private void takes(StepArrival landing, StepMap.Step step, StepClings clings) {
+    private boolean takes(StepArrival landing, StepMap.Step step, StepClings clings) {
         List<StepArrival> all = new ArrayList<StepArrival>();
         synchronized (board) {
             Set<StepArrival> known = Collections.newSetFromMap(new IdentityHashMap<StepArrival, Boolean>());
@@ -1319,13 +1329,15 @@ final class StepPilot {
             }
         }
         Collections.reverse(all);
+        boolean kept = false;
         for (StepArrival at : all) {
             at.further = true;
-            board.takes(at);
+            kept = board.takes(at);
         }
         if (step.to.hangs()) {
             clings.search(landing);
         }
+        return kept;
     }
 
     String books(java.util.function.IntPredicate route, int most) {

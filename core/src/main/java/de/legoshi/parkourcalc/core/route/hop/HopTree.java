@@ -144,27 +144,38 @@ final class HopTree {
     }
 
     private static List<HopNode> beside(HopNode node, List<double[]> pools) {
-        List<HopNode> out = Collections.singletonList(node);
+        if (pools.isEmpty()) {
+            return Collections.singletonList(node);
+        }
+        double[] box = node.shade.reach();
+        List<double[]> lanes = Collections.singletonList(NO_WALL);
         for (double[] pool : pools) {
-            List<HopNode> next = new ArrayList<HopNode>();
-            for (HopNode one : out) {
+            List<double[]> next = new ArrayList<double[]>();
+            for (double[] lane : lanes) {
                 for (int side = 0; side < 4; side++) {
-                    double[] half = NO_WALL.clone();
-                    half[side ^ 1] = pool[side];
-                    HopShade part = one.shade.within(half);
-                    double[][] into = one.into == null ? new double[][]{half} : HopRects.meet(one.into, half);
-                    if (part != null && into != null) {
-                        HopNode cut = one.copy(part);
-                        cut.into = into;
-                        cut.sides = one.sides;
-                        cut.beyond = one.beyond;
-                        cut.score = one.score;
-                        cut.late = node.late + (node.flow == null ? 0 : 1);
-                        next.add(cut);
+                    double[] half = lane.clone();
+                    half[side ^ 1] = side % 2 == 0 ? Math.min(half[side ^ 1], pool[side]) : Math.max(half[side ^ 1], pool[side]);
+                    if (half[0] < half[1] && half[2] < half[3] && HopRects.touch(half, box) && next.stream().noneMatch(one -> HopRects.inside(half, one))) {
+                        next.removeIf(one -> HopRects.inside(one, half));
+                        next.add(half);
                     }
                 }
             }
-            out = next;
+            lanes = next;
+        }
+        List<HopNode> out = new ArrayList<HopNode>();
+        for (double[] lane : lanes) {
+            HopShade part = node.shade.within(lane);
+            double[][] into = node.into == null ? new double[][]{lane} : HopRects.meet(node.into, lane);
+            if (part != null && into != null) {
+                HopNode cut = node.copy(part);
+                cut.into = into;
+                cut.sides = node.sides;
+                cut.beyond = node.beyond;
+                cut.score = node.score;
+                cut.late = node.late + (node.flow == null ? 0 : 1);
+                out.add(cut);
+            }
         }
         return out;
     }
