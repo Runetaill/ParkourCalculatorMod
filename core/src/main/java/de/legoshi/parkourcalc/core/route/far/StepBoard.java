@@ -971,11 +971,19 @@ final class StepBoard {
     }
 
     StepArrival front() {
+        StepArrival out = front(false);
+        return out == null ? front(true) : out;
+    }
+
+    private StepArrival front(boolean slips) {
         StepArrival out = null;
         double least = Double.POSITIVE_INFINITY;
-        for (List<StepArrival> there : at.values()) {
-            StepLand.Node node = there.get(0).node;
-            boolean springs = StepBounces.springs(node);
+        for (List<StepArrival> all : at.values()) {
+            List<StepArrival> there = slips ? all : held(all);
+            if (there.isEmpty()) {
+                continue;
+            }
+            boolean springs = StepBounces.springs(there.get(0).node);
             for (StepArrival from : springs ? there : there.subList(0, 1)) {
                 double left = ahead(from);
                 if (out == null || left < least) {
@@ -985,6 +993,13 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    private static List<StepArrival> held(List<StepArrival> there) {
+        if (!there.get(0).node.hangs() || there.stream().noneMatch(at -> at.slips)) {
+            return there;
+        }
+        return there.stream().filter(at -> !at.slips).collect(Collectors.toList());
     }
 
     private double ahead(StepArrival from) {
@@ -1165,7 +1180,7 @@ final class StepBoard {
 
     synchronized void offers(StepArrival next) {
         for (StepArrival known : at.getOrDefault(next.node, Collections.<StepArrival>emptyList())) {
-            if (known.tick <= next.tick && (!StepBounces.springs(next.node) || known.player.motionY > next.player.motionY - StepMap.STRONGER)) {
+            if (!known.slips && known.tick <= next.tick && (!StepBounces.springs(next.node) || known.player.motionY > next.player.motionY - StepMap.STRONGER)) {
                 return;
             }
         }
@@ -1216,6 +1231,9 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
+            if (known.slips && !next.slips) {
+                continue;
+            }
             if (known.covers(next)) {
                 return false;
             }
