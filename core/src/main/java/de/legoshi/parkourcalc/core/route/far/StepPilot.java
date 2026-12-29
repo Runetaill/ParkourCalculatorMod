@@ -190,6 +190,7 @@ final class StepPilot {
     }
 
     final StepBoard board;
+    private volatile java.util.function.ToDoubleFunction<StepMap.Step> priced;
     final Map<Integer, Double> dear = new java.util.concurrent.ConcurrentHashMap<Integer, Double>();
     final Map<Integer, List<StepArrival>> pools = new HashMap<Integer, List<StepArrival>>();
     final Map<List<Object>, Edge> edges = new HashMap<List<Object>, Edge>();
@@ -406,6 +407,12 @@ final class StepPilot {
         return step.from.part == step.to.part ? 0.0 : dear.getOrDefault(step.to.part, 0.0);
     }
 
+    String worst(int most) {
+        synchronized (board) {
+            return edges.values().stream().filter(edge -> !edge.landed).sorted(Comparator.comparingLong((Edge edge) -> -edge.nanos)).limit(most).map(edge -> String.format("%s %.1f %.2f %.1f > %s %.1f %.2f %.1f %.1f s %d turns", edge.step.from.kind, edge.step.from.x, edge.step.from.height, edge.step.from.z, edge.step.to.kind, edge.step.to.x, edge.step.to.height, edge.step.to.z, edge.nanos / 1.0e9, edge.turns)).collect(java.util.stream.Collectors.joining(" | "));
+        }
+    }
+
     Map<StepMap.Step, Long> stuck() {
         Map<StepMap.Step, Long> out = new IdentityHashMap<StepMap.Step, Long>();
         synchronized (board) {
@@ -503,6 +510,7 @@ final class StepPilot {
                 return allowed.test(step) ? price(step, 0.0) : StepMap.NEVER;
             }
         });
+        priced = step -> price(prices, shared, step);
         Map<Integer, Double> entries = new HashMap<Integer, Double>();
         asked.forEach((key, step) -> entries.merge(step.to.part, prices.get(key) - FIRST, Double::sum));
         Map<List<Object>, Double> rests = new HashMap<List<Object>, Double>();
@@ -1538,34 +1546,42 @@ final class StepPilot {
         StepSpread.Reach now = reach;
         double vy = StepLand.JUMP;
         double ticks = 0.0;
+        StepMap.Step into = null;
         Set<List<Object>> seen = new HashSet<List<Object>>();
         for (StepLand.Node at = from; !at.aim && seen.add(Arrays.<Object>asList(at.id, StepBounces.springs(at) ? Math.round(vy / GRADE) : 0L)); ) {
-            StepMap.Step best = next(at, vy, now, false);
-            best = best == null && StepBounces.springs(at) ? next(at, vy, now, true) : best;
+            StepMap.Step best = next(at, vy, now, into);
             if (best == null) {
+                System.out.printf("LINE stops at %s %.1f %.2f %.1f slime %b vy %.3f left %.0f after %d%n", at.kind, at.x, at.height, at.z, at.slime, vy, now.left(at), out.size());
                 return out;
             }
             ticks += best.cost(vy);
+            into = best;
             vy = StepBounces.springs(best.to) ? bounce(best, vy) : StepLand.JUMP;
             at = best.to;
             out.add(new AbstractMap.SimpleEntry<Double, StepLand.Node>(ticks, at));
         }
+        if (!out.isEmpty() && !out.get(out.size() - 1).getValue().aim) {
+            StepLand.Node at = out.get(out.size() - 1).getValue();
+            System.out.printf("LINE loops at %s %.1f %.2f %.1f slime %b vy %.3f left %.0f after %d%n", at.kind, at.x, at.height, at.z, at.slime, vy, now.left(at), out.size());
+            for (int i = Math.max(0, out.size() - 8); i < out.size(); i++) {
+                StepLand.Node one = out.get(i).getValue();
+                System.out.printf("     %s %.1f %.2f %.1f slime %b left %.0f%n", one.kind, one.x, one.height, one.z, one.slime, now.left(one));
+            }
+        }
         return out;
     }
 
-    private StepMap.Step next(StepLand.Node at, double vy, StepSpread.Reach now, boolean anyhow) {
+    private StepMap.Step next(StepLand.Node at, double vy, StepSpread.Reach now, StepMap.Step into) {
         StepMap.Step best = null;
         double least = StepMap.NEVER;
         for (StepMap.Step step : board.steps.from(at)) {
-            if (step.beside || !anyhow && StepBounces.springs(at) && !bounces(step, vy)) {
+            if (step.beside) {
                 continue;
             }
-            double left = step.to.aim ? 0.0 : StepBounces.springs(step.to) ? anyhow ? now.beyond[Math.max(0, step.id())] : now.beyond(Math.max(0, step.id()), bounce(step, vy)) : now.left(step.to);
-            Edge known;
-            synchronized (board) {
-                known = edges.get(key(step));
-            }
-            double all = step.cost(vy) + (known == null ? price(step, 0.0) + dear(step) : known.landed ? dear(step) : price(known)) + left;
+            boolean weak = StepBounces.springs(at) && !bounces(step, vy);
+            double had = weak ? step.weakest() : vy;
+            double left = step.to.aim ? 0.0 : StepBounces.springs(step.to) ? now.beyond(Math.max(0, step.id()), had) : now.left(step.to);
+            double all = step.cost(had) + (weak && into != null ? into.stronger() : 0.0) + priced.applyAsDouble(step) + left;
             if (all < least) {
                 least = all;
                 best = step;
