@@ -89,6 +89,7 @@ final class RouteJob {
     private static final int IDLE_ROUNDS = 2;
     private static final int AHEAD_SHARE = 4;
     private static final long AHEAD_NANOS = 1_500_000_000L;
+    private static final long MAPS_NANOS = 3_000_000_000L;
 
     interface Told {
         void route(Route route);
@@ -136,6 +137,7 @@ final class RouteJob {
     private volatile RoutePresser.Pressed newest;
     private volatile boolean pressEnds;
     private volatile boolean roams;
+    private volatile boolean maps;
     private volatile long roamsAfter = Long.MAX_VALUE;
     private volatile boolean late;
     private volatile boolean mapped;
@@ -382,7 +384,8 @@ final class RouteJob {
         } else if (ask.presses && !ask.shortens) parts = task(1, this::over).beside(this::shortensPressed);
         int taken = parts == null ? 0 : partsThreads();
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
-        Thread maps = apart ? null : task(1, this::over).beside(() -> near.set(doors()));
+        maps = !apart;
+        Thread mapper = apart ? null : task(1, this::over).beside(() -> maps(near));
         Thread press = ask.presses ? task(1, this::over).beside(() -> press(taken)) : null;
         if (ask.known != null) {
             Played known = RouteRows.play(ask.known, origin, worlds);
@@ -392,21 +395,23 @@ final class RouteJob {
         BooleanSupplier ends = () -> over() || settled();
         boolean ahead = given == null && !isKnownWithClicks();
         hands = isKnownWithClicks() ? 1 : ahead ? Math.max(1, ask.threads - ask.threads / AHEAD_SHARE) : ask.threads;
-        RouteEngine hops = new RouteHops(this::hands);
+        RouteHops hops = new RouteHops(this::hands);
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
-        Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
+        Thread first = far ? given : task(1, ends).beside(() -> {
+            hops.search(task(ask.threads, ends).until(() -> isLongWay() || ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands);
+            hops.forgets();
+        });
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        if (maps != null) {
-            maps.join();
+        if (mapper != null) {
+            mapper.join();
             doors = near.getAndSet(null);
         }
         while (doors == null && alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
         if (steps != null && !ask.presses) steps.join();
         if (given != null) given.join();
-        roams = doors != null && doors.left >= LONG_TICKS;
         roamsAfter = doors == null ? Long.MAX_VALUE : LATE_NANOS;
         if (ticks == 0 && doors != null && !over()) {
             doors.run();
@@ -452,13 +457,31 @@ final class RouteJob {
         return roams() && !(late && walked == null);
     }
 
+    private void maps(AtomicReference<RouteSteps.Doors> near) {
+        try {
+            RouteSteps.Doors doors = doors();
+            roams = doors != null && doors.left >= LONG_TICKS;
+            near.set(doors);
+        } finally {
+            maps = false;
+        }
+    }
+
+    private boolean isLongWay() {
+        return roams && !late && ticks == 0;
+    }
+
+    private boolean waitsForMap() {
+        return maps && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+    }
+
     private boolean pressesNow() {
         return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
     }
 
     private boolean pressIsOver() {
         try {
-            while (late && !pressesNow() && !over()) {
+            while ((waitsForMap() || late && !pressesNow()) && !over()) {
                 Thread.sleep(LOOK_MILLIS);
             }
         } catch (InterruptedException e) {
@@ -475,7 +498,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
@@ -579,7 +602,7 @@ final class RouteJob {
     }
 
     private int hands() {
-        return presser.needsAll() ? 1 : hands;
+        return presser.needsAll() || waitsForMap() ? 1 : hands;
     }
 
     private void shorten(List<InputRow> rows) {
@@ -631,6 +654,7 @@ final class RouteJob {
         int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1 - taken) : (ask.threads + 1) / PRESS_SHARE;
         RouteEngine.Task task = pressing(threads, plain, this::pressIsOver);
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
+        if (isLongWay()) presser.forgetsAll();
         long found = System.nanoTime();
         presser.calm(pressing(threads, plain, () -> stops > 0 || calmed(found, ticks, Math.max(LATE_CALM_NANOS, ticks * LATE_ROW_NANOS))));
         pressEnds = pressed && !stopsPressing();
