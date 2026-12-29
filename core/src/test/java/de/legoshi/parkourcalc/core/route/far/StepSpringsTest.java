@@ -84,4 +84,22 @@ public class StepSpringsTest {
         assertEquals(GOAL_TOP, landings.get(0).player.posY, 0.0);
         assertEquals(down.to.id, landings.get(0).before.node.id);
     }
+
+    @Test
+    public void aStrongerBounceIsKeptOnceTheJumpBehindFailedFromTheWeakOne() {
+        StepArrival weak = bouncing(0.95);
+        StepArrival strong = bouncing(1.1);
+        assertFalse(board.bouncesFurther(strong, weak));
+        up.doubts(1.0, weak.player.motionY);
+        assertTrue(board.bouncesFurther(strong, weak));
+        up.doubts(1.0, strong.player.motionY);
+        assertFalse(board.bouncesFurther(strong, weak));
+    }
+
+    private StepArrival bouncing(double up) {
+        FastPlayer player = new FastPlayer();
+        new Movement189(world).setPosition(player, 3.0, SLIME_TOP, 0.5);
+        player.motionY = up;
+        return new StepArrival(board.start, down.to, player, new int[1], new float[1]);
+    }
 }
