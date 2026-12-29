@@ -147,7 +147,7 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
-        if (StepGoals.outOfReach(step, via.player, board.map.pace)) {
+        if (StepGoals.outOfReach(step, via.player, board.map.pace) || board.leaps.refuses(via, step, via.player.motionY)) {
             told(via, step, 0, 0, level);
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;

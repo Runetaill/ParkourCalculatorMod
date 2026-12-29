@@ -49,6 +49,7 @@ final class StepLeaps {
     private static final int BRANCHES = 2;
     private static final double EASES = 0.25;
     private static final double ALIKE = 0.004;
+    private static final long SWEEP_NANOS = 1_500_000_000L;
     private static final StepReach.Grid[] REACHES = {StepReach.COARSE, StepReach.FINE};
 
     private final StepBoard board;
@@ -63,6 +64,10 @@ final class StepLeaps {
 
     static boolean asks(StepMap.Step step) {
         return (step.to.stands() || step.to.hangs() || step.to.boosts() || step.to.dips()) && (!step.swims || step.from.boosts() || step.to.boosts()) && !step.beside && step.doors.isEmpty();
+    }
+
+    void takesOver(StepLeaps old) {
+        springs.takesOver(old.springs);
     }
 
     void leaves() {
@@ -223,6 +228,33 @@ final class StepLeaps {
         double lacks = StepGoals.lacks(onward, p, board.map.pace);
         double off = lacks > 0.0 ? 0.0 : StepSprings.off(works, p.posX, p.posZ);
         return off > 0.0 ? off : lacks;
+    }
+
+    boolean refuses(StepArrival from, StepMap.Step step, double springs) {
+        double bounce = Math.max(springs, StepLand.JUMP);
+        if (!StepBounces.springs(step.from) || !from.clicks.isEmpty() || step.beside || !refused(from, step, bounce)) {
+            return false;
+        }
+        StepClock until = StepClock.after(SWEEP_NANOS);
+        board.steps.from(step.from).stream().filter(other -> !other.beside).sorted(Comparator.comparingDouble(other -> other.ticks + board.steps.left(other.to))).forEach(other -> {
+            if (!until.over() && !board.task.over()) {
+                refused(from, other, bounce);
+            }
+        });
+        return true;
+    }
+
+    private boolean refused(StepArrival from, StepMap.Step step, double bounce) {
+        if (!step.doors.isEmpty() || step.from.slime && step.to == step.from) {
+            return false;
+        }
+        if (!step.refuses(bounce) && !step.landed() && springs.nowhere(board.worlds(from), from.tick, step, lands(step), bounce)) {
+            step.refused(bounce);
+            if (board.why != null) {
+                RouteWhy.notes("no place on the slime lands it with " + bounce + " up");
+            }
+        }
+        return step.refuses(bounce);
     }
 
     private double[][] works(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double bounce) {

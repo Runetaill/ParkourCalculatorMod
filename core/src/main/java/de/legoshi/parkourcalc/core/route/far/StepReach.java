@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ final class StepReach {
     private static final double SLACK = 0.1;
     private static final double AHEAD = 7.0;
     private static final double LAYER = 0.1;
+    private static final double BESIDE_WATER = 0.3;
     private static final double SPEED_WEIGHT = 6.0;
     private static final double APART = 0.15;
     private static final double ONWARD = 0.001;
@@ -94,6 +96,7 @@ final class StepReach {
     private final double middleX;
     private final double middleZ;
     private final boolean hangs;
+    private boolean dips;
     private double onwardX;
     private double onwardZ;
     private final SplittableRandom random = new SplittableRandom(1L);
@@ -113,6 +116,11 @@ final class StepReach {
         this.hangs = hangs;
         this.middleX = (pads[0][0] + pads[0][1]) / 2.0;
         this.middleZ = (pads[0][2] + pads[0][3]) / 2.0;
+    }
+
+    StepReach dips(boolean dips) {
+        this.dips = dips;
+        return this;
     }
 
     StepReach onward(double[] way) {
@@ -135,7 +143,7 @@ final class StepReach {
                     double dz = z - p.posZ - rests * p.motionZ;
                     worlds.tick(movement, p, tick + t, Math.hypot(dx, dz) < SLACK ? 0 : FORWARD, heads(dx, dz));
                     played++;
-                    boolean there = hangs ? grabs(p) : p.onGround;
+                    boolean there = hangs ? grabs(p) : p.onGround || soaks(p);
                     if (there || p.onGround || p.posY < height || p.inWeb || p.inWater) {
                         if (there && landing.lacks(p, t + 1) < REFUSED) {
                             return true;
@@ -146,6 +154,10 @@ final class StepReach {
             }
         }
         return false;
+    }
+
+    private boolean soaks(FastPlayer p) {
+        return dips && p.inWater && off(p.posX, p.posZ) <= BESIDE_WATER;
     }
 
     private boolean grabs(FastPlayer p) {
@@ -161,6 +173,11 @@ final class StepReach {
     }
 
     List<Path> lands(FastPlayer from, Grid grid, int most, BooleanSupplier stop, Landing landing) {
+        return lands(Collections.singletonList(from), grid, most, stop, landing);
+    }
+
+    List<Path> lands(List<FastPlayer> starts, Grid grid, int most, BooleanSupplier stop, Landing landing) {
+        FastPlayer from = starts.get(0);
         List<Path> out = new ArrayList<Path>();
         Movement189 movement = Movement189.on(worlds.at(tick));
         double alongX = middleX - from.posX;
@@ -168,10 +185,12 @@ final class StepReach {
         double length = Math.max(0.01, Math.hypot(alongX, alongZ));
         alongX /= length;
         alongZ /= length;
-        State first = new State();
-        first.player.copyFrom(from);
         List<State> now = new ArrayList<State>();
-        now.add(first);
+        for (FastPlayer start : starts) {
+            State first = new State();
+            first.player.copyFrom(start);
+            now.add(first);
+        }
         FastPlayer p = new FastPlayer();
         for (int t = 0; t < LONGEST && !now.isEmpty(); t++) {
             Map<Long, State> next = new HashMap<Long, State>();
@@ -186,8 +205,8 @@ final class StepReach {
                     float yaw = k < 0 ? heads(alongX, alongZ) : (float) ((k + random.nextDouble()) * 360.0 / grid.yaws);
                     worlds.tick(movement, p, tick + t, key, yaw);
                     played++;
-                    if (p.onGround || hangs && grabs(p)) {
-                        if (hangs ? grabs(p) : Math.abs(p.posY - height) < SLACK) {
+                    if (p.onGround || hangs && grabs(p) || soaks(p)) {
+                        if (hangs ? grabs(p) : soaks(p) || Math.abs(p.posY - height) < SLACK) {
                             closest = Math.min(closest, off(p.posX, p.posZ));
                             double lacks = landing.lacks(p, t + 1);
                             if (lacks < REFUSED && (out.size() < most || lacks < out.get(most - 1).lacks)) {

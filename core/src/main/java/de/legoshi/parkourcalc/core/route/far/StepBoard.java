@@ -297,6 +297,7 @@ final class StepBoard {
     }
 
     synchronized void takesOver(StepBoard old) {
+        leaps.takesOver(old.leaps);
         Map<StepArrival, StepArrival> now = new IdentityHashMap<StepArrival, StepArrival>();
         List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
         Map<Integer, List<StepLand.Node>> places = map.nodes.stream().collect(Collectors.groupingBy(node -> Arrays.hashCode(node.region)));

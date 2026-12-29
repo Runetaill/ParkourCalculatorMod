@@ -30,6 +30,7 @@ final class StepMap {
     private static final double WIDEST = 70.0;
     private static final double GRADES = 0.02;
     private static final double FINE = 0.004;
+    private static final double SAME_SPEED = 0.01;
     private static final double STROLL = 30.0;
     private static final double LONGEST_STROLL = 45.0;
     private static final double SHARED = 0.7;
@@ -77,6 +78,7 @@ final class StepMap {
         StepScout.Look look;
         private volatile double carrying = Double.MAX_VALUE;
         private volatile double weakest = -1.0;
+        private volatile double[] refused = {};
         private volatile double[] bounces;
         private double cost;
         private boolean asked;
@@ -129,11 +131,28 @@ final class StepMap {
         }
 
         boolean carried(double speed) {
-            return falls() || speed >= carrying || carries(speed);
+            return !refuses(speed) && (falls() || speed >= carrying || carries(speed));
         }
 
         private boolean falls() {
             return springs.isEmpty() && rises <= 0.0 && weaker <= 0.0;
+        }
+
+        boolean refuses(double speed) {
+            for (double known : refused) {
+                if (Math.abs(known - speed) < SAME_SPEED) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        synchronized void refused(double speed) {
+            if (!refuses(speed)) {
+                double[] more = Arrays.copyOf(refused, refused.length + 1);
+                more[refused.length] = speed;
+                refused = more;
+            }
         }
 
         private boolean carries(double speed) {
