@@ -87,6 +87,7 @@ final class StepPilot {
     private static final int RESTING = 3;
     private static final int MOST_RESTING = 60;
     private static final int ANEW_CORNERS = 8;
+    private static final double INTO_MOST = 6.0e8;
     private static final long GLIDE_NANOS = 100_000_000L;
     private static final String[] ROUND = {"quick", "exact", "corner", "swift", "crawl", "chain", "quick", "corner", "focus", "more", "pair", "line", "back", "quick", "corner", "swift", "crawl", "focus", "exact", "corner", "chain", "more", "line", "back", "kicks", "swims", "runs"};
 
@@ -156,7 +157,7 @@ final class StepPilot {
         }
 
         double price(boolean reached) {
-            return StepPilot.price(step, OWN * nanos + (1.0 - OWN) * around[0] + (reached ? 0.0 : INTO * into[0]));
+            return StepPilot.price(step, OWN * nanos + (1.0 - OWN) * around[0] + (reached ? 0.0 : INTO * Math.min(into[0], INTO_MOST + 2.0 * nanos)));
         }
     }
 
@@ -314,7 +315,7 @@ final class StepPilot {
     }
 
     private Edge edge(StepMap.Step step) {
-        return edges.computeIfAbsent(key(step), k -> new Edge(step, spent.computeIfAbsent(around(step), all -> new long[1]), inward.computeIfAbsent(area(step.to), all -> new long[1])));
+        return edges.computeIfAbsent(key(step), k -> new Edge(step, spent.computeIfAbsent(around(step), all -> new long[1]), area(step.from).equals(area(step.to)) ? new long[1] : inward.computeIfAbsent(area(step.to), all -> new long[1])));
     }
 
     static List<Object> key(StepMap.Step step) {
@@ -439,7 +440,7 @@ final class StepPilot {
             return StepMap.NEVER;
         }
         Double known = prices.get(key(step));
-        return known != null ? known : price(step, (1.0 - OWN) * shared.getOrDefault(around(step), 0L) + INTO * shared.getOrDefault(Collections.singletonList(area(step.to)), 0L)) + dear(step);
+        return known != null ? known : price(step, (1.0 - OWN) * shared.getOrDefault(around(step), 0L) + (area(step.from).equals(area(step.to)) ? 0.0 : INTO * Math.min(INTO_MOST, shared.getOrDefault(Collections.singletonList(area(step.to)), 0L)))) + dear(step);
     }
 
     private double onward(StepMap.Step into, double bounce, double had, StepSpread.Reach now, Map<List<Object>, Double> prices, Map<List<Object>, Long> shared, Map<List<Object>, Double> strongest) {
