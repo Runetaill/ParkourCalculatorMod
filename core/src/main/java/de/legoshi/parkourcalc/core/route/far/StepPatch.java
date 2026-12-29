@@ -109,7 +109,7 @@ final class StepPatch {
         return out;
     }
 
-    StepPatch around(StepWalls walls) {
+    StepPatch around() {
         StepPatch out = new StepPatch(grid);
         if (top <= bottom) {
             int north = Math.max(0, top - 1);
@@ -119,7 +119,6 @@ final class StepPatch {
             out.room(north, south, low, high);
             out.bounds(north, south, low, high);
             Arrays.fill(out.bits, -1L);
-            out.keep(walls);
         }
         return out;
     }
@@ -194,6 +193,17 @@ final class StepPatch {
         out[at + 1] = bottom;
         out[at + 2] = left;
         out[at + 3] = right;
+    }
+
+    boolean meetsAny(StepWalls.Box[][] boxes, double from, double to) {
+        for (int word = Math.max(0, left); word <= Math.min(boxes.length - 1, right) && top <= bottom; word++) {
+            for (StepWalls.Box box : boxes[word]) {
+                if (box.seen[2] <= bottom && box.seen[3] >= top && box.stands(from, to) && meets(box.seen)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     void lowers(StepLows lows, double height) {
@@ -336,7 +346,7 @@ final class StepPatch {
         int size = (south - north + 1) * span;
         long[] out = spare.length < size ? new long[size + size / 2] : spare;
         for (int word = low; word <= high; word++) {
-            column(out, word - low, span, north, south, word, corners);
+            column(out, word - low, span, north, south, word, corners, walls);
         }
         spare = bits;
         bits = out;
@@ -345,12 +355,9 @@ final class StepPatch {
         firstWord = low;
         wide = span;
         bounds(north, south, low, high);
-        if (walls != null) {
-            drop(walls);
-        }
     }
 
-    private void column(long[] out, int to, int span, int north, int south, int word, boolean corners) {
+    private void column(long[] out, int to, int span, int north, int south, int word, boolean corners, StepWalls walls) {
         long[] from = bits;
         int step = wide;
         int next = at(top, word);
@@ -360,6 +367,7 @@ final class StepPatch {
         long last = 0L;
         long now = 0L;
         long beside = 0L;
+        long[] tile = NOTHING;
         for (int row = top - 1; row <= south; row++) {
             long coming = 0L;
             long grown = 0L;
@@ -369,7 +377,11 @@ final class StepPatch {
                 next += step;
             }
             if (row >= north) {
-                out[to] = last | now | (corners ? grown : coming);
+                if (walls != null && (row == north || (row & 63) == 0)) {
+                    tile = walls.tile(word, row);
+                }
+                long all = last | now | (corners ? grown : coming);
+                out[to] = tile.length == 0 ? all : all & ~tile[row & 63];
                 to += span;
             }
             last = corners ? now : beside;

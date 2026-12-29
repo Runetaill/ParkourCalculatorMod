@@ -82,6 +82,7 @@ final class StepBlocks {
     private final List<StepWalls.Box> boxes = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
+    private final StepWalls.Box[][] doorsAt;
     private final Columns<StepWalls.Box> columns;
     private final double seen;
     private final StepHeights rising;
@@ -140,6 +141,7 @@ final class StepBlocks {
         pools.forEach((y, all) -> levels.put(y, new StepPools(grid, all)));
         List<StepWalls.Box> all = new ArrayList<StepWalls.Box>(boxes);
         all.addAll(shut);
+        doorsAt = byWord(shut);
         rising = new StepHeights(all.stream().mapToDouble(box -> box.low).sorted().distinct().toArray());
         ending = new StepHeights(all.stream().mapToDouble(box -> box.high).sorted().distinct().toArray());
         free = new StepWalls[ending.count() + 1][];
@@ -358,12 +360,16 @@ final class StepBlocks {
     }
 
     boolean isShut(StepPatch cells, double from, double to) {
-        for (StepWalls.Box box : shut) {
-            if (box.stands(from + EDGE, to - EDGE) && cells.meets(box.seen)) {
-                return true;
-            }
+        return cells.meetsAny(doorsAt, from + EDGE, to - EDGE);
+    }
+
+    private StepWalls.Box[][] byWord(List<StepWalls.Box> all) {
+        List<List<StepWalls.Box>> out = new ArrayList<List<StepWalls.Box>>();
+        for (int word = 0; word < (all.isEmpty() ? 0 : grid.words); word++) {
+            int own = word;
+            out.add(all.stream().filter(box -> box.seen[0] >> 6 <= own && box.seen[1] >> 6 >= own).collect(Collectors.toList()));
         }
-        return false;
+        return out.stream().map(part -> part.toArray(new StepWalls.Box[0])).toArray(StepWalls.Box[][]::new);
     }
 
     double[] roofs(double from, double to) {
