@@ -160,7 +160,7 @@ final class StepFlight {
     }
 
     static double[] offSlime(int ticks, double pace) {
-        double push = RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0);
+        double push = offSlime(pace);
         double carry = 0.0;
         double reach = 0.0;
         double kept = 1.0;
@@ -184,7 +184,7 @@ final class StepFlight {
             double drag = tick == 0 ? SLIME : MovementRules.AIR_DRAG;
             places = 1.0 + drag * places;
             speeds *= drag;
-            double push = tick == 0 ? RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0) : MovementRules.SPRINT_AIR_PUSH;
+            double push = tick == 0 ? offSlime(pace) : MovementRules.SPRINT_AIR_PUSH;
             out += push * Math.abs(place * places + speed * speeds);
         }
         return out + motion * (place * places + speed * speeds);
@@ -232,6 +232,27 @@ final class StepFlight {
         leg.drag = MovementRules.AIR_DRAG;
         leg.swims = swims;
         rises(leg);
+    }
+
+    void bounces(StepPatch cells, double y, double vy) {
+        Leg leg = new Leg(cells);
+        leg.y = y;
+        leg.vy = vy;
+        leg.speed = fallen(vy) + offSlime(land.pace);
+        leg.drag = SLIME;
+        rises(leg);
+    }
+
+    private double fallen(double bounce) {
+        double speed = run + push + MovementRules.SPRINT_JUMP_PUSH;
+        for (double vy = DROP; vy > -bounce; vy = falling(vy)) {
+            speed = speed * MovementRules.AIR_DRAG + MovementRules.SPRINT_AIR_PUSH;
+        }
+        return Math.min(run, speed * MovementRules.AIR_DRAG);
+    }
+
+    private static double offSlime(double pace) {
+        return RUN_PUSH * pace * Math.pow(GRIP / SLIME, 3.0);
     }
 
     private void rises(Leg leg) {
@@ -369,7 +390,7 @@ final class StepFlight {
             leg.cells.widen(leg.steps % 2 == 0, walls);
         }
         for (StepLand.Node rung : land.hanging((int) Math.floor(leg.y))) {
-            int ticks = leg.cells.meets(blocks.box(rung)) ? runup(leg, rung) : HopRunup.NEVER;
+            int ticks = leg.cells.meets(blocks.box(rung)) && leg.far + SPARE >= rung.gap(this, rects) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
                     launch.hop(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed, leg.least > Double.NEGATIVE_INFINITY);

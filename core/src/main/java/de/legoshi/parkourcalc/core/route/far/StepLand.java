@@ -721,7 +721,12 @@ final class StepLand {
                 double weaker = 0.0;
                 for (double bounce : bounces(node)) {
                     out.weaker = weaker;
-                    new StepFlight(this, out, node.rects).leaps(node.cells.copy(), node.height, bounce, StepFlight.running(pace), false, 0);
+                    StepFlight up = new StepFlight(this, out, node.rects);
+                    if (node.slime) {
+                        up.bounces(node.cells.copy(), node.height, bounce);
+                    } else {
+                        up.leaps(node.cells.copy(), node.height, bounce, StepFlight.running(pace), false, 0);
+                    }
                     weaker = bounce;
                 }
                 out.weaker = 0.0;
