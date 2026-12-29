@@ -19,6 +19,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.stream.Collectors;
 
 public final class HopChain {
@@ -64,6 +65,9 @@ public final class HopChain {
     private static final int SHORT_SWIM = 4;
     private static final int FIRST_STEPS = 1000;
     private static final int MORE_STEPS = 150;
+    private static final int QUICK_STEPS = 100;
+    private static final double NEAR = 0.1;
+    private static final double NEAR_PER_TICK = 0.15;
     private static final double EASED = 0.3;
     private static final double FARTHEST = 3.0;
     private static final double BETTER = 1.0e-4;
@@ -85,6 +89,7 @@ public final class HopChain {
         private final Map<Object, Integer> known = new HashMap<Object, Integer>();
         private final List<HopNode> arrived = new ArrayList<HopNode>();
         private int left = NEVER;
+        private int soonest = NEVER;
         private int grown;
 
         private int span(int tick) {
@@ -169,6 +174,10 @@ public final class HopChain {
 
         private int left() {
             return to == null ? 0 : to.left;
+        }
+
+        private int soonest() {
+            return tail.end().tick - from + (to == null ? 0 : to.soonest);
         }
     }
 
@@ -305,6 +314,7 @@ public final class HopChain {
     private long grown;
     private int begun;
     private int walked;
+    private IntSupplier most = () -> NEVER;
 
     private HopChain(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, int round) {
         this.alike = ALIKE[round];
@@ -331,12 +341,17 @@ public final class HopChain {
     }
 
     public static boolean lands(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, HopLine.Landed landed, int rounds) {
+        return lands(scenes, world, from, places, over, landed, rounds, () -> NEVER);
+    }
+
+    public static boolean lands(HopScenes scenes, FastWorld world, FastPlayer from, List<HopGoal> places, BooleanSupplier over, HopLine.Landed landed, int rounds, IntSupplier most) {
         boolean cut = true;
         for (int round = 0; round < Math.min(rounds, ROUNDS) && !over.getAsBoolean(); round++) {
             if (!cut && ALIKE[round] == ALIKE[round - 1]) {
                 continue;
             }
             HopChain chain = new HopChain(scenes, world, from, places, over, round);
+            chain.most = most;
             if (chain.lands(landed)) {
                 return true;
             }
@@ -447,6 +462,9 @@ public final class HopChain {
                     int left = leg.cost() + leg.left();
                     changed |= left < stop.left;
                     stop.left = Math.min(stop.left, left);
+                    int soonest = leg.soonest();
+                    changed |= soonest < stop.soonest;
+                    stop.soonest = Math.min(stop.soonest, soonest);
                 }
             }
         }
@@ -461,6 +479,9 @@ public final class HopChain {
     }
 
     private void goes(Way way) {
+        if (way.before.node.tick + way.leg.soonest() > most.getAsInt()) {
+            return;
+        }
         HopNode from = way.before.node;
         HopNode[] line = way.leg.tail.end().line();
         boolean same = from.y == line[way.leg.from].y && from.vy == line[way.leg.from].vy;
@@ -567,18 +588,39 @@ public final class HopChain {
         begun++;
         HopTail tail = root.like(end);
         HopTail loose = tail.eased(EASED);
-        Line line = new Line(new HopLines(loose == null ? tail : loose, null, MORE_GROUND, 1, true), before);
+        loose = loose == null ? tail : loose;
+        boolean isTimed = most.getAsInt() < NEVER;
+        LineDesk.Fit fit = isTimed ? quick(loose, end.tick) : null;
+        if (isTimed && fit == null) {
+            return;
+        }
+        Line line = new Line(new HopLines(loose, null, isTimed ? 0 : MORE_GROUND, 1, true), before);
         if (line.lines.isQuick()) {
-            line.fit = desk.fit(line.lines.shape, line.shift, null, null, FARTHEST, FIRST_STEPS);
+            line.fit = isTimed ? fit : desk.fit(line.lines.shape, line.shift, null, null, FARTHEST, FIRST_STEPS);
             if (line.fit != null) {
                 lines.add(line);
             }
         }
     }
 
+    private LineDesk.Fit quick(HopTail loose, int ticks) {
+        LineShape still = HopLines.still(loose, true);
+        return still == null ? null : desk.fit(still, new int[still.count.length], null, null, slack(ticks), QUICK_STEPS);
+    }
+
+    private double slack(int ticks) {
+        return most.getAsInt() >= NEVER ? FARTHEST : Math.min(FARTHEST, NEAR + NEAR_PER_TICK * (most.getAsInt() - ticks));
+    }
+
     private boolean closer(Line line) {
+        if (line.fit.miss > slack(line.lines.shape.ticks(line.shift))) {
+            return false;
+        }
         for (int i = 0; i < line.shift.length * SHIFTS.length && !over.getAsBoolean(); i++) {
             int[] to = line.shifted();
+            if (line.lines.shape.ticks(to) > most.getAsInt()) {
+                continue;
+            }
             LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, line.fit.miss, MORE_STEPS);
             if (fit != null && fit.miss < line.fit.miss - BETTER && line.lines.shifted(to) != null) {
                 line.takes(to, fit);

@@ -40,6 +40,24 @@ public class HopChainTest {
     }
 
     @Test
+    public void aChainStaysWithinTheTicksItMayTake() {
+        block(0, 0, 0, STONE);
+        block(4, 0, 0, STONE);
+        block(8, 0, 1, STONE);
+        block(16, -5, 0, STONE);
+        int[] most = {60};
+        boolean[] landed = {false};
+        HopChain.lands(new HopScenes(), world, on(0, 0, 0), Arrays.asList(top(0, 0, 0), top(4, 0, 0), top(8, 0, 1), top(16, -5, 0)), over, (keys, yaws, end) -> {
+            assertTrue(keys.length + " ticks instead of " + most[0], keys.length <= most[0]);
+            landed[0] = true;
+            most[0] = keys.length - 1;
+            return false;
+        }, 1, () -> most[0]);
+        assertTrue(landed[0]);
+        assertFalse("the time ran out", over.getAsBoolean());
+    }
+
+    @Test
     public void aFallOntoSlimeBouncesUpToALadder() {
         block(0, 12, 0, STONE);
         block(4, 0, 0, SLIME);
