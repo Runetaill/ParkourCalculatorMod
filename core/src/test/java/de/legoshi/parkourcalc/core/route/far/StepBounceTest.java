@@ -507,11 +507,34 @@ public class StepBounceTest {
         assertEquals(41 * 3, sight.way.length);
     }
 
+    @Test
+    public void aLateLandingThatBouncesFurtherStaysBesideAnEarlyWeakOne() {
+        FastWorld world = aboveSlime();
+        world.set(3, 1, 3, STONE);
+        world.set(6, 2, 4, STONE);
+        world.set(9, 3, 3, STONE);
+        StepBoard board = aboveASlime(world);
+        StepArrival weak = falls(board, 20, 0.6);
+        StepArrival late = falls(board, 300, 1.0);
+        assertTrue(board.takes(weak));
+        assertTrue(board.takes(late));
+        assertFalse(board.takes(falls(board, 301, 0.6)));
+        assertEquals(Arrays.asList(weak, late), board.there(weak.node));
+    }
+
     private static StepBoard aboveASlime() {
+        return aboveASlime(aboveSlime());
+    }
+
+    private static FastWorld aboveSlime() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(0, 10, 0, STONE);
         world.set(3, 0, 0, SLIME);
         world.set(6, 4, 0, STONE);
+        return world;
+    }
+
+    private static StepBoard aboveASlime(FastWorld world) {
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 11.0, 0.5);
         start.onGround = true;

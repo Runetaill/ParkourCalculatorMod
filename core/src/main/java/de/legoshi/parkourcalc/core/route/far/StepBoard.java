@@ -1201,7 +1201,7 @@ final class StepBoard {
     }
 
     private boolean bouncesFurther(StepArrival next, StepArrival known) {
-        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && next.tick + bounces.way(next.node, next.player.motionY).left < known.tick + bounces.way(known.node, known.player.motionY).left;
+        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && bounces.way(next.node, next.player.motionY).left < bounces.way(known.node, known.player.motionY).left;
     }
 
     private void learns(StepArrival next) {
@@ -1220,7 +1220,7 @@ final class StepBoard {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
         for (StepArrival known : there) {
             if (known.toward == null && next.toward == null && known.near(next.player)) {
-                boolean weaker = StepBounces.springs(next.node) && known.tick + bounces.way(known.node, known.player.motionY).left > next.tick + bounces.way(next.node, next.player.motionY).left;
+                boolean weaker = StepBounces.springs(next.node) && bouncesFurther(next, known);
                 (weaker || known.tick > next.tick ? known : next).crowd += !spreads || known.alike(next.player) ? 1.0 : OTHERS;
             }
         }
