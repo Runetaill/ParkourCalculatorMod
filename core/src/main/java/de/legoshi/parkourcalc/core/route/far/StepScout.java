@@ -155,6 +155,7 @@ final class StepScout {
                 continue;
             }
             look.nearer = nearer(now);
+            look.asked.clear();
             now.look = look;
             looked.add(now);
             look.lands.replaceAll(landing -> lands(landing, from, to));

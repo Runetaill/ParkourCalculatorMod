@@ -134,6 +134,21 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void thePlacesForgetTheirManyArrivalsWhenTheMemoryIsFullAndGoOn() {
+        long until = System.nanoTime() + MOST_NANOS;
+        Course open = new Course(-1, 0, false);
+        open.darts.run(1L, () -> !open.sizes.isEmpty() || System.nanoTime() > until);
+        Course shut = new Course(-1, 0, true);
+        StepDarts.Place end = shut.darts.hears(shut.copies(open.last)).place;
+        shut.darts.run(1L, () -> end.kept.count() > 0 || System.nanoTime() > until);
+        assertTrue(end.kept.count() > 0);
+        shut.darts.eases();
+        assertEquals(0, end.kept.count());
+        shut.darts.run(2L, () -> end.kept.count() > 0 || System.nanoTime() > until);
+        assertTrue(end.kept.count() > 0);
+    }
+
+    @Test(timeout = 60000)
     public void aSlimeIsRankedByTheJumpsItsArrivalsHaveTheBounceFor() {
         FastWorld open = new FastWorld(-20, -10, -20, 40, 30, 40);
         for (int[] at : new int[][]{{0, 3, 0}, {0, 4, 3}, {3, 5, 3}, {6, 4, 0}, {3, 0, -5}, {6, 1, -6}, {8, 2, -4}, {9, 3, 0}}) {
