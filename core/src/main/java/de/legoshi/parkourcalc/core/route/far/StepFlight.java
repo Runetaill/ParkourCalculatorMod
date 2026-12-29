@@ -155,8 +155,8 @@ final class StepFlight {
         return (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     }
 
-    static double rebounds(double vy) {
-        return falling(-vy) + MovementRules.SPEED_CUT_1_8;
+    static double rests(double vy) {
+        return Math.abs(vy) < MovementRules.SPEED_CUT_1_8 ? 0.0 : vy;
     }
 
     static double[] offSlime(int ticks, double pace) {

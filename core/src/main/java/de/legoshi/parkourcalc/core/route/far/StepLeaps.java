@@ -239,17 +239,15 @@ final class StepLeaps {
 
     private List<StepArrival> reaches(StepArrival from, StepMap.Step step, StepMap.Step onward, double springs) {
         List<StepArrival> out = new ArrayList<StepArrival>();
-        List<Integer> both = onward == null ? null : Arrays.asList(step.to.id, onward.to.id);
-        if (from.vain.contains(step.to.id) || both != null && from.vainBefore.contains(both)) {
+        if (from.fails(step, onward)) {
             leaps.get().misses(Double.MAX_VALUE);
             return out;
         }
         StepReach reach = soars(from, from.player, new int[0], new float[0], step, onward, springs, out);
-        if (out.isEmpty() && !reach.stopped && (springs == Double.NEGATIVE_INFINITY || reach.closest > 0.0)) {
+        if (onward != null && out.isEmpty() && !reach.stopped) {
+            from.ends(step, onward);
+        } else if (out.isEmpty() && !reach.stopped && (springs == Double.NEGATIVE_INFINITY || reach.closest > 0.0)) {
             from.vain.add(step.to.id);
-        }
-        if (out.isEmpty() && !reach.stopped && both != null) {
-            from.vainBefore.add(both);
         }
         if (board.why != null) {
             RouteWhy.notes("reach " + (out.isEmpty() ? reach.stopped ? "stopped" : "shows no way" : "lands " + out.size()) + " after " + reach.played + " ticks");

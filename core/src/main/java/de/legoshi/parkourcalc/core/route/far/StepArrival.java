@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -130,6 +131,18 @@ final class StepArrival {
             System.arraycopy(at.yaws, 0, out, at.tick - at.yaws.length, at.yaws.length);
         }
         return out;
+    }
+
+    void ends(StepMap.Step step, StepMap.Step onward) {
+        vainBefore.add(both(step, onward));
+    }
+
+    boolean fails(StepMap.Step step, StepMap.Step onward) {
+        return vain.contains(step.to.id) || onward != null && vainBefore.contains(both(step, onward));
+    }
+
+    private static List<Integer> both(StepMap.Step step, StepMap.Step onward) {
+        return Arrays.asList(step.to.id, onward.to.id);
     }
 
     boolean springs() {
