@@ -648,10 +648,11 @@ final class StepBoard {
                     continue;
                 }
                 int level = from.levels.getOrDefault(slot(step), 0);
-                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? isThere(from, step) && !scout.stuck(step.to) : scout.asks(step) && !(level < StepSearch.QUICK && scout.stuck(from.node)))) {
+                boolean owed = !step.landed() && level < FRESH && scout.stuck(from.node);
+                if (level >= FIRST_PART || !offered(from, step, level) || (step.landed() ? isThere(from, step) && !scout.stuck(step.to) : !owed && scout.asks(step))) {
                     continue;
                 }
-                double worth = (springs ? scout.ends(step, from.player.motionY) : step.cost(from.player.motionY) + after[i]) + again(from, step, level) + CROWD * from.crowd;
+                double worth = (springs ? scout.ends(step, from.player.motionY) : step.cost(from.player.motionY) - (owed ? step.doubted() : 0.0) + after[i]) + again(from, step, level) + CROWD * from.crowd;
                 if (worth < most && opens(from, step) < StepMap.GONE) {
                     out = new Job(from, step, level, worth);
                     most = worth;
