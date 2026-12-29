@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 final class StepSearch {
 
@@ -57,6 +58,9 @@ final class StepSearch {
     private static final int ANEW = 2;
     private static final long ANEW_NANOS = 300_000_000L;
     private static final int ALONG = -1;
+    private static final int CLIMB = -2;
+    private static final int CLIMBS = 4;
+    private static final long CLIMB_NANOS = 300_000_000L;
 
     private final StepBoard board;
     private final StepClings clings;
@@ -263,7 +267,36 @@ final class StepSearch {
         }
     }
 
+    private StepArrival climbs(StepArrival via, StepMap.Step step) {
+        if (!via.node.stands() || !StepLeaps.asks(step) || step.to.height - via.node.height > board.map.apex) {
+            return null;
+        }
+        List<StepMap.Step> stairs;
+        synchronized (board) {
+            stairs = board.steps.into(via.node).stream().filter(stair -> StepLeaps.stair(stair, step)).collect(Collectors.toList());
+        }
+        for (int i = 0; i < CLIMBS; i++) {
+            for (StepMap.Step stair : stairs) {
+                for (StepArrival from : StepBack.starts(board, board.map.start, stair.from, via)) {
+                    synchronized (board) {
+                        if (!before.add(Arrays.<Object>asList(System.identityHashCode(from), board.slot(step), CLIMB, i, via.guessed))) {
+                            continue;
+                        }
+                    }
+                    List<StepArrival> out = board.leaps.climbs(from, stair, step, CLIMB_NANOS);
+                    return out.isEmpty() ? null : out.get(0);
+                }
+            }
+        }
+        return null;
+    }
+
     private boolean backs(StepArrival via, StepMap.Step step, int level) {
+        StepArrival climbed = climbs(via, step);
+        if (climbed != null) {
+            told(via, step, Math.max(1, climbed.tick - via.tick), 0, level);
+            return takes(climbed.before, step, climbed);
+        }
         StepBack.Answer got = answers(via, step, BACK_NANOS);
         if (got == null) {
             return false;
@@ -275,6 +308,12 @@ final class StepSearch {
     }
 
     boolean backs(StepArrival via, StepMap.Step step, long nanos, List<StepArrival> landings) {
+        StepArrival climbed = climbs(via, step);
+        if (climbed != null) {
+            climbed.asks(climbed.before, step);
+            landings.add(climbed);
+            return true;
+        }
         StepBack.Answer got = answers(via, step, nanos);
         if (got != null) {
             landings.add(got.landings.get(got.landings.size() - 1));

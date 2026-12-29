@@ -324,7 +324,7 @@ final class StepBack {
         return way[0] * heading[0] + way[1] * heading[1];
     }
 
-    private static List<StepArrival> starts(StepBoard board, StepLand.Node first, StepLand.Node node, StepArrival via) {
+    static List<StepArrival> starts(StepBoard board, StepLand.Node first, StepLand.Node node, StepArrival via) {
         synchronized (board) {
             List<StepArrival> there = board.there(node);
             List<StepArrival> out = new ArrayList<StepArrival>();
