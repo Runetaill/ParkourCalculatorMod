@@ -277,7 +277,7 @@ final class StepPilot {
             }
             if (at.before != null) {
                 for (StepMap.Step step : board.steps.known(at.before.node)) {
-                    if (step.to.part == at.node.part && !step.beside) {
+                    if (step.to.part == at.node.part && !step.beside && (step.to == at.node || !strolls(step))) {
                         Edge edge = edge(step);
                         if (ANEW && !edge.entered && pool.size() > 1 && !at.node.slime) {
                             entered(at.node.part);
