@@ -101,7 +101,8 @@ final class LineShape {
                 nodes.add(run);
                 of.add(at);
                 past += added[at];
-                reach.add(longest[Math.min(i + past, longest.length - 1)]);
+                HopNode far = longest[Math.min(i + past, longest.length - 1)];
+                reach.add(extra == 0 || far.before == null ? run : far);
             }
         }
         LineShape out = new LineShape(nodes.size(), of.stream().mapToInt(at -> at).toArray(), count, tail.start, line[0].caught);
