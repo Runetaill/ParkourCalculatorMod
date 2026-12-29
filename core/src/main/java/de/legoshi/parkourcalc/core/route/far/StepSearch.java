@@ -79,7 +79,7 @@ final class StepSearch {
         int slot = board.slot(step);
         int level;
         synchronized (board) {
-            level = via.levels.getOrDefault(slot, 0);
+            level = via.notes().levels.getOrDefault(slot, 0);
         }
         if (level >= QUICK && level < MOST_LEVELS) {
             synchronized (board) {
@@ -91,8 +91,8 @@ final class StepSearch {
             next = !step.doors.isEmpty() ? presses(via, step, level) : level >= StepBoard.FIRST_PART ? part(via, step, level) : hops(via, step, level);
         } finally {
             synchronized (board) {
-                via.busy.remove(slot);
-                via.levels.put(slot, next);
+                via.notes().busy.remove(slot);
+                via.notes().levels.put(slot, next);
                 step.spends(StepClock.nanos() - began);
                 if (board.why != null) {
                     board.why.tried(step, !board.there(step.to).isEmpty() && step.landed(), Double.MAX_VALUE, System.nanoTime() - since, RouteWhy.note(), String.format(Locale.ROOT, " depth %d from %s out of %s, strongest there %.2f up of %.2f", level, StepWhy.state(via), via.before == null ? "start" : String.format(Locale.ROOT, "%.1f %.0f", via.before.node.x, via.before.node.height), board.there(step.to).stream().mapToDouble(at -> at.player.motionY).max().orElse(Double.NaN), step.bounce));
@@ -115,9 +115,9 @@ final class StepSearch {
             }
         } finally {
             synchronized (board) {
-                via.busy.remove(slot);
+                via.notes().busy.remove(slot);
                 if (lands) {
-                    via.levels.put(slot, board.ends(step) ? 1 : StepBoard.FIRST_PART);
+                    via.notes().levels.put(slot, board.ends(step) ? 1 : StepBoard.FIRST_PART);
                 }
                 board.notifyAll();
             }
@@ -163,7 +163,7 @@ final class StepSearch {
             }
             if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
                 told(via, step, 0, 0, level);
-                if (!via.vain.contains(step.to.id)) {
+                if (!via.notes().vain.contains(step.to.id)) {
                     return level + 1;
                 }
                 List<StepArrival> again = new ArrayList<StepArrival>();
@@ -195,13 +195,13 @@ final class StepSearch {
                 trial = rested == null ? null : rested.get();
             }
             trial = trial == null ? hops(from, step) : trial;
-            via.possible.putIfAbsent(board.slot(step), trial.possible() - lead);
+            via.notes().possible.putIfAbsent(board.slot(step), trial.possible() - lead);
             trial.run(budget(step, level), Integer.MAX_VALUE);
         }
         if (trial.paused()) {
             rests(place, trial);
         }
-        via.expected.merge(board.slot(step), trial.possible() - lead, (known, now) -> via.node.swims() || via.node.dips() ? Math.max(known, now) : now);
+        via.notes().expected.merge(board.slot(step), trial.possible() - lead, (known, now) -> via.node.swims() || via.node.dips() ? Math.max(known, now) : now);
         told(via, step, trial.lands() ? trial.ticks() - lead : 0, trial.possible() - lead, level);
         takes(via, trial);
         trial.landings.forEach(board::goesOn);
@@ -228,7 +228,7 @@ final class StepSearch {
         if (!StepGlide.asks(via, step.to, board.worlds(via))) {
             return null;
         }
-        int round = via.glided.merge(step.to.id, 1, Integer::sum) - 1;
+        int round = via.notes().glided.merge(step.to.id, 1, Integer::sum) - 1;
         return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
     }
 
@@ -242,7 +242,7 @@ final class StepSearch {
         for (int back = 1; back <= ANEW && at.before != null && landings.isEmpty(); back++, at = at.before) {
             over.add(0, at.node);
             places.add(at.node.id);
-            if (at.before.vainBefore.add(new ArrayList<Integer>(places))) {
+            if (at.before.notes().vainBefore.add(new ArrayList<Integer>(places))) {
                 landings.addAll(board.back.chained(at.before, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, ANEW_NANOS));
             }
         }
@@ -438,8 +438,8 @@ final class StepSearch {
             }
         } finally {
             synchronized (board) {
-                via.busy.remove(board.slot(step));
-                via.levels.put(board.slot(step), next);
+                via.notes().busy.remove(board.slot(step));
+                via.notes().levels.put(board.slot(step), next);
                 board.notifyAll();
             }
             board.steps.respread();
@@ -583,8 +583,8 @@ final class StepSearch {
         double strongest = part < 0 ? step.bounce : step.to.slime ? landed.stream().mapToDouble(p -> p.motionY).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
         StepMap.Step missed = via.missed(step.to);
         if (part >= 0 && leadsOn(via, step)) {
-            boolean aims = via.aimed.getOrDefault(board.slot(missed), 0) < StepAims.MOST;
-            if (aims && (!via.node.slime || via.aimed.containsKey(board.slot(missed)))) {
+            boolean aims = via.notes().aimed.getOrDefault(board.slot(missed), 0) < StepAims.MOST;
+            if (aims && (!via.node.slime || via.notes().aimed.containsKey(board.slot(missed)))) {
                 aims(via, step, missed, strongest - StepWindows.SOFTER);
                 return level;
             }
@@ -616,13 +616,13 @@ final class StepSearch {
     }
 
     private static boolean leadsOn(StepArrival via, StepMap.Step step) {
-        StepArrival.Missed missed = via.missed.get(step.to);
+        StepArrival.Missed missed = via.notes().missed.get(step.to);
         return step.to.slime && missed != null && missed.reaches;
     }
 
     private void aims(StepArrival via, StepMap.Step step, StepMap.Step missed, double rising) {
         double[] box = StepAims.box(board, missed, wanted(missed), board.landings(via, step));
-        via.aimed.merge(board.slot(missed), box == null ? StepAims.MOST : 1, Integer::sum);
+        via.notes().aimed.merge(board.slot(missed), box == null ? StepAims.MOST : 1, Integer::sum);
         if (box == null) {
             return;
         }

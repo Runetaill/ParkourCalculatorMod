@@ -718,7 +718,7 @@ final class StepScout {
             return;
         }
         if (onward != null && ahead.level < STRONGER && from.fails(step, onward)) {
-            if (from.vain.contains(step.to.id)) {
+            if (from.notes().vain.contains(step.to.id)) {
                 steps.landsAnew(from, step, landings);
             }
             return;
@@ -732,7 +732,7 @@ final class StepScout {
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
         boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         if (hopeless) {
-            from.vain.add(step.to.id);
+            from.notes().vain.add(step.to.id);
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {
                 from.before.ends(board.step(from.before.node, from.node), step);
             }
@@ -746,7 +746,7 @@ final class StepScout {
                 landings.addAll(all);
                 return;
             }
-            hopeless = from.vain.contains(step.to.id);
+            hopeless = from.notes().vain.contains(step.to.id);
             if (hopeless && steps.landsAnew(from, step, landings)) {
                 return;
             }

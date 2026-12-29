@@ -251,7 +251,7 @@ final class StepLeaps {
         if (onward != null && out.isEmpty() && !reach.stopped) {
             from.ends(step, onward);
         } else if (out.isEmpty() && !reach.stopped && (springs == Double.NEGATIVE_INFINITY || reach.closest > 0.0)) {
-            from.vain.add(step.to.id);
+            from.notes().vain.add(step.to.id);
         }
         if (board.why != null) {
             RouteWhy.notes("reach " + (out.isEmpty() ? reach.stopped ? "stopped" : "shows no way" : "lands " + out.size()) + " after " + reach.played + " ticks");
@@ -262,8 +262,8 @@ final class StepLeaps {
     private List<StepArrival> grabs(StepArrival from, StepMap.Step step, double springs) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         List<Integer> alone = Collections.singletonList(step.to.id);
-        if (!from.vainBefore.contains(alone) && !soars(from, from.player, new int[0], new float[0], step, null, springs, out).stopped && out.isEmpty()) {
-            from.vainBefore.add(alone);
+        if (!from.notes().vainBefore.contains(alone) && !soars(from, from.player, new int[0], new float[0], step, null, springs, out).stopped && out.isEmpty()) {
+            from.notes().vainBefore.add(alone);
         }
         return out;
     }

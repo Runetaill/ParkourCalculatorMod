@@ -406,7 +406,7 @@ public class StepBounceTest {
         assertTrue(board.leaps.solves(first, on, Double.NEGATIVE_INFINITY, 400_000_000L).isEmpty());
         List<StepArrival> landings = new ArrayList<StepArrival>();
         for (int i = 0; i < 20 && !new StepSearch(board).landsAnew(first, on, landings); i++) {
-            board.start.vainBefore.clear();
+            board.start.notes().vainBefore.clear();
         }
         assertFalse(landings.isEmpty());
         StepArrival last = landings.get(0);
