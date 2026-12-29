@@ -328,7 +328,7 @@ public final class HopChain {
         this.over = over;
         HopGoal goal = places.get(places.size() - 1);
         tree = new HopTree(goal, from);
-        scene = HopTail.scene(scenes, world, from, around(from, places));
+        scene = HopTail.apart(scenes, world, from, around(from, places));
         HopNode start = tree.root(scene);
         start.home = start;
         start.scene = scene;
