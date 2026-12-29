@@ -39,6 +39,7 @@ final class HopTree {
     final double run;
     private final double walk;
     boolean slips;
+    boolean grips;
 
     HopTree(HopGoal goal, FastPlayer start) {
         this.goal = goal;
@@ -604,7 +605,7 @@ final class HopTree {
                 if (wall == wall && scene.wall(to, side, high) == wall) {
                     press(like, after, into, room, to, side, wall, null, out);
                 }
-                for (double[] rect : slips ? scene.ledges(to, side, like.y) : Collections.<double[]>emptyList()) {
+                for (double[] rect : slips || grips ? scene.ledges(to, side, like.y) : Collections.<double[]>emptyList()) {
                     press(like, after, into, room, to, side, rect[side / 2 * 2 + (side % 2 == 0 ? 1 : 0)], rect, out);
                 }
             }
@@ -658,7 +659,7 @@ final class HopTree {
             cell[axis * 2 + 1] = wall + 1.0;
             next.into = like.into == null ? new double[][]{cell} : HopRects.meet(like.into, cell);
             next.over = like.over == null ? new double[][]{close} : HopRects.meet(like.over, close);
-            if (next.over != null && next.into != null) {
+            if (next.over != null && next.into != null && (ledge == null || node.shade.within(HopRects.hull(next.over)) != null)) {
                 give(next, out);
             }
         }

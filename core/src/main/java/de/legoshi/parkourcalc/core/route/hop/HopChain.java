@@ -104,8 +104,13 @@ public final class HopChain {
             return false;
         }
 
-        private boolean finishes(int most) {
-            return known.merge(FINISH, 1, Integer::sum) <= most;
+        private boolean finishes(HopNode end, int most) {
+            HopNode at = end;
+            while (at.tick > node.tick && at.rung == end.rung) {
+                at = at.before;
+            }
+            Object walls = Arrays.stream(end.line()).filter(one -> one.tick > node.tick && one.kind == HopNode.Kind.CLIMB).map(one -> one.side + one.wall).collect(Collectors.toSet());
+            return known.merge(Arrays.asList(FINISH, text(at), walls), 1, Integer::sum) <= most;
         }
 
         private boolean crosses(HopNode at, int most) {
@@ -322,6 +327,7 @@ public final class HopChain {
         this.over = over;
         HopGoal goal = places.get(places.size() - 1);
         tree = new HopTree(goal, from);
+        tree.grips = true;
         scene = HopTail.scene(scenes, world, from, around(from, places));
         HopNode start = tree.root(scene);
         start.home = start;
@@ -727,7 +733,7 @@ public final class HopChain {
         HopNode last = node.copy(node.shade);
         last.into = last.into == null ? new double[][]{root.goal.box} : HopRects.meet(last.into, root.goal.box);
         last.ends = true;
-        if (last.into != null && (!isSoft(from.node) || !root.goal.climbs || from.finishes(alike))) {
+        if (last.into != null && (!isSoft(from.node) || !root.goal.climbs || from.finishes(node, alike))) {
             from.legs.add(new Leg(root.like(last), from.node.tick, null, 0));
         }
     }

@@ -164,6 +164,26 @@ public class HopChainTest {
     }
 
     @Test
+    public void aPaneAtTheHeadHelpsUpTheLadderToTheNextOne() {
+        for (int z = -1; z < 4; z++) {
+            for (int y = -1; y < 4; y++) {
+                block(1, y, z, STONE);
+            }
+        }
+        for (int z = 0; z < 3; z += 2) {
+            block(0, 0, z, LADDER);
+            block(0, 1, z, LADDER);
+            block(0, 2, z, HALF_PANE);
+        }
+        FastPlayer from = hanging(0.2, 0.285);
+        Movement189.on(world).setPosition(from, 0.19999998, 0.285, 0.443);
+        from.motionZ = 0.104;
+        from.sprinting = true;
+        from.jumpMovementFactor = 0.026F;
+        assertTrue(lands(from, HopGoal.ladder(0, 0, 0), HopGoal.ladder(0, 0, 2)));
+    }
+
+    @Test
     public void aJumpBesideACobwebStartsWhereThePlayerIsFreeOfIt() {
         block(1, 0, 5, STONE);
         block(0, 0, 5, HALF_PANE);
