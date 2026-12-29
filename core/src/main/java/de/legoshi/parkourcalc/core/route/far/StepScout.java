@@ -715,6 +715,9 @@ final class StepScout {
         if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
             return;
         }
+        if (onward != null && ahead.level < STRONGER && from.fails(step, onward)) {
+            return;
+        }
         StepArrival glided = ahead.level == 0 ? null : steps.glides(from, step);
         if (glided != null) {
             glided.asks(from, step);

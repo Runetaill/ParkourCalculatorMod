@@ -1184,7 +1184,7 @@ final class StepBoard {
             if (known.covers(next)) {
                 return false;
             }
-            if (!next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds(known).wet(known) == worlds(next).wet(next) && (StepBounces.springs(next.node) ? !bouncesFurther(next, known) : next.player.motionY < known.player.motionY + StepMap.STRONGER) && pace(next) < pace(known) + FASTER) {
+            if (!known.isDead() && !next.further && next.toward == null && known.toward == null && next.tick > known.tick + LATEST && known.near(next.player) && worlds(known).wet(known) == worlds(next).wet(next) && (StepBounces.springs(next.node) ? !bouncesFurther(next, known) : next.player.motionY < known.player.motionY + StepMap.STRONGER) && pace(next) < pace(known) + FASTER) {
                 aside.add(next);
                 return false;
             }
