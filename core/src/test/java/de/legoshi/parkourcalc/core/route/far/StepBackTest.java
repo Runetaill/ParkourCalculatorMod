@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -207,5 +208,25 @@ public class StepBackTest {
         StepArrival last = got.landings.get(1);
         assertSame(far, last.node);
         replays(board, last, 4.0);
+    }
+
+    @Test(timeout = 60000)
+    public void aStartThatCannotGiveTheBounceOrWouldHaveToTurnBackIsNotAsked() {
+        world.set(0, 3, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepArrival soft = new StepArrival(board.start, slime, rising(board, 0.65), new int[0], new float[0]);
+        StepArrival strong = new StepArrival(board.start, slime, rising(board, 0.95), new int[0], new float[0]);
+        assertTrue(StepBack.befores(board, slime, soft, new double[]{1.0, 0.0}).contains(board.start));
+        assertFalse(StepBack.befores(board, slime, soft, new double[]{-1.0, 0.0}).contains(board.start));
+        assertFalse(StepBack.befores(board, slime, strong, new double[]{1.0, 0.0}).contains(board.start));
+    }
+
+    private static FastPlayer rising(StepBoard board, double up) {
+        FastPlayer player = board.start.player.copy();
+        player.motionY = up;
+        return player;
     }
 }

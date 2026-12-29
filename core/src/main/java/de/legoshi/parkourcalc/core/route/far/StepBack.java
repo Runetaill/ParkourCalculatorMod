@@ -316,8 +316,7 @@ final class StepBack {
         List<StepArrival> found = new ArrayList<StepArrival>();
         synchronized (board) {
             for (StepMap.Step step : board.steps.into(node)) {
-                boolean weak = !step.from.slime && StepBounces.strength(StepLand.JUMP, node.height - step.from.height) < via.player.motionY - SOFTER;
-                if (step.from == node || !step.doors.isEmpty() || weak) {
+                if (step.from == node || !step.doors.isEmpty() || weak(step.from, node, via)) {
                     continue;
                 }
                 List<StepArrival> there = new ArrayList<StepArrival>();
@@ -332,13 +331,19 @@ final class StepBack {
         }
         found.sort((a, b) -> Double.compare(toward(b, node, heading), toward(a, node, heading)));
         List<StepArrival> out = new ArrayList<StepArrival>();
-        out.add(via.before);
+        if (via.before != null && toward(via.before, node, heading) >= 0.0 && (via.before.node == null || !weak(via.before.node, node, via))) {
+            out.add(via.before);
+        }
         for (StepArrival at : found) {
             if (out.size() < BEFORES) {
                 out.add(at);
             }
         }
         return out;
+    }
+
+    private static boolean weak(StepLand.Node from, StepLand.Node node, StepArrival via) {
+        return !from.slime && StepBounces.strength(StepLand.JUMP, node.height - from.height) < via.player.motionY - SOFTER;
     }
 
     private static double room(StepArrival at, StepLand.Node node, double[] heading) {
