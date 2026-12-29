@@ -81,9 +81,10 @@ final class StepBack {
     private static final int SPRUNG_GOOD = 12;
     private static final int SPRUNG_BLIND = 2;
     private static final int BEFORES = 6;
+    private static final int ROOMY = 4;
     private static final long LOOK_NANOS = 25_000_000L;
-    private static final long SPRUNG_ASK_NANOS = 600_000_000L;
-    private static final long SPRUNG_ASKS_NANOS = 2_500_000_000L;
+    private static final long SPRUNG_ASK_NANOS = 1_300_000_000L;
+    private static final long SPRUNG_ASKS_NANOS = 3_500_000_000L;
     private static final long SPRUNG_END_NANOS = 100_000_000L;
     private static final long SPRUNG_TURN_NANOS = 2_500_000_000L;
     private static final long SPRUNG_NANOS = 10_000_000_000L;
@@ -314,7 +315,8 @@ final class StepBack {
         List<StepArrival> found = new ArrayList<StepArrival>();
         synchronized (board) {
             for (StepMap.Step step : board.steps.into(node)) {
-                if (step.from == node || !step.doors.isEmpty()) {
+                boolean weak = !step.from.slime && StepBounces.strength(StepLand.JUMP, node.height - step.from.height) < via.player.motionY - SOFTER;
+                if (step.from == node || !step.doors.isEmpty() || weak) {
                     continue;
                 }
                 List<StepArrival> there = new ArrayList<StepArrival>();
@@ -324,7 +326,7 @@ final class StepBack {
                     }
                 }
                 there.sort((a, b) -> Double.compare(room(b, node, heading), room(a, node, heading)));
-                found.addAll(there.subList(0, Math.min(STARTS, there.size())));
+                found.addAll(there.subList(0, Math.min(ROOMY, there.size())));
             }
         }
         found.sort((a, b) -> Double.compare(toward(b, node, heading), toward(a, node, heading)));
