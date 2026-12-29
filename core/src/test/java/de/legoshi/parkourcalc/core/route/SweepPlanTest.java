@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.route.SweepPlan.Part;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -23,6 +24,7 @@ public class SweepPlanTest {
     private IntPredicate ground = row -> row % HOP == 0;
     private IntPredicate wall = row -> false;
     private int otherStretch = -1;
+    private IntPredicate water = row -> false;
 
     private SweepPlan plan() {
         return new SweepPlan(new SweepPlan.Rows() {
@@ -33,7 +35,8 @@ public class SweepPlanTest {
 
             @Override
             public TickState stateAt(int row) {
-                return new TickState(Vec3dCore.ZERO, ground.test(row), false, wall.test(row), 0.0F, null, new Vec3dCore(wall.test(row) ? 0.0 : 0.2, 0.0, 0.2), false, Double.NaN);
+                return new TickState(Vec3dCore.ZERO, ground.test(row), false, wall.test(row), 0.0F, null, new Vec3dCore(wall.test(row) ? 0.0 : 0.2, 0.0, 0.2), false, Double.NaN,
+                        false, Float.NaN, Float.NaN, water.test(row) ? Medium.WATER : Medium.NONE, Double.NaN, 0);
             }
 
             @Override
@@ -96,6 +99,28 @@ public class SweepPlanTest {
     public void anEndRightBeforeAClickLosesToOneWithFreeRowsBehind() {
         clicks[86] = true;
         assertTrue(plan().next(0).end <= 72);
+    }
+
+    @Test
+    public void waterGetsATightWindowOfItsOwn() {
+        water = row -> row >= 200 && row < 210;
+        ground = row -> row % HOP == 0 && !water.test(row);
+        int tight = 0;
+        boolean[] covered = new boolean[last + 1];
+        for (Part part : parts()) {
+            for (int row = part.first; row < part.end; row++) covered[row] = true;
+            if (part.end <= 200 || part.first >= 210) continue;
+            tight++;
+            assertTrue(part.first + " to " + part.end, part.first >= 180 && part.end >= 210 && part.end - part.first <= 40);
+        }
+        assertEquals("one window has the water", 1, tight);
+        for (int row = 0; row < last - 40; row++) assertTrue("row " + row, covered[row]);
+    }
+
+    @Test
+    public void aLongSwimIsCutIntoShortWindows() {
+        water = row -> row >= 100 && row < 300;
+        for (Part part : parts()) if (part.end > 100 && part.first < 300) assertTrue(part.first + " to " + part.end, part.end - part.first <= 50);
     }
 
     @Test
