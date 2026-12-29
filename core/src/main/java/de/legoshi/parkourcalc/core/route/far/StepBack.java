@@ -220,6 +220,7 @@ final class StepBack implements HeapFloor.Eased {
         int next;
         long spent;
         boolean busy;
+        volatile boolean barren;
     }
 
     private static final class Round {
@@ -751,6 +752,13 @@ final class StepBack implements HeapFloor.Eased {
         return lands;
     }
 
+    boolean barren(StepArrival via, StepLand.Node to) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            return jump.sprung.entrySet().stream().anyMatch(known -> known.getValue().barren && known.getKey() >= strength(via));
+        }
+    }
+
     private static long strength(StepArrival at) {
         return Math.round(at.player.motionY / SPRUNG_STEP);
     }
@@ -815,6 +823,7 @@ final class StepBack implements HeapFloor.Eased {
                     continue;
                 }
                 if (sprung.slower == SPRUNG_SLOWER.length || sprung.good.isEmpty()) {
+                    sprung.barren = sprung.good.isEmpty();
                     break;
                 }
                 sprung.tries.addAll(slower(via, sprung.good, SPRUNG_SLOWER[sprung.slower++]));

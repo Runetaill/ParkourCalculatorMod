@@ -303,6 +303,10 @@ final class StepMap {
             return asked && cost < NEVER;
         }
 
+        void refutes(double speed) {
+            doubts(DEAREST, speed);
+        }
+
         void doubts(double ticks, double speed) {
             doubts = Math.max(doubts, ticks);
             weak = Math.max(weak, speed);
