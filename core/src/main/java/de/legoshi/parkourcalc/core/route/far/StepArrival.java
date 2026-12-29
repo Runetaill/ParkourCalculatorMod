@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -49,12 +50,16 @@ final class StepArrival {
     final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> vain = ConcurrentHashMap.newKeySet();
     final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
+    final Set<List<Integer>> vainBefore = ConcurrentHashMap.newKeySet();
+    private final Set<Long> dead = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> given = ConcurrentHashMap.newKeySet();
     double crowd;
     int tried;
     int drifts;
     double sure;
     boolean drifting;
     boolean further;
+    boolean slips;
     boolean runsUp;
     volatile boolean moved;
     volatile boolean laid;
@@ -128,6 +133,26 @@ final class StepArrival {
             System.arraycopy(at.yaws, 0, out, at.tick - at.yaws.length, at.yaws.length);
         }
         return out;
+    }
+
+    void ends(StepMap.Step step, StepMap.Step onward) {
+        dead.add(both(step, onward));
+    }
+
+    boolean gives(StepArrival landing) {
+        return given.add(Objects.hash(landing.player.posX, landing.player.posZ, landing.player.motionX, landing.player.motionY, landing.player.motionZ));
+    }
+
+    boolean isDead() {
+        return !dead.isEmpty();
+    }
+
+    boolean fails(StepMap.Step step, StepMap.Step onward) {
+        return vain.contains(step.to.id) || onward != null && dead.contains(both(step, onward));
+    }
+
+    private static long both(StepMap.Step step, StepMap.Step onward) {
+        return (long) step.to.id << 32 | onward.to.id;
     }
 
     boolean springs() {

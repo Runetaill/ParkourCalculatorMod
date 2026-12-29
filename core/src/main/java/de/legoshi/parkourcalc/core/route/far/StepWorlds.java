@@ -11,10 +11,12 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
+import java.util.List;
 
 public final class StepWorlds {
 
     private static final int HOLDS = 4;
+    private static final int CLINGS = 12;
     private static final float FULL_TURN = 360.0F;
     private static final float QUARTER_TURN = 90.0F;
     private static final double ON = 0.01;
@@ -46,6 +48,20 @@ public final class StepWorlds {
         return worlds == null ? new FastWorld[]{world} : later(tick);
     }
 
+    StepWorlds clicked(int tick, int ticks, List<StepPresser.Click> clicks) {
+        if (clicks.isEmpty()) {
+            return this;
+        }
+        FastWorld[] out = new FastWorld[ticks + 1];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = at(tick + i);
+        }
+        for (StepPresser.Click click : clicks) {
+            out = click.blocks.timeline(out, click.tick - tick);
+        }
+        return new StepWorlds(out[0], out, tick);
+    }
+
     FastPlayer plays(StepArrival from, int[] keys, float[] yaws) {
         FastPlayer p = from.player.copy();
         Movement189 movement = Movement189.on(at(from.tick));
@@ -75,13 +91,19 @@ public final class StepWorlds {
     }
 
     boolean holds(FastPlayer player, int tick) {
+        return holds(player, tick, FastMovement.W, HOLDS) || holds(player, tick, FastMovement.W | FastMovement.SNEAK, CLINGS);
+    }
+
+    private boolean holds(FastPlayer player, int tick, int keys, int ticks) {
         Movement189 movement = Movement189.on(at(tick));
         for (float yaw = 0.0F; yaw < FULL_TURN; yaw += QUARTER_TURN) {
             FastPlayer p = player.copy();
-            for (int i = 0; i < HOLDS; i++) {
-                tick(movement, p, tick + i, FastMovement.W, yaw);
+            boolean climbs = climbs(p, at(tick));
+            for (int i = 0; i < ticks && (climbs || keys == FastMovement.W); i++) {
+                tick(movement, p, tick + i, keys, yaw);
+                climbs = climbs(p, at(tick + i + 1));
             }
-            if (p.posY >= player.posY || climbs(p, at(tick + HOLDS))) {
+            if (climbs || keys == FastMovement.W && p.posY >= player.posY) {
                 return true;
             }
         }

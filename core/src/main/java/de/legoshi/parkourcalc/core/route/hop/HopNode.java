@@ -165,6 +165,10 @@ final class HopNode {
         return ground && next.ground && next.kind == Kind.LAND && next.y == y && !next.hits;
     }
 
+    boolean repeats(HopNode next) {
+        return steps(next) || kind == Kind.HANG && next.kind == Kind.HANG && next.y == y && next.rung == rung;
+    }
+
     HopNode home() {
         boolean touches = ground && pad != null || rung != null || flow != null;
         return before == null || touches && place() != before.home.place() ? this : before.home;

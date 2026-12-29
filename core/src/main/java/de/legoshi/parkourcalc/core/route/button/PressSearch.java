@@ -428,6 +428,14 @@ public final class PressSearch implements RoutePresser {
         }
     }
 
+    public synchronized void forgetsAll() {
+        open.clear();
+        reached.clear();
+        again = null;
+        dives = null;
+        scenes.forgets();
+    }
+
     private int shared(int hands) {
         return Math.max(1, goesOnward() ? (hands + 1) / 2 : hands);
     }

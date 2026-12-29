@@ -1,0 +1,174 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class HopChainTest {
+
+    private static final long MOST_NANOS = 10_000_000_000L;
+    private static final double REST = -0.0784000015258789;
+    private static final double OVER = 0.3;
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind CHEST = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+
+    private final FastWorld world = new FastWorld(-10, -10, -10, 40, 30, 10);
+    private final long until = System.nanoTime() + MOST_NANOS;
+    private final BooleanSupplier over = () -> System.nanoTime() > until;
+
+    @Test
+    public void theRunUpForAFarJumpComesFromTheJumpsBeforeIt() {
+        block(0, 0, 0, STONE);
+        block(4, 0, 0, STONE);
+        block(8, 0, 1, STONE);
+        block(16, -5, 0, STONE);
+        assertFalse("the last jump works from a stand", lands(on(8, 0, 1), top(8, 0, 1), top(16, -5, 0)));
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(4, 0, 0), top(8, 0, 1), top(16, -5, 0)));
+    }
+
+    @Test
+    public void aFallOntoSlimeBouncesUpToALadder() {
+        block(0, 12, 0, STONE);
+        block(4, 0, 0, SLIME);
+        block(8, 6, 0, LADDER);
+        block(8, 7, 0, LADDER);
+        block(9, 6, 0, STONE);
+        block(9, 7, 0, STONE);
+        assertTrue(lands(on(0, 12, 0), top(0, 12, 0), top(4, 0, 0), HopGoal.ladder(8, 6, 0)));
+    }
+
+    @Test
+    public void waterBesideTheSlimeDoesNotStopTheBounce() {
+        block(0, 12, 0, STONE);
+        block(4, 0, 0, SLIME);
+        for (int x = 2; x < 7; x++) {
+            block(x, 0, 1, WATER);
+            block(x, 0, -1, WATER);
+        }
+        block(8, 5, 0, STONE);
+        assertTrue(lands(on(0, 12, 0), top(0, 12, 0), top(4, 0, 0), top(8, 5, 0)));
+    }
+
+    @Test
+    public void aKickOffTheWallLeadsOutOfThePoolAndOn() {
+        for (int x = 0; x < 3; x++) {
+            block(x, 0, 0, WATER);
+            block(x, 1, 0, WATER);
+        }
+        block(3, 0, 0, STONE);
+        block(3, 1, 0, STONE);
+        block(7, 1, 0, STONE);
+        FastPlayer in = new FastPlayer();
+        Movement189.on(world).setPosition(in, 1.5, 0.9, 0.5);
+        in.inWater = true;
+        assertTrue(lands(in, HopGoal.dip(-OVER, 3.0 + OVER, -OVER, 1.0 + OVER, 0, 1), top(3, 1, 0), top(7, 1, 0)));
+    }
+
+    @Test
+    public void aBlockUnderACobwebIsReachedBySinkingThroughIt() {
+        block(0, 0, 0, STONE);
+        block(3, 0, 0, STONE);
+        for (int at = 0; at < 9; at++) {
+            block(2 + at / 3, 1, at % 3 - 1, WEB);
+        }
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(3, 0, 0)));
+    }
+
+    @Test
+    public void aLadderIsClimbedRungByRungOntoTheBlockAbove() {
+        for (int y = 0; y < 3; y++) {
+            block(3, y, 0, LADDER);
+            block(4, y, 0, STONE);
+        }
+        assertTrue(lands(hanging(3.4, 0.1), HopGoal.ladder(3, 0, 0), HopGoal.ladder(3, 1, 0), HopGoal.ladder(3, 2, 0), top(4, 2, 0)));
+        assertTrue("from the top rung", lands(hanging(3.4, 2.1), HopGoal.ladder(3, 2, 0), top(4, 2, 0)));
+    }
+
+    @Test
+    public void aLadderBehindACornerIsHeldUntilThePlayerIsBackAtItsWall() {
+        block(2, 0, 1, CHEST);
+        for (int y = 0; y < 5; y++) {
+            block(1, y, 0, STONE);
+            block(2, y, 0, STONE);
+            block(2, y, 2, STONE);
+        }
+        block(0, 2, 0, LADDER);
+        HopGoal chest = HopGoal.stand(2.0 - OVER, 3.0 + OVER, 1.0, 2.0, 0.875);
+        assertTrue(lands(on(2, 0, 1, 0.875), chest, HopGoal.ladder(0, 2, 0), HopGoal.stand(0.875 - OVER, 1.0, -OVER, 1.0 + OVER, 3.0)));
+    }
+
+    @Test
+    public void aLadderIsLeftForTheBlockBelow() {
+        block(0, 0, 0, STONE);
+        block(1, 2, 0, LADDER);
+        block(2, 2, 0, STONE);
+        assertTrue(lands(hanging(1.4, 2.1), HopGoal.ladder(1, 2, 0), top(0, 0, 0)));
+    }
+
+    @Test
+    public void theBlockBesideTheGoalDoesNotHideIt() {
+        block(0, 0, 0, STONE);
+        block(3, 1, 0, STONE);
+        block(3, 1, 1, STONE);
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(3, 1, 0)));
+        assertTrue(lands(on(0, 0, 0), top(0, 0, 0), top(3, 1, 1)));
+    }
+
+    @Test
+    public void aPlaceOutOfReachEndsTheSearch() {
+        block(0, 0, 0, STONE);
+        block(4, 6, 0, STONE);
+        assertFalse(lands(on(0, 0, 0), top(0, 0, 0), top(4, 6, 0)));
+        assertFalse("the time ran out", over.getAsBoolean());
+    }
+
+    private void block(int x, int y, int z, BlockKind kind) {
+        world.set(x, y, z, kind);
+    }
+
+    private FastPlayer on(int x, int y, int z) {
+        return on(x, y, z, 1.0);
+    }
+
+    private FastPlayer on(int x, int y, int z, double high) {
+        FastPlayer out = new FastPlayer();
+        Movement189.on(world).setPosition(out, x + 0.5, y + high, z + 0.5);
+        out.onGround = true;
+        out.motionY = REST;
+        return out;
+    }
+
+    private FastPlayer hanging(double x, double y) {
+        FastPlayer out = new FastPlayer();
+        Movement189.on(world).setPosition(out, x, y, 0.5);
+        out.motionY = REST;
+        return out;
+    }
+
+    private static HopGoal top(int x, int y, int z) {
+        return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 1.0);
+    }
+
+    private boolean lands(FastPlayer from, HopGoal... places) {
+        boolean[] out = {false};
+        HopChain.lands(new HopScenes(), world, from, Arrays.asList(places), over, (keys, yaws, end) -> {
+            FastPlayer[] states = ModelReplay.states(new FastWorld[]{world}, 0, from.copy(), keys, yaws);
+            out[0] = places[places.length - 1].reached(states[states.length - 1], world);
+            return true;
+        });
+        return out[0];
+    }
+}
