@@ -243,6 +243,9 @@ final class StepSearch {
             }
         }
         if (landings.isEmpty()) {
+            landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
+        }
+        if (landings.isEmpty()) {
             return false;
         }
         for (StepArrival landing : landings) {

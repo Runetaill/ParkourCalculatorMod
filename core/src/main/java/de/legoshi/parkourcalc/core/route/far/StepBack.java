@@ -88,6 +88,7 @@ final class StepBack {
     private static final long SPRUNG_END_NANOS = 100_000_000L;
     private static final long SPRUNG_TURN_NANOS = 2_500_000_000L;
     private static final long SPRUNG_NANOS = 10_000_000_000L;
+    private static final long SPRUNG_JUMP_NANOS = 6_000_000_000L;
     private static final int TURNS_PER_BACK = 1000;
 
     static final class Answer {
@@ -712,6 +713,15 @@ final class StepBack {
     }
 
     private StepArrival strongest(Jump jump, StepArrival via, Set<Long> seen) {
+        long spent = 0L;
+        synchronized (jump) {
+            for (Sprung sprung : jump.sprung.values()) {
+                spent += sprung.spent;
+            }
+        }
+        if (spent > SPRUNG_JUMP_NANOS) {
+            return null;
+        }
         StepArrival best = null;
         List<StepArrival> all = new ArrayList<StepArrival>(alike.apply(via));
         all.add(via);
