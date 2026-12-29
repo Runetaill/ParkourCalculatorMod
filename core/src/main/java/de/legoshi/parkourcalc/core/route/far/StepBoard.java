@@ -53,6 +53,7 @@ final class StepBoard {
     private static final double SOAKS = 0.3;
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
+    private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
     private static final int MOST_RENEWED = 4;
     private static final double DRY = 12.0;
@@ -488,7 +489,7 @@ final class StepBoard {
         if (first != null) {
             return first;
         }
-        Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || webbed * WADING > worked + scouted || !scout.leads() ? null : webs();
+        Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > worked + scouted || !scout.leads() ? null : webs();
         if (web != null) {
             return web;
         }
