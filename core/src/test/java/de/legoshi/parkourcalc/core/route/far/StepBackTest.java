@@ -224,6 +224,20 @@ public class StepBackTest {
         assertFalse(StepBack.befores(board, slime, strong, new double[]{1.0, 0.0}).contains(board.start));
     }
 
+    @Test(timeout = 60000)
+    public void aStartOnASlimeWhoseBounceEndsTooWeakIsNotAsked() {
+        world.set(0, 0, 0, SLIME);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 1.0, 0.5, 6, 4.0);
+        StepLand.Node first = top(board, 0, 0);
+        StepLand.Node second = top(board, 3, 0);
+        StepArrival high = new StepArrival(board.start, first, rising(board, 0.9), new int[0], new float[0]);
+        StepArrival low = new StepArrival(board.start, first, rising(board, 0.3), new int[0], new float[0]);
+        assertTrue(StepBack.befores(board, second, new StepArrival(high, second, rising(board, 0.6), new int[0], new float[0]), new double[]{1.0, 0.0}).contains(high));
+        assertFalse(StepBack.befores(board, second, new StepArrival(low, second, rising(board, 0.6), new int[0], new float[0]), new double[]{1.0, 0.0}).contains(low));
+    }
+
     private static FastPlayer rising(StepBoard board, double up) {
         FastPlayer player = board.start.player.copy();
         player.motionY = up;

@@ -321,7 +321,7 @@ final class StepBack {
                 }
                 List<StepArrival> there = new ArrayList<StepArrival>();
                 for (StepArrival at : board.there(step.from)) {
-                    if (!at.guessed && at != via.before && toward(at, node, heading) >= TOWARD) {
+                    if (!at.guessed && at != via.before && toward(at, node, heading) >= TOWARD && !spent(at, node, via)) {
                         there.add(at);
                     }
                 }
@@ -331,7 +331,7 @@ final class StepBack {
         }
         found.sort((a, b) -> Double.compare(toward(b, node, heading), toward(a, node, heading)));
         List<StepArrival> out = new ArrayList<StepArrival>();
-        if (via.before != null && toward(via.before, node, heading) >= 0.0 && (via.before.node == null || !weak(via.before.node, node, via))) {
+        if (via.before != null && toward(via.before, node, heading) >= 0.0 && (via.before.node == null || !weak(via.before.node, node, via) && !spent(via.before, node, via))) {
             out.add(via.before);
         }
         for (StepArrival at : found) {
@@ -344,6 +344,12 @@ final class StepBack {
 
     private static boolean weak(StepLand.Node from, StepLand.Node node, StepArrival via) {
         return !from.slime && StepBounces.strength(StepLand.JUMP, node.height - from.height) < via.player.motionY - SOFTER;
+    }
+
+    private static boolean spent(StepArrival at, StepLand.Node node, StepArrival via) {
+        double rise = node.height - at.node.height;
+        double bounce = at.player.motionY > 0.0 ? StepBounces.strength(at.player.motionY, rise) : 0.0;
+        return at.node.slime && Math.max(bounce, StepBounces.strength(StepLand.JUMP, rise)) < via.player.motionY - SOFTER;
     }
 
     private static double room(StepArrival at, StepLand.Node node, double[] heading) {
