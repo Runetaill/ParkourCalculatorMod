@@ -1073,6 +1073,7 @@ final class StepPilot {
             if (kept && landing.node.part == ask.edge.step.to.part && !slips(landing)) {
                 synchronized (board) {
                     changed |= strolls(ask.edge.step);
+                    if (!ask.edge.landed && ask.edge.nanos > 1_000_000_000L) System.out.printf("HARD %s after %.1f s of %s turns %d blips %b %.1f %.2f %.1f > %.1f %.2f %.1f%n", ask.tool, ask.edge.nanos / 1e9, Arrays.toString(Arrays.stream(ask.edge.shares).mapToDouble(n -> Math.round(n / 1e8) / 10.0).toArray()), ask.edge.turns, ask.edge.step.blips, ask.edge.step.from.x, ask.edge.step.from.height, ask.edge.step.from.z, ask.edge.step.to.x, ask.edge.step.to.height, ask.edge.step.to.z);
                     ask.edge.landed = true;
                 }
             }
@@ -1247,6 +1248,29 @@ final class StepPilot {
             edge.used.merge(Collections.singletonList(out.get(0)), 1, Integer::sum);
             return out;
         }
+    }
+
+    void labs(double[] from, double[] to, double secs) {
+        long until = System.nanoTime() + (long) (secs * 1.0e9);
+        Edge edge;
+        synchronized (board) {
+            StepMap.Step step = pools.keySet().stream().flatMap(part -> pools.get(part).stream()).flatMap(at -> board.steps.from(at.node).stream()).filter(one -> !one.beside && Math.abs(one.from.x - from[0]) + Math.abs(one.from.height - from[1]) + Math.abs(one.from.z - from[2]) < 0.4 && Math.abs(one.to.x - to[0]) + Math.abs(one.to.height - to[1]) + Math.abs(one.to.z - to[2]) < 0.4).findFirst().get();
+            edge = edge(step);
+            edge.kept.clear();
+            edge.used.clear();
+            edge.lineLevel = 0;
+            edge.lines = 0;
+        }
+        List<StepArrival> landings = new ArrayList<StepArrival>();
+        while (System.nanoTime() < until && landings.isEmpty()) {
+            Ask ask = new Ask();
+            ask.edge = edge;
+            ask.step = edge.step;
+            ask.tool = "line";
+            line(ask, landings);
+        }
+        System.out.printf("LABS %d landings, %.1f s left, level %d, entries %d%n", landings.size(), (until - System.nanoTime()) / 1.0e9, edge.lineLevel, edge.used.size());
+        System.out.println(edge.used.entrySet().stream().filter(e -> e.getKey().get(0) instanceof StepLand.Node).map(e -> e.getKey().stream().map(n -> String.format("%.1f %.1f %.1f", ((StepLand.Node) n).x, ((StepLand.Node) n).height, ((StepLand.Node) n).z)).collect(java.util.stream.Collectors.joining(" > "))).collect(java.util.stream.Collectors.joining("; ")));
     }
 
     private Line begins(Ask ask) {
