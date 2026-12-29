@@ -280,11 +280,41 @@ public class HopChainTest {
     }
 
     @Test
+    public void aWallThatBringsTheMissDownIsBrushedFirst() {
+        for (int y = 2; y < 11; y++) {
+            floor(y, "#.#.#.#", ".#.#.#.", "#.#.#.#", ".......", ".######", ".######", ".######");
+        }
+        block(0, 9, 6, SLAB);
+        block(4, 1, 3, SLIME);
+        FastPlayer from = on(0, 9, 6, 0.5);
+        Movement189.on(world).setPosition(from, 0.0178, 9.5, 5.6087);
+        from.motionX = -0.0293;
+        from.motionZ = -0.2551;
+        from.sprinting = true;
+        boolean[] direct = {false};
+        HopChain.lands(new HopScenes(), world, from, Arrays.asList(HopGoal.stand(-OVER, 1.0 + OVER, 6.0 - OVER, 7.0 + OVER, 9.5), top(4, 1, 3)), over, (keys, yaws, end) -> {
+            direct[0] = keys.length <= 22;
+            return true;
+        });
+        assertTrue("it took the detour", direct[0]);
+    }
+
+    @Test
     public void aPlaceOutOfReachEndsTheSearch() {
         block(0, 0, 0, STONE);
         block(4, 6, 0, STONE);
         assertFalse(lands(on(0, 0, 0), top(0, 0, 0), top(4, 6, 0)));
         assertFalse("the time ran out", over.getAsBoolean());
+    }
+
+    private void floor(int y, String... rows) {
+        for (int z = 0; z < rows.length; z++) {
+            for (int x = 0; x < rows[z].length(); x++) {
+                if (rows[z].charAt(x) == '#') {
+                    block(x, y, z, STONE);
+                }
+            }
+        }
     }
 
     private void block(int x, int y, int z, BlockKind kind) {
