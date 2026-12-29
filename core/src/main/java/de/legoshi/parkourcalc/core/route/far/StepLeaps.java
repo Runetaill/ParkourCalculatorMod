@@ -280,11 +280,16 @@ final class StepLeaps {
                     double lacks = onward == null ? -Math.round(p.motionY / ALIKE) : lacks(onward, works, p);
                     return onward != null && lacks > 0.0 || !lands(worlds, from, step, p, since + ticks, springs, ends) ? StepReach.REFUSED : lacks;
                 })) {
-                    if (onward != null && (out.size() >= BRANCHES || until.over() || board.task.over())) {
+                    if (onward != null && out.size() >= BRANCHES) {
                         break;
                     }
-                    if (onward == null || goesOn(worlds, from.tick + since + path.keys.length, path.end, onward)) {
-                        out.add(new StepArrival(from, step.to, path.end, joins(keys, path.keys), joins(yaws, path.yaws)));
+                    if (onward != null && (until.over() || board.task.over())) {
+                        reach.stopped = true;
+                        break;
+                    }
+                    StepArrival landing = new StepArrival(from, step.to, path.end, joins(keys, path.keys), joins(yaws, path.yaws));
+                    if (onward == null || goesOn(worlds, landing.tick, path.end, onward) && from.gives(landing)) {
+                        out.add(landing);
                     }
                 }
                 if (!out.isEmpty() || reach.stopped) {

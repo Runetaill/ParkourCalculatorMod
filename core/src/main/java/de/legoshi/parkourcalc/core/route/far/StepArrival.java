@@ -5,12 +5,12 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -51,6 +51,8 @@ final class StepArrival {
     final Set<Integer> vain = ConcurrentHashMap.newKeySet();
     final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
     final Set<List<Integer>> vainBefore = ConcurrentHashMap.newKeySet();
+    private final Set<Long> dead = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> given = ConcurrentHashMap.newKeySet();
     double crowd;
     int tried;
     int drifts;
@@ -134,15 +136,23 @@ final class StepArrival {
     }
 
     void ends(StepMap.Step step, StepMap.Step onward) {
-        vainBefore.add(both(step, onward));
+        dead.add(both(step, onward));
+    }
+
+    boolean gives(StepArrival landing) {
+        return given.add(Objects.hash(landing.player.posX, landing.player.posZ, landing.player.motionX, landing.player.motionY, landing.player.motionZ));
+    }
+
+    boolean isDead() {
+        return !dead.isEmpty();
     }
 
     boolean fails(StepMap.Step step, StepMap.Step onward) {
-        return vain.contains(step.to.id) || onward != null && vainBefore.contains(both(step, onward));
+        return vain.contains(step.to.id) || onward != null && dead.contains(both(step, onward));
     }
 
-    private static List<Integer> both(StepMap.Step step, StepMap.Step onward) {
-        return Arrays.asList(step.to.id, onward.to.id);
+    private static long both(StepMap.Step step, StepMap.Step onward) {
+        return (long) step.to.id << 32 | onward.to.id;
     }
 
     boolean springs() {
