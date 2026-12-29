@@ -1164,7 +1164,7 @@ final class StepBoard {
         if (!next.before.moved && Arrays.equals(turned, next.yaws)) {
             return true;
         }
-        FastPlayer p = worlds(next).plays(next.before, next.keys, turned);
+        FastPlayer p = worlds(next.before).clicked(next.before.tick, next.keys.length, next.clicks).plays(next.before, next.keys, turned);
         if (!next.same(p)) {
             return false;
         }

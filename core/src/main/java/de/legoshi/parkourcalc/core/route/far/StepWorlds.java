@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
+import java.util.List;
 
 public final class StepWorlds {
 
@@ -45,6 +46,20 @@ public final class StepWorlds {
 
     FastWorld[] from(int tick) {
         return worlds == null ? new FastWorld[]{world} : later(tick);
+    }
+
+    StepWorlds clicked(int tick, int ticks, List<StepPresser.Click> clicks) {
+        if (clicks.isEmpty()) {
+            return this;
+        }
+        FastWorld[] out = new FastWorld[ticks + 1];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = at(tick + i);
+        }
+        for (StepPresser.Click click : clicks) {
+            out = click.blocks.timeline(out, click.tick - tick);
+        }
+        return new StepWorlds(out[0], out, tick);
     }
 
     FastPlayer plays(StepArrival from, int[] keys, float[] yaws) {
