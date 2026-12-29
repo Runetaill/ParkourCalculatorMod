@@ -42,6 +42,7 @@ final class StepSearch {
     static final int QUICK = 2;
     private static final long FIRST_NANOS = 8_000_000L;
     private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
+    private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
     private static final int LONGEST = 90;
@@ -163,6 +164,9 @@ final class StepSearch {
             takes(via, step, glided);
             return StepBoard.FIRST_PART;
         }
+        if (level >= QUICK && unreached(step) && backs(via, step, level)) {
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         StepArrival from = back(via, step, level);
         if (from == null) {
             return level + 1;
@@ -211,6 +215,48 @@ final class StepSearch {
         }
         int round = via.glided.merge(step.to.id, 1, Integer::sum) - 1;
         return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+    }
+
+    private boolean unreached(StepMap.Step step) {
+        synchronized (board) {
+            return board.there(step.to).isEmpty();
+        }
+    }
+
+    private boolean backs(StepArrival via, StepMap.Step step, int level) {
+        StepBack.Answer got = answers(via, step, BACK_NANOS);
+        if (got == null) {
+            return false;
+        }
+        StepArrival landing = got.landings.get(got.landings.size() - 1);
+        told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        got.landings.subList(0, got.landings.size() - 1).forEach(board::takes);
+        return takes(landing.before, step, landing);
+    }
+
+    boolean backs(StepArrival via, StepMap.Step step, long nanos, List<StepArrival> landings) {
+        StepBack.Answer got = answers(via, step, nanos);
+        if (got != null) {
+            landings.add(got.landings.get(got.landings.size() - 1));
+        }
+        return got != null;
+    }
+
+    private StepBack.Answer answers(StepArrival via, StepMap.Step step, long nanos) {
+        if (!StepBack.asks(via, step.to)) {
+            return null;
+        }
+        StepBack.Answer got = board.back.follows(board, via, step, nanos);
+        if (!got.lands()) {
+            return null;
+        }
+        StepArrival landing = got.landings.get(got.landings.size() - 1);
+        for (StepArrival leg : got.landings) {
+            StepMap.Step into = leg == landing ? step : board.step(leg.before.node, leg.node);
+            leg.asks(leg.before, into == null ? step : into);
+            leg.further = leg != landing;
+        }
+        return got;
     }
 
     private StepTrial bouncesOnce(StepArrival via, StepMap.Step step, int level) {

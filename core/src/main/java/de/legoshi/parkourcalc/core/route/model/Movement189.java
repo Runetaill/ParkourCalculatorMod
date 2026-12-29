@@ -627,6 +627,10 @@ public class Movement189 implements FastMovement {
         outZ = z;
     }
 
+    public boolean free(FastPlayer p) {
+        return drops(p, 0.0, 0.0, 0.0);
+    }
+
     boolean drops(FastPlayer p, double x, double y, double z) {
         return clear(p.minX + x, p.minY + y, p.minZ + z, p.maxX + x, p.maxY + y, p.maxZ + z);
     }
