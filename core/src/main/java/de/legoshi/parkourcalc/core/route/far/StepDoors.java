@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.Far;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
@@ -94,6 +95,10 @@ public final class StepDoors {
             }
         }
         return out;
+    }
+
+    static double away(List<Door> doors, FastPlayer p) {
+        return doors.stream().mapToDouble(door -> Far.of(door.at[0] + 0.5 - p.posX, door.at[2] + 0.5 - p.posZ)).min().orElse(0.0);
     }
 
     boolean near(StepLand.Node node) {

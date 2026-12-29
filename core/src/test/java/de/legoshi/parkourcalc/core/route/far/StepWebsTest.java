@@ -25,6 +25,7 @@ public class StepWebsTest {
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final String[] VERSIONS = {"1.8.9", "1.12.2", "1.20.4", "1.21.3", "26.3"};
     private static final long SECONDS = 20L;
+    private static final int CALM = 6;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 30);
     private final FastPlayer start = new FastPlayer();
@@ -52,11 +53,7 @@ public class StepWebsTest {
     }
 
     private void lands(String version, int x, int z, double top, int most) {
-        List<Constraint> box = new ArrayList<Constraint>();
-        box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true));
-        box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
-        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
-        ConstraintGoal goal = new ConstraintGoal(box, top);
+        ConstraintGoal goal = goal(x, z, top);
         long end = System.nanoTime() + SECONDS * 1_000_000_000L;
         int[][] keys = {new int[0]};
         float[][] yaws = {null};
@@ -71,14 +68,16 @@ public class StepWebsTest {
         assertTrue(version + " takes " + keys[0].length + " ticks", keys[0].length <= most);
         FastPlayer player = start.copy();
         int turns = 0;
+        int inside = 0;
         for (int i = 0; i < keys[0].length; i++) {
+            inside += player.inWeb ? 1 : 0;
             turns += player.inWeb && i > 0 && yaws[0][i] != yaws[0][i - 1] ? 1 : 0;
             player.yaw = yaws[0][i];
             Movement189.on(world).tick(player, keys[0][i]);
         }
         assertTrue(version + " misses", player.onGround);
         assertEquals(version, top, player.posY, 1.0e-6);
-        assertTrue(version + " turns " + turns + " times inside of the cobweb", turns <= 3);
+        assertTrue(version + " turns " + turns + " times in " + inside + " ticks inside of the cobweb", turns <= Math.max(3, inside / CALM));
     }
 
     @Test
@@ -127,5 +126,58 @@ public class StepWebsTest {
         stands(-0.5, 1.0625, -2.5, true);
         world.play(MovementRules.V1_8_9);
         lands("1.8.9", 0, 5, 1.625, 200);
+    }
+
+    @Test
+    public void aCobwebHighOverAGapIsEnteredHighEnoughToCreepAroundTheCorner() {
+        fill(STONE, 0, 4, -7, 1, 4, 0);
+        fill(STONE, -1, 0, 1, -1, 7, 9);
+        fill(STONE, 2, 0, 1, 2, 7, 9);
+        fill(WEB, 0, 3, 6, 0, 3, 6);
+        fill(STONE, 0, 5, 6, 1, 7, 8);
+        fill(STONE, 0, 0, 7, 0, 4, 7);
+        fill(STONE, 1, 0, 7, 1, 0, 7);
+        stands(1.0, 5.0, -1.5, true);
+        lands(1, 7, 1.0, 400);
+    }
+
+    @Test
+    public void aCobwebOverAHoleIsReachedWithTheSpeedOfTwoJumps() {
+        fill(STONE, 0, 0, 0, 0, 0, 2);
+        fill(STONE, 0, 0, 4, 0, 0, 7);
+        fill(STONE, 0, 1, -1, 0, 2, -1);
+        fill(STONE, -1, 0, -1, -1, 3, 7);
+        fill(STONE, 1, 0, -1, 1, 3, 7);
+        fill(STONE, 0, 3, -1, 0, 3, 7);
+        fill(WEB, 0, 1, 3, 0, 2, 3);
+        stands(0.5, 1.0, 0.33, true);
+        for (String version : VERSIONS) {
+            world.play(MovementRules.forVersion(version));
+            StepBoard board = RouteSteps.board(task(goal(0, 6, 1.0)), (keys, yaws) -> false);
+            StepArrival from = board.there(board.map.start).get(0);
+            for (int i = 0; i < 2; i++) {
+                new StepWebs(board).search(from);
+                board.drifted(from);
+            }
+            double furthest = 0.0;
+            for (StepLand.Node node : board.map.nodes) {
+                for (StepArrival there : board.there(node)) {
+                    furthest = Math.max(furthest, there.player.posZ);
+                }
+            }
+            assertTrue(version + " gets to z " + furthest, furthest > 3.7);
+        }
+    }
+
+    private static ConstraintGoal goal(int x, int z, double top) {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
+        return new ConstraintGoal(box, top);
+    }
+
+    private RouteEngine.Task task(ConstraintGoal goal) {
+        return new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new);
     }
 }

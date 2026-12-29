@@ -37,6 +37,7 @@ public final class StepWays {
     private static final double HOPE = 0.4;
     private static final int UNTRIED = 4;
     private static final int PART = 60;
+    private static final double FIRST_SHARE = 0.01;
     private static final double LIKELY = 20.0;
     private static final double SPREAD = 3.0;
     private static final double LEAST_GAIN = 0.05;
@@ -365,7 +366,7 @@ public final class StepWays {
 
     private boolean isOpen(Job job) {
         int to = job.edge.to.id;
-        return !job.from.busy.contains(to) && job.level >= job.from.levels.getOrDefault(to, 0) && job.from.tick + job.edge.ticks + left[to] < way.keys.length;
+        return !job.from.busy.contains(to) && job.level >= job.from.levels.getOrDefault(to, 0) && job.from.tick + job.edge.least() + left[to] < way.keys.length;
     }
 
     private List<Job> jobs() {
@@ -391,7 +392,7 @@ public final class StepWays {
         Map<Integer, Double> planned = new HashMap<Integer, Double>(spent);
         List<Job> out = new ArrayList<Job>();
         while (!parts.isEmpty() && out.size() < MOST_WAITING) {
-            int part = Collections.min(parts.keySet(), Comparator.comparingDouble((Integer one) -> planned.getOrDefault(one, 0.0)));
+            int part = Collections.min(parts.keySet(), Comparator.comparingDouble((Integer one) -> (FIRST_SHARE + planned.getOrDefault(one, 0.0)) / parts.get(one).peek().worth));
             Job job = parts.get(part).poll();
             out.add(job);
             planned.merge(part, job.seconds, Double::sum);
@@ -406,7 +407,7 @@ public final class StepWays {
         int to = edge.to.id;
         int level = from.levels.getOrDefault(to, 0);
         double room = way.keys.length - from.tick;
-        if (level >= BACK.length || from.busy.contains(to) || edge.ticks + left[to] >= room) {
+        if (level >= BACK.length || from.busy.contains(to) || edge.least() + left[to] >= room) {
             return null;
         }
         int possible = from.possible.getOrDefault(to, 0);

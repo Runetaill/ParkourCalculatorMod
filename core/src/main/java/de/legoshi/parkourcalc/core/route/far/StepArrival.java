@@ -48,6 +48,7 @@ final class StepArrival {
     final Set<Integer> busy = new HashSet<Integer>();
     final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
     final Set<Integer> vain = ConcurrentHashMap.newKeySet();
+    final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
     double crowd;
     int tried;
     int drifts;
@@ -59,7 +60,7 @@ final class StepArrival {
     volatile boolean laid;
     volatile HopLine line;
     volatile StepDarts.Held held;
-    Boolean webs;
+    Double webs;
     Boolean wet;
     List<StepLand.Node> around;
     List<StepArrival> pieces;

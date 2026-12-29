@@ -55,7 +55,7 @@ final class StepScout {
     private static final int SPRUNG = 2;
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
-    private static final long PRESS_NANOS = 125_000_000L;
+    private static final long PRESS_NANOS = 250_000_000L;
     static final int PAIR = 2;
 
     static final class Look {
@@ -473,7 +473,7 @@ final class StepScout {
         if (known.isEmpty()) {
             return null;
         }
-        StepArrival out = Collections.min(known, Comparator.<StepArrival>comparingInt(at -> look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> -toward(at.player, step)));
+        StepArrival out = Collections.min(known, Comparator.<StepArrival>comparingInt(at -> look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> step.doors.isEmpty() ? -toward(at.player, step) : StepDoors.away(step.doors, at.player)));
         look.asked.merge(out, 1, Integer::sum);
         return out;
     }
@@ -639,8 +639,12 @@ final class StepScout {
     private void presses(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         int rounds = ahead.level == 0 ? 1 : board.presses.rounds(from, ahead.step);
         int spots = Math.min(SPOTS, ahead.level * SPOTS_EACH);
-        for (int round = 0; round < rounds + spots && landings.isEmpty() && !board.task.over(); round++) {
-            StepArrival at = round < rounds ? from : spot(from, ahead.step);
+        List<StepArrival> near = new ArrayList<StepArrival>(spots == 0 ? Collections.<StepArrival>emptyList() : board.there(ahead.step.from));
+        near.remove(from);
+        near.sort(Comparator.comparingDouble(at -> StepDoors.away(ahead.step.doors, at.player)));
+        int real = rounds + Math.min(spots, near.size());
+        for (int round = 0; round < real + spots && landings.isEmpty() && !board.task.over(); round++) {
+            StepArrival at = round < rounds ? from : round < real ? near.get(round - rounds) : spot(from, ahead.step);
             StepArrival landing = at == null ? null : board.presses.lands(steps, at, at == from && ahead.running != null ? ahead.running : at, ahead.step, round % rounds, ahead.level, PRESS_NANOS << Math.min(LEAP_LEVELS, ahead.level));
             if (landing != null) {
                 landings.add(landing);
@@ -697,6 +701,12 @@ final class StepScout {
         StepMap.Step step = ahead.step;
         StepMap.Step onward = onward(step, from.player.motionY);
         if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
+            return;
+        }
+        StepArrival glided = ahead.level == 0 ? null : steps.glides(from, step);
+        if (glided != null) {
+            glided.asks(from, step);
+            landings.add(glided);
             return;
         }
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
