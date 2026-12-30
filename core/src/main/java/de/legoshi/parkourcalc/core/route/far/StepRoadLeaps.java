@@ -86,6 +86,8 @@ final class StepRoadLeaps {
     private final Map<Long, Long> took = new HashMap<Long, Long>();
     private final Set<List<Number>> begun = new HashSet<List<Number>>();
     private final Set<Long> landed = new HashSet<Long>();
+    private final Deque<StepMap.Step> known = new ArrayDeque<StepMap.Step>();
+    private final Map<Long, StepAsks.Flight> flights = new HashMap<Long, StepAsks.Flight>();
     private final long began = System.nanoTime();
     private int busy;
     private int turns;
@@ -105,6 +107,14 @@ final class StepRoadLeaps {
         if (!open.contains(step) && asked.merge(StepRoad.key(step), 1, Integer::sum) <= MOST_ASKED) {
             open.add(step);
         }
+    }
+
+    synchronized void lands(StepMap.Step step, StepAsks.Flight flight) {
+        if (flight != null && isPlain(step) && !step.to.slime && !step.to.aim && flights.put(StepRoad.key(step), flight) == null) {
+            known.addLast(step);
+            return;
+        }
+        lands(step);
     }
 
     synchronized void lands(StepMap.Step step) {
@@ -144,6 +154,10 @@ final class StepRoadLeaps {
     }
 
     synchronized StepMap.Step next(int hands, Predicate<StepMap.Step> landed, List<Long> ahead) {
+        if (!known.isEmpty()) {
+            busy++;
+            return known.pollFirst();
+        }
         long most = FIRST + (System.nanoTime() - began) / SHARE * hands;
         if (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most) {
             return null;
@@ -191,6 +205,13 @@ final class StepRoadLeaps {
             }
         }
         return null;
+    }
+
+    synchronized void forgets() {
+        rounds.values().removeIf(round -> round > DEEPEST);
+        asked.clear();
+        took.clear();
+        begun.clear();
     }
 
     synchronized void drops() {
@@ -244,7 +265,32 @@ final class StepRoadLeaps {
         spent += StepClock.nanos() - since;
     }
 
+    private synchronized StepAsks.Flight flight(StepMap.Step step) {
+        return flights.get(StepRoad.key(step));
+    }
+
+    private boolean flies(StepMap.Step step, StepAsks.Flight flight, Lands lands) {
+        long since = StepClock.nanos();
+        FastPlayer rest = StepPark.rests(world, step.edge, like, new double[]{flight.from.posX, flight.from.posZ});
+        StepArrival at = rest == null ? null : flown(step.from, rest, step.to, flight.keys, flight.yaws);
+        synchronized (this) {
+            flights.remove(StepRoad.key(step));
+        }
+        if (at == null) {
+            lands(step);
+        } else {
+            lands.lands(step.from, rest, at);
+        }
+        ends(since);
+        StepRoad.says("ROAD leaps %s > %s %s", StepRoad.at(step.from), StepRoad.at(step.to), at == null ? "not as checked from standstill" : "as checked");
+        return true;
+    }
+
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
+        StepAsks.Flight flight = flight(step);
+        if (flight != null) {
+            return flies(step, flight, lands);
+        }
         long now = StepClock.nanos();
         long since = now - took(step);
         BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;

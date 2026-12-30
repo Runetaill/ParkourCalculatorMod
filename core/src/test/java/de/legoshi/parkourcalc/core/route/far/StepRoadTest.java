@@ -136,6 +136,29 @@ public class StepRoadTest {
     }
 
     @Test
+    public void theWayFromTheStartGoesOnInTheMiddleOfAPart() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node middle = stone(board, 10);
+        StepRoad.Start root = road.recalls(stands(5 * APART + 0.5), stone(board, 5));
+        road.recalls(root, new StepArrival(middle, stands(10 * APART + 0.5)), false);
+        StepRoad.Start inside = new StepRoad.Start(stands(10 * APART + 0.5), middle, false);
+        inside.isle = root.isle;
+        inside.before = root.isle.places.get(middle.part);
+        inside.before.start = inside;
+        root.isle.starts.add(inside);
+        StepLand.Node behind = stone(board, 20);
+        road.recalls(inside, new StepArrival(behind, stands(20 * APART + 0.5)), false);
+        assertFalse(road.hasIsle(middle));
+        road.lands(road.real.starts.get(0), new StepArrival(middle, stands(10 * APART + 0.5)));
+        assertTrue(road.hasIsle(middle));
+        assertTrue(inside.isle.places.containsKey(behind.part));
+        assertFalse(root.isle.places.containsKey(behind.part));
+        assertTrue(root.isle.places.containsKey(middle.part));
+    }
+
+    @Test
     public void aBounceThatFailedWithLittleHeightIsStillTriedAfterAStrongerFall() {
         slime = 2;
         StepBoard board = board(1);
