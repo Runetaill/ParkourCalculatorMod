@@ -49,12 +49,14 @@ final class StepBounces {
 
     private static final class Bounce {
         private final StepMap.Step step;
+        private final boolean wades;
         private final double rise;
         private final double gap;
 
         private Bounce(StepMap.Step step) {
             this.step = step;
-            this.rise = step.to.height - step.from.height;
+            this.wades = wades(step);
+            this.rise = wades ? step.rises() : step.to.height - step.from.height;
             this.gap = StepGoals.gap(step);
         }
     }
@@ -100,6 +102,9 @@ final class StepBounces {
     }
 
     double left(StepMap.Step step, double vy) {
+        if (wades(step) && step.carried(vy)) {
+            return step.cost(vy) + steps.left(step.to);
+        }
         int ticks = StepGoals.flies(step, vy);
         if (step.springs.size() != 1 || ticks <= 0 || StepGoals.tooFar(step, vy, pace)) {
             return LOST + steps.left(step.to);
@@ -139,6 +144,12 @@ final class StepBounces {
         double fastest = StepGoals.fastest(vy, pace);
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
+            if (bounce.wades) {
+                if (ticks > 0 && !bounce.step.weighed.closes(vy) && bounce.step.carried(vy)) {
+                    adds(open, at, bounce.step.to, bounce.step.cost(vy) + risks.applyAsDouble(bounce.step, vy), 0.0, at.first == null ? bounce.step : at.first);
+                }
+                continue;
+            }
             if (ticks > 0 && !bounce.step.weighed.closes(vy) && vy > bounce.step.springs.get(0).by.weaker && ticks > bounce.step.springs.get(0).by.needs && bounce.gap < StepGoals.reach(reaches[ticks - 1], fastest)) {
                 adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step, vy), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
@@ -150,7 +161,11 @@ final class StepBounces {
     }
 
     private List<Bounce> bounces(StepLand.Node node) {
-        return near.computeIfAbsent(node, k -> steps.from(node).stream().filter(step -> !step.beside && step.springs.size() == 1 && steps.left(step.to) < StepMap.NEVER).map(Bounce::new).collect(Collectors.toList()));
+        return near.computeIfAbsent(node, k -> steps.from(node).stream().filter(step -> !step.beside && (step.springs.size() == 1 || wades(step)) && steps.left(step.to) < StepMap.NEVER).map(Bounce::new).collect(Collectors.toList()));
+    }
+
+    private static boolean wades(StepMap.Step step) {
+        return step.swims && step.springs.isEmpty();
     }
 
     private static int lands(double[] heights, int top, double rise) {

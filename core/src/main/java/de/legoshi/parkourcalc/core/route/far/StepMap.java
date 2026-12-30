@@ -530,6 +530,10 @@ final class StepMap {
             return tried.after;
         }
 
+        double rises() {
+            return rise.high;
+        }
+
         double springs() {
             Tried now = tried;
             return now.sprung > 0.0 ? now.sprung : bounce;
