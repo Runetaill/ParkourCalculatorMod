@@ -54,7 +54,7 @@ final class RowsParts {
     private static final double FAINT = 0.25;
     private static final long SHORTCUT_MILLIS = 3000L;
     private static final long LOOK_MILLIS = 100L;
-    private static final int AROUND = 60;
+    private static final int[] AROUND = {15, 30, 60};
     private static final int BEHIND = 60;
     private static final long PRESS_MILLIS = 6000L;
 
@@ -265,7 +265,7 @@ final class RowsParts {
         }
 
         private synchronized boolean takes(RoutePresser.Pressed pressed, FastWorld[] plain) {
-            if (!isWanted(pressed.keys.length) || pressed.clicks.length != now.clicks.length) return false;
+            if (!isWanted(pressed.keys.length) || pressed.clicks.length > now.clicks.length) return false;
             FastWorld[] seen = pressed.worlds.on(plain, 0);
             Played next = new Played(pressed.keys, turned(pressed.yaws), now.way.states[0], seen);
             if (!last && !isNear(next.end(), now.way.end(), SAME)) return false;
@@ -507,7 +507,7 @@ final class RowsParts {
 
     private List<Part> cuts(int round, boolean isLong) {
         if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS, false);
-        if (isLong && round % 3 == 2) return around();
+        if (isLong && round % 3 == 2) return around(AROUND[round / 3 % AROUND.length]);
         return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2, round % 2 == 0);
     }
 
@@ -643,14 +643,14 @@ final class RowsParts {
         }
     }
 
-    private List<Part> around() {
+    private List<Part> around(int ticks) {
         List<Part> out = new ArrayList<Part>();
         List<Part> between = new ArrayList<Part>();
         int n = whole.rows.size();
         int at = 0;
-        for (int[] span : spans()) {
-            int from = Math.max(at, span[0] - AROUND);
-            int to = Math.min(n, span[1] + AROUND);
+        for (int[] span : spans(ticks)) {
+            int from = Math.max(at, span[0] - ticks);
+            int to = Math.min(n, span[1] + ticks);
             while (from > at && !lands(from)) from--;
             while (to < n && !lands(to)) to++;
             parts(at, from, SIZE / 2, between);
@@ -663,11 +663,11 @@ final class RowsParts {
         return out;
     }
 
-    private List<int[]> spans() {
+    private List<int[]> spans(int ticks) {
         List<int[]> out = new ArrayList<int[]>();
         for (int event : events()) {
             int[] last = out.isEmpty() ? null : out.get(out.size() - 1);
-            if (last != null && event - last[1] <= 2 * AROUND) last[1] = event;
+            if (last != null && event - last[1] <= 2 * ticks) last[1] = event;
             else out.add(new int[]{event, event});
         }
         return out;
