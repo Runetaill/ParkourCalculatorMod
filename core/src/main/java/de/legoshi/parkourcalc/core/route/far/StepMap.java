@@ -131,6 +131,7 @@ final class StepMap {
         private volatile double beyond;
         private double doubts;
         private double refused;
+        private boolean judged;
         volatile StepArrival sure;
         private int id = -1;
         private volatile Step later;
@@ -433,6 +434,18 @@ final class StepMap {
 
         void refuses(double ticks) {
             refused = ticks;
+        }
+
+        boolean needsSpeed() {
+            if (judged || !rushed || landed()) {
+                return false;
+            }
+            judged = true;
+            if (refused >= StepSoaks.NEEDS_SPEED || !map.soaks.needsSpeed(this, map.nodes)) {
+                return false;
+            }
+            refused = StepSoaks.NEEDS_SPEED;
+            return true;
         }
 
         void begins() {
