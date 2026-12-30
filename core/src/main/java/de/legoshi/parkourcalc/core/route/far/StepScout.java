@@ -151,6 +151,7 @@ final class StepScout {
     private StepLand.Node stuck;
     private final Map<StepLand.Node, Double> stood = new HashMap<StepLand.Node, Double>();
     private final Map<Long, Double> sisters = new HashMap<Long, Double>();
+    private final Map<Long, Double> sistersFrom = new HashMap<Long, Double>();
     private final Map<List<Object>, List<Integer>> vain = new HashMap<List<Object>, List<Integer>>();
     private boolean idle;
     private boolean changed = true;
@@ -533,7 +534,9 @@ final class StepScout {
     }
 
     private double sister(StepMap.Step step, Look look) {
-        return step.landed() || !look.lands.isEmpty() ? 0.0 : Math.max(0.0, SISTER * sisters.getOrDefault(StepRoad.key(step), 0.0) - step.cost() + step.ticks);
+        long key = StepRoad.key(step);
+        boolean higher = step.from.height > sistersFrom.getOrDefault(key, Double.POSITIVE_INFINITY);
+        return higher || step.landed() || !look.lands.isEmpty() ? 0.0 : Math.max(0.0, SISTER * sisters.getOrDefault(key, 0.0) - step.cost() + step.ticks);
     }
 
     private static double jumps(StepMap.Step step) {
@@ -936,6 +939,7 @@ final class StepScout {
             }
             synchronized (board) {
                 ahead.look.spent += StepClock.nanos() - worked;
+                ahead.step.seeks(StepClock.nanos() - worked, !landings.isEmpty());
                 ends(ahead, landings);
             }
             board.steps.respread();
@@ -1224,6 +1228,7 @@ final class StepScout {
             look.lands.addAll(landings);
             landings.stream().filter(landing -> !landing.guessed).forEach(board::takes);
             sisters.remove(StepRoad.key(ahead.step));
+            sistersFrom.remove(StepRoad.key(ahead.step));
             ahead.step.lands(look.least());
             springs(ahead.step, look);
             board.owes(ahead.step);
@@ -1248,6 +1253,7 @@ final class StepScout {
             ahead.step.doubts(doubts, ahead.from.player.motionY);
             if (!hangs) {
                 sisters.merge(StepRoad.key(ahead.step), doubts, Math::max);
+                sistersFrom.merge(StepRoad.key(ahead.step), ahead.step.from.height, Math::max);
             }
             look.level++;
         }
