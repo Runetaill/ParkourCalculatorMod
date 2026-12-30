@@ -479,7 +479,7 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        doors = doors == null ? mapped(mapper, near, 0L) : doors;
+        doors = doors == null ? mapped(mapper, near, apart ? 0L : WIDEST_NANOS / ask.threads) : doors;
         if (mapper.isAlive() && (steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) {
             hands = 1;
             steps(() -> ends.getAsBoolean() || near.get() != null, () -> false);
