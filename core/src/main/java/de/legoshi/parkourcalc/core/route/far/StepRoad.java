@@ -608,7 +608,8 @@ final class StepRoad {
                     }
                 }
                 StepMap.Step beside = judged.size() > 1 || answer == StepAsks.Answer.YES || answer == StepAsks.Answer.NEVER ? null : first.proof.besides(judged.get(0)).limit(MOST_CORNERS).filter(step -> !over() && asks.landsBeside(step)).findFirst().orElse(null);
-                answers(beside == null ? judged : Collections.singletonList(beside), beside == null ? answer : StepAsks.Answer.YES, since);
+                double run = beside == null && answer == StepAsks.Answer.MAYBE ? first.proof.run(judged.get(judged.size() - 1)) : 0.0;
+                answers(beside == null ? judged : Collections.singletonList(beside), beside == null ? answer : StepAsks.Answer.YES, run, since);
                 spends(0, since);
                 continue;
             }
@@ -1137,7 +1138,7 @@ final class StepRoad {
         return null;
     }
 
-    synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
+    synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, double run, long since) {
         asking--;
         checked += System.nanoTime() - since;
         answer = answer == StepAsks.Answer.YES && asked.size() == 1 && !StepRoadLeaps.isPlain(asked.get(0)) && asks.neededSpeed(asked.get(0)) ? StepAsks.Answer.MAYBE : answer;
@@ -1163,7 +1164,7 @@ final class StepRoad {
             if (answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO) {
                 untouched.remove(key);
             }
-            double price = answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
+            double price = answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? Math.max(MAYBE, run) : UNKNOWN;
             said.merge(key, price, Math::max);
             costs(key, price, Math::max);
             if (answer != StepAsks.Answer.MAYBE && answer != StepAsks.Answer.UNKNOWN && asked.size() == 1) {
