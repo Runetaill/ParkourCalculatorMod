@@ -52,6 +52,8 @@ final class StepAsks {
     private static final double OFF_THE_EDGE = 0.04;
     private static final double ON_THE_RECT = 1.0e-4;
     private static final int MOST_SPOTS = 6;
+    private static final double APART = 0.25;
+    private static final double SAME = 0.15;
     private static final double ON_LADDER = 0.1;
     private static final double RUN_UP = 1.0;
     private static final double FULL_RUN = 2.0;
@@ -317,6 +319,21 @@ final class StepAsks {
 
     static List<FastPlayer> rests(FastWorld world, FastPlayer like, StepMap.Step step) {
         return spots(world, step.edge, step.to).stream().map(spot -> StepPark.rests(world, step.edge, like, spot)).filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    static List<FastPlayer> everyRest(FastWorld world, FastPlayer like, StepLand.Node edge) {
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        for (double[] rect : edge.rects) {
+            for (double x = rect[0]; x < rect[1] + APART; x += APART) {
+                for (double z = rect[2]; z < rect[3] + APART; z += APART) {
+                    FastPlayer rest = StepPark.rests(world, edge, like, new double[]{Math.min(x, rect[1]), Math.min(z, rect[3])});
+                    if (rest != null && out.stream().noneMatch(one -> Math.hypot(one.posX - rest.posX, one.posZ - rest.posZ) < SAME)) {
+                        out.add(rest);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     boolean needsRunUp(StepMap.Step step) {
