@@ -55,6 +55,7 @@ final class StepRoad {
     private static final double FAR_JUMP = 0.2;
     private static final double BESIDE = 5.0;
     private static final int CLICKED = 1 << 30;
+    private static final int FEW_DOUBTS = 1;
     private static final int MOST_ISLES = 40;
     private static final int MOST_OTHERS = 6;
     private static final int MOST_REFUSED = 3;
@@ -242,6 +243,7 @@ final class StepRoad {
     private int warned = -1;
     private volatile boolean begun;
     private int unbroken;
+    private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
@@ -667,7 +669,7 @@ final class StepRoad {
         asking--;
         checked += System.nanoTime() - since;
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
-        if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
+        if (answer == StepAsks.Answer.YES && clears(asked.get(asked.size() - 1))) {
             stale = true;
         }
         if (answer != StepAsks.Answer.YES) {
@@ -677,9 +679,28 @@ final class StepRoad {
             if (answer == StepAsks.Answer.NO) {
                 denied.add(key);
             }
+            if (answer == StepAsks.Answer.MAYBE && asked.size() == 1) {
+                doubts(last);
+            }
             priced++;
             stale = true;
         }
+    }
+
+    private boolean clears(StepMap.Step step) {
+        Set<Long> all = doubted.get(step.from.part);
+        boolean out = dear.remove(key(step), MAYBE) || all != null && all.contains(key(step)) && dear.getOrDefault(key(step), NO) <= UNKNOWN && dear.remove(key(step)) != null;
+        if (all != null) {
+            all.remove(key(step));
+        }
+        return out;
+    }
+
+    private void doubts(StepMap.Step step) {
+        Set<Long> all = doubted.computeIfAbsent(step.from.part, k -> new HashSet<Long>());
+        all.add(key(step));
+        double price = Math.min(UNKNOWN, MAYBE * Math.max(1, all.size() - FEW_DOUBTS));
+        all.forEach(key -> costs(key, price, Math::max));
     }
 
     private Job picks() {
