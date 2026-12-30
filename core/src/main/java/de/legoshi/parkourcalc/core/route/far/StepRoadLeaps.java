@@ -55,6 +55,7 @@ final class StepRoadLeaps {
     private static final int SHARE = 8;
     private static final long MOST_NANOS = 10_000_000_000L;
     private static final long PER_TURN = 4_000_000_000L;
+    private static final long SOON = 1_500_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
     private static final long PER_LINE = 1_500_000_000L;
@@ -184,6 +185,12 @@ final class StepRoadLeaps {
         return rounds.getOrDefault(StepRoad.key(step), 0);
     }
 
+    private synchronized void keeps(StepMap.Step step, Deep open) {
+        if (open != null && later.contains(step)) {
+            deep.put(step, open);
+        }
+    }
+
     private synchronized Deep takes(StepMap.Step step) {
         return deep.remove(step);
     }
@@ -214,6 +221,7 @@ final class StepRoadLeaps {
         int landed = 0;
         boolean joined = false;
         boolean quick = isLanded(step);
+        Deep first = null;
         if (!quick && round(step) > 0 && after(step).isEmpty()) {
             return deeper(steps, step, lands);
         }
@@ -228,7 +236,12 @@ final class StepRoadLeaps {
                 StepRoad.says("ROAD still start at %.3f %.3f lands on %s", still.before.player.posX, still.before.player.posZ, StepRoad.at(still.node));
                 lands.lands(step.from, still.before.player, still);
             }
-            for (StepLand.Node from : still != null || quick ? new ArrayList<StepLand.Node>() : sides(steps, step)) {
+            first = still != null || quick || !after.isEmpty() || since < now ? null : new Deep(steps, step, MOST_NANOS << 1);
+            boolean soon = first != null && first.lands(StepClock.nanos(), SOON, lands);
+            landed += soon ? 1 : 0;
+            tries += soon ? 1 : 0;
+            boolean ready = still != null || quick || soon;
+            for (StepLand.Node from : ready ? new ArrayList<StepLand.Node>() : sides(steps, step)) {
                 FastPlayer rest = landed >= MOST_LOOSE || StepClock.nanos() - since > MOST_ASIDE || ends.getAsBoolean() || !beginsAside(from, step.to) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : hops(scenes, from, rest, step.to, PER_SIDE);
                 tries += rest == null ? 0 : 1;
@@ -239,7 +252,7 @@ final class StepRoadLeaps {
                     lands.lands(from, rest, at);
                 }
             }
-            List<List<StepMap.Step>> lines = still != null || quick ? new ArrayList<List<StepMap.Step>>() : lines(steps, step, after);
+            List<List<StepMap.Step>> lines = ready ? new ArrayList<List<StepMap.Step>>() : lines(steps, step, after);
             lines.sort(Comparator.comparing(line -> !reached.test(line.get(0).from.part)));
             for (List<StepMap.Step> line : lines) {
                 StepLand.Node from = line.get(0).from;
@@ -290,6 +303,7 @@ final class StepRoadLeaps {
         StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
         if (landed == 0 && after(step).isEmpty()) {
             again(step, quick);
+            keeps(step, first);
         }
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
     }
@@ -301,7 +315,7 @@ final class StepRoadLeaps {
         boolean landed = false;
         try {
             open = open == null ? new Deep(steps, step, MOST_NANOS << round) : open;
-            landed = open.lands(now, lands);
+            landed = open.lands(now, PER_TURN, lands);
         } finally {
             ends(now);
         }
@@ -350,9 +364,9 @@ final class StepRoadLeaps {
             return tries.isEmpty() || spent > most;
         }
 
-        private boolean lands(long since, Lands lands) {
+        private boolean lands(long since, long turn, Lands lands) {
             long before = spent;
-            while (!isThrough() && !over.getAsBoolean() && StepClock.nanos() - since < PER_TURN) {
+            while (!isThrough() && !over.getAsBoolean() && StepClock.nanos() - since < turn) {
                 Try now = tries.pollFirst();
                 now.runs(HeapFloor.room(MOST_GROWN) - grown());
                 spent = before + StepClock.nanos() - since;
