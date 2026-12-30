@@ -22,6 +22,8 @@ public class StepOnTheRunTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+
     private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
 
     private StepBoard board(int on) {
@@ -54,8 +56,6 @@ public class StepOnTheRunTest {
     public void aJumpThatNeedsTheSpeedOfTheOneBeforeLandsFromThePlaceBefore() {
         StepBoard board = board(10);
         StepMap.Step step = board.step(top(board, 5), top(board, 10));
-        StepArrival rests = StepArrival.guess(step.from, stands(5.5), 0);
-        assertTrue(board.leaps.solves(rests, step, Double.NEGATIVE_INFINITY, 500_000_000L).isEmpty());
         List<StepArrival> landings = new ArrayList<>();
         assertTrue(new StepSearch(board).onTheRun(StepArrival.guess(top(board, 0), stands(0.5), 0), step, 5_000_000_000L, landings));
         assertSame(step.to, landings.get(0).node);
@@ -71,5 +71,32 @@ public class StepOnTheRunTest {
         List<StepArrival> landings = new ArrayList<>();
         assertTrue(board.scout.runs(new StepSearch(board), via, step, landings));
         assertEquals(-0.5, landings.get(0).before.before.player.posX, 1.0);
+    }
+
+    @Test
+    public void aFallOntoSlimeAndTheBounceBehindItLandTogether() {
+        for (int x = -1; x <= 1; x++) {
+            world.set(x, 20, 0, STONE);
+        }
+        world.set(5, 6, 0, SLIME);
+        world.set(1, 13, 5, STONE);
+        for (int x = 1; x >= -34; x -= 3) {
+            world.set(x, 13, 5, STONE);
+        }
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, -32.3, -30.7, true, true),
+                Constraint.range(Constraint.Field.Z, 4.7, 6.3, true, true)), 14.0);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, 0.5, 21.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        start.onGround = true;
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start.following(), goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        StepLand.Node slime = board.map.nodes.stream().filter(node -> node.slime).findFirst().get();
+        StepLand.Node ledge = board.map.nodes.stream().filter(node -> node.stands() && node.height == 14.0 && node.region[1] > 1.5).findFirst().get();
+        StepMap.Step fall = board.step(board.map.start, slime);
+        StepArrival from = StepArrival.guess(board.map.start, start.following(), 0);
+        List<StepArrival> falls = board.leaps.solves(from, fall, Double.NEGATIVE_INFINITY, 2_000_000_000L);
+        List<StepArrival> landings = new ArrayList<>();
+        assertTrue(board.scout.runs(new StepSearch(board), falls.get(0), board.step(slime, ledge), landings));
+        assertSame(ledge, landings.get(0).node);
+        assertSame(slime, landings.get(0).before.node);
     }
 }

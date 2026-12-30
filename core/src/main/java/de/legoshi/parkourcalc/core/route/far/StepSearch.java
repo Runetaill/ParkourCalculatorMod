@@ -203,7 +203,7 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     boolean onTheRun(StepArrival from, StepMap.Step step, long nanos, List<StepArrival> landings) {
-        if (!step.from.stands() || StepBounces.springs(step.from) || !StepLeaps.asks(step)) {
+        if (!step.from.stands() || !StepLeaps.asks(step)) {
             return false;
         }
         List<StepArrival> out = board.back.chained(from, Collections.singletonList(step.from), step.to, board.back.goal(step.to), HopChain.ROUNDS, nanos);

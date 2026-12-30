@@ -68,6 +68,7 @@ final class StepScout {
     static final long SECOND_NANOS = 100_000_000L;
     static final int LEAP_LEVELS = 3;
     private static final long RUN_NANOS = 400_000_000L;
+    private static final long FALL_NANOS = 800_000_000L;
     private static final int RUNS = 2;
     private static final long EVEN_PARTS = 2L;
     private static final long STRONG_PARTS = 8L;
@@ -752,7 +753,7 @@ final class StepScout {
         }
         boolean rests = from.before == null && from.guessed && from.node.stands() && from.player.motionY <= 0.0;
         int turn = runs.merge(Arrays.<Object>asList(from.node.id, via.node.id, step.to.id, rests), 1, Integer::sum) - 1;
-        return turn < RUNS && steps.onTheRun(rests ? stands(from.node, via.node, from.tick, true) : from, step, RUN_NANOS << turn, landings);
+        return turn < RUNS && steps.onTheRun(rests ? stands(from.node, via.node, from.tick, true) : from, step, (StepBounces.springs(step.from) ? FALL_NANOS : RUN_NANOS) << turn, landings);
     }
 
     private static double toward(FastPlayer p, StepMap.Step step) {
@@ -1152,7 +1153,7 @@ final class StepScout {
 
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
-        if (StepBounces.springs(step.from) && from.before != null && StepLeaps.asks(step) && (elsewhere(ahead, from, landings) || ahead.level == 0)) {
+        if (StepBounces.springs(step.from) && from.before != null && StepLeaps.asks(step) && (elsewhere(ahead, from, landings) || step.carried(from.player.motionY) && runs(steps, from, step, landings) || ahead.level == 0)) {
             return;
         }
         steps.stronger(from, step, false);
