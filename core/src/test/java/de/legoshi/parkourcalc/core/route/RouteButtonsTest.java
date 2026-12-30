@@ -283,6 +283,20 @@ public class RouteButtonsTest extends RouteBench {
     }
 
     @Test
+    public void aFailedSearchSaysThatClicksAreOffWhereSomethingCanBeClicked() {
+        settings.routeBudgetMs = 1500;
+        world.set(3, 1, 8, BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0.0, 0.0, 0.0, 1.0, 0.1875, 1.0}));
+        markOutOfReach();
+        for (boolean clicks : new boolean[]{false, true}) {
+            span.setPressesButtons(clicks);
+            click(Run.SEARCH);
+            untilDone();
+            assertTrue(box(), box().startsWith("No route found\n"));
+            assertEquals(box(), !clicks, box().contains("Clicks is None"));
+        }
+    }
+
+    @Test
     public void aLongRangeGetsAWarningAndTheSameBudget() {
         rows(520);
         span.setSpan(0, 517);

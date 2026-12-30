@@ -23,6 +23,7 @@ import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.HeldViews;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -41,6 +42,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -132,6 +134,7 @@ final class RouteJob {
     private volatile RowsCut cut;
     private volatile KnownWays ways;
     private final long began = System.nanoTime();
+    private volatile long firstAt;
     private final RouteViewer viewer;
     private final Object looking = new Object();
     private final Object calming = new Object();
@@ -244,6 +247,7 @@ final class RouteJob {
         smoother.start();
         group.thread("pkc-route-memory", this::watch).start();
         if (views()) group.thread("pkc-route-view", this::view).start();
+        if (!ask.presses && !ask.shortens && !ask.smooths) group.thread("pkc-route-switches", this::switches).start();
         if (!ask.smooths && clicks == null) group.thread("pkc-route-swap", this::swap).start();
         try {
             if (ask.smooths) given();
@@ -279,10 +283,25 @@ final class RouteJob {
         } finally {
             if (views()) sees();
             RouteTimes.says("at the end");
+            System.out.println(summary());
             progress.over = true;
             tell(false);
             group.halt();
         }
+    }
+
+    private void switches() {
+        FastWorld world = worlds[0];
+        int[] low = {world.minX(), world.minY(), world.minZ()};
+        int[] high = {world.maxX(), world.maxY(), world.maxZ()};
+        progress.leavesSwitches = !PressedBlocks.findAll(world, low, high).isEmpty();
+    }
+
+    private String summary() {
+        String kind = ask.smooths ? "Smooth" : ask.shortens || ask.alone ? "Improve" : "Search";
+        String found = ticks == 0 ? "no route" : String.format(Locale.ROOT, "%d ticks, the first after %.1f s", ticks, (firstAt - began) / 1.0e9);
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, %d old ticks, clicks %s, %d threads, %d MB, over after %.1f s: %s", kind, ask.first + 1, ask.old.size(),
+                ask.presses ? "allowed" : "none", ask.threads, Runtime.getRuntime().maxMemory() >> 20, (System.nanoTime() - began) / 1.0e9, found);
     }
 
     private void keeps() {
@@ -905,6 +924,7 @@ final class RouteJob {
     private void gains(int size) {
         viewer.ends();
         gainedAt = System.nanoTime();
+        firstAt = ticks == 0 ? gainedAt : firstAt;
         ticks = size;
         notifyAll();
     }

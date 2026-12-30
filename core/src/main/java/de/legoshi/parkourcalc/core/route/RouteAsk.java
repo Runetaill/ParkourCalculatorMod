@@ -140,6 +140,7 @@ final class RouteAsk {
         boolean smoothing;
         boolean searched;
         boolean nothingToPress;
+        boolean leavesSwitches;
         boolean rough;
         int missed;
         String failure;
