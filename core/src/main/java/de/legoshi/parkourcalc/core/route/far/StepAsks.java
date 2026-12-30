@@ -18,7 +18,6 @@ final class StepAsks {
     private static final long LONGEST = 1_500_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
-    private static final double EDGE = 0.25;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
 
@@ -70,7 +69,7 @@ final class StepAsks {
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
-        double[] spot = nearest(edge, run.get(0).to);
+        double[] spot = edge.hangs() ? new double[]{edge.x, edge.z} : StepProbe.onto(edge, run.get(0).to.x, run.get(0).to.z);
         double heading = Math.atan2(run.get(0).to.z - spot[1], run.get(0).to.x - spot[0]);
         for (int turn : edge.hangs() ? new int[]{0} : TURNS) {
             for (double speed : edge.hangs() ? new double[]{0.0} : SPEEDS) {
@@ -98,21 +97,6 @@ final class StepAsks {
         out.sprinting = false;
         out.jumpTicks = 0;
         out.yaw = (float) (Math.toDegrees(heading) - 90.0);
-        return out;
-    }
-
-    private static double[] nearest(StepLand.Node edge, StepLand.Node to) {
-        double[] out = {edge.x, edge.z};
-        double least = Double.POSITIVE_INFINITY;
-        for (double[] rect : edge.hangs() ? new double[0][] : edge.rects) {
-            double x = Math.max(rect[0] - EDGE, Math.min(rect[1] + EDGE, to.x));
-            double z = Math.max(rect[2] - EDGE, Math.min(rect[3] + EDGE, to.z));
-            double off = Math.hypot(x - to.x, z - to.z);
-            if (off < least) {
-                least = off;
-                out = new double[]{x, z};
-            }
-        }
         return out;
     }
 
