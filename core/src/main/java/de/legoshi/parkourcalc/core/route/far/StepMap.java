@@ -37,9 +37,10 @@ final class StepMap {
     private static final double SURELY = 0.8;
     private static final double CLOSER = 2.0;
     private static final double FAILED_ALIKE = 0.5;
-    private static final double SPENT_ALIKE = 0.15;
+    private static final double SPENT_ALIKE = 0.6;
+    private static final double SPENT_INTO = 0.3;
     private static final double DOUBLES = 1.5;
-    private static final double SHARE = 0.04;
+    private static final double SHARE = 0.01;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
     private static final int ENOUGH = 3;
@@ -118,6 +119,7 @@ final class StepMap {
         final boolean rushed;
         private final boolean guessed;
         final Alike alike;
+        private final Alike into;
         private final Alike rung;
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
@@ -146,6 +148,7 @@ final class StepMap {
             this.rushed = way.rushed;
             this.guessed = way.guessed;
             this.alike = alike;
+            this.into = intos.computeIfAbsent(to.group, k -> new Alike());
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
@@ -260,6 +263,7 @@ final class StepMap {
             if (!landed()) {
                 tried().spent += nanos;
                 alike.spent += nanos;
+                into.spent += nanos;
             }
         }
 
@@ -276,7 +280,7 @@ final class StepMap {
         }
 
         private double price(double doubts) {
-            double seconds = Math.max(tried.spent, SPENT_ALIKE * alike.spent) / 1.0e9;
+            double seconds = Math.max(Math.max(tried.spent, SPENT_ALIKE * alike.spent), into.known ? 0.0 : SPENT_INTO * into.spent) / 1.0e9;
             double failed = FAILED * Math.min(COUNTED, Math.max(tried.failures, FAILED_ALIKE * alike.failures));
             for (Step leg : legs) {
                 failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
@@ -433,6 +437,7 @@ final class StepMap {
             now.cost = now.asked && now.cost < real ? now.cost : real;
             now.asked = true;
             alike.known = true;
+            into.known = true;
             alike.more = Math.min(alike.more, real - ticks);
         }
 
@@ -647,6 +652,7 @@ final class StepMap {
     private final Map<StepLand.Node, List<Step>> steps = new ConcurrentHashMap<StepLand.Node, List<Step>>();
     private final Map<StepLand.Node, List<Step>> untried = new HashMap<StepLand.Node, List<Step>>();
     private final Map<Long, Alike> alike = new ConcurrentHashMap<Long, Alike>();
+    private final Map<Integer, Alike> intos = new ConcurrentHashMap<Integer, Alike>();
     private final Map<Long, Alike> rungs = new ConcurrentHashMap<Long, Alike>();
     private final Queue<Notes> notes = new ConcurrentLinkedQueue<Notes>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
@@ -675,6 +681,7 @@ final class StepMap {
         if (old != null) {
             alike.putAll(old.alike);
             rungs.putAll(old.rungs);
+            intos.putAll(old.intos);
         }
         this.wide = wide(map, goal);
         this.there = there();
@@ -684,6 +691,7 @@ final class StepMap {
             steps.clear();
             alike.clear();
             rungs.clear();
+            intos.clear();
             back.clear();
             count = 0;
             connects();
