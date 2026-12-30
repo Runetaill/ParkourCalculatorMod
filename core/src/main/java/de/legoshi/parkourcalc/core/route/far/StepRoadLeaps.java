@@ -392,13 +392,7 @@ final class StepRoadLeaps {
         }
         long began = StepClock.nanos();
         StepClock clock = StepClock.after(HARD);
-        List<FastPlayer> rests = new ArrayList<FastPlayer>();
-        for (double[] spot : StepAsks.spots(world, step.edge, step.to)) {
-            FastPlayer rest = StepPark.rests(world, step.edge, like, spot);
-            if (rest != null) {
-                rests.add(rest);
-            }
-        }
+        List<FastPlayer> rests = StepAsks.rests(world, like, step);
         boolean[] landed = {false};
         if (!rests.isEmpty()) {
             new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).gathers(MOST_HARD, MOST_HARD, () -> over.getAsBoolean() || clock.over(), (start, end, keys, yaws) -> {

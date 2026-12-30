@@ -510,6 +510,9 @@ final class StepRoad {
                 long since = System.nanoTime();
                 StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
                 answers(never == null ? asked : Collections.singletonList(never), never == null ? checks(asked) : StepAsks.Answer.NEVER, since);
+                if (asked.size() == 1 && asks.needsRunUp(asked.get(0)) && !isLanded(key(asked.get(0)))) {
+                    runsUp(asked.get(0));
+                }
                 spends(0, since);
                 continue;
             }
@@ -552,6 +555,12 @@ final class StepRoad {
             kept.checks(asked, out);
         }
         return out;
+    }
+
+    private synchronized void runsUp(StepMap.Step step) {
+        if (doubtful.add(key(step))) {
+            says("ROAD lands %s > %s only with a run-up", at(step.from), at(step.to));
+        }
     }
 
     private boolean isLanded(long hop) {
