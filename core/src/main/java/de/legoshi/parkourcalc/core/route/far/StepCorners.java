@@ -36,11 +36,11 @@ final class StepCorners {
     }
 
     static boolean asks(StepArrival via, StepMap.Step step) {
-        return (rests(via) || via.springs() && via.node.stands() && via.before != null && rests(via.before)) && (step.to.hangs() || step.to.stands()) && step.doors.isEmpty() && !step.beside && !step.to.aim;
+        return (rests(via) || via.springs() && via.node.stands() && via.before != null && rests(via.before)) && (step.to.hangs() && !step.to.aim || step.to.stands()) && step.doors.isEmpty() && !step.beside;
     }
 
     private static boolean rests(StepArrival at) {
-        return at.node.stands() && !at.node.slime && at.player.onGround && !at.springs();
+        return (at.node.stands() || at.node.kind == StepLand.Kind.START) && !at.node.slime && at.player.onGround && !at.springs();
     }
 
     StepArrival lands(StepArrival via, StepMap.Step step, int level) {
@@ -67,6 +67,9 @@ final class StepCorners {
             return null;
         }
         StepArrival one = found.get(0);
+        if (step.to.aim && !StepWorlds.on(one.player, board.task.goal)) {
+            return null;
+        }
         return between.isEmpty() ? one : legs(one, between);
     }
 

@@ -341,7 +341,8 @@ final class StepSearch implements HeapFloor.Eased {
             return null;
         }
         int round = via.notes().glided.merge(step.to.id, 1, Integer::sum) - 1;
-        return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+        StepArrival landing = round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+        return landing;
     }
 
     boolean sprung(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
@@ -356,6 +357,11 @@ final class StepSearch implements HeapFloor.Eased {
         boolean springs = StepBounces.springs(from.node);
         if (!springs && !from.node.stands() || !step.to.stands() && !step.to.hangs()) {
             return false;
+        }
+        StepArrival both = springs && StepCorners.asks(from, step) && !StepGoals.tooFar(step, from.player.motionY, board.map.pace) ? board.corners.lands(from, step, 0) : null;
+        if (both != null && both.node == step.to) {
+            landings.add(both);
+            return keeps(step, landings);
         }
         List<StepLand.Node> over = new ArrayList<StepLand.Node>();
         List<Integer> places = new ArrayList<Integer>(Arrays.asList(ALONG, step.to.id));
