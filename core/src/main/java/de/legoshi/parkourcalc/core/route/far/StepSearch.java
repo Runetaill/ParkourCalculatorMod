@@ -284,6 +284,9 @@ final class StepSearch implements HeapFloor.Eased {
         if (!closed && direct(via, step, level, began)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
+        if (!closed && level == 0 && runsUp(via, step, level)) {
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         if (step.never()) {
             told(via, step, 0, 0, level);
             return StepBoard.DONE;

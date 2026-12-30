@@ -115,6 +115,9 @@ final class StepRoadPiece {
         rest = StepClock.after(patience);
         flying = 0L;
         harvests();
+        if (next.presses != null && !over() && next.presses.runsUpOnPlan(next.arrivals())) {
+            harvests();
+        }
         if (!over()) {
             road.stands(job, this);
         }

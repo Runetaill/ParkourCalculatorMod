@@ -273,6 +273,8 @@ final class StepRoadLeaps {
         long since = StepClock.nanos();
         FastPlayer rest = StepPark.rests(world, step.edge, like, new double[]{flight.from.posX, flight.from.posZ});
         StepArrival at = rest == null ? null : flown(step.from, rest, step.to, flight.keys, flight.yaws);
+        boolean checked = at != null;
+        at = checked || rest == null ? at : hops(HopScenes.narrow(), step.from, rest, step.to, PER_SIDE);
         synchronized (this) {
             flights.remove(StepRoad.key(step));
         }
@@ -282,7 +284,7 @@ final class StepRoadLeaps {
             lands.lands(step.from, rest, at);
         }
         ends(since);
-        StepRoad.says("ROAD leaps %s > %s %s", StepRoad.at(step.from), StepRoad.at(step.to), at == null ? "not as checked from standstill" : "as checked");
+        StepRoad.says("ROAD leaps %s > %s %s", StepRoad.at(step.from), StepRoad.at(step.to), at == null ? "not from standstill" : checked ? "as checked" : "from standstill");
         return true;
     }
 

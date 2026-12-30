@@ -93,6 +93,18 @@ final class StepPresses {
         return turn >= RUNS * doors.size() ? null : pressed(via, step, Collections.singletonList(doors.get(turn % doors.size()).switches), null, RUN_PATIENCE, LONGER_NANOS);
     }
 
+    boolean runsUpOnPlan(List<StepArrival> arrivals) {
+        StepArrival via = arrivals.stream().filter(at -> at.player.onGround && at.node.stands() && !at.guessed).min(Comparator.comparingDouble(at -> board.steps.left(at.node))).orElse(null);
+        StepMap.Step step = via == null ? null : board.steps.from(via.node).stream().filter(next -> next.doors.isEmpty() && next.from.part != next.to.part && !next.landed())
+                .min(Comparator.comparingDouble(next -> next.cost() + board.steps.left(next.to))).orElse(null);
+        StepArrival landing = step == null ? null : runsUp(via, step);
+        if (landing == null) {
+            return false;
+        }
+        landing.asks(via, step);
+        return board.takes(landing);
+    }
+
     StepArrival landsOnward(StepArrival via, StepMap.Step step) {
         StepArrival from = via.before;
         List<List<PressedBlocks>> doors = doors(via);
