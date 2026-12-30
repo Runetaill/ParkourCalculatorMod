@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -234,6 +235,10 @@ final class StepToss {
         }
     }
 
+    FastPlayer began() {
+        return start.copy();
+    }
+
     List<Near> nears(double most) {
         List<Near> out = new ArrayList<Near>();
         for (int slot = 0; kept != null && slot < LINES; slot++) {
@@ -251,6 +256,10 @@ final class StepToss {
     }
 
     void gathers(int most, int first, BooleanSupplier over, Taker taker) {
+        List<double[]> spots = given == null ? spots() : Collections.<double[]>singletonList(null);
+        if (spots.isEmpty()) {
+            return;
+        }
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
         kept = best;
@@ -264,7 +273,7 @@ final class StepToss {
             }
             int slot = random.nextInt(LINES);
             boolean fresh = round < FRESH || best[slot] == null || random.nextInt(4) == 0;
-            Line line = fresh ? fresh(null) : changed(best[slot]);
+            Line line = fresh ? fresh(spots.get(random.nextInt(spots.size()))) : changed(best[slot]);
             miss = NEVER;
             if (plays(line) && isExact()) {
                 double worth = taker.takes(line.start, player, keys(), yaws());
