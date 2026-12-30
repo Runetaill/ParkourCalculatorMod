@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
@@ -84,6 +85,10 @@ final class StepScout {
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
     private static final long PRESS_NANOS = 250_000_000L;
+    private static final int SPOT_TRIES = 3;
+    private static final long SPOT_NANOS = 300_000_000L;
+    private static final double RUNG_DOWN = 1.1;
+    private static final double RUNG_ASIDE = 0.3;
     private static final long ELSEWHERE_NANOS = 100_000_000L;
     private static final int MOST_ELSEWHERE = 12;
     private static final double SAME_SPOT = 0.1;
@@ -1104,18 +1109,46 @@ final class StepScout {
 
     private void presses(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         int rounds = ahead.level == 0 ? 1 : board.presses.rounds(from, ahead.step);
-        int spots = Math.min(SPOTS, ahead.level * SPOTS_EACH);
+        int spots = Math.min(SPOTS, (ahead.level + 1) * SPOTS_EACH);
         List<StepArrival> near = spots == 0 ? new ArrayList<StepArrival>() : there(ahead.step.from);
         near.remove(from);
         near.sort(Comparator.comparingDouble(at -> StepDoors.away(ahead.step.doors, at.player)));
         int real = rounds + Math.min(spots, near.size());
-        for (int round = 0; round < real + spots && landings.isEmpty() && !board.task.over(); round++) {
-            StepArrival at = round < rounds ? from : round < real ? near.get(round - rounds) : spot(from, ahead.step);
-            StepArrival landing = at == null ? null : board.presses.lands(steps, at, at == from && ahead.running != null ? ahead.running : at, ahead.step, round % rounds, ahead.level, PRESS_NANOS << Math.min(LEAP_LEVELS, ahead.level));
+        for (int round = 0; round < real && landings.isEmpty() && !board.task.over(); round++) {
+            StepArrival at = round < rounds ? from : near.get(round - rounds);
+            presses(steps, ahead, at, at == from && ahead.running != null ? ahead.running : at, round % rounds, PRESS_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings);
+        }
+        for (int i = 0; i < spots * SPOT_TRIES && landings.isEmpty() && !board.task.over(); i++) {
+            StepArrival at = spot(from, ahead.step);
+            for (int round = 0; at != null && round < rounds && landings.isEmpty(); round++) {
+                presses(steps, ahead, at, at, round, SPOT_NANOS, landings);
+            }
+        }
+        if (landings.isEmpty() && rungs(ahead.step).stream().anyMatch(board.presses::onlyMissesTheClick)) {
+            ahead.look.closest = 0.0;
+        }
+    }
+
+    private void presses(StepSearch steps, Ahead ahead, StepArrival at, StepArrival running, int round, long nanos, List<StepArrival> landings) {
+        for (StepMap.Step step : at == null ? Collections.<StepMap.Step>emptyList() : rungs(ahead.step)) {
+            StepArrival landing = landings.isEmpty() ? board.presses.lands(steps, at, running, step, round, ahead.level, nanos) : null;
             if (landing != null) {
                 landings.add(landing);
             }
         }
+    }
+
+    private List<StepMap.Step> rungs(StepMap.Step step) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>(Collections.singletonList(step));
+        synchronized (board) {
+            board.steps.from(step.from).stream().filter(other -> isRungUnder(other, step)).max(Comparator.comparingDouble(other -> other.to.height)).ifPresent(rung -> out.add(0, rung));
+        }
+        return out;
+    }
+
+    private static boolean isRungUnder(StepMap.Step other, StepMap.Step step) {
+        double down = step.to.height - other.to.height;
+        return other.to.hangs() && !other.doors.isEmpty() && !other.beside && down > 0.0 && down <= RUNG_DOWN && Far.of(other.to.x - step.to.x, other.to.z - step.to.z) < RUNG_ASIDE;
     }
 
     private StepArrival spot(StepArrival from, StepMap.Step step) {

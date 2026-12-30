@@ -68,6 +68,7 @@ public final class PressLeg implements StepPresser {
         private StepClock until = StepClock.after(0L);
         private PressWay best;
         private PressWay slips;
+        private boolean flies;
 
         private Work(HopGoal goal, int most, long patience, BooleanSupplier stopped) {
             this.goal = goal;
@@ -125,6 +126,7 @@ public final class PressLeg implements StepPresser {
                     opened = guides.isEmpty() ? opened : gone;
                 }
             }
+            flies = !guides.isEmpty();
             if (guides.isEmpty()) {
                 RouteWhy.notes(over && past ? "no way through even with the door open" : "ran out of time before a way through the open door");
             }
@@ -321,7 +323,7 @@ public final class PressLeg implements StepPresser {
         Work work = new Work(goal, most, patience * GUIDE_NANOS, stopped);
         work.solves(start(from, worlds, most), doors, guide);
         PressWay way = work.best == null ? work.slips : work.best;
-        return way == null ? null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);
+        return way == null ? work.flies ? Leg.ONLY_THROUGH : null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);
     }
 
     @Override

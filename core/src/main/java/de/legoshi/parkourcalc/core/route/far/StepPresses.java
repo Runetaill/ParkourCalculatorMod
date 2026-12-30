@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,6 +40,7 @@ final class StepPresses {
     private static final int RUN_PATIENCE = 20;
 
     private final Map<Long, Integer> runs = new ConcurrentHashMap<Long, Integer>();
+    private final Set<Long> through = ConcurrentHashMap.newKeySet();
     private final StepBoard board;
     private final StepPresser presser;
     private final RoutePresser.Found found;
@@ -55,6 +57,10 @@ final class StepPresses {
 
     StepPresses on(StepBoard board, RoutePresser.Found found) {
         return new StepPresses(board, presser, pitch, goesOn, found);
+    }
+
+    boolean onlyMissesTheClick(StepMap.Step step) {
+        return through.contains(StepRoad.key(step));
     }
 
     int rounds(StepArrival via, StepMap.Step step) {
@@ -163,7 +169,10 @@ final class StepPresses {
         try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
             leg = presser.press(from.player, board.worlds(from).from(from.tick), doors, goal(step), MOST, guide, patience, () -> board.task.over() || StepClock.nanos() > until);
         }
-        if (leg == null) {
+        if (leg == StepPresser.Leg.ONLY_THROUGH) {
+            through.add(StepRoad.key(step));
+        }
+        if (leg == null || leg == StepPresser.Leg.ONLY_THROUGH) {
             return null;
         }
         StepArrival out = new StepArrival(from, step.to, leg.player, leg.keys, leg.yaws);
