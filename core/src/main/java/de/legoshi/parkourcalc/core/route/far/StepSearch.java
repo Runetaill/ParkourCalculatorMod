@@ -191,6 +191,16 @@ final class StepSearch implements HeapFloor.Eased {
         return pressesOnward(via, step, level) ? board.ends(step) ? level + 1 : StepBoard.FIRST_PART : next;
     }
 
+    private boolean runsUp(StepArrival via, StepMap.Step step, int level) {
+        boolean asks = board.presses != null && unreached(step) && !step.beside && step.from.stands() && step.from.part != step.to.part && via.player.onGround;
+        StepArrival landing = asks ? board.presses.runsUp(via, step) : null;
+        if (landing != null) {
+            told(via, step, landing.keys.length, 0, level);
+            takes(via, step, landing);
+        }
+        return landing != null;
+    }
+
     private int flies(StepArrival via, StepMap.Step step, int level) {
         boolean tooFar = StepGoals.outOfReach(step, via.player, board.map.pace);
         boolean closed = via.before != null && board.weigh.closes(step, via);
@@ -198,7 +208,11 @@ final class StepSearch implements HeapFloor.Eased {
         if (!closed && direct(via, step, level, began)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
-        if (board.direct.refuses(via, step, level)) {
+        boolean refused = board.direct.refuses(via, step, level);
+        if ((refused || level > 0) && runsUp(via, step, level)) {
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
+        if (refused) {
             if (level == SLOW_LEVEL && unreached(step) && board.direct.slow(via, step) && backs(via, step, level)) {
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }

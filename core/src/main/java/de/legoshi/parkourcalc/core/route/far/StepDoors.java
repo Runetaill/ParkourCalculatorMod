@@ -30,6 +30,7 @@ public final class StepDoors {
     private static final double BELOW = 1.0;
     private static final double ABOVE = 3.1;
     private static final int MOST_MORE = 4;
+    private static final double RUN_UP = 1.0;
 
     static final class Door {
         final int id;
@@ -112,6 +113,12 @@ public final class StepDoors {
     boolean near(StepLand.Node node) {
         return all.stream().anyMatch(door -> door.at[1] < node.height + ABOVE && within(door.at[0] + 0.5, node.region[0] - AROUND, node.region[1] + AROUND, node.region[0], node.region[1])
                 && within(door.at[2] + 0.5, node.region[2] - AROUND, node.region[3] + AROUND, node.region[2], node.region[3]));
+    }
+
+    List<Door> runUps(StepLand.Node from, FastWorld world) {
+        return all.stream().filter(door -> door.at[1] + 1.0 == from.height && !isMoved(door, world) && PressedBlocks.isHatch(world.at(door.at[0], door.at[1], door.at[2]).id)
+                && within(door.at[0] + 0.5, from.region[0] - RUN_UP, from.region[1] + RUN_UP, from.region[0], from.region[1])
+                && within(door.at[2] + 0.5, from.region[2] - RUN_UP, from.region[3] + RUN_UP, from.region[2], from.region[3])).collect(Collectors.toList());
     }
 
     private static boolean within(double at, double a, double b, double c, double d) {
