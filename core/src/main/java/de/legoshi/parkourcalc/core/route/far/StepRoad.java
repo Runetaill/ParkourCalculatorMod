@@ -297,8 +297,8 @@ final class StepRoad {
     }
 
     private void begins() {
-        steps = new StepMap(first.map, task.goal.region());
-        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), steps.left(first.map.start));
+        steps = first.steps;
+        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), steps.plain(first.map.start));
         if (kept != null) {
             recalls();
         }
@@ -332,7 +332,7 @@ final class StepRoad {
             finishes();
         }
         gained = System.nanoTime();
-        says("ROAD knows %d places to stand from earlier presses, %d parts left, real %.0f of %.0f", recalled - 1, isles.size(), real.least(), steps.left(first.map.start));
+        says("ROAD knows %d places to stand from earlier presses, %d parts left, real %.0f of %.0f", recalled - 1, isles.size(), real.least(), steps.plain(first.map.start));
     }
 
     private synchronized void keeps() {
@@ -959,7 +959,7 @@ final class StepRoad {
     }
 
     private Plan plans(Costs costs, int[][] proven, int asked) {
-        return new Plan(steps.reach(step -> price(step, costs), proven), costs, asked);
+        return new Plan(steps.untried(step -> price(step, costs), proven), costs, asked);
     }
 
     private void renews(Plan now) {
@@ -1021,12 +1021,12 @@ final class StepRoad {
     }
 
     private double left(StepMap.Step step, double speed, Plan plan) {
-        if (step.beside || StepBounces.springs(step.from) && !step.carried(speed)) {
+        if (step.beside || StepBounces.springs(step.from) && !StepPrices.UNTRIED.carried(step, speed)) {
             return StepMap.NEVER;
         }
         double after = step.to.aim ? 0.0 : steps.ends(step, plan.reach, speed);
-        after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond[step.id()]) : after;
-        return step.cost(speed) + price(step, plan.costs) + (isWeak(step, speed) ? NO : 0.0) + after;
+        after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond(step.id())) : after;
+        return StepPrices.UNTRIED.cost(step, speed) + price(step, plan.costs) + (isWeak(step, speed) ? NO : 0.0) + after;
     }
 
     List<StepMap.Step> line(Place from, List<Isle> on) {
