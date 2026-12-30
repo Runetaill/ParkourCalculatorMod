@@ -605,6 +605,7 @@ final class StepRoad {
                 spends(0, since);
                 continue;
             }
+            doubtsInVain();
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)), ahead);
             long began = System.nanoTime();
             long busy = StepClock.nanos();
@@ -713,11 +714,24 @@ final class StepRoad {
             closesBeside(leap, from);
         } else if (!from.isEmpty()) {
             opens(leap);
-        } else if (!over() && leaps.soughtInVain(leap)) {
-            givesUp(leap);
-            distrusts(leap);
-            closes(leap, UNKNOWN);
+        } else if (!over() && leaps.soughtInVain(leap, sure.contains(key(leap)))) {
+            pricesVain(leap);
         }
+    }
+
+    private void doubtsInVain() {
+        for (StepMap.Step leap : leaps.inVain(step -> sure.contains(key(step)), 0L)) {
+            if (dear.getOrDefault(key(leap), 0.0) < UNKNOWN && !landed.contains(key(leap))) {
+                says("ROAD in vain so far %s > %s", at(leap.from), at(leap.to));
+                pricesVain(leap);
+            }
+        }
+    }
+
+    private void pricesVain(StepMap.Step leap) {
+        givesUp(leap);
+        distrusts(leap);
+        closes(leap, UNKNOWN);
     }
 
     synchronized void givesUp(StepMap.Step leap) {
@@ -1509,13 +1523,18 @@ final class StepRoad {
     }
 
     private boolean presses(Place at, StepMap.Step stuck, int asked) {
-        List<Place> before = asked == 0 && at.at.node.stands() ? Collections.singletonList(at) : contacts(at, asked);
+        int back = asked == 0 && !canStop(at) ? 1 : asked;
+        List<Place> before = back == 0 ? Collections.singletonList(at) : contacts(at, back);
         if (before.isEmpty() || before.get(0).at.node.slime) {
             return false;
         }
-        chained.put(key(stuck), asked + 1);
+        chained.put(key(stuck), back + 1);
         agains.add(new Again(before.get(0), stuck, Arrays.asList(stuck.from, stuck.to)));
         return true;
+    }
+
+    private boolean canStop(Place at) {
+        return at.at.node.stands() && (!isMoving(at) || StepPark.stops(new StepWorlds(task).clicked(0, at.at.tick + StepRoadPiece.LATER, clicks(at)), at.at) != null);
     }
 
     private List<Place> behindTakeoff(Place at, Place asked, StepMap.Step stuck) {
