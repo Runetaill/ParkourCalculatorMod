@@ -269,6 +269,20 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void aRouteThatNoLongerFitsBecauseBlocksChangedIsToldFromNoRoute() throws Exception {
+        Rig rig = new Rig(1);
+        rig.search.setBudget(() -> 2_000L);
+        rig.goal(PLATFORM);
+        rig.press();
+        assertFalse(rig.search.isOutdated());
+        Thread.sleep(6_000L);
+        ArrayWorldAccess.fill(rig.world, 2, 0, -8, 3, 6, 8);
+        rig.finish();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        assertTrue(rig.search.isOutdated());
+    }
+
+    @Test
     public void aProcessThatStandsStillForAWhileKeepsItsSearch() throws Exception {
         Assume.assumeTrue(KILL.canExecute());
         RouteHelper helper = ready();
@@ -481,6 +495,7 @@ public class RouteSearchTest {
 
     private static final class Rig {
         final FastSimulator sim;
+        final FastWorld world;
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
@@ -494,7 +509,7 @@ public class RouteSearchTest {
         }
 
         Rig(int rows, MovementRules rules) {
-            FastWorld world = ArrayWorldAccess.floor(30).play(rules);
+            world = ArrayWorldAccess.floor(30).play(rules);
             ArrayWorldAccess.fill(world, 5, 0, -1, 7, 1, 1);
             sim = new FastSimulator(Movement189.on(world));
             sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));

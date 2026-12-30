@@ -86,6 +86,7 @@ public final class RouteSearchController {
     private boolean userStopped;
     private boolean nothingToPress;
     private boolean rough;
+    private boolean outdated;
     private int missed;
     private String failure;
     private long signature;
@@ -232,6 +233,7 @@ public final class RouteSearchController {
         shown = null;
         ask = null;
         failure = null;
+        outdated = false;
         userStopped = nothingToPress = edited = searched = rough = false;
         missed = 0;
         sight = null;
@@ -452,7 +454,7 @@ public final class RouteSearchController {
             String ended = check.ended;
             check = null;
             if (holds) take(tried);
-            else System.out.println("[PKC-ROUTE] the game refuses a route of " + tried.ticks() + " ticks from tick " + ask.first + ", in the game it ended " + ended);
+            else refuses(tried, ended);
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
@@ -549,6 +551,17 @@ public final class RouteSearchController {
             RouteProbe p = RouteProbe.read(simulator);
             return String.format(Locale.ROOT, "after %d ticks at %.3f %.3f %.3f, %s", tick - route.lead, p.position.x, p.position.y, p.position.z, p.onGround ? "on the ground" : "in the air");
         }
+    }
+
+    private void refuses(Route route, String ended) {
+        String changed = run.changedBlocks(ask, mc);
+        outdated |= changed != null;
+        System.out.println("[PKC-ROUTE] the game refuses a route of " + route.ticks() + " ticks from tick " + (ask.first + 1) + ", in the game it ended " + ended
+                + ", blocks since the search began: " + (changed == null ? "none changed" : changed));
+    }
+
+    boolean isOutdated() {
+        return outdated;
     }
 
     void forgetResult() {
