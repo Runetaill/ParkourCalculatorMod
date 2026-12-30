@@ -42,6 +42,7 @@ final class StepProbe {
     private final Map<Object, Integer> misses;
     private final Set<Object> unanswered;
     private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
+    private final Set<StepMap.Step> refused = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
@@ -66,6 +67,9 @@ final class StepProbe {
         boolean lands = false;
         try {
             lands = lands(step);
+            if (!lands && unanswered.contains(key(step)) && !board.direct.isProven(step)) {
+                board.direct.proves(step);
+            }
         } finally {
             synchronized (board) {
                 board.checked(StepClock.nanos() - worked);
@@ -91,7 +95,7 @@ final class StepProbe {
     private StepMap.Step next() {
         StepMap.Step again = null;
         for (StepMap.Step step : board.scout == null ? Collections.<StepMap.Step>emptyList() : board.scout.plan()) {
-            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step)) {
+            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step) || board.direct.isShut(step)) {
                 continue;
             }
             if (!misses.containsKey(key(step))) {
@@ -108,6 +112,10 @@ final class StepProbe {
             for (StepMap.Step step : board.scout.plan()) {
                 if (!step.landed() && fails(step) && closed.add(step)) {
                     step.refuses(price(step));
+                    shuts = true;
+                }
+                if (board.direct.isShut(step) && refused.add(step)) {
+                    board.direct.closes(step);
                     shuts = true;
                 }
             }

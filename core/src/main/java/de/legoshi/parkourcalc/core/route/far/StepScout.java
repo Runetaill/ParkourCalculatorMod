@@ -14,7 +14,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Random;
+import java.util.stream.Stream;
 
 final class StepScout {
 
@@ -292,6 +294,7 @@ final class StepScout {
                 StepArrival from = from(step, before, look, (int) tick);
                 if (from != null) {
                     look.busy = true;
+                    look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, from.player.motionY);
                     look.tries++;
                     return running(new Ahead(step, from, look, level, false), before);
                 }
@@ -419,7 +422,7 @@ final class StepScout {
     }
 
     private void strongest(StepMap.Step step, Look look) {
-        board.there(step.to).stream().filter(at -> at.before != null && at.before.node == step.from).max(Comparator.comparingDouble(at -> at.player.motionY)).filter(at -> at.player.motionY > look.strongest()).ifPresent(at -> {
+        Stream.concat(Stream.of(step.struck()).filter(Objects::nonNull), board.there(step.to).stream().filter(at -> at.before != null && at.before.node == step.from)).max(Comparator.comparingDouble(at -> at.player.motionY)).filter(at -> at.player.motionY > look.strongest()).ifPresent(at -> {
             look.lands.add(at);
             look.level = Math.max(1, look.level);
         });
@@ -427,6 +430,11 @@ final class StepScout {
 
     private boolean opensMore(StepMap.Step step, double strongest) {
         return board.steps.known(step.to).stream().anyMatch(next -> !next.carried(strongest) && next.carried(step.bounce));
+    }
+
+    private double risks(StepMap.Step step, double speed) {
+        boolean stronger = step.look != null && step.look.busy && step.look.lands.isEmpty() && StepBounces.springs(step.from) && speed > step.look.speed + StepMap.STRONGER;
+        return stronger ? 0.0 : risks(step);
     }
 
     private double risks(StepMap.Step step) {
@@ -552,7 +560,7 @@ final class StepScout {
     }
 
     double ends(StepMap.Step step, double speed) {
-        return step.cost(speed) + risks(step) + beyond(step, speed);
+        return step.cost(speed) + risks(step, speed) + beyond(step, speed);
     }
 
     private double beyond(StepMap.Step step, double speed) {

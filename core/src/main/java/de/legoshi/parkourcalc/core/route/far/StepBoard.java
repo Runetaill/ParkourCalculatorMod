@@ -228,7 +228,7 @@ final class StepBoard {
     private long worked;
     private long scouted;
     private long checked;
-    private double nearest = Double.POSITIVE_INFINITY;
+    private double before = Double.POSITIVE_INFINITY;
     private long nearedAt;
     private long proved;
     private long waded;
@@ -257,6 +257,7 @@ final class StepBoard {
     private long triedNew;
     private long nothingNew;
     private long fresh;
+    private double nearest = Double.POSITIVE_INFINITY;
     private long newest;
     private long looked;
     private StepBounces bounces;
@@ -322,7 +323,7 @@ final class StepBoard {
     }
 
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (presses == null && map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (map.scope.tight() || scout.lost()));
     }
 
     synchronized void takesOver(StepBoard old) {
@@ -350,6 +351,7 @@ final class StepBoard {
                 remembers(old, from, next);
             }
         }
+        steps.takesOver(old.steps);
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
         old.probed.forEach((jump, missed) -> {
@@ -579,9 +581,8 @@ final class StepBoard {
     }
 
     private void neared() {
-        double left = nearest();
-        if (left < nearest - NEARER) {
-            nearest = left;
+        if (nearest < before - NEARER) {
+            before = nearest;
             nearedAt = worked + scouted;
         }
     }
@@ -1092,10 +1093,6 @@ final class StepBoard {
         checked += nanos;
     }
 
-    synchronized double nearest() {
-        return at.keySet().stream().mapToDouble(steps::plain).min().orElse(StepMap.NEVER);
-    }
-
     private StepArrival front(boolean slips) {
         StepArrival out = null;
         double least = Double.POSITIVE_INFINITY;
@@ -1314,7 +1311,19 @@ final class StepBoard {
         }
         next.slips = next.node.hangs() && !worlds(next).holds(next.player, next.tick);
         boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
+        strikes(next);
         return (ends || wants(next)) && takes(next, ends);
+    }
+
+    private void strikes(StepArrival next) {
+        if (next.guessed || next.before == null || !StepBounces.springs(next.node)) {
+            return;
+        }
+        for (StepMap.Step step : steps.known(next.before.node)) {
+            if (step.to == next.node && !step.beside) {
+                step.strikes(next);
+            }
+        }
     }
 
     private boolean turns(StepArrival next) {
@@ -1411,6 +1420,7 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
+        nearest = there.isEmpty() ? Math.min(nearest, steps.plain(next.node)) : nearest;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
@@ -1453,6 +1463,10 @@ final class StepBoard {
 
     synchronized List<StepArrival> arrivals() {
         return new ArrayList<StepArrival>(arrivals);
+    }
+
+    synchronized double nearest() {
+        return nearest;
     }
 
     synchronized int places() {
