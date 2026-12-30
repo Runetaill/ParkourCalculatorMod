@@ -41,6 +41,8 @@ public final class ReachPace {
         double slip;
         volatile double[][] pace;
         volatile double[] roofs;
+        volatile double[] flies;
+        Fade[] fades;
 
         Top(int x, int z, double[] rect, double low, double high, boolean loose, boolean slime, boolean water) {
             this.x = x;
@@ -54,12 +56,27 @@ public final class ReachPace {
         }
     }
 
+    private static final class Fade {
+        final double[] at = new double[LONGEST + 1];
+        final double[] by = new double[LONGEST + 1];
+        double spent;
+
+        int lasts(double far, int ticks) {
+            int k = Math.min(LONGEST, Math.max(0, ticks - 1));
+            while (k < LONGEST && at[k] < far) {
+                k++;
+            }
+            return k;
+        }
+    }
+
     final FastWorld[] worlds;
     final double ground;
     final double jump;
     private final double top;
     private final int depth;
     private double plain;
+    private final double[] quickest = new double[LONGEST + 1];
     private Top[] fast = new Top[0];
     private final double[] begin;
     private final Map<Long, Top[]> columns = new ConcurrentHashMap<Long, Top[]>();
@@ -127,6 +144,33 @@ public final class ReachPace {
             }
         }
         fast = quick.toArray(new Top[0]);
+        Map<Double, Fade> fades = new HashMap<Double, Fade>();
+        double most = plain;
+        for (Top top : fast) {
+            top.fades = new Fade[SIDES];
+            for (int d = 0; d < SIDES; d++) {
+                top.fades[d] = fades.computeIfAbsent(top.pace[0][d], this::fades);
+            }
+            most = Math.max(most, top.pace[0][0]);
+        }
+        for (int k = 0; k <= LONGEST; k++) {
+            quickest[k] = flown(leaps(most, worst[0]), k);
+        }
+    }
+
+    private Fade fades(double m) {
+        Fade out = new Fade();
+        out.by[0] = m;
+        for (int k = 0; k < LONGEST; k++) {
+            out.at[k + 1] = out.at[k] + out.by[k] + MovementRules.SPRINT_JUMP_PUSH + walk(0.6F);
+            out.by[k + 1] = Math.max(touched(out.by[k]), leap(out.by[k], 0.6F));
+        }
+        int k = 0;
+        while (k < LONGEST && out.by[k] > plain) {
+            k++;
+        }
+        out.spent = k < LONGEST ? out.at[k] : Double.POSITIVE_INFINITY;
+        return out;
     }
 
     private void patches(double high) {
@@ -278,13 +322,14 @@ public final class ReachPace {
         }
         boolean covered = covered(rect, height);
         for (Top top : fast) {
-            if (gap(top.rect, rect) > 3 * WIDE) {
+            double far = gap(top.rect, rect);
+            if (far > 3 * WIDE || far > top.fades[0].spent) {
                 continue;
             }
-            int ticks = lasts(top.pace[0][0], gap(top.rect, rect), climbs(height - top.high, covered, false));
+            int ticks = top.fades[0].lasts(far, climbs(height - top.high, covered, false));
             for (int d = 0; d < SIDES && ticks < LONGEST; d++) {
                 if (d == 0 || extent(top.rect, rect, d) >= plain) {
-                    out[d] = Math.max(out[d], slowed(top.pace[0][d], ticks));
+                    out[d] = Math.max(out[d], top.fades[d].by[ticks]);
                 }
             }
         }
@@ -308,12 +353,15 @@ public final class ReachPace {
                     out[d] = Math.max(out[d], d == 0 ? lands : Math.min(lands, room(extent(top.rect, rect, d), ticks, top.slip)));
                 }
             }
-            int chain = lasts(m, far - WIDE, climbs(height - top.high, covered, false) - LONGEST / 2);
-            if (chain < LONGEST) {
-                int ticks = after(WIDE, Math.max(plain, slowed(m, chain)), 0.6F);
+            if (far - WIDE > top.fades[0].spent) {
+                continue;
+            }
+            int chain = top.fades[0].lasts(far - WIDE, climbs(height - top.high, covered, false) - LONGEST / 2);
+            if (chain < LONGEST && top.fades[0].by[chain] > plain) {
+                int ticks = after(WIDE, top.fades[0].by[chain], 0.6F);
                 for (int d = 0; d < SIDES; d++) {
                     if (d == 0 || extent(top.rect, rect, d) >= plain) {
-                        out[d] = Math.max(out[d], 0.01 + flown(leaps(Math.max(plain, slowed(top.pace[0][d], chain)), 0.6F), ticks));
+                        out[d] = Math.max(out[d], 0.01 + flown(leaps(Math.max(plain, top.fades[d].by[chain]), 0.6F), ticks));
                     }
                 }
             }
@@ -402,14 +450,18 @@ public final class ReachPace {
     }
 
     public synchronized double[] motion(double[][] rects, double height) {
+        return motion(rects, height, depth);
+    }
+
+    public synchronized double[] motion(double[][] rects, double height, int depth) {
         double[] out = new double[SIDES];
         for (double[] rect : rects) {
-            out = most(out, motion(rect, height));
+            out = most(out, motion(rect, height, depth));
         }
         return out;
     }
 
-    private double[] motion(double[] rect, double height) {
+    private double[] motion(double[] rect, double height, int depth) {
         double[] most = field(rect, height);
         double near = most[0] + walk(0.6F) + MovementRules.SPRINT_JUMP_PUSH + 0.05;
         double slip = 0.6F;
@@ -457,17 +509,23 @@ public final class ReachPace {
     }
 
     private double[] worked(Top to, int depth) {
-        double[] out = flies(to.rect, to.high);
+        if (to.flies == null) {
+            to.flies = flies(to.rect, to.high);
+        }
+        double[] out = to.flies.clone();
         if (begin != null && Math.abs(begin[0] - (to.rect[0] + to.rect[1]) / 2.0) < WIDE && Math.abs(begin[2] - (to.rect[2] + to.rect[3]) / 2.0) < WIDE) {
             out = most(out, all(begin[3]));
         }
         for (Top from : around(to.rect, WIDE)) {
             double rise = to.high - from.high;
             if (from.water && Math.abs(rise) < 3.0 && gap(from.rect, to.rect) < 2.0) {
-                out = most(out, all((field(from.rect, from.high)[0] + AIR_PUSH) * MovementRules.WATER_DRAG));
+                out = most(out, all((arrives(from, 0)[0] + AIR_PUSH) * MovementRules.WATER_DRAG));
                 continue;
             }
             if (!from.stood || rise > top + TINY && !from.slime) {
+                continue;
+            }
+            if (quickest[Math.min(LONGEST, drops(-rise - TINY))] <= least(out)) {
                 continue;
             }
             double far = gap(from.rect, to.rect);
@@ -490,6 +548,14 @@ public final class ReachPace {
             }
         }
         return chained(to, out);
+    }
+
+    private static double least(double[] out) {
+        double least = out[0];
+        for (double one : out) {
+            least = Math.min(least, one);
+        }
+        return least;
     }
 
     private double[] chained(Top to, double[] enters) {
