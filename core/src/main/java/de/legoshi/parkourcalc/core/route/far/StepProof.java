@@ -292,8 +292,8 @@ final class StepProof {
     }
 
     private JumpProof until(Shared shared, long most) {
-        long end = StepClock.nanos() + most;
-        return shared.proof.until(() -> board.task.over() || StepClock.nanos() > end);
+        StepClock end = StepClock.after(most);
+        return shared.proof.until(() -> end.over() || board.task.over());
     }
 
     private boolean neverLands(JumpProof proof, StepLand.Node from, StepLand.Node to, int parts) {
@@ -333,8 +333,8 @@ final class StepProof {
     }
 
     private boolean touches(JumpProof proof, double[][] floor, double height, int[] ladder, StepLand.Node to, int parts) {
-        long until = StepClock.nanos() + (parts < DEEP_PARTS ? DETOUR_NANOS : DEEP_DETOUR_NANOS);
-        return proof.mayTouch(floor, height, ladder, to.rects, to.height, to.hangs(), new StepPlaces(board.map), DETOUR_TICKS, parts, () -> board.task.over() || StepClock.nanos() > until);
+        StepClock until = StepClock.after(parts < DEEP_PARTS ? DETOUR_NANOS : DEEP_DETOUR_NANOS);
+        return proof.mayTouch(floor, height, ladder, to.rects, to.height, to.hangs(), new StepPlaces(board.map), DETOUR_TICKS, parts, () -> until.over() || board.task.over());
     }
 
     double weakest(StepMap.Step step) {
