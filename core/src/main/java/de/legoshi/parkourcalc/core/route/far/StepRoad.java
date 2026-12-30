@@ -498,7 +498,7 @@ final class StepRoad {
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
             long began = System.nanoTime();
             if (leap != null) {
-                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
+                if (!landed.contains(key(leap)) && asks.isNever(leap)) {
                     leaps.drops();
                     closes(leap, NO);
                 } else {
@@ -767,6 +767,9 @@ final class StepRoad {
             costs(key, answer == StepAsks.Answer.NEVER ? NEVER : answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
             if (answer == StepAsks.Answer.NO || answer == StepAsks.Answer.NEVER) {
                 denied.add(key);
+            }
+            if (answer == StepAsks.Answer.NEVER && !landed.contains(twin(key))) {
+                costs(twin(key), NEVER, Math::max);
             }
             if (answer != StepAsks.Answer.NO && asked.size() == 1) {
                 doubts(last);
