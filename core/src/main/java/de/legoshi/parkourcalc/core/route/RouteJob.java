@@ -56,6 +56,7 @@ final class RouteJob {
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
     private static final int EXPLORE_SHARE = 4;
+    private static final double USUAL_AREA = 40_000.0;
     static final double LONG_TICKS = 250.0;
     private static final long WIDEST_NANOS = 120_000_000_000L;
     private static final long MOST_ALONE_NANOS = 30_000_000_000L;
@@ -439,7 +440,7 @@ final class RouteJob {
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         maps = true;
         Thread mapper = apart ? task(1, this::over).beside(() -> maps(near)) : null;
-        RouteSteps.Doors doors = apart ? mapped(mapper, near, Math.min(MOST_ALONE_NANOS, WIDEST_NANOS / ask.threads)) : null;
+        RouteSteps.Doors doors = apart ? mapped(mapper, near, mapsAlone()) : null;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -481,7 +482,7 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        doors = doors == null ? mapped(mapper, near, apart ? 0L : Math.min(MOST_ALONE_NANOS, WIDEST_NANOS / ask.threads)) : doors;
+        doors = doors == null ? mapped(mapper, near, apart ? 0L : mapsAlone()) : doors;
         if (mapper.isAlive() && (steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) {
             hands = 1;
             steps(() -> ends.getAsBoolean() || near.get() != null, () -> false);
@@ -525,6 +526,11 @@ final class RouteJob {
     private boolean isApart() {
         AABB to = GoalArea.closed(goal.region(), origin);
         return Far.of(Far.of(to.min.x - origin.posX, to.min.z - origin.posZ), to.min.y - origin.posY) >= APART;
+    }
+
+    private long mapsAlone() {
+        double wide = (worlds[0].maxX() - worlds[0].minX() + 1.0) * (worlds[0].maxZ() - worlds[0].minZ() + 1.0);
+        return (long) (Math.min(MOST_ALONE_NANOS, WIDEST_NANOS / ask.threads) * Math.max(1.0, wide / USUAL_AREA));
     }
 
     private boolean roams() {
