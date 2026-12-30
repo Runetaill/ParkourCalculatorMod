@@ -33,7 +33,7 @@ final class StepFlyer {
     private static final double DEAREST = 3000.0;
     private static final double BETTER = 1.0;
     private static final long QUIET = 1_800_000_000L;
-    private static final long FIRST_QUIET = Long.getLong("pkc.still", 900L) * 1_000_000L;
+    private static final long FIRST_QUIET = 900_000_000L;
     private static final long SOON = 400_000_000L;
     private static final long PER_LINE = 700_000_000L;
     private static final long PER_CHAIN = 150_000_000L;

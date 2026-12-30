@@ -17,7 +17,7 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = Long.getLong("pkc.patience", 1000L) * 1_000_000L;
+    private static final long PATIENCE = 1_000_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;

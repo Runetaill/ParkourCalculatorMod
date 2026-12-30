@@ -55,6 +55,18 @@ public class StepRoadLeapsTest {
         assertSame(jumps.get(0), leaps.next(HANDS, step -> false, NO_PLAN));
     }
 
+    @Test
+    public void aCheckedJumpIsFlownBesideALongSearch() {
+        List<StepMap.Step> jumps = jumps();
+        StepRoadLeaps leaps = leaps(() -> false);
+        leaps.asks(jumps.get(0), Collections.singletonList(jumps.get(0)));
+        assertSame(jumps.get(0), leaps.next(HANDS, step -> false, NO_PLAN));
+        assertNull(leaps.next(HANDS, step -> false, NO_PLAN));
+        leaps.lands(jumps.get(1), new StepAsks.Flight(player, new int[1], new float[1]));
+        assertSame(jumps.get(1), leaps.next(HANDS, step -> false, NO_PLAN));
+        assertNull(leaps.next(HANDS, step -> false, NO_PLAN));
+    }
+
     private StepRoadLeaps leaps(BooleanSupplier over) {
         return new StepRoadLeaps(new StepGround(land, true), world, player, over);
     }

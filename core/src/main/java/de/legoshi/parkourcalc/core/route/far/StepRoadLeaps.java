@@ -53,6 +53,7 @@ final class StepRoadLeaps {
     private static final int SPOTS = 3;
     private static final int DEEPEST = 2;
     private static final int OWN_HOPS = 3;
+    private static final int OFF_PLAN = 4;
     private static final int EDGE_WAITS = 4;
     private static final double SAME = 1.0e-6;
     private static final long MOST_STILL = 16_000_000_000L;
@@ -203,12 +204,39 @@ final class StepRoadLeaps {
         halfway.removeIf(landed.or(open::contains));
         later.removeIf(landed.or(open::contains));
         deep.keySet().removeIf(landed);
+        StepMap.Step planned = turns % OFF_PLAN == OFF_PLAN - 1 ? null : planned(ahead);
+        if (planned != null) {
+            busy++;
+            turns++;
+            return planned;
+        }
         List<Deque<StepMap.Step>> waits = Stream.of(open, halfway, later).filter(queue -> !queue.isEmpty()).collect(Collectors.toList());
         Deque<StepMap.Step> now = waits.isEmpty() ? open : waits.get(turns % waits.size());
         StepMap.Step out = now == open ? now.pollLast() : first(now, ahead);
         busy += out == null ? 0 : 1;
         turns += out == null ? 0 : 1;
         return out;
+    }
+
+    private StepMap.Step planned(List<Long> ahead) {
+        StepMap.Step best = null;
+        for (long key : ahead) {
+            for (Deque<StepMap.Step> queue : Arrays.asList(open, halfway, later)) {
+                for (StepMap.Step step : queue) {
+                    best = StepRoad.key(step) == key && (best == null || turnsOf(step) < turnsOf(best)) ? step : best;
+                }
+            }
+        }
+        open.remove(best);
+        halfway.remove(best);
+        later.remove(best);
+        return best;
+    }
+
+    private long turnsOf(StepMap.Step step) {
+        Deep first = stands.get(StepRoad.key(step));
+        Deep then = deep.get(step);
+        return ((first == null ? 0L : first.spent) + (then == null ? 0L : then.spent)) / PER_TURN + rounds.getOrDefault(StepRoad.key(step), 0) * (MOST_STILL / PER_TURN);
     }
 
     private static StepMap.Step first(Deque<StepMap.Step> queue, List<Long> ahead) {
