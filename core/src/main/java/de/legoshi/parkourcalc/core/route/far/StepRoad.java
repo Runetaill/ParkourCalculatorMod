@@ -196,7 +196,11 @@ final class StepRoad {
         if (kept != null) {
             keeps();
         }
-        boolean lands = real.end != null && new StepRoadEnd(first, real.end).takes();
+        StepRoadEnd end = new StepRoadEnd(first);
+        boolean lands = real.end != null && end.lands(real.end);
+        if (!lands) {
+            end.tells(real.places.values());
+        }
         says("ROAD ends, reaches the goal %b, taken %b", real.end != null, lands);
         return lands;
     }
@@ -621,6 +625,12 @@ final class StepRoad {
             known.others.add(at);
         }
         joinsAt(known != null && known.from == from ? known : place, isle);
+    }
+
+    synchronized boolean passes(Job job) {
+        Isle isle = job.from.from.isle.now();
+        Place there = isle.places.get(job.to.part);
+        return job.to.aim ? isle.end != null : there != null && there.from != job.from.start && there.left < job.from.left;
     }
 
     int priced() {

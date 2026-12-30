@@ -17,11 +17,12 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 8_000_000_000L;
+    private static final long PATIENCE = 3_000_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final long LONGEST = 60_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
+    private static final int MOST_DOUBLED = 4;
     private static final int WIDEST = 5;
     private static final int RUNS = 900;
     private static final int MARGIN = 24;
@@ -56,7 +57,7 @@ final class StepRoadPiece {
         this.start = start;
         this.least = road.least(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, PATIENCE * Math.max(1 << Math.min(MOST_WIDER, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(LONGEST, PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
     }
 
     void run() {
@@ -97,6 +98,7 @@ final class StepRoadPiece {
         if (board != null && now - looked > LOOKS) {
             looked = now;
             harvests();
+            ends |= road.passes(job);
         }
         return now - gained > patience;
     }
