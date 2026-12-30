@@ -167,6 +167,7 @@ final class StepRoad {
     final StepGround ground;
     private final StepAsks asks;
     private final int hands;
+    private StepMap steps;
     private final List<Isle> isles = new ArrayList<Isle>();
     private final Isle real = new Isle();
     private final Map<Long, Double> dear = new ConcurrentHashMap<Long, Double>();
@@ -212,6 +213,7 @@ final class StepRoad {
         this.first = first;
         this.task = first.task;
         this.hands = hands;
+        this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
         this.asks = new StepAsks(task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
@@ -273,7 +275,10 @@ final class StepRoad {
     }
 
     private void begins() {
-        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), first.steps.left(first.map.start));
+        if (hands < first.workers) {
+            steps = new StepMap(first.map, task.goal.region());
+        }
+        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), steps.left(first.map.start));
         if (kept != null) {
             recalls();
         }
@@ -302,7 +307,7 @@ final class StepRoad {
             finishes();
         }
         gained = System.nanoTime();
-        says("ROAD knows %d places to stand from earlier presses, %d parts left, real %.0f of %.0f", recalled - 1, isles.size(), real.least(), first.steps.left(first.map.start));
+        says("ROAD knows %d places to stand from earlier presses, %d parts left, real %.0f of %.0f", recalled - 1, isles.size(), real.least(), steps.left(first.map.start));
     }
 
     private synchronized void keeps() {
@@ -763,7 +768,7 @@ final class StepRoad {
     }
 
     private Plan plans(Costs costs, int[][] proven, int asked) {
-        return new Plan(first.steps.reach(step -> price(step, costs), proven), costs, asked);
+        return new Plan(steps.reach(step -> price(step, costs), proven), costs, asked);
     }
 
     private void renews(Plan now) {
@@ -813,7 +818,7 @@ final class StepRoad {
         }
         double speed = Math.max(StepLand.JUMP, player.motionY);
         double least = StepMap.NEVER;
-        for (StepMap.Step step : first.steps.from(node)) {
+        for (StepMap.Step step : steps.from(node)) {
             least = Math.min(least, left(step, speed, plan));
         }
         return least;
@@ -823,7 +828,7 @@ final class StepRoad {
         if (step.beside || StepBounces.springs(step.from) && !step.carried(speed)) {
             return StepMap.NEVER;
         }
-        double after = step.to.aim ? 0.0 : first.steps.ends(step, plan.reach, speed);
+        double after = step.to.aim ? 0.0 : steps.ends(step, plan.reach, speed);
         after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond[step.id()]) : after;
         return step.cost(speed) + price(step, plan.costs) + after;
     }
@@ -853,7 +858,7 @@ final class StepRoad {
             }
             StepMap.Step best = null;
             double least = StepMap.NEVER;
-            for (StepMap.Step step : first.steps.from(at)) {
+            for (StepMap.Step step : steps.from(at)) {
                 double left = seen.contains(step.to.part) ? StepMap.NEVER : left(step, speed, plan);
                 if (left < least) {
                     least = left;
