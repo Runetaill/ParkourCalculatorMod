@@ -791,7 +791,7 @@ final class StepRoadLeaps {
             if (!done.add(Arrays.asList(at.id, (int) (GRADES * leg.needs), leg.via))) {
                 continue;
             }
-            if (leg != first && at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved()) {
+            if (leg != first && at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved() && steps.left(at) >= steps.left(step.to)) {
                 found.putIfAbsent(Arrays.asList(leg.via, at.part), leg);
             }
             for (StepMap.Step into : steps.into(at)) {
