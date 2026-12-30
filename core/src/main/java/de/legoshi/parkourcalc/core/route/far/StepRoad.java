@@ -174,6 +174,7 @@ final class StepRoad {
     final RouteEngine.Task task;
     final StepGround ground;
     private final StepAsks asks;
+    private final StepRoadLeaps leaps;
     private final boolean whole;
     private volatile int hands;
     private StepMap steps;
@@ -221,6 +222,7 @@ final class StepRoad {
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
         this.asks = new StepAsks(task.world, task.origin(), this::over);
+        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
         real.starts.add(start);
@@ -402,11 +404,11 @@ final class StepRoad {
         return other != null && other != isle;
     }
 
-    private static String at(StepLand.Node node) {
+    static String at(StepLand.Node node) {
         return String.format(Locale.ROOT, "%.1f %.2f %.1f", node.x, node.height, node.z);
     }
 
-    private static void says(String format, Object... args) {
+    static void says(String format, Object... args) {
         if (RouteWhy.on()) {
             RouteWhy.says(format, args);
         }
@@ -418,6 +420,11 @@ final class StepRoad {
             if (asked != null) {
                 long since = System.nanoTime();
                 answers(asked, asks.lands(asked), since);
+                continue;
+            }
+            StepMap.Step leap = steps == null ? null : leaps.next(hands);
+            if (leap != null) {
+                leaps.leaps(steps, leap, this::leapt);
                 continue;
             }
             Job job = picks();
@@ -432,6 +439,24 @@ final class StepRoad {
                 ends(job, System.nanoTime() - began);
             }
         }
+    }
+
+    private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
+        Start start = begun(from, rest);
+        if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
+            lands(start, at);
+        }
+    }
+
+    private synchronized Start begun(StepLand.Node from, FastPlayer rest) {
+        Isle isle = isle(from.part);
+        Start start = isle == null ? new Start(rest, from, false) : isle.starts.get(0);
+        if (isle == null) {
+            begins(new Isle(), start);
+            isles.stream().filter(one -> one != start.isle && one.places.containsKey(from.part)).collect(Collectors.toList()).forEach(one -> joinsAt(one.places.get(from.part), one));
+        }
+        stale = true;
+        return start;
     }
 
     private void works(Job job) {
@@ -1152,6 +1177,7 @@ final class StepRoad {
             return;
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
+        leaps.asks(stuck);
         double old = dear.getOrDefault(key(stuck), 0.0);
         boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
