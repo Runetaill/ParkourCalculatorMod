@@ -191,6 +191,8 @@ final class HopScene {
     private final Map<List<Double>, double[][]> sweeps = new ConcurrentHashMap<List<Double>, double[][]>();
     final TreeMap<Double, double[][]> roofs = new TreeMap<Double, double[][]>();
     private final TreeMap<Double, List<HopPad>> floors = new TreeMap<Double, List<HopPad>>();
+    private double[] levels;
+    private List<List<HopPad>> decks;
 
     HopScene(HopScenes known, int id, FastWorld world, int[] low, int[] high, FastPlayer inside) {
         seesRare = known.seesRare;
@@ -229,6 +231,7 @@ final class HopScene {
             pad.id = known.id(Arrays.<Object>asList(pad.height, Arrays.deepToString(pad.rects()), pad.slime));
             floors.computeIfAbsent(pad.height, k -> new ArrayList<HopPad>()).add(pad);
         }
+        decks();
         for (HopRung rung : rungs) {
             rung.id = known.id(Arrays.asList(rung.x, rung.z, rung.low, rung.top));
         }
@@ -246,6 +249,7 @@ final class HopScene {
         pads.addAll(from.pads);
         rungs.addAll(from.rungs);
         floors.putAll(from.floors);
+        decks();
         webs.addAll(from.webs);
         boxes.addAll(from.boxes);
         boxes.removeAll(gone);
@@ -588,11 +592,15 @@ final class HopScene {
         return joins.joined(name, () -> boxes.stream().filter(box -> box.low < high - EDGE && box.high > low + EDGE).map(box -> box.rect).collect(Collectors.toList()));
     }
 
-    Iterable<List<HopPad>> floors(double low, double high) {
-        if (low > high) {
-            return Collections.emptyList();
-        }
-        return floors.subMap(low - EDGE, true, high + EDGE, true).descendingMap().values();
+    private void decks() {
+        levels = floors.keySet().stream().mapToDouble(level -> level).toArray();
+        decks = new ArrayList<List<HopPad>>(floors.descendingMap().values());
+    }
+
+    List<List<HopPad>> floors(double low, double high) {
+        int from = under(levels, low - EDGE);
+        int to = under(levels, Math.nextUp(high + EDGE));
+        return low > high || from >= to ? Collections.<List<HopPad>>emptyList() : decks.subList(levels.length - to, levels.length - from);
     }
 
     Collection<double[][]> roofs(double from, double to) {
