@@ -594,6 +594,7 @@ final class StepRoad {
                     closes(leap, NO);
                 } else {
                     leaps(leap);
+                    says("ROAD turn at %s > %s, %.1f s, round %d, landed %b", at(leap.from), at(leap.to), (StepClock.nanos() - busy) / 1.0e9, leaps.round(leap), landed.contains(key(leap)));
                 }
                 first.proof.works(StepClock.nanos() - busy);
                 spends(1, began);
@@ -2034,9 +2035,9 @@ final class StepRoad {
         }
         told = System.nanoTime();
         List<StepMap.Step> line = line(front, null);
-        String out = line.stream().filter(step -> price(step, Costs.KNOWN) >= DEAR).limit(6)
+        String out = line.stream().filter(step -> price(step, Costs.KNOWN) >= DEAR).limit(14)
                 .map(step -> String.format(Locale.ROOT, "%s > %s +%.0f", at(step.from), at(step.to), price(step, Costs.KNOWN))).collect(Collectors.joining(" | "));
-        says("ROAD front %s, %d fails, %.0f left, %d jumps, dear: %s", at(front.at.node), front.fails, front.left, line.size(), out);
+        says("ROAD front %s, %d fails, %.0f left, %d jumps, %.0f of it dear: %s", at(front.at.node), front.fails, front.left, line.size(), line.stream().mapToDouble(step -> price(step, Costs.KNOWN)).sum(), out);
     }
 
     private void roots(Job job, StepRoadPiece piece) {

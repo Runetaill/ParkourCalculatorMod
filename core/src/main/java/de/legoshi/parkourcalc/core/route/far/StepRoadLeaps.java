@@ -246,7 +246,7 @@ final class StepRoadLeaps {
         }
     }
 
-    private synchronized int round(StepMap.Step step) {
+    synchronized int round(StepMap.Step step) {
         return rounds.getOrDefault(StepRoad.key(step), 0);
     }
 
