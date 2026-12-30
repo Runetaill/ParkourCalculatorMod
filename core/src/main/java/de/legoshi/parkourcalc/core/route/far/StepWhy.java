@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -65,6 +66,9 @@ final class StepWhy {
     private int landed;
 
     private static final AtomicInteger SEARCHES = new AtomicInteger();
+    private static final Map<String, double[]> ASKED = new ConcurrentHashMap<String, double[]>();
+
+    private final Set<Integer> beyond = ConcurrentHashMap.newKeySet();
 
     private final int search = SEARCHES.incrementAndGet();
 
@@ -174,7 +178,52 @@ final class StepWhy {
         return out;
     }
 
+    static void asked(StepMap.Step step, boolean lands, long nanos) {
+        if (RouteWhy.on()) {
+            ASKED.merge(jump(step.from, step.to), new double[]{1.0, lands ? 1.0 : 0.0, nanos / 1.0e9}, (all, one) -> new double[]{all[0] + one[0], all[1] + one[1], all[2] + one[2]});
+        }
+    }
+
+    private static String jump(StepLand.Node from, StepLand.Node to) {
+        return StepRoad.at(from) + " > " + StepRoad.at(to);
+    }
+
+    void reaches(StepLand.Node node) {
+        beyond.add(node.part);
+    }
+
+    private void neverReached() {
+        boolean[] reached = new boolean[known.size()];
+        for (int i = 0; i < reached.length; i++) {
+            StepLand.Node node = known.get(i).node;
+            reached[i] = node == board.map.start || beyond.contains(node.part) || !board.there(node).isEmpty();
+        }
+        List<int[]> gaps = gaps(reached);
+        for (int[] gap : gaps.subList(0, Math.min(MOST_GAPS, gaps.size()))) {
+            Known to = known.get(gap[0]);
+            Known back = gap[1] < reached.length ? known.get(gap[1]) : null;
+            Known from = gap[0] == 0 ? null : known.get(gap[0] - 1);
+            double[] all = from == null ? new double[3] : ASKED.getOrDefault(jump(from.node, to.node), new double[3]);
+            says("KNOWN PLACE NEVER REACHED row %d %s, jump from row %d %s, %.0f tries %.0f landed %.1f s, %s", to.row, name(to.node), from == null ? 0 : from.row, from == null ? "none" : name(from.node), all[0], all[1], all[2], back == null ? "nothing known reached after it" : "reached again at row " + back.row + " " + name(back.node));
+        }
+    }
+
+    static List<int[]> gaps(boolean[] reached) {
+        List<int[]> out = new ArrayList<int[]>();
+        for (int i = 0; i < reached.length; i++) {
+            int first = i;
+            while (i < reached.length && !reached[i]) {
+                i++;
+            }
+            if (i > first) {
+                out.add(new int[]{first, i});
+            }
+        }
+        return out;
+    }
+
     synchronized void tried(StepMap.Step step, boolean lands, double closest, long nanos, String reason, String speeds) {
+        asked(step, lands, nanos);
         Tries at = tries.computeIfAbsent(step, k -> new Tries());
         at.tries++;
         at.lands += lands ? 1 : 0;
@@ -207,6 +256,7 @@ final class StepWhy {
     void ends() {
         RouteWhy.reports(null);
         says("END OF THIS MAP");
+        neverReached();
         doubted();
         List<Map.Entry<StepMap.Step, Tries>> most;
         synchronized (this) {
