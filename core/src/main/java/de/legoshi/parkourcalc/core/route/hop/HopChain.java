@@ -71,6 +71,8 @@ public final class HopChain {
     private static final int FIRST_STEPS = 1000;
     private static final int MORE_STEPS = 50;
     private static final int QUICK_STEPS = 100;
+    private static final int SPLIT_STEPS = 100;
+    private static final int MOST_SPLITS = 20;
     private static final double NEAR = 0.1;
     private static final double NEAR_PER_TICK = 0.15;
     private static final double EASED = 0.3;
@@ -313,6 +315,16 @@ public final class HopChain {
         }
     }
 
+    private static final class Split {
+        private final int[] shift;
+        private final LineDesk.Fit fit;
+
+        private Split(int[] shift, LineDesk.Fit fit) {
+            this.shift = shift;
+            this.fit = fit;
+        }
+    }
+
     private static final class Line {
         private final HopLines lines;
         private final double before;
@@ -321,6 +333,7 @@ public final class HopChain {
         private int next;
         private boolean asked;
         private boolean settled;
+        private boolean isSplit;
 
         private Line(HopLines lines, double before) {
             this.lines = lines;
@@ -849,14 +862,57 @@ public final class HopChain {
             line.settled = false;
             return true;
         }
-        if (!isTimed || line.settled || over.getAsBoolean()) {
+        if (!isTimed || over.getAsBoolean()) {
             return false;
+        }
+        if (line.settled) {
+            return line.fit.miss < ALMOST && !line.isSplit && splits(line);
         }
         line.settled = true;
         LineDesk.Fit fit = LineDesk.fits(line.lines.shape, line.shift, null, null, line.fit.miss, FIRST_STEPS);
         boolean isBetter = fit != null && fit.miss < line.fit.miss - BETTER;
         line.fit = isBetter ? fit : line.fit;
         return isBetter || line.fit.miss < ALMOST;
+    }
+
+    private boolean splits(Line line) {
+        line.isSplit = true;
+        PriorityQueue<Split> open = new PriorityQueue<Split>(Comparator.comparingDouble((Split split) -> split.fit.miss));
+        Set<List<Integer>> seen = new HashSet<List<Integer>>();
+        Set<Long> grown = new HashSet<Long>();
+        Split least = new Split(line.shift, line.fit);
+        open.add(least);
+        while (!open.isEmpty() && grown.size() < MOST_SPLITS && least.fit.miss > 0.0) {
+            Split from = open.poll();
+            if (!grown.add(Math.round(from.fit.miss / SAME))) {
+                continue;
+            }
+            int gaps = from.shift.length + 1;
+            for (int i = 0; i < gaps * gaps && least.fit.miss > 0.0; i++) {
+                if (over.getAsBoolean()) {
+                    line.isSplit = false;
+                    return false;
+                }
+                int[] to = Arrays.copyOf(from.shift, gaps);
+                to[i / gaps]--;
+                to[i % gaps]++;
+                to = Arrays.copyOf(to, gaps - 1);
+                if (line.lines.shape.ticks(to) > most.getAsInt() || !seen.add(Arrays.stream(to).boxed().collect(Collectors.toList()))) {
+                    continue;
+                }
+                LineDesk.Fit fit = LineDesk.fits(line.lines.shape, to, from.fit, null, NEAR, SPLIT_STEPS);
+                if (fit != null) {
+                    Split next = new Split(to, fit);
+                    open.add(next);
+                    least = fit.miss < least.fit.miss - BETTER && line.lines.shifted(to) != null ? next : least;
+                }
+            }
+        }
+        if (least.shift == line.shift) {
+            return false;
+        }
+        line.takes(least.shift, least.fit);
+        return true;
     }
 
     private boolean lands(Line line, HopLine.Landed landed) {
