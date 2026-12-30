@@ -289,7 +289,7 @@ public final class RouteSteps implements RouteEngine {
                 road.helps(helps == whole);
             }
             long since = System.nanoTime();
-            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : ALL_NANOS, StepRoad.scale(crew.board.task)))) {
+            if (!road.over() && !crew.work(() -> (helps || whole) && crew.stands(since, helps ? STANDS_NANOS : ALL_NANOS, StepRoad.scale(crew.board.task)))) {
                 return;
             }
         }

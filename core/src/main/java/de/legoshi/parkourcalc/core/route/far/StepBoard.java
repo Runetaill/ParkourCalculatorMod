@@ -226,6 +226,7 @@ final class StepBoard {
     private boolean deepened;
     private int hands;
     private int lent;
+    private long forgiven;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new LinkedHashMap<StepLand.Node, List<StepArrival>>();
     private final Map<StepLand.Node, StepLand.Node> quirks = new HashMap<StepLand.Node, StepLand.Node>();
@@ -459,9 +460,12 @@ final class StepBoard {
     synchronized Job next() {
         while (!task.over() && !rests.getAsBoolean() && (presses == null || best == Integer.MAX_VALUE)) {
             follows();
-            hands = Math.max(1, Math.min(task.hands(), room.crew()) - lent);
+            int now = Math.max(1, Math.min(task.hands(), room.crew()) - lent);
+            forgiven = now == 1 && hands > 1 ? Math.max(forgiven, scouted - worked) : forgiven;
+            hands = now;
             boolean full = active >= hands;
             Job job = full ? null : chosen();
+            job = job == null && !full ? looks() : job;
             if (job != null) {
                 active++;
                 job.began = StepClock.nanos();
@@ -516,12 +520,21 @@ final class StepBoard {
         lent += more;
     }
 
+    private Job looks() {
+        StepScout.Ahead out = scout == null || !spreads || best < Integer.MAX_VALUE ? null : scout.next();
+        return out == null ? null : new Job(out);
+    }
+
     private boolean looksAhead() {
-        return scouted <= (hands == 1 ? worked : LOOKING * worked + LOOKS_AFTER);
+        return scouted <= (alone() ? worked + forgiven : LOOKING * worked + LOOKS_AFTER);
     }
 
     private boolean sparesLook() {
-        return hands == 1 ? looksAhead() : scouting < hands * 3 / 4;
+        return alone() ? looksAhead() : scouting < Math.max(1, hands * 3 / 4);
+    }
+
+    private boolean alone() {
+        return hands == 1 && lent == 0;
     }
 
     synchronized String shares() {
@@ -565,7 +578,12 @@ final class StepBoard {
         }
         if (job.ahead != null) {
             scouting--;
-            scouted += nanos;
+            if (job.ahead.real) {
+                worked += nanos;
+                steps.worked(worked);
+            } else {
+                scouted += nanos;
+            }
             notifyAll();
             return;
         }

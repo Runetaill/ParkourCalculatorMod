@@ -120,6 +120,7 @@ final class StepScout {
         private StepArrival landed;
         private StepArrival running;
         private boolean brief;
+        boolean real;
 
         Ahead(StepMap.Step step, StepArrival from, Look look, int level, boolean more) {
             this.step = step;
@@ -235,11 +236,15 @@ final class StepScout {
         return Arrays.<Object>asList(node.kind, node.height, node.x, node.z);
     }
 
-    Ahead next() {
+    private void plansInTime() {
         long since = System.nanoTime() - plannedAt;
         if (reach == null || (idle || changed) && since > plannedTook / (idle ? SHARE : PLANNING)) {
             plansAgain();
         }
+    }
+
+    Ahead next() {
+        plansInTime();
         if (idle) {
             return null;
         }
@@ -306,7 +311,8 @@ final class StepScout {
     }
 
     Ahead soonest() {
-        if (reach == null || idle || plan.isEmpty()) {
+        plansInTime();
+        if (idle || plan.isEmpty()) {
             return null;
         }
         Ahead real = real(plan.get(0));
@@ -386,6 +392,14 @@ final class StepScout {
     }
 
     private Ahead real(StepMap.Step step) {
+        Ahead out = lands(step);
+        if (out != null) {
+            out.real = true;
+        }
+        return out;
+    }
+
+    private Ahead lands(StepMap.Step step) {
         Look look = look(step);
         if (look.lands.isEmpty() || look.more * REAL >= board.workers()) {
             return null;
