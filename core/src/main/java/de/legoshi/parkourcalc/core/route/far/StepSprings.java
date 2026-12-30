@@ -43,7 +43,7 @@ final class StepSprings {
 
     static boolean goesOn(StepWorlds worlds, int tick, FastPlayer p, StepMap.Step next, double[][] lands, BooleanSupplier stop) {
         StepReach reach = new StepReach(worlds, tick, next.to, lands);
-        StepReach.Landing there = (at, ticks) -> (next.to.hangs() || at.posY == next.to.height) && off(lands, at.posX, at.posZ) == 0.0 ? 0.0 : StepReach.REFUSED;
+        StepReach.Landing there = there(next, lands);
         boolean[] found = {reach.glides(p, there)};
         if (!found[0]) {
             reach.lands(p, StepReach.COARSE, 1, () -> found[0] || stop.getAsBoolean(), (at, ticks) -> {
@@ -52,6 +52,10 @@ final class StepSprings {
             });
         }
         return found[0];
+    }
+
+    private static StepReach.Landing there(StepMap.Step next, double[][] lands) {
+        return (at, ticks) -> (next.to.hangs() || at.posY == next.to.height) && off(lands, at.posX, at.posZ) == 0.0 ? 0.0 : StepReach.REFUSED;
     }
 
     static double[] way(StepMap.Step step) {
@@ -74,6 +78,8 @@ final class StepSprings {
         private final Movement189 movement;
         private final StepClock until = StepClock.after(NANOS);
         private final FastPlayer p = new FastPlayer();
+        private final FastPlayer flown = new FastPlayer();
+        private final List<StepReach.Path> ways = new ArrayList<StepReach.Path>();
 
         private Look(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double[][] lands, double bounce) {
             this.worlds = worlds;
@@ -95,20 +101,44 @@ final class StepSprings {
             }
             int wide = cells(0);
             int deep = cells(2);
+            Boolean[][] works = new Boolean[deep][wide];
+            for (int apart = Integer.highestOneBit(Math.max(wide, deep)); apart > 0; apart /= 2) {
+                for (int row = 0; row < deep; row += apart) {
+                    for (int i = 0; i < wide; i += apart) {
+                        if (works[row][i] == null && !until.over()) {
+                            works[row][i] = works((at(0, i, wide) + at(0, i + 1, wide)) / 2.0, (at(2, row, deep) + at(2, row + 1, deep)) / 2.0);
+                        }
+                    }
+                }
+            }
             List<double[]> out = new ArrayList<double[]>();
             for (int row = 0; row < deep; row++) {
-                double[] z = {at(2, row, deep), at(2, row + 1, deep)};
                 for (int i = 0; i < wide; i++) {
                     int first = i;
-                    while (i < wide && works((at(0, i, wide) + at(0, i + 1, wide)) / 2.0, (z[0] + z[1]) / 2.0)) {
+                    while (i < wide && nearest(works, row, i)) {
                         i++;
                     }
                     if (i > first) {
-                        adds(out, new double[]{at(0, first, wide), at(0, i, wide), z[0], z[1]});
+                        adds(out, new double[]{at(0, first, wide), at(0, i, wide), at(2, row, deep), at(2, row + 1, deep)});
                     }
                 }
             }
             return out.toArray(ANYWHERE);
+        }
+
+        private boolean nearest(Boolean[][] works, int row, int i) {
+            boolean nearest = true;
+            int least = Integer.MAX_VALUE;
+            for (int r = 0; r < works.length; r++) {
+                for (int k = 0; k < works[r].length; k++) {
+                    int apart = (r - row) * (r - row) + (k - i) * (k - i);
+                    if (works[r][k] != null && apart < least) {
+                        least = apart;
+                        nearest = works[r][k];
+                    }
+                }
+            }
+            return nearest;
         }
 
         private boolean everywhere() {
@@ -151,11 +181,43 @@ final class StepSprings {
                 if (!movement.fits(p)) {
                     return false;
                 }
-                if (until.over() || StepGoals.lacks(next, p, board.map.pace) <= 0.0 && goesOn(worlds, tick, p, next, lands, until::over)) {
+                if (until.over() || StepGoals.lacks(next, p, board.map.pace) <= 0.0 && goesOn()) {
                     return true;
                 }
             }
             return false;
+        }
+
+        private boolean goesOn() {
+            StepReach.Landing there = there(next, lands);
+            for (StepReach.Path way : ways) {
+                if (flown(way, there)) {
+                    return true;
+                }
+            }
+            StepReach reach = new StepReach(worlds, tick, next.to, lands);
+            if (reach.glides(p, there)) {
+                return true;
+            }
+            boolean[] found = {false};
+            List<StepReach.Path> landed = reach.lands(p, StepReach.COARSE, 1, () -> found[0] || until.over(), (at, ticks) -> {
+                double lacks = there.lacks(at, ticks);
+                found[0] |= lacks < StepReach.REFUSED;
+                return lacks;
+            });
+            ways.addAll(0, landed);
+            return found[0];
+        }
+
+        private boolean flown(StepReach.Path way, StepReach.Landing there) {
+            flown.copyFrom(p);
+            for (int t = 0; t < way.keys.length; t++) {
+                worlds.tick(movement, flown, tick + t, way.keys[t], way.yaws[t]);
+                if (flown.onGround && t < way.keys.length - 1) {
+                    return false;
+                }
+            }
+            return (next.to.hangs() || flown.onGround) && there.lacks(flown, way.keys.length) < StepReach.REFUSED;
         }
     }
 }
