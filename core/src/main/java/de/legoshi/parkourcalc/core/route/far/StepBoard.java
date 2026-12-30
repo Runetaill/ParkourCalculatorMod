@@ -695,14 +695,15 @@ final class StepBoard {
     }
 
     private Job first() {
-        double least = ahead(front()) + AROUND;
+        double wide = standsLong() ? STOOD_TICKS * (worked + scouted - nearedAt - UNASKED_AFTER * hands) / (STOOD_NANOS * hands) : 0.0;
+        double least = ahead(front()) + AROUND + wide;
         Job out = null;
         for (Map.Entry<StepLand.Node, List<StepArrival>> place : at.entrySet()) {
             StepLand.Node node = place.getKey();
             StepArrival from = place.getValue().get(0);
             double left = StepBounces.springs(node) ? StepMap.NEVER : ahead(from);
-            boolean stood = standsLong() && scout.front() != null && scout.front().node == node;
-            if (left > least && !stood) {
+            boolean stood = standsLong();
+            if (left > least && (!stood || scout.front() == null || scout.front().node != node)) {
                 continue;
             }
             for (StepMap.Step step : steps.untried(node)) {
