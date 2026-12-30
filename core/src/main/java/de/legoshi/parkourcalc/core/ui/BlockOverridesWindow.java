@@ -205,9 +205,12 @@ public final class BlockOverridesWindow implements RenderInterface {
         float right = left + ImGui.getWindowWidth();
         boolean click = (ImGui.isMouseClicked(0) || ImGui.isMouseClicked(1))
                 && ImGui.isWindowHovered(ImGuiHoveredFlags.ChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
+        boolean editing = ImGui.isAnyItemActive();
         float padY = ImGui.getStyle().getCellPaddingY();
         for (int i = 0; i < blocks.size(); i++) {
             ImGui.tableNextRow(0, rowH);
+            ImGui.tableSetColumnIndex(0);
+            if (!editing && pickerRow != i && !ImGui.isRectVisible(1f, rowH)) continue;
             ThemeManager.paintTableRowBg(i);
             ImGui.pushID(i);
             BlockOverride b = blocks.get(i);
