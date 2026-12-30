@@ -30,6 +30,8 @@ final class StepRoadPiece {
     private static final long MOST_CHAIN = 6_000_000_000L;
     private static final long FIRST_CHAIN = 700_000_000L;
     private static final long FIRST_WET_CHAIN = 2_800_000_000L;
+    private static final long RUN_BEFORE = 1_000_000_000L;
+    private static final long RUN_BEFORE_WATER = 2_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -120,8 +122,16 @@ final class StepRoadPiece {
             boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
             long most = MOST_CHAIN;
             long asked = job.clicks ? Math.min(CHAINS, FIRST_WET_CHAIN << 2 * job.chained) : Math.min(most, (wet ? FIRST_WET_CHAIN : FIRST_CHAIN) << job.chained);
+            boolean water = takeoff.swims() || takeoff.dips();
+            if (!job.clicks && worlds == null && !start.node.swims() && !start.node.dips()) {
+                rest = StepClock.after(water ? RUN_BEFORE_WATER << Math.min(1, job.chained) : RUN_BEFORE);
+                flying = System.nanoTime();
+                flyer.throwing(!job.to.aim);
+                flyer.flies();
+                harvests();
+            }
             rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * asked : Math.min(most, StepFlyer.MOST_BESIDE * asked));
-            if (!(job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked))) {
+            if (!ends && !(job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked))) {
                 return;
             }
             rest = StepClock.after(flight);
