@@ -37,8 +37,8 @@ final class StepProof {
     private static final int SHARE = 3;
     private static final int LEAVING_SHARE = 20;
     private static final long LEAVING_NANOS = 60_000_000L;
+    private static final long OPEN_NANOS = 250_000_000L;
     private static final long LONGEST_NANOS = 1_000_000_000L;
-    private static final long QUICK_NANOS = 200_000_000L;
     static final int MOST_LEAVING = 64;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
@@ -157,17 +157,21 @@ final class StepProof {
 
     boolean leaves(StepMap.Step step) {
         long began = StepClock.nanos();
-        boolean out = neverLands(step, MOST_PARTS, false);
+        boolean out = neverLands(step, MOST_PARTS, false, LEAVING_NANOS);
         left.addAndGet(StepClock.nanos() - began);
         return out;
     }
 
+    private boolean isClosed(StepMap.Step step) {
+        return neverLands(step, MOST_PARTS, false, OPEN_NANOS);
+    }
+
     StepMap.Step open(StepMap.Step step) {
-        return neverLands(step) ? besides(step).filter(other -> !neverLands(other)).findFirst().orElse(null) : step;
+        return isClosed(step) ? besides(step).filter(other -> !isClosed(other)).findFirst().orElse(null) : step;
     }
 
     List<StepMap.Step> others(StepMap.Step step, int most) {
-        return besides(step).filter(other -> other.edge != step.edge || other.to != step.to).filter(other -> !neverLands(other)).limit(most).collect(Collectors.toList());
+        return besides(step).filter(other -> other.edge != step.edge || other.to != step.to).filter(other -> !isClosed(other)).limit(most).collect(Collectors.toList());
     }
 
     boolean leavesAll(StepMap.Step step) {
@@ -252,10 +256,10 @@ final class StepProof {
     }
 
     private boolean neverLands(StepMap.Step step, int parts) {
-        return neverLands(step, parts, true);
+        return neverLands(step, parts, true, parts < DEEP_PARTS ? LONGEST_NANOS : DEEP_NANOS);
     }
 
-    private boolean neverLands(StepMap.Step step, int parts, boolean plans) {
+    private boolean neverLands(StepMap.Step step, int parts, boolean plans, long most) {
         StepLand.Node from = board.direct.from(board.start, step);
         if (from == null || !asks(from, step) || runsUp(from)) {
             return false;
@@ -272,11 +276,11 @@ final class StepProof {
                 return false;
             }
             long began = StepClock.nanos();
-            out = neverLands(until(shared, !plans ? LEAVING_NANOS : parts < DEEP_PARTS ? QUICK_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
+            out = neverLands(until(shared, most), from, step.to, parts) ? JumpProof.NEVER : parts;
             if (board.task.over()) {
                 return false;
             }
-            if (plans || out == JumpProof.NEVER || StepClock.nanos() - began < LEAVING_NANOS) {
+            if (plans || out == JumpProof.NEVER || StepClock.nanos() - began < most) {
                 known.put(key, out);
             }
             tells(step, out == JumpProof.NEVER ? "never" : "open " + parts, began, plans);
@@ -307,7 +311,7 @@ final class StepProof {
         if (levels.isEmpty() || levels.size() > MOST_LEVELS) {
             return false;
         }
-        if (levels.keySet().stream().anyMatch(height -> blips(height, to.height))) {
+        if (levels.keySet().stream().anyMatch(height -> board.map.soaks.blips(height, to.height))) {
             return false;
         }
         long began = StepClock.nanos();
@@ -323,10 +327,6 @@ final class StepProof {
             }
         }
         return true;
-    }
-
-    private boolean blips(double height, double goal) {
-        return goal - height > board.map.apex && goal - height <= board.map.apex + 2.0 * MovementRules.STEP_HEIGHT;
     }
 
     private boolean touches(JumpProof proof, double[][] floor, double height, int[] ladder, StepLand.Node to, int parts) {

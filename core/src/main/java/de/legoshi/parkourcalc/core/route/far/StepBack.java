@@ -13,7 +13,6 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
-import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -65,8 +64,7 @@ final class StepBack implements HeapFloor.Eased {
     private static final double BEHIND = 0.5;
     private static final double NEAR_UP = 2.0;
     private static final double NEAR_ALONG = 6.0;
-    private static final SoftReference<HopChain.Search> NOTHING = new SoftReference<HopChain.Search>(null);
-    private volatile Map<List<Object>, SoftReference<HopChain.Search>> soaked = new ConcurrentHashMap<List<Object>, SoftReference<HopChain.Search>>();
+    private volatile KeptChains soaked = new KeptChains();
     private static final int WAYS = 4;
     private static final int STARTS = 2;
     private static final int MOST_WAYS = 48;
@@ -1311,15 +1309,14 @@ final class StepBack implements HeapFloor.Eased {
     }
 
     private void soaks(List<Object> key, Supplier<HopChain.Search> begins, BooleanSupplier ends, HopLine.Landed landed) {
-        SoftReference<HopChain.Search> rests = soaked.remove(key);
-        HopChain.Search known = rests == null ? null : rests.get();
-        if (rests == NOTHING) {
-            soaked.put(key, NOTHING);
+        KeptChains kept = soaked;
+        if (kept.isDone(key)) {
             return;
         }
+        HopChain.Search known = kept.takes(key);
         HopChain.Search search = known == null ? begins.get() : known;
         if (!search.lands(ends, landed)) {
-            soaked.put(key, search.isDone() ? NOTHING : new SoftReference<HopChain.Search>(search));
+            kept.rests(key, search);
         }
     }
 

@@ -35,7 +35,6 @@ final class HopTree {
     private static final double[] NO_WALL = {Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY};
 
     private final Map<List<Double>, HopPad> edges = new ConcurrentHashMap<List<Double>, HopPad>();
-    int made;
     private final HopGoal goal;
     private final FastPlayer start;
     private final double jump;
@@ -477,7 +476,6 @@ final class HopTree {
         }
 
         private HopNode next(HopNode.Kind kind, double y, double vy, boolean ground, HopPad pad, HopShade after) {
-            made++;
             HopNode next = new HopNode(node, kind, y, vy, ground, pad, rung, after);
             next.push = push;
             next.calm = calm;
