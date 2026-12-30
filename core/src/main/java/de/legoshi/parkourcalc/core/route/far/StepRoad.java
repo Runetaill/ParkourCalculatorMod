@@ -203,7 +203,7 @@ final class StepRoad {
     final RouteEngine.Task task;
     final StepGround ground;
     private final StepAsks asks;
-    private final StepRoadLeaps leaps;
+    final StepRoadLeaps leaps;
     private final long[] times = new long[5];
     private long timed;
     private final boolean whole;
@@ -725,7 +725,7 @@ final class StepRoad {
         if (answer == StepAsks.Answer.YES && asked.size() == 1) {
             sure.add(key(asked.get(0)));
         }
-        if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
+        if (asked.size() == 1 && (answer == StepAsks.Answer.YES && asks.isOpen(asked) || answer == StepAsks.Answer.UNKNOWN && !sure.contains(key(asked.get(0))))) {
             leaps.lands(asked.get(0));
         }
         boolean open = answer == StepAsks.Answer.MAYBE || answer == StepAsks.Answer.UNKNOWN;

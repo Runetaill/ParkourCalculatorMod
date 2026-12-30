@@ -226,6 +226,16 @@ public class StepRoadTest {
         assertEquals(2, road.prices().size());
     }
 
+    @Test
+    public void aJumpTheQuickCheckLeavesOpenIsTriedFromStandstill() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step hop = board.steps.from(stone(board, 3)).get(0);
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.UNKNOWN, System.nanoTime());
+        assertEquals(hop, road.leaps.next(4, step -> false));
+    }
+
     private StepArrival waits(StepBoard board, int stone, int ticks) {
         StepLand.Node node = stone(board, stone);
         return new StepArrival(new StepArrival(board.map.start, board.task.origin()), node, stands(node.x), new int[ticks], new float[ticks]);
