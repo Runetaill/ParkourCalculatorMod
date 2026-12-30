@@ -156,7 +156,7 @@ final class StepRoadLeaps {
         return step.doors.isEmpty() && step.from.slime && step.to.swims() && !step.to.moved();
     }
 
-    private static boolean isPlain(StepMap.Step step) {
+    static boolean isPlain(StepMap.Step step) {
         return step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs()) && !step.to.moved();
     }
 

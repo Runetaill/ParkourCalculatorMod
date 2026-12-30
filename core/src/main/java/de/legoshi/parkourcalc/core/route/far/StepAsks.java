@@ -194,10 +194,11 @@ final class StepAsks {
         if (glances && out == Answer.MAYBE && run.size() == 1 && never.test(run.get(0))) {
             return Answer.NO;
         }
-        if (glances && out == Answer.MAYBE) {
+        boolean leaps = run.size() == 1 && !run.get(0).from.slime && !run.get(0).to.slime && !run.get(0).to.aim && StepRoadLeaps.isPlain(run.get(0));
+        if (glances && out == Answer.MAYBE && !leaps) {
             open.add(keys(run));
         }
-        out = glances && out == Answer.MAYBE && near.contains(keys(run)) ? lands(run, false) : out;
+        out = glances && out == Answer.MAYBE && !leaps && near.contains(keys(run)) ? lands(run, false) : out;
         return out != Answer.YES && run.stream().anyMatch(step -> climbs(step.to)) ? Answer.MAYBE : out;
     }
 
