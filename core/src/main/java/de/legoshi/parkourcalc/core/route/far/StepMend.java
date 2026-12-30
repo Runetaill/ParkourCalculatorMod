@@ -99,7 +99,16 @@ final class StepMend {
     }
 
     private boolean lands(FastPlayer from, int[] keys, float[] yaws, int[] cuts, StepLand.Node to, HopGoal goal, BooleanSupplier over, Joined joined, boolean clear) {
-        HopLine line = keys.length > LONGEST ? null : HopLine.missing(scenes, world, states(from, keys, yaws, to, goal, clear), goal, over);
+        if (keys.length > LONGEST) {
+            return false;
+        }
+        FastPlayer[] states = states(from, keys, yaws, to, goal, clear);
+        boolean touches = Arrays.stream(states).skip(1).anyMatch(state -> state.collidedHorizontally);
+        return touches && lands(from, states, cuts, goal, over, joined, true) || lands(from, states, cuts, goal, over, joined, false);
+    }
+
+    private boolean lands(FastPlayer from, FastPlayer[] states, int[] cuts, HopGoal goal, BooleanSupplier over, Joined joined, boolean touches) {
+        HopLine line = HopLine.missing(scenes, world, states, goal, touches, over);
         for (int i = 0; line != null && i < LATER.length && !over.getAsBoolean(); i++) {
             int all = line.ticks() + LATER[i];
             Object[] won = {null, null};

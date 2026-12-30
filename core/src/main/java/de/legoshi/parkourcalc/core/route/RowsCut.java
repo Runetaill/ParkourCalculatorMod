@@ -459,6 +459,8 @@ final class RowsCut {
         private final List<Arrival> arrivals = new ArrayList<Arrival>();
         private boolean taken;
         private int saved;
+        private int best = Integer.MAX_VALUE;
+        private Played mine;
         private boolean lets = true;
         private volatile boolean gone;
         private Played seen;
@@ -506,7 +508,7 @@ final class RowsCut {
             return piece.gone || System.nanoTime() > until;
         };
         int n = piece.way.keys.length;
-        RouteEngine.Task part = task.to(piece.last == null ? task.goal : piece.last.onGround ? near(piece.last) : rung(piece.last), worlds(at, n, n - at), piece.lead.player, () -> most, over);
+        RouteEngine.Task part = task.to(piece.last == null ? task.goal : piece.last.onGround ? near(piece.last) : rung(piece.last), worlds(at, n, n - at), piece.lead.player, () -> Math.min(most, piece.best - piece.lead.keys.length), over);
         engine.search(part, (keys, yaws) -> {
             RowsJoined all = RowsJoined.after(piece.lead.keys, piece.lead.yaws, keys, yaws);
             return takes(piece, all.keys, all.yaws, now, found);
@@ -516,11 +518,13 @@ final class RowsCut {
     private boolean takes(Piece piece, int[] keys, float[] yaws, Supplier<Played> now, RouteEngine.Found found) {
         for (int again = 0; again < AGAIN; again++) {
             Played seen = now.get();
-            if (seen != null && seen != piece.way && !piece.moves(seen)) {
+            if (seen != null && seen != piece.way && seen != piece.mine && !piece.moves(seen)) {
                 return false;
             }
             if (splices(piece, keys, yaws, found)) {
                 piece.taken = true;
+                piece.best = Math.min(piece.best, keys.length);
+                piece.mine = now.get();
                 piece.saved += seen == null ? 0 : Math.max(1, seen.keys.length - now.get().keys.length);
                 return true;
             }

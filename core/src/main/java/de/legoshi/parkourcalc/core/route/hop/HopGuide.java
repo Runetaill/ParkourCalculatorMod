@@ -215,7 +215,7 @@ final class HopGuide {
         }
 
         private boolean over(double[] a, double[] b) {
-            return HopRects.gap(rect, a) < BUMPED && HopRects.across(rect, HopRects.hull(new double[][]{a, b}));
+            return HopRects.gap(rect, a) < BUMPED && HopRects.across(rect, HopRects.hull(a, b));
         }
     }
 

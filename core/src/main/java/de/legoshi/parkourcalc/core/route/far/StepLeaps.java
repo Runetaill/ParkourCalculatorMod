@@ -50,7 +50,8 @@ final class StepLeaps {
     private static final int BRANCHES = 2;
     private static final double EASES = 0.25;
     private static final double ALIKE = 0.004;
-    private static final StepReach.Grid[] REACHES = {StepReach.COARSE, StepReach.FINE};
+    private static final StepReach.Grid[] REACHES = {StepReach.COARSE, StepReach.FINE, StepReach.AHEAD_ONLY};
+    private static final double NEARLY = 0.15;
 
     private final StepBoard board;
     private final StepSprings springs;
@@ -239,6 +240,25 @@ final class StepLeaps {
         return off > 0.0 ? off : lacks;
     }
 
+    boolean barren(StepArrival from, StepMap.Step into, StepMap.Step next) {
+        return works(board.worlds(from), from.tick, into, next, StepScout.bounces(into, from.player.motionY)) == StepSprings.NOWHERE;
+    }
+
+    HopGoal works(StepArrival from, StepMap.Step into, StepMap.Step next) {
+        double[][] works = works(board.worlds(from), from.tick, into, next, StepScout.bounces(into, from.player.motionY));
+        if (works.length == 0) {
+            return null;
+        }
+        double[] all = works[0].clone();
+        for (double[] one : works) {
+            all[0] = Math.min(all[0], one[0]);
+            all[1] = Math.max(all[1], one[1]);
+            all[2] = Math.min(all[2], one[2]);
+            all[3] = Math.max(all[3], one[3]);
+        }
+        return HopGoal.stand(all[0], all[1], all[2], all[3], into.to.height).rising(next.weakest());
+    }
+
     private double[][] works(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double bounce) {
         return (next.to.stands() || next.to.hangs()) && StepBounces.springs(next.from) ? springs.pads(worlds, tick, into, next, lands(next), bounce) : new double[0][];
     }
@@ -304,6 +324,9 @@ final class StepLeaps {
             BooleanSupplier over = () -> until.over() || most != null && most.over() || board.task.over();
             BooleanSupplier stop = () -> looks[0]++ % LOOKS == 0L && over.getAsBoolean();
             for (StepReach.Grid grid : REACHES) {
+                if (grid == StepReach.AHEAD_ONLY && reach.closest > NEARLY) {
+                    break;
+                }
                 for (StepReach.Path path : reach.lands(start, grid, onward == null ? REACHED : OTHERS, stop, (p, ticks) -> {
                     double lacks = onward == null ? -Math.round(p.motionY / ALIKE) : lacks(onward, works, p);
                     return onward != null && lacks > 0.0 || !lands(worlds, from, step, p, since + ticks, springs, ends) ? StepReach.REFUSED : lacks;

@@ -55,9 +55,12 @@ final class RouteJob {
     static final String FULL = "Route search failed: Ran out of memory";
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
+    private static final int EXPLORE_SHARE = 4;
+    private static final double USUAL_AREA = 40_000.0;
     static final double LONG_TICKS = 250.0;
-    private static final long WIDEST_NANOS = 60_000_000_000L;
+    private static final long WIDEST_NANOS = 120_000_000_000L;
     private static final int SHARING_THREADS = 3;
+    private static final long MOST_ALONE_NANOS = 30_000_000_000L;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
     private static final long TURN_NANOS = 1_000_000_000L;
@@ -148,11 +151,13 @@ final class RouteJob {
     private volatile boolean pressEnds;
     private volatile boolean roams;
     private volatile boolean maps;
+    private volatile boolean mapsFirst;
     private volatile boolean nowhere;
     private volatile long lostAt;
     private volatile long roamsAfter = Long.MAX_VALUE;
     private volatile boolean late;
     private volatile boolean mapped;
+    private volatile boolean beyondPresses;
     private volatile RoutePresser.Pressed walked;
     private volatile int stops;
     private volatile boolean full;
@@ -437,8 +442,10 @@ final class RouteJob {
         boolean apart = isApart();
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         maps = true;
+        mapsFirst = apart;
         Thread mapper = apart ? task(1, this::over).beside(() -> maps(near)) : null;
-        RouteSteps.Doors doors = apart ? mapped(mapper, near, WIDEST_NANOS / ask.threads) : null;
+        RouteSteps.Doors doors = apart ? mapped(mapper, near, mapsAlone()) : null;
+        mapsFirst = false;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -480,7 +487,7 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        doors = doors == null ? mapped(mapper, near, apart ? 0L : WIDEST_NANOS / ask.threads) : doors;
+        doors = doors == null ? mapped(mapper, near, apart ? 0L : mapsAlone()) : doors;
         if (mapper.isAlive() && (steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) {
             hands = 1;
             steps(() -> ends.getAsBoolean() || near.get() != null, () -> false);
@@ -526,6 +533,11 @@ final class RouteJob {
         return Far.of(Far.of(to.min.x - origin.posX, to.min.z - origin.posZ), to.min.y - origin.posY) >= APART;
     }
 
+    private long mapsAlone() {
+        double wide = (worlds[0].maxX() - worlds[0].minX() + 1.0) * (worlds[0].maxZ() - worlds[0].minZ() + 1.0);
+        return (long) (Math.min(MOST_ALONE_NANOS, WIDEST_NANOS / ask.threads) * Math.max(1.0, wide / USUAL_AREA));
+    }
+
     private boolean roams() {
         if (!roams && ticks == 0 && System.nanoTime() - began > roamsAfter) {
             late = true;
@@ -552,6 +564,7 @@ final class RouteJob {
         try {
             RouteSteps.Doors doors = doors();
             roams = doors != null && doors.left >= LONG_TICKS;
+            beyondPresses = doors != null && doors.left >= PressSearch.MOST_TICKS;
             near.set(doors);
         } finally {
             maps = false;
@@ -567,11 +580,11 @@ final class RouteJob {
     }
 
     private boolean waitsForMap() {
-        return maps && !sharesWithWidest() && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+        return maps && !sharesWithWidest() && ticks == 0 && (mapsFirst || System.nanoTime() - began > MAPS_NANOS);
     }
 
     private boolean pressesNow() {
-        return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
+        return late && (mapped || ticks > 0 || presser.hasClimbed() && !beyondPresses || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
     }
 
     private boolean pressRests() {
@@ -601,7 +614,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> sharesWithWidest() ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> sharesWithWidest() ? Math.max(1, ask.threads - Math.max(1, ask.threads / (nowhere ? EXPLORE_SHARE : 2))) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> lostAt = System.nanoTime(), found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
@@ -702,7 +715,7 @@ final class RouteJob {
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
         RouteSteps blocks = new RouteSteps(alone, ends, ways).leavesWidest(() -> nowhere);
         lost = blocks::isLost;
-        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : nowhere && maps ? Math.min(ask.threads, Math.max(2, ask.threads / EXPLORE_SHARE)) : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
@@ -791,7 +804,15 @@ final class RouteJob {
         RouteEngine.Task task = new RouteEngine.Task(seen[0], seen, origin, goal, 1, () -> 0, this::stopped, Thread::new);
         Path way = new Path(found.keys, found.yaws, turnBefore, 0, null);
         List<InputRow> rows = rows(found, seen);
-        if (played(rows, way, seen, task.origin()) == null) return false;
+        if (played(rows, way, seen, task.origin()) == null) {
+            FastPlayer[] states = RouteRows.play(rows, task.origin(), seen).states;
+            FastPlayer[] planned = ModelReplay.states(seen, 0, task.origin(), found.keys, found.yaws);
+            int parted = 0;
+            while (parted < size && Math.abs(states[parted].posX - planned[parted].posX) + Math.abs(states[parted].posZ - planned[parted].posZ) < 1.0e-3) parted++;
+            RouteWhy.says("ROWS of a way with %d ticks end beside the goal at %s %s %s, on ground %b, part from the way at tick %d, %s %s %s and %s %s %s", size, states[size].posX, states[size].posY, states[size].posZ, states[size].onGround, parted,
+                    states[parted].posX, states[parted].posY, states[parted].posZ, planned[parted].posX, planned[parted].posY, planned[parted].posZ);
+            return false;
+        }
         Offer offer = offer(rows, seen, after -> found.worlds.on(after, size));
         if (offer == null) return false;
         offer.route.clicks = found.clicks;

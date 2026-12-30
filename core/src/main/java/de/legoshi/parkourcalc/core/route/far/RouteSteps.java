@@ -2,20 +2,26 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
+import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 
 public final class RouteSteps implements RouteEngine {
@@ -24,14 +30,15 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 2100.0;
+    private static final double WHOLE_WAY = 1700.0;
     private static final double FAR_TICKS = 60.0;
     private static final double NEARER = 5.0;
+    private static final double APART = 48.0;
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
     private static final int STAYING = 4;
     private static final long ALL_NANOS = 15_000_000_000L;
-    private static final long HALF_NANOS = 60_000_000_000L;
+    private static final long HALF_NANOS = 25_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -135,14 +142,7 @@ public final class RouteSteps implements RouteEngine {
             return null;
         }
         StepWider wider = new StepWider(task, (now, scope, than) -> {
-            StepLand map = land(now, scope, doors);
-            for (StepScope next = scope.wider(false); than == null && next != null && !map.leads() && !now.over(); next = next.wider(false)) {
-                if (next.everywhere()) {
-                    nowhere.run();
-                }
-                StepLand more = land(now, next, doors);
-                map = more == null ? map : more;
-            }
+            StepLand map = than == null ? widened(now, scope, doors, nowhere) : land(now, scope, doors);
             if (now.over() || map == null || than != null && !map.leadsFurtherThan(than)) {
                 return null;
             }
@@ -151,6 +151,49 @@ public final class RouteSteps implements RouteEngine {
             return board;
         });
         return !wider.begins() || !StepScout.far(wider.now().steps, wider.now().map) ? null : new Doors(task, wider, ways);
+    }
+
+    static StepLand widened(Task task, StepScope first, StepDoors doors, Runnable nowhere) {
+        List<StepScope> scopes = new ArrayList<StepScope>();
+        for (StepScope scope = first; scope != null; scope = scope.wider(false)) {
+            scopes.add(scope);
+        }
+        StepLand[] made = new StepLand[scopes.size()];
+        AtomicInteger leads = new AtomicInteger(Integer.MAX_VALUE);
+        IntConsumer makes = i -> {
+            made[i] = land(task.until(() -> leads.get() < i), scopes.get(i), doors);
+            if (made[i] != null && made[i].leads()) {
+                leads.accumulateAndGet(i, Math::min);
+            }
+        };
+        Thread[] beside = new Thread[made.length];
+        for (int i = 1; isApart(task) && i < made.length; i++) {
+            int own = i;
+            beside[i] = scopes.get(i).everywhere() ? null : task.beside(() -> makes.accept(own));
+        }
+        StepLand out = null;
+        for (int i = 0; i < made.length && !task.over(); i++) {
+            if (scopes.get(i).everywhere()) {
+                nowhere.run();
+            }
+            if (beside[i] == null) {
+                makes.accept(i);
+            } else {
+                new StepCrew(task).waits(Collections.singletonList(beside[i]));
+            }
+            out = made[i] == null ? out : made[i];
+            made[i] = null;
+            if (out != null && out.leads()) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    private static boolean isApart(Task task) {
+        FastPlayer origin = task.origin();
+        AABB to = GoalArea.closed(task.goal.region(), origin);
+        return Far.of(Far.of(to.min.x - origin.posX, to.min.z - origin.posZ), to.min.y - origin.posY) >= APART;
     }
 
     public static final class Doors {
@@ -333,6 +376,7 @@ public final class RouteSteps implements RouteEngine {
     private static final class Crew {
         private final StepBoard board;
         private final StepSearch steps;
+        private final StepFresh fresh;
         private final StepRuns runs;
         private final StepWebs webs;
         private final StepWalks walks;
@@ -352,6 +396,7 @@ public final class RouteSteps implements RouteEngine {
             this.runs = new StepRuns(board);
             this.webs = new StepWebs(board);
             this.walks = new StepWalks(board);
+            this.fresh = new StepFresh(board);
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
             this.probe = new StepProbe(board);
@@ -445,6 +490,10 @@ public final class RouteSteps implements RouteEngine {
             }
             if (job.first()) {
                 steps.first(job.from, job.step);
+                return;
+            }
+            if (job.fresh()) {
+                fresh.search(steps, job.from, job.step);
                 return;
             }
             if (!job.drifts()) {

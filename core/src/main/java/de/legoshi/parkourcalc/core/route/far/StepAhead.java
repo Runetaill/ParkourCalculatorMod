@@ -38,9 +38,13 @@ final class StepAhead implements StepDarts.Taker {
         this.over = over;
         this.crew = Math.max(1, board.workers / CREW_SHARE);
         this.worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
-        if (board.road == null || !board.road.isWhole()) {
+        if (!onRoad()) {
             renews();
         }
+    }
+
+    private boolean onRoad() {
+        return board.road != null && board.road.isWhole();
     }
 
     private void renews() {
@@ -90,7 +94,7 @@ final class StepAhead implements StepDarts.Taker {
 
     private void shorten() {
         StepClock clock = StepClock.after(SHORTEN_NANOS);
-        while (!over.getAsBoolean() && !clock.over()) {
+        while (darts != null && !over.getAsBoolean() && !clock.over()) {
             StepClock slice = StepClock.after(SLICE_NANOS);
             darts.best(board.task.bestTicks());
             darts.run(next(), slice::over, over);
@@ -114,7 +118,7 @@ final class StepAhead implements StepDarts.Taker {
     }
 
     private boolean isOver() {
-        return spent || board.task.over() || board.best() < Integer.MAX_VALUE;
+        return spent || onRoad() || board.task.over() || board.best() < Integer.MAX_VALUE;
     }
 
     private synchronized long begins(boolean alone) {

@@ -139,7 +139,16 @@ final class RouteHelper {
 
     static long memory(int cores, long total, long free, long most) {
         long usual = Math.min(full(cores), Math.min(total / 5L, free / 2L));
-        return cores < WIDE_CORES ? usual : Math.max(usual, Math.min(most, Math.min(total / 5L, free / 4L)));
+        return cores < WIDE_CORES ? usual : Math.max(usual, Math.min(most, Math.min(total / 5L, free / 3L)));
+    }
+
+    static int cleaners(int cores) {
+        return Math.max(1, Math.min(cores >= WIDE_CORES ? 12 : 4, cores / 2));
+    }
+
+    static int lookers(int cores) {
+        int all = cleaners(cores);
+        return Math.max(1, all - Math.max(1, all / 6));
     }
 
     static boolean isWorthIt(long memory, long roomHere) {
@@ -159,7 +168,7 @@ final class RouteHelper {
         all.add(java.exists() || !WINDOWS ? java.getPath() : new File(bin, "javaw.exe").getPath());
         Collections.addAll(all, "-Xmx" + memory + "m", "-Xms" + Math.min(256L, memory) + "m", "-XX:+UseG1GC",
                 "-XX:InitiatingHeapOccupancyPercent=30", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
-                "-XX:ParallelGCThreads=" + Math.max(1, Math.min(CORES >= WIDE_CORES ? 12 : 4, CORES / 2)),
+                "-XX:ParallelGCThreads=" + cleaners(CORES), "-XX:ConcGCThreads=" + lookers(CORES),
                 "-XX:+IgnoreUnrecognizedVMOptions", "-XX:PerMethodTrapLimit=" + (MANY_CORES ? 100 : 0), "-XX:+ExitOnOutOfMemoryError",
                 "-XX:CompilerThreadPriority=0");
         if (System.getProperty("java.specification.version", "").startsWith("1.")) Collections.addAll(all, "-XX:FreqInlineSize=120", "-XX:InlineSmallCode=1000");

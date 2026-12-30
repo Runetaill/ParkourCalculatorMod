@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 
@@ -77,6 +78,35 @@ public class StepCrewTest {
         assertTrue(alone.size() > 300);
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 6, () -> 0, () -> false, Thread::new);
         assertEquals(alone, hops(map(goal, new StepCrew(task))));
+    }
+
+    @Test
+    public void threadsThatGetFreeJoinAMapThatIsBeingMade() {
+        Random random = new Random(11);
+        for (int i = 0; i < 400; i++) {
+            world.set(random.nextInt(41) - 20, random.nextInt(14), random.nextInt(41) - 20, STONE);
+        }
+        world.set(0, 0, 0, STONE);
+        world.set(0, 1, 0, BlockKind.EMPTY);
+        world.set(0, 2, 0, BlockKind.EMPTY);
+        world.set(12, 6, 12, STONE);
+        RouteGoal goal = on(12, 6, 12);
+        AtomicInteger asked = new AtomicInteger();
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 4, () -> 0, () -> false, Thread::new).with(() -> asked.incrementAndGet() < 40 ? 2 : 4);
+        assertEquals(hops(map(goal, StepCrew.ALONE)), hops(map(goal, new StepCrew(task))));
+        assertTrue(asked.get() > 40);
+        AtomicInteger hands = new AtomicInteger();
+        StepCrew crew = new StepCrew(task.with(hands::get));
+        List<Thread> helpers = new ArrayList<Thread>();
+        List<Integer> sizes = new ArrayList<Integer>();
+        for (int free : new int[]{1, 2, 4, 1}) {
+            hands.set(free);
+            crew.helps(helpers, () -> {
+            });
+            sizes.add(helpers.size());
+        }
+        crew.waits(helpers);
+        assertEquals(Arrays.asList(0, 1, 3, 3), sizes);
     }
 
     @Test
@@ -160,5 +190,37 @@ public class StepCrewTest {
         StepLand map = new StepLand(world, null, start(), on(7, 0, 0).region(), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
         assertTrue(map.leads());
         assertEquals(0, doors.at(3, 0, 0));
+    }
+
+    @Test
+    public void mapsMadeSideBySideAnswerLikeOneAfterTheOther() {
+        assertEquals(0, sideBySide(0));
+        assertEquals(66, sideBySide(45));
+        assertEquals(1024, sideBySide(85));
+    }
+
+    private int sideBySide(int away) {
+        FastWorld wide = new FastWorld(-10, 0, -10, 70, 12, 100);
+        for (int i = 0; i <= 60; i += 3) {
+            wide.set(i, 0, away, STONE);
+        }
+        for (int i = 0; i <= away; i++) {
+            wide.set(0, 0, i, STONE);
+            wide.set(60, 0, i, STONE);
+        }
+        wide.set(3, 0, 1, STONE);
+        RouteGoal goal = on(60, 0, 0);
+        RouteEngine.Task task = new RouteEngine.Task(wide, null, start(), goal, 4, () -> 0, () -> false, Thread::new);
+        AtomicInteger nowhere = new AtomicInteger();
+        StepLand made = RouteSteps.widened(task, StepScope.FIRST, StepDoors.NOTHING, nowhere::incrementAndGet);
+        StepLand alone = null;
+        for (StepScope scope = StepScope.FIRST; scope != null && (alone == null || !alone.leads()); scope = scope.wider(false)) {
+            alone = new StepLand(wide, null, start(), goal.region(), scope, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        }
+        assertTrue(made.leads());
+        assertEquals(alone.scope.room, made.scope.room);
+        assertEquals(made.scope.everywhere() ? 1 : 0, nowhere.get());
+        assertEquals(hops(alone), hops(made));
+        return made.scope.room;
     }
 }

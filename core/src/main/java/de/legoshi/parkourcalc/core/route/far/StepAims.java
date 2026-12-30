@@ -97,7 +97,7 @@ final class StepAims {
         boolean[] lands = {false};
         long most = StepClock.nanos() + look;
         HopSearch search = new HopSearch(board.scenes, true, board.worlds(landed).from(landed.tick), p, goal, () -> lands[0] || StepClock.nanos() > most || board.task.over(), (keys, yaws, end) -> lands[0] = true);
-        search.shorterThan(StepGoals.flies(next, p.motionY) + StepGoals.LANDING + 1);
+        search.within(StepGoals.flies(next, p.motionY) + StepGoals.LANDING + 1);
         search.run(() -> lands[0] || StepClock.nanos() > most || board.task.over());
         return lands[0];
     }

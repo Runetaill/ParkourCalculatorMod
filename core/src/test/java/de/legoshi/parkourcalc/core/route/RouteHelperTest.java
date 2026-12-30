@@ -27,10 +27,21 @@ public class RouteHelperTest {
     @Test
     public void takesMoreMemoryOnlyWhenPlentyIsFree() {
         assertEquals(5_000L, RouteHelper.memory(32, 32_600L, 22_000L, 5_000L));
-        assertEquals(3_000L, RouteHelper.memory(32, 32_600L, 12_000L, 5_000L));
-        assertEquals(2_500L, RouteHelper.memory(32, 32_600L, 9_000L, 5_000L));
+        assertEquals(4_000L, RouteHelper.memory(32, 32_600L, 12_000L, 5_000L));
+        assertEquals(2_500L, RouteHelper.memory(32, 32_600L, 7_000L, 5_000L));
         assertEquals(1_500L, RouteHelper.memory(32, 32_600L, 3_000L, 5_000L));
         assertEquals(3_200L, RouteHelper.memory(16, 16_000L, 12_800L, 5_000L));
+    }
+
+    @Test
+    public void deadMemoryIsLookedForWithNearlyAllCleaningThreads() {
+        assertEquals(12, RouteHelper.cleaners(32));
+        assertEquals(10, RouteHelper.lookers(32));
+        assertEquals(4, RouteHelper.cleaners(8));
+        assertEquals(3, RouteHelper.lookers(8));
+        for (int cores = 1; cores <= 64; cores++) {
+            assertTrue(RouteHelper.lookers(cores) >= 1 && RouteHelper.lookers(cores) <= RouteHelper.cleaners(cores));
+        }
     }
 
     @Test

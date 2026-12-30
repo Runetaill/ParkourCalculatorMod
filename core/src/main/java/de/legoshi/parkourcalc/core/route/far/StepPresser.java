@@ -38,6 +38,8 @@ public interface StepPresser {
     }
 
     final class Leg {
+        public static final Leg ONLY_THROUGH = new Leg(null, null, null, null, null);
+
         public final int[] keys;
         public final float[] yaws;
         public final List<Click> clicks;

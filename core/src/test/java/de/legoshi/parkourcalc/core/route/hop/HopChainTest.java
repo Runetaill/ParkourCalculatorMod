@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -21,6 +22,7 @@ public class HopChainTest {
     private static final double REST = -0.0784000015258789;
     private static final double OVER = 0.3;
     private static final int SOON = 2;
+    private static final int RUN = 65;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind CHEST = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
@@ -30,6 +32,8 @@ public class HopChainTest {
     private static final BlockKind PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625});
     private static final BlockKind HALF_PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625});
     private static final BlockKind OPEN_TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.1875, 1, 1});
+    private static final BlockKind EAST_TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1});
+    private static final BlockKind SOUL_SAND = BlockKind.of("minecraft:soul_sand", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind VINE = BlockKind.of("minecraft:vine", 4, 0.6F, new double[0]);
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind UPPER_SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
@@ -410,6 +414,119 @@ public class HopChainTest {
         assertTrue(lands(1, from, top(2, 0, 5), HopGoal.stand(4.0 - OVER, 5.0 + OVER, 3.875 - OVER, 4.0 + OVER, 2.0), HopGoal.ladder(8, 1, 2)));
     }
 
+    @Test
+    public void theVeryEdgeOfSoulSandKeepsTheSpeedForTheNextJump() {
+        block(2, 1, 3, SOUL_SAND);
+        block(2, 2, 3, WEB);
+        for (int y = 1; y < 4; y++) {
+            block(2, y, 4, STONE);
+            block(2, y, 5, STONE);
+        }
+        block(1, 1, 7, STONE);
+        block(1, 2, 7, STONE);
+        block(0, 1, 7, HALF_PANE);
+        block(0, 2, 7, EAST_TRAPDOOR);
+        FastPlayer from = new FastPlayer();
+        Movement189.on(world).setPosition(from, 1.70003, 1.875, 3.64721);
+        from.onGround = true;
+        from.sprinting = true;
+        from.motionY = REST;
+        from.motionX = -5.9e-5;
+        from.motionZ = 0.28151;
+        HopGoal pane = HopGoal.stand(0.5 - OVER, 0.8125 - OVER, 7.4375 - OVER, 7.5625 + OVER, 2.0);
+        assertTrue(lands(1, from, HopGoal.stand(2.0 - OVER, 3.0 + OVER, 3.0 - OVER, 4.0 - OVER, 1.875), pane));
+    }
+
+    @Test
+    public void ticksMoveFromOneFloorToAnother() {
+        block(0, 0, 0, STONE);
+        block(2, 0, 1, SLAB);
+        block(5, 0, 2, SLAB);
+        block(7, 0, 4, STONE);
+        block(9, 0, 6, SLAB);
+        block(11, 0, 8, STONE);
+        int ticks = least(0.0, top(0, 0, 0), half(2, 0, 1), half(5, 0, 2), top(7, 0, 4), half(9, 0, 6), top(11, 0, 8));
+        assertTrue(ticks + " ticks", ticks <= 40);
+    }
+
+    @Test
+    public void theCornerOfASlabIsSteppedOver() {
+        block(0, 0, 0, STONE);
+        block(1, 1, 0, SLAB);
+        FastPlayer from = on(0, 0, 0);
+        Movement189.on(world).setPosition(from, 0.6, 1.0, 1.27);
+        from.motionX = 0.15;
+        from.sprinting = true;
+        from.follows = false;
+        FastPlayer[] states = ModelReplay.states(new FastWorld[]{world}, 0, from, new int[]{RUN, RUN, RUN}, new float[]{-70.0F, -130.0F, -130.0F});
+        assertTrue("the corner is not cut", states[1].posX > 1.0 - OVER && states[1].posZ > 1.0 + OVER && states[1].posY == 1.0);
+        assertEquals(1.5, states[3].posY, 0.0);
+        HopGoal far = HopGoal.stand(states[3].posX - 0.02, 2.0 + OVER, -OVER, 1.0 + OVER, 1.5);
+        HopTail line = HopTail.of(new HopScenes(), world, states, far, over);
+        assertTrue("stuck at " + line.stuck(), line.works());
+        assertTrue(new HopPath(line.start, line.goal, over).opens(line.end(), (keys, yaws, end) -> { }));
+    }
+
+    @Test
+    public void theTopOfAFenceBesideAPoleIsSteppedOver() {
+        block(0, 0, 1, STONE);
+        block(0, 0, 0, BlockKind.of("minecraft:fence", 1, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 1}));
+        for (int y = 1; y < 4; y++) {
+            block(0, y, 0, BlockKind.of("minecraft:fence", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 0.725}));
+        }
+        FastPlayer[] states = flown(-0.1554, 1.1041, 0.8971, new double[]{0.212, -0.4475, 0.1584}, -43.4F, -43.6F);
+        assertTrue("not over the fence", states[2].posX > 0.375 - OVER && states[1].posZ < 1.0 + OVER && states[2].posZ > 1.0 + OVER && states[2].posY == 1.0 && !states[2].collidedHorizontally);
+        rebuilt(states);
+    }
+
+    @Test
+    public void aJumpAlongALadderWallIsSlowedThere() {
+        for (int x = 0; x < 8; x++) {
+            block(x, 0, 0, STONE);
+            for (int y = 0; y < 3; y++) {
+                block(x, y, 1, STONE);
+            }
+        }
+        for (int y = 1; y < 3; y++) {
+            block(2, y, 0, NORTH_LADDER);
+            block(3, y, 0, NORTH_LADDER);
+        }
+        FastPlayer from = on(0, 0, 0);
+        Movement189.on(world).setPosition(from, 0.5, 1.0, 0.446);
+        from.motionX = 0.179;
+        from.sprinting = true;
+        from.follows = false;
+        from.speed = 4;
+        float[] yaws = {-79.0F, -79.0F, -79.0F, -78.0F, -56.0F, 10.0F, 6.0F, 6.0F, 6.0F, 6.0F, -88.0F, -88.0F, -88.0F, -88.0F, -88.0F, -88.0F, 40.0F, 40.0F, 30.0F, 5.0F};
+        int[] keys = new int[yaws.length];
+        Arrays.fill(keys, RUN);
+        keys[2] = RUN | FastMovement.JUMP;
+        FastPlayer[] states = ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws);
+        assertTrue("not on the wall", states[yaws.length].onGround && states[yaws.length].posY == 3.0);
+        rebuilt(states);
+    }
+
+    private FastPlayer[] flown(double x, double y, double z, double[] speed, float... yaws) {
+        FastPlayer from = new FastPlayer();
+        Movement189.on(world).setPosition(from, x, y, z);
+        from.motionX = speed[0];
+        from.motionY = speed[1];
+        from.motionZ = speed[2];
+        from.sprinting = true;
+        from.follows = false;
+        int[] keys = new int[yaws.length];
+        Arrays.fill(keys, RUN);
+        return ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws);
+    }
+
+    private void rebuilt(FastPlayer[] states) {
+        FastPlayer end = states[states.length - 1];
+        HopGoal there = HopGoal.stand(end.posX - 0.02, end.posX + 0.02, end.posZ - 0.02, end.posZ + 0.02, end.posY);
+        HopTail line = HopTail.of(new HopScenes(), world, states, there, over);
+        assertTrue("stuck at " + line.stuck(), line.works());
+        assertTrue(new HopPath(line.start, line.goal, over).opens(line.end(), (keys, yaws, last) -> { }));
+    }
+
     private void floor(int y, String... rows) {
         for (int z = 0; z < rows.length; z++) {
             for (int x = 0; x < rows[z].length(); x++) {
@@ -445,6 +562,10 @@ public class HopChainTest {
 
     private static HopGoal top(int x, int y, int z) {
         return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 1.0);
+    }
+
+    private static HopGoal half(int x, int y, int z) {
+        return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 0.5);
     }
 
     private int least(double speed, HopGoal... places) {

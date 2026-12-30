@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
@@ -28,10 +29,14 @@ public final class PressLeg implements StepPresser {
     private static final int LATER = 24;
     private static final int LONGER = 40;
     private static final int TURNS = 4;
+    private static final int LONG_TURNS = 12;
+    private static final int LONGEST_TURN = 5;
+    private static final int LONG_PATIENCE = 16;
     private static final int GUIDES = 3;
     private static final int WIDE = 60;
     private static final long FIRST_NANOS = 20_000_000L;
     private static final long GUIDE_NANOS = 150_000_000L;
+    private static final long MOST_GROWN = 10_000L;
     private static final double LOSS = 0.2;
     private static final int SHIFTS = 2;
     private static final int STAYS = 6;
@@ -65,6 +70,7 @@ public final class PressLeg implements StepPresser {
         private StepClock until = StepClock.after(0L);
         private PressWay best;
         private PressWay slips;
+        private boolean flies;
 
         private Work(HopGoal goal, int most, long patience, BooleanSupplier stopped) {
             this.goal = goal;
@@ -80,7 +86,11 @@ public final class PressLeg implements StepPresser {
         private boolean goes(PressWay from, HopSearch search, long nanos) {
             until = StepClock.after(nanos);
             search.shorterThan(Math.max(1, most - from.keys.length));
-            return search.run(this::over);
+            return search.run(() -> over() || isLarge(search)) || isLarge(search);
+        }
+
+        private boolean isLarge(HopSearch search) {
+            return search.grown > HeapFloor.room(MOST_GROWN);
         }
 
         private boolean lands(PressWay way) {
@@ -122,6 +132,7 @@ public final class PressLeg implements StepPresser {
                     opened = guides.isEmpty() ? opened : gone;
                 }
             }
+            flies = !guides.isEmpty();
             if (guides.isEmpty()) {
                 RouteWhy.notes(over && past ? "no way through even with the door open" : "ran out of time before a way through the open door");
             }
@@ -155,14 +166,15 @@ public final class PressLeg implements StepPresser {
                 }
             }
             starts.sort((a, b) -> Double.compare(a.rank, b.rank));
-            for (int turn = 0; turn < TURNS && best == null; turn++) {
+            int turns = patience >= LONG_PATIENCE * GUIDE_NANOS ? LONG_TURNS : TURNS;
+            for (int turn = 0; turn < turns && best == null; turn++) {
                 for (Start start : starts) {
                     if (stopped.getAsBoolean() || best != null) {
                         return;
                     }
                     if (!start.over) {
                         start.search = start.search == null ? last(start.way) : start.search;
-                        start.over = goes(start.way, start.search, FIRST_NANOS << turn);
+                        start.over = goes(start.way, start.search, FIRST_NANOS << Math.min(turn, LONGEST_TURN));
                     }
                 }
             }
@@ -317,7 +329,7 @@ public final class PressLeg implements StepPresser {
         Work work = new Work(goal, most, patience * GUIDE_NANOS, stopped);
         work.solves(start(from, worlds, most), doors, guide);
         PressWay way = work.best == null ? work.slips : work.best;
-        return way == null ? null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);
+        return way == null ? work.flies ? Leg.ONLY_THROUGH : null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);
     }
 
     @Override

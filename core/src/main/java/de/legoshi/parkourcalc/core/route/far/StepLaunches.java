@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -9,34 +10,42 @@ final class StepLaunches {
 
     private static final long REST_MICROS = 200L;
 
-    static final class Job implements Comparable<Job> {
+    static final class Job {
         private final StepLand.Node node;
         private final double bounce;
-        private final double there;
-        private final double rank;
+        private double there;
         private final AtomicBoolean taken = new AtomicBoolean();
         private Job before;
         private volatile boolean done;
         private volatile StepLand.Launch launch;
 
-        private Job(StepLand.Node node, double bounce, double there, double rank) {
+        private Job(StepLand.Node node, double bounce, double there) {
             this.node = node;
             this.bounce = bounce;
             this.there = there;
+        }
+    }
+
+    private static final class Turn implements Comparable<Turn> {
+        private final Job job;
+        private final double rank;
+
+        private Turn(Job job, double rank) {
+            this.job = job;
             this.rank = rank;
         }
 
         @Override
-        public int compareTo(Job other) {
+        public int compareTo(Turn other) {
             return Double.compare(rank, other.rank);
         }
     }
 
     private final StepLand land;
     private final StepCrew crew;
-    private final PriorityBlockingQueue<Job> open = new PriorityBlockingQueue<Job>();
+    private final PriorityBlockingQueue<Turn> open = new PriorityBlockingQueue<Turn>();
     private final boolean alone;
-    private List<Thread> helpers;
+    private final List<Thread> helpers = new ArrayList<Thread>();
     private volatile double most = Double.POSITIVE_INFINITY;
     private volatile boolean over;
 
@@ -59,17 +68,22 @@ final class StepLaunches {
     private Job job(StepLand.Node node, double bounce, double there, boolean waits) {
         Job out;
         synchronized (node) {
-            for (Job known = node.jobs; known != null; known = known.before) {
-                if (known.bounce == bounce) {
-                    return known;
-                }
+            out = node.jobs;
+            while (out != null && out.bounce != bounce) {
+                out = out.before;
             }
-            out = new Job(node, bounce, there, there + land.onward(node));
-            out.before = node.jobs;
-            node.jobs = out;
+            if (out != null && (there >= out.there || out.taken.get())) {
+                return out;
+            }
+            if (out == null) {
+                out = new Job(node, bounce, there);
+                out.before = node.jobs;
+                node.jobs = out;
+            }
+            out.there = there;
         }
         if (waits) {
-            open.add(out);
+            open.add(new Turn(out, there + land.onward(node)));
         }
         return out;
     }
@@ -78,9 +92,7 @@ final class StepLaunches {
         if (alone) {
             return land.launched(node, node.bounce, StepDoors.NONE);
         }
-        if (helpers == null) {
-            helpers = crew.helps(this::helps);
-        }
+        crew.helps(helpers, this::helps);
         Job job = job(node, node.bounce, there, false);
         if (job.taken.compareAndSet(false, true)) {
             flies(job);
@@ -104,19 +116,23 @@ final class StepLaunches {
         }
     }
 
-    private void helps(Job job) {
-        if (job == null) {
+    private void helps(Turn turn) {
+        if (turn == null) {
             Thread.yield();
-        } else if (job.rank <= most && job.taken.compareAndSet(false, true)) {
-            flies(job);
+        } else if (turn.rank <= most && turn.job.taken.compareAndSet(false, true)) {
+            flies(turn.job);
         }
     }
 
     private void flies(Job job) {
         try {
             StepLand.Launch out = land.launched(job.node, job.bounce, StepDoors.NONE);
+            double there;
+            synchronized (job.node) {
+                there = job.there;
+            }
             job.launch = out;
-            out.tells(this, job.there);
+            out.tells(this, there);
         } finally {
             job.done = true;
         }
@@ -124,8 +140,6 @@ final class StepLaunches {
 
     void ends() {
         over = true;
-        if (helpers != null) {
-            crew.waits(helpers);
-        }
+        crew.waits(helpers);
     }
 }

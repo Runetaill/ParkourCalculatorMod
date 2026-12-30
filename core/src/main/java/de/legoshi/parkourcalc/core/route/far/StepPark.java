@@ -338,7 +338,7 @@ final class StepPark {
 
     private void taps(FastPlayer at, int from, float yaw, boolean real) {
         for (int i = 0; i < SETTLES; i++) {
-            int key = i == 0 ? FastMovement.W | FastMovement.SNEAK : 0;
+            int key = i == 0 ? FastMovement.W | FastMovement.SNEAK : i < SETTLES - 1 ? FastMovement.SNEAK : 0;
             if (real) {
                 tick(key, yaw);
             } else {
@@ -351,18 +351,10 @@ final class StepPark {
         trial.copyFrom(p);
         taps(trial, ticks, first, false);
         taps(trial, ticks + SETTLES, second, false);
-        return off(trial);
+        return off(trial) + FALLS * Math.abs(trial.posY - y);
     }
 
-    private float[] pair() {
-        double[] east = new double[TAP_HEADINGS];
-        double[] south = new double[TAP_HEADINGS];
-        for (int i = 0; i < TAP_HEADINGS; i++) {
-            trial.copyFrom(p);
-            taps(trial, ticks, FULL_TURN * i / TAP_HEADINGS, false);
-            east[i] = trial.posX - p.posX;
-            south[i] = trial.posZ - p.posZ;
-        }
+    private float[] pair(double[] east, double[] south) {
         float[] out = {0.0F, 0.0F};
         double least = Double.POSITIVE_INFINITY;
         double most = Double.POSITIVE_INFINITY;
@@ -378,7 +370,39 @@ final class StepPark {
                 }
             }
         }
-        least = off(out[0], out[1]);
+        return out;
+    }
+
+    private static double[] unheld(double[] east, double[] south, double[] side) {
+        double[] out = new double[TAP_HEADINGS];
+        for (int i = 0; i < TAP_HEADINGS; i++) {
+            int back = (i + TAP_HEADINGS / 2) % TAP_HEADINGS;
+            out[i] = Math.hypot(east[back], south[back]) > Math.hypot(east[i], south[i]) ? -side[back] : side[i];
+        }
+        return out;
+    }
+
+    private float[] pair() {
+        double[] east = new double[TAP_HEADINGS];
+        double[] south = new double[TAP_HEADINGS];
+        for (int i = 0; i < TAP_HEADINGS; i++) {
+            trial.copyFrom(p);
+            taps(trial, ticks, FULL_TURN * i / TAP_HEADINGS, false);
+            east[i] = trial.posX - p.posX;
+            south[i] = trial.posZ - p.posZ;
+        }
+        float[] out = {0.0F, 0.0F};
+        double least = Double.POSITIVE_INFINITY;
+        for (boolean unheld : new boolean[]{false, true}) {
+            float[] both = unheld ? pair(unheld(east, south, east), unheld(east, south, south)) : pair(east, south);
+            for (float[] one : new float[][]{both, {both[1], both[0]}}) {
+                double off = off(one[0], one[1]);
+                if (off < least) {
+                    least = off;
+                    out = one;
+                }
+            }
+        }
         for (float turn = FULL_TURN / TAP_HEADINGS; turn > LEAST_TURN; turn *= 0.5F) {
             for (int[] way : TURNS) {
                 float[] next = {out[0] + turn * way[0], out[1] + turn * way[1]};

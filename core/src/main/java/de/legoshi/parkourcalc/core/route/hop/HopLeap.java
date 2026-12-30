@@ -104,7 +104,7 @@ final class HopLeap {
     }
 
     int hang(double y, double vy) {
-        double[] cell = rung.cell();
+        double[] cell = rung.cell().clone();
         for (int side = 0; side < cell.length; side++) {
             double wall = scene.wall(rung, side, y);
             if (wall == wall) {
