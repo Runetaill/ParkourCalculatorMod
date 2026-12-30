@@ -1002,13 +1002,13 @@ final class StepScout {
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {
                 from.before.ends(board.step(from.before.node, from.node), step);
             }
-            if (steps.landsAnew(from, step, landings)) {
+            if (steps.stronger(from, step, true) || steps.landsAnew(from, step, landings)) {
                 return;
             }
         }
         if (!hopeless && from.before != null && StepBounces.springs(step.from) && StepGoals.tooSlow(step, from.player, board.map.pace)) {
             hopeless = true;
-            if (from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
+            if (steps.stronger(from, step, true) || from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
                 return;
             }
         }
