@@ -58,10 +58,10 @@ final class StepBoard {
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
     private static final long CHECKING = 9L;
-    private static final long UNASKED_AFTER = 8_000_000_000L;
+    private static final long UNASKED_AFTER = 4_000_000_000L;
     private static final double NEARER = 5.0;
     private static final long STOOD_NANOS = 1_000_000_000L;
-    private static final double STOOD_TICKS = 25.0;
+    private static final double STOOD_TICKS = 40.0;
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
