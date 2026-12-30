@@ -1054,6 +1054,9 @@ final class StepScout {
             }
             board.leaps.allows(Math.min(LEAP_LEVELS, ahead.level), EVEN_PARTS);
         }
+        if (onward != null && steps.strongly(from, step, onward, landings)) {
+            return;
+        }
         boolean vain = from.notes().vain.contains(step.to.id);
         if (onward != null && ahead.level < STRONGER && from.fails(step, onward) && (vain || !strongest)) {
             if (vain) {
