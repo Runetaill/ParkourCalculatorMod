@@ -439,6 +439,24 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aPartIsEnteredFurtherAlongAsSoonAsTwoTakeoffsHaveMissedItsEntry() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start root = road.recalls(stands(3 * APART + 0.5), stone(board, 3));
+        StepRoad.Isle isle = root.isle;
+        StepRoad.Start one = behind(board, road, root, 8);
+        road.recalls(one, new StepArrival(stone(board, 9), stands(9 * APART + 0.5)), false);
+        road.closes(jump(board, stone(board, 2), stone(board, 3)), 600.0);
+        assertSame(isle, one.isle);
+        road.closes(jump(board, stone(board, 4), stone(board, 3)), 600.0);
+        assertTrue(one.isle != isle);
+        assertSame(one, one.isle.starts.get(0));
+        assertFalse(road.hasIsle(stone(board, 3)));
+        assertTrue(road.hasIsle(stone(board, 8)));
+    }
+
+    @Test
     public void aLandingThatCannotStopOnAPartsSpotIsKeptAndNotFlownAgainForThatPart() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);

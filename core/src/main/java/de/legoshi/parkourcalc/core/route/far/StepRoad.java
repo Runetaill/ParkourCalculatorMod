@@ -917,6 +917,7 @@ final class StepRoad {
             says("ROAD never lands on %s from %d places, %.0f ticks dearer", at(step.to), from.size(), price);
             stale = true;
             looksAround(step.to);
+            entersBehind(partAt(step.to), step.to);
         }
     }
 
@@ -2311,12 +2312,20 @@ final class StepRoad {
     }
 
     private void unreached(StepLand.Node node) {
-        Isle isle = isles.stream().filter(one -> one != real && one.starts.get(0).node.part == node.part).findFirst().orElse(null);
+        Isle isle = partAt(node);
         if (isle == null || ++isle.unreached < MOST_UNREACHED) {
             return;
         }
         isle.unreached = 0;
-        int parts = scatters(isle);
+        entersBehind(isle, node);
+    }
+
+    private Isle partAt(StepLand.Node node) {
+        return isles.stream().filter(one -> one != real && one.starts.get(0).node.part == node.part).findFirst().orElse(null);
+    }
+
+    private void entersBehind(Isle isle, StepLand.Node node) {
+        int parts = isle == null ? 0 : scatters(isle);
         if (parts > 0) {
             says("ROAD never reaches %s, %d places behind it are entered as %d parts of their own", at(node), isle.places.size(), parts);
         }
