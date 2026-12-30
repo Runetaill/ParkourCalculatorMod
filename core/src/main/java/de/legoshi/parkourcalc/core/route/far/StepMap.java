@@ -157,6 +157,7 @@ final class StepMap {
         private final Step soaks;
         StepScout.Look look;
         int freshed;
+        int twinned;
         private volatile Tried tried = Tried.NOTHING;
         private volatile boolean never;
         private boolean judged;

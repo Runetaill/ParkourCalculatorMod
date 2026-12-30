@@ -39,6 +39,7 @@ final class StepBoard {
     private static final double FRESH_SHARE = 0.25;
     private static final long FRESH_NANOS = 2_000_000_000L;
     private static final int FRESH_TRIES = 4;
+    private static final int TWIN_TRIES = 3;
     private static final int WAY_STEPS = 12;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
@@ -748,6 +749,10 @@ final class StepBoard {
     }
 
     private Job chosen() {
+        Job twin = twin();
+        if (twin != null) {
+            return twin;
+        }
         Job fresh = fresh();
         if (fresh != null) {
             return fresh;
@@ -828,6 +833,40 @@ final class StepBoard {
     private boolean strays() {
         boolean lost = best == Integer.MAX_VALUE && map.isOpen();
         return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : stuck() ? STUCK_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
+    }
+
+    private Job twin() {
+        if (scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads()) {
+            return null;
+        }
+        for (StepMap.Step step : scout.plan()) {
+            if (!step.doors.isEmpty() || step.beside || step.landed() && !StepScout.onlyTrusts(step.look) || step.spent() == 0L && !scout.missed(step)) {
+                continue;
+            }
+            for (StepMap.Step other : steps.others(step)) {
+                Job out = other.doors.isEmpty() || other.landed() || other.twinned >= TWIN_TRIES || reached(other) ? null : twin(other);
+                if (out != null) {
+                    other.twinned++;
+                    return out;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Job twin(StepMap.Step step) {
+        int slot = slot(step);
+        Job out = null;
+        for (StepArrival from : there(step.from)) {
+            int level = from.notes().levels.getOrDefault(slot, 0);
+            if (from.notes().busy.contains(slot)) {
+                return null;
+            }
+            if (!from.slips && level < StepSearch.QUICK && opens(from, step) < StepMap.GONE && (out == null || level > out.level || level == out.level && from.tick < out.from.tick)) {
+                out = new Job(from, step, level, 0.0);
+            }
+        }
+        return out;
     }
 
     private Job fresh() {

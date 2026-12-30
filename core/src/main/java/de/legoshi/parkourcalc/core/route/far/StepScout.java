@@ -528,7 +528,7 @@ final class StepScout {
         return step.landed() && !(onlyTrusts(step.look) && step.look.lost > 0);
     }
 
-    private static boolean onlyTrusts(Look look) {
+    static boolean onlyTrusts(Look look) {
         return look != null && look.trusted != null && look.lands.size() == 1 && look.lands.get(0) == look.trusted;
     }
 
