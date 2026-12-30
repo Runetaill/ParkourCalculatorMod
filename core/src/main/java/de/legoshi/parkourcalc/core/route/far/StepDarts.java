@@ -724,11 +724,14 @@ final class StepDarts implements HeapFloor.Eased {
         }
         Held from = hears(next.before);
         Place place = places[next.node.id];
-        if (from == null || place == null || place.aims.length == 0) {
+        if (from == null || place == null) {
             return null;
         }
         Aim by = Arrays.stream(from.place.aims).filter(aim -> aim.place == place).findFirst().orElseGet(() -> new Aim(from.place.node, next.node, null, place, 0.0));
         Held out = new Held(next, from, by, place, null);
+        if (place.aims.length == 0) {
+            return out;
+        }
         holds(out, cell(next.player) ^ presses(next));
         synchronized (place) {
             if (place.furthers(next.player, next.tick)) {

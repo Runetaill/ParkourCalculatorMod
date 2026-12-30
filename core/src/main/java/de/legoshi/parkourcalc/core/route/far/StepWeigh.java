@@ -6,7 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 
 final class StepWeigh {
 
@@ -75,9 +78,33 @@ final class StepWeigh {
     private final StepBoard board;
     private long spent;
     private final Set<StepMap.Step> weighing = new HashSet<StepMap.Step>();
+    private final Map<List<Object>, Known> known = new ConcurrentHashMap<List<Object>, Known>();
+    private volatile StepWeigh like = this;
 
     StepWeigh(StepBoard board) {
         this.board = board;
+    }
+
+    void shares(StepWeigh other) {
+        like = other.like;
+    }
+
+    private static List<Object> key(StepMap.Step step) {
+        return Arrays.<Object>asList(Arrays.hashCode(step.from.region), step.from.height, Arrays.hashCode(step.to.region), step.to.height, step.to.kind);
+    }
+
+    private void learns(StepMap.Step step, UnaryOperator<Known> more) {
+        step.weighed = like.known.compute(key(step), (k, was) -> more.apply(was == null ? step.weighed : was));
+    }
+
+    private void recalls(StepMap.Step step) {
+        Known was = step.weighed == Known.NOTHING ? like.known.get(key(step)) : null;
+        if (was != null) {
+            step.weighed = was;
+            if (board.scout != null) {
+                board.scout.learns();
+            }
+        }
     }
 
     boolean weighs() {
@@ -128,7 +155,10 @@ final class StepWeigh {
             synchronized (board) {
                 weighing.remove(step);
                 spent += System.nanoTime() - began;
-                step.weighed = step.weighed.with(lands > 0 || speed > step.weakest() + LOW_SIDE ? speed - GRADE : Double.NEGATIVE_INFINITY, lands > 0 ? speed + GRADE : speed + GRADE / 2.0, lands == 0 ? UNSEEN : lands < FEW ? HARD : 0.0);
+                double low = lands > 0 || speed > step.weakest() + LOW_SIDE ? speed - GRADE : Double.NEGATIVE_INFINITY;
+                double high = lands > 0 ? speed + GRADE : speed + GRADE / 2.0;
+                double price = lands == 0 ? UNSEEN : lands < FEW ? HARD : 0.0;
+                learns(step, was -> was.with(low, high, price));
                 if (lands < FEW && board.scout != null) {
                     board.scout.learns();
                 }
@@ -140,7 +170,11 @@ final class StepWeigh {
     }
 
     private boolean asks(StepMap.Step step, double speed) {
-        return StepBounces.springs(step.from) && speed > StepLand.JUMP && !step.landed() && !step.swims && !step.beside && step.doors.isEmpty() && (step.to.stands() || step.to.hangs()) && !step.weighed.has(speed) && !weighing.contains(step);
+        if (!StepBounces.springs(step.from) || speed <= StepLand.JUMP || step.landed() || step.swims || step.beside || !step.doors.isEmpty() || !step.to.stands() && !step.to.hangs() || weighing.contains(step)) {
+            return false;
+        }
+        recalls(step);
+        return !step.weighed.has(speed);
     }
 
     private int lands(StepMap.Step step, double speed, StepArrival front) {

@@ -118,6 +118,18 @@ public class HopChainTest {
     }
 
     @Test
+    public void aLandingThatNeedsASlowSidewaysSpeedToStopIsPlayedThatWay() {
+        block(0, 0, 0, STONE);
+        block(4, 1, -1, STONE);
+        block(7, 1, -2, STONE);
+        block(10, 0, -1, SLAB);
+        block(12, 0, 0, STONE);
+        block(16, 1, 1, SLAB);
+        int ticks = least(0.1, top(0, 0, 0), top(4, 1, -1), top(7, 1, -2), HopGoal.stand(10 - OVER, 11.0 + OVER, -1 - OVER, OVER, 0.5), top(12, 0, 0), HopGoal.stand(16 - OVER, 17.0 + OVER, 1 - OVER, 2.0 + OVER, 1.5));
+        assertTrue(ticks + " ticks", ticks <= 49);
+    }
+
+    @Test
     public void blocksFarFromTheChainCostItNothing() {
         block(0, 0, 0, STONE);
         block(4, 0, 0, STONE);
