@@ -22,6 +22,7 @@ final class StepSoaks {
     private static final double FAST = 0.28;
     private static final int MOST_NODES = 1000;
     private static final long MOST_NANOS = 1_000_000_000L;
+    private static final long LOOK_NANOS = 200_000_000L;
 
     private static final class Proof {
         private final FastPlayer origin;
@@ -78,8 +79,12 @@ final class StepSoaks {
     }
 
     private JumpProof asks(BooleanSupplier over) {
+        return asks(over, MOST_NANOS);
+    }
+
+    private JumpProof asks(BooleanSupplier over, long most) {
         long began = StepClock.nanos();
-        return proof.get().until(() -> over.getAsBoolean() || StepClock.nanos() - began > MOST_NANOS);
+        return proof.get().until(() -> over.getAsBoolean() || StepClock.nanos() - began > most);
     }
 
     void rests() {
@@ -108,7 +113,7 @@ final class StepSoaks {
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
         double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return !blips(high, low) && asks(over).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        return !blips(high, low) && asks(over, LOOK_NANOS).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {

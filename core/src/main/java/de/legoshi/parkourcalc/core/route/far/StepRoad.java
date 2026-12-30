@@ -241,6 +241,7 @@ final class StepRoad {
     private final StepAsks asks;
     final StepRoadLeaps leaps;
     private final Map<Long, Start> askers = new HashMap<Long, Start>();
+    private final Map<Long, Boolean> ruled = new ConcurrentHashMap<Long, Boolean>();
     private final long[] times = new long[5];
     private long timed;
     private final boolean whole;
@@ -327,7 +328,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(this::neverLands).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isOwn);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -803,6 +804,18 @@ final class StepRoad {
 
     static boolean isBeside(StepLand.Node one, StepLand.Node other) {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
+    }
+
+    private boolean neverLands(StepMap.Step step) {
+        Boolean known = ruled.get(key(step));
+        if (known != null) {
+            return known;
+        }
+        boolean never = first.map.soaks.never(step.from, step.to, first.map.nodes, this::over);
+        if (!over()) {
+            ruled.put(key(step), never);
+        }
+        return never;
     }
 
     private synchronized boolean isOwn(StepMap.Step step, int part) {
