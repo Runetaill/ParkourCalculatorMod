@@ -766,7 +766,7 @@ public final class ReachPace {
     }
 
     private Top[] column(int x, int z) {
-        long key = (long) x << 32 ^ z & 0xffffffffL;
+        long key = ReachCells.key(x, z);
         Top[] known = columns.get(key);
         if (known != null) {
             return known;

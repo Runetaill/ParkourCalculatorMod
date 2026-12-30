@@ -8,6 +8,8 @@ import java.util.TreeSet;
 
 final class ReachCells {
 
+    private static final long SPREAD = 0x9E3779B97F4A7C15L;
+
     private final double reach;
     private final Map<Long, List<Integer>> cells = new HashMap<Long, List<Integer>>();
     private int size;
@@ -35,7 +37,7 @@ final class ReachCells {
         return out;
     }
 
-    private static long key(int x, int z) {
-        return (long) x << 32 | z & 0xFFFFFFFFL;
+    static long key(int x, int z) {
+        return ((long) x << 32 | z & 0xFFFFFFFFL) * SPREAD;
     }
 }
