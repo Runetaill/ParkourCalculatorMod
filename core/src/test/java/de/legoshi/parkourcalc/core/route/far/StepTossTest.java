@@ -107,7 +107,7 @@ public class StepTossTest {
         StepLand.Node goal = land.nodes.stream().filter(node -> node.stands() && node.height == 2.0 && node.x > 5.5).findFirst().orElseThrow(AssertionError::new);
         int[] landed = {0};
         for (int seed = 0; seed < 40; seed++) {
-            new StepToss(world, start(2), floor, goal).from(StepAsks.everyRest(world, start(2), floor), seed).gathers(400, 400, () -> false, (from, end, keys, yaws) -> {
+            new StepToss(world, start(2), floor, goal).from(StepAsks.everyRest(world, start(2), floor), seed).gathers(400, 400, 400, () -> false, (from, end, keys, yaws) -> {
                 landed[0]++;
                 return Double.NaN;
             });

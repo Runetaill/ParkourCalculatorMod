@@ -345,7 +345,7 @@ public class StepRoadTest {
         StepRoad road = new StepRoad(board, null, true);
         road.renews();
         StepMap.Step hop = board.steps.from(stone(board, 3)).get(0);
-        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, System.nanoTime());
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, 0.0, System.nanoTime());
         road.landsOnlyFromBeside(hop);
         road.closes(hop, 600.0);
         assertTrue(road.prices().isEmpty());
