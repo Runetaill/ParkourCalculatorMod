@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -194,6 +195,8 @@ final class StepBoard {
     final StepWindows windows;
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
+    final Map<Object, Integer> probed = new ConcurrentHashMap<Object, Integer>();
+    final Set<Object> unanswered = ConcurrentHashMap.newKeySet();
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
     final StepDirect direct = new StepDirect(this);
@@ -207,6 +210,7 @@ final class StepBoard {
     final int workers;
     StepRoad road;
     private int hands;
+    private int lent;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new LinkedHashMap<StepLand.Node, List<StepArrival>>();
     private final Map<StepLand.Node, StepLand.Node> quirks = new HashMap<StepLand.Node, StepLand.Node>();
@@ -342,6 +346,12 @@ final class StepBoard {
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
         proof.takesOver(old.proof);
+        old.probed.forEach((jump, missed) -> {
+            if (missed < StepProbe.LANDED) {
+                probed.put(jump, missed);
+            }
+        });
+        unanswered.addAll(old.unanswered);
         if (scout != null && old.scout != null) {
             scout.takesOver(old.scout);
         }
@@ -426,7 +436,7 @@ final class StepBoard {
     synchronized Job next() {
         while (!task.over() && !rests.getAsBoolean() && (presses == null || best == Integer.MAX_VALUE)) {
             follows();
-            hands = Math.max(1, Math.min(task.hands(), room.crew()));
+            hands = Math.max(1, Math.min(task.hands(), room.crew()) - lent);
             boolean full = active >= hands;
             Job job = full ? null : chosen();
             if (job != null) {
@@ -477,6 +487,10 @@ final class StepBoard {
             }
         }
         return null;
+    }
+
+    synchronized void lends(int more) {
+        lent += more;
     }
 
     private boolean looksAhead() {
@@ -566,7 +580,7 @@ final class StepBoard {
         if (web != null) {
             return web;
         }
-        StepMap.Step doubt = scout == null || !spreads || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
+        StepMap.Step doubt = scout == null || !spreads || scout.opensNext() || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
         if (doubt != null) {
             Job proof = new Job();
             proof.proves = doubt;
@@ -1033,6 +1047,10 @@ final class StepBoard {
     StepArrival front() {
         StepArrival out = front(false);
         return out == null ? front(true) : out;
+    }
+
+    synchronized boolean opensNext() {
+        return scout != null && scout.opensNext();
     }
 
     synchronized double nearest() {
