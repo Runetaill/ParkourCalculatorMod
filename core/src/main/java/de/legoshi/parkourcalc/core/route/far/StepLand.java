@@ -413,6 +413,7 @@ final class StepLand {
     private static final double LACKS = 8.0;
     private static final int PER_PLACE = 3;
     private static final int MOST_SEEN = 20;
+    private static final double MORE = 1.1;
 
     List<Node> aims;
     private volatile boolean doubted;
@@ -624,7 +625,14 @@ final class StepLand {
     }
 
     boolean leadsFurtherThan(StepLand other) {
-        return leads() && (!other.leads() || way() < other.way() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count());
+        if (!leads()) {
+            return !other.leads() && reaches() > MORE * other.reaches();
+        }
+        return !other.leads() || way() < other.way() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count();
+    }
+
+    private long reaches() {
+        return nodes.stream().filter(node -> node.there < Double.POSITIVE_INFINITY).count();
     }
 
     private double way() {
