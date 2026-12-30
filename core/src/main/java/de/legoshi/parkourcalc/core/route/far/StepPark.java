@@ -20,7 +20,7 @@ import java.util.function.BooleanSupplier;
 final class StepPark {
 
     static final int AFTER = 5;
-    private static final double EXACT = 1.0e-3;
+    private static final double EXACT = 1.1e-3;
     private static final int MOST = 700;
     private static final int STEERS = 200;
     private static final int TAPS = 460;
@@ -354,6 +354,16 @@ final class StepPark {
         return off(trial);
     }
 
+    private static void frees(double[] east, double[] south) {
+        for (int i = 0; i < TAP_HEADINGS; i++) {
+            int back = (i + TAP_HEADINGS / 2) % TAP_HEADINGS;
+            if (Math.hypot(east[i], south[i]) < Math.hypot(east[back], south[back]) - EXACT) {
+                east[i] = -east[back];
+                south[i] = -south[back];
+            }
+        }
+    }
+
     private float[] pair() {
         double[] east = new double[TAP_HEADINGS];
         double[] south = new double[TAP_HEADINGS];
@@ -363,6 +373,7 @@ final class StepPark {
             east[i] = trial.posX - p.posX;
             south[i] = trial.posZ - p.posZ;
         }
+        frees(east, south);
         float[] out = {0.0F, 0.0F};
         double least = Double.POSITIVE_INFINITY;
         double most = Double.POSITIVE_INFINITY;
@@ -379,6 +390,11 @@ final class StepPark {
             }
         }
         least = off(out[0], out[1]);
+        double turned = off(out[1], out[0]);
+        if (turned < least) {
+            least = turned;
+            out = new float[]{out[1], out[0]};
+        }
         for (float turn = FULL_TURN / TAP_HEADINGS; turn > LEAST_TURN; turn *= 0.5F) {
             for (int[] way : TURNS) {
                 float[] next = {out[0] + turn * way[0], out[1] + turn * way[1]};

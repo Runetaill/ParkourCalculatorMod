@@ -87,6 +87,8 @@ final class StepRoad {
     private static final int MOST_VAIN = 4;
     private static final int MOST_CORNERS = 6;
     private static final double[] SHUNNED = {60.0, 150.0, 300.0, 300.0, 600.0};
+    private static final int ASKS_AROUND = 2;
+    private static final int MOST_OTHER_SIDES = 6;
     private static final double ROOT = 100.0;
     private static final double MEASURED = 4.0;
     private static final double LEAST_GAP = 20.0;
@@ -2029,6 +2031,18 @@ final class StepRoad {
         says("ROAD misses the new place %s %d times, %.0f ticks dearer", at(to), misses, rooted.get(to.part));
         priced++;
         stale = true;
+        if (misses == ASKS_AROUND) {
+            asksOthers(to);
+        }
+    }
+
+    private void asksOthers(StepLand.Node to) {
+        Set<Integer> from = new HashSet<Integer>();
+        steps.into(to).stream().filter(step -> step.from.part != to.part && !step.from.slime && !tried.containsKey(key(step)) && !landed.contains(key(step)) && dear.getOrDefault(key(step), 0.0) < NO)
+                .sorted(Comparator.comparing((StepMap.Step step) -> !reaches(step.from.part)).thenComparingDouble(step -> step.ticks)).filter(step -> from.add(step.from.part)).limit(MOST_OTHER_SIDES).forEach(step -> {
+            says("ROAD asks %s from its other side %s", at(to), at(step.from));
+            leaps.asks(step, Collections.singletonList(step));
+        });
     }
 
     private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
