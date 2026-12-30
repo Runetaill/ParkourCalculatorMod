@@ -34,13 +34,15 @@ final class StepRoadLine {
     private final BooleanSupplier over;
 
     private final int haste;
+    private final int kept;
 
     StepRoadLine(HopScenes scenes, FastWorld world, List<StepMap.Step> line, BooleanSupplier over) {
-        this(scenes, world, line, 1, over);
+        this(scenes, world, line, 1, -1, over);
     }
 
-    StepRoadLine(HopScenes scenes, FastWorld world, List<StepMap.Step> line, int haste, BooleanSupplier over) {
+    StepRoadLine(HopScenes scenes, FastWorld world, List<StepMap.Step> line, int haste, int kept, BooleanSupplier over) {
         this.haste = haste;
+        this.kept = kept;
         this.scenes = scenes;
         this.world = world;
         this.line = line;
@@ -65,7 +67,7 @@ final class StepRoadLine {
     }
 
     private boolean skips(int leg) {
-        return line.get(leg).to.stands() && !line.get(leg).to.slime;
+        return leg != kept && line.get(leg).to.stands() && !line.get(leg).to.slime;
     }
 
     private List<StepArrival> arrivals(StepArrival from, int leg) {
