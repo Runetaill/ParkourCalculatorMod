@@ -254,6 +254,8 @@ final class StepRoad {
     private volatile boolean begun;
     private int unbroken;
     private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
+    private final Set<Long> shadowed = new HashSet<Long>();
+    private final Set<Long> easy = new HashSet<Long>();
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
@@ -720,7 +722,8 @@ final class StepRoad {
 
     private boolean clears(StepMap.Step step) {
         Set<Long> all = doubted.get(step.from.part);
-        boolean out = dear.remove(key(step), MAYBE) || all != null && all.contains(key(step)) && dear.getOrDefault(key(step), NO) <= UNKNOWN && dear.remove(key(step)) != null;
+        easy.add(key(step));
+        boolean out = dear.remove(key(step), MAYBE) || shadowed.remove(key(step)) && dear.getOrDefault(key(step), NO) <= UNKNOWN && dear.remove(key(step)) != null || all != null && all.contains(key(step)) && dear.getOrDefault(key(step), NO) <= UNKNOWN && dear.remove(key(step)) != null;
         if (all != null) {
             all.remove(key(step));
         }
@@ -732,6 +735,28 @@ final class StepRoad {
         all.add(key(step));
         double price = Math.min(UNKNOWN, MAYBE * Math.max(1, all.size() - FEW_DOUBTS));
         all.forEach(key -> costs(key, price, Math::max));
+        if (all.size() > FEW_DOUBTS) {
+            shadows(step, price);
+        }
+    }
+
+    private void shadows(StepMap.Step doubted, double price) {
+        int count = 0;
+        for (StepMap.Step step : steps.from(doubted.from)) {
+            long key = key(step);
+            boolean open = !step.beside && step.doors.isEmpty() && step.from.part != step.to.part && !landed.contains(key) && !needsSpeed.contains(key) && !easy.contains(key);
+            if (open && dear.getOrDefault(key, 0.0) < price) {
+                costs(key, price, Math::max);
+                shadowed.add(key);
+                count++;
+            }
+        }
+        if (exited.add(doubted.from.part)) {
+            exits.add(doubted.from);
+        }
+        if (count > 0) {
+            says("ROAD doubts %d more jumps from %s, %.0f ticks", count, at(doubted.from), price);
+        }
     }
 
     private Job picks() {
@@ -1535,6 +1560,9 @@ final class StepRoad {
             return;
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
+        if (stuck.doors.isEmpty() && !stuck.from.slime && !landed.contains(key(stuck)) && !needsSpeed.contains(key(stuck))) {
+            doubts(stuck);
+        }
         says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
         if (!denies(stuck)) {
             asksAgain(from, stuck);
