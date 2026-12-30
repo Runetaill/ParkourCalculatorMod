@@ -620,7 +620,7 @@ final class StepRoad {
             stale = true;
         }
         if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
-            leaps.asks(asked.get(0), asked);
+            leaps.lands(asked.get(0));
         }
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);

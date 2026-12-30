@@ -204,7 +204,7 @@ final class StepAsks {
     }
 
     boolean isOpen(List<StepMap.Step> run) {
-        return open.contains(keys(run));
+        return open.contains(keys(run)) || near.contains(keys(run));
     }
 
     private static double heading(List<StepMap.Step> run, double[] spot) {
