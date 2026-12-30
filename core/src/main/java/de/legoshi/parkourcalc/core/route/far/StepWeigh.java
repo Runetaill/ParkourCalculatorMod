@@ -62,6 +62,10 @@ final class StepWeigh {
             return out;
         }
 
+        boolean tells(Known other) {
+            return seen.length > (other == null ? 0 : other.seen.length);
+        }
+
         double least() {
             double out = 0.0;
             for (double[] one : seen) {
@@ -77,6 +81,10 @@ final class StepWeigh {
 
     StepWeigh(StepBoard board) {
         this.board = board;
+    }
+
+    static List<Object> spot(StepMap.Step step) {
+        return Arrays.<Object>asList(step.from.x, step.from.height, step.from.z, step.to.kind, step.to.x, step.to.height, step.to.z);
     }
 
     boolean weighs() {

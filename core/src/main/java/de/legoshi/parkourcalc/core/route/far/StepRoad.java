@@ -181,6 +181,7 @@ final class StepRoad {
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Set<Long> denied = new HashSet<Long>();
+    private final Map<List<Object>, StepWeigh.Known> weighed = new ConcurrentHashMap<List<Object>, StepWeigh.Known>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
     private final Map<Long, Integer> agained = new HashMap<Long, Integer>();
     private final Deque<Join> joins = new ArrayDeque<Join>();
@@ -997,6 +998,26 @@ final class StepRoad {
 
     int priced() {
         return priced;
+    }
+
+    Map<List<Object>, StepWeigh.Known> weighed() {
+        return weighed;
+    }
+
+    synchronized void weighs(List<StepMap.Step> told) {
+        for (StepMap.Step step : told) {
+            List<Object> spot = StepWeigh.spot(step);
+            if (!step.weighed.tells(weighed.get(spot))) {
+                continue;
+            }
+            weighed.put(spot, step.weighed);
+            for (StepLand.Node node : first.map.nodes) {
+                if (node.x == step.from.x && node.z == step.from.z && node.height == step.from.height && StepBounces.springs(node)) {
+                    steps.from(node).stream().filter(own -> !own.beside && StepWeigh.spot(own).equals(spot)).forEach(own -> own.weighed = step.weighed);
+                }
+            }
+            stale = true;
+        }
     }
 
     Map<Long, Double> prices() {

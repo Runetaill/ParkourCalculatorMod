@@ -14,6 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import java.util.stream.Stream;
+
+import java.util.stream.Collectors;
+
 final class StepRoadPiece {
 
     static final int LATER = 420;
@@ -84,6 +88,7 @@ final class StepRoadPiece {
         if (worlds == null) {
             next.direct.shares(road.first.direct);
         }
+        weighs(next);
         knows(next);
         board = next;
         new StepFlyer(next, this::over).flies();
@@ -171,6 +176,15 @@ final class StepRoadPiece {
         }
     }
 
+    private void weighs(StepBoard next) {
+        Map<List<Object>, StepWeigh.Known> known = road.weighed();
+        bounces(next).filter(step -> known.containsKey(StepWeigh.spot(step))).forEach(step -> step.weighed = known.get(StepWeigh.spot(step)));
+    }
+
+    private static Stream<StepMap.Step> bounces(StepBoard board) {
+        return board.map.nodes.stream().filter(StepBounces::springs).flatMap(node -> board.steps.from(node).stream()).filter(step -> !step.beside);
+    }
+
     private void learns() {
         Map<Long, double[]> costs = new HashMap<Long, double[]>();
         Set<Long> lands = new HashSet<Long>();
@@ -195,6 +209,7 @@ final class StepRoadPiece {
             all[1] -= before == null ? 0.0 : before[1];
         });
         road.learns(costs, lands, start);
+        road.weighs(bounces(board).filter(step -> step.weighed != StepWeigh.Known.NOTHING).collect(Collectors.toList()));
     }
 
     boolean searched() {
