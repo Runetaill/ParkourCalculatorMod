@@ -156,6 +156,7 @@ final class RouteJob {
     private volatile long roamsAfter = Long.MAX_VALUE;
     private volatile boolean late;
     private volatile boolean mapped;
+    private volatile boolean beyondPresses;
     private volatile RoutePresser.Pressed walked;
     private volatile int stops;
     private volatile boolean full;
@@ -560,6 +561,7 @@ final class RouteJob {
         try {
             RouteSteps.Doors doors = doors();
             roams = doors != null && doors.left >= LONG_TICKS;
+            beyondPresses = doors != null && doors.left >= PressSearch.MOST_TICKS;
             near.set(doors);
         } finally {
             maps = false;
@@ -579,7 +581,7 @@ final class RouteJob {
     }
 
     private boolean pressesNow() {
-        return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
+        return late && (mapped || ticks > 0 || presser.hasClimbed() && !beyondPresses || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
     }
 
     private boolean pressRests() {
