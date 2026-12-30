@@ -28,6 +28,7 @@ import java.util.function.Supplier;
 
 final class RouteHelper {
 
+    private static final long YOUNG_PERCENT = 30L;
     private static final int CORES = Runtime.getRuntime().availableProcessors();
     private static final boolean MANY_CORES = CORES >= 8;
     private static final long FULL_MEMORY = full(CORES);
@@ -157,9 +158,9 @@ final class RouteHelper {
         File bin = new File(System.getProperty("java.home"), "bin");
         File java = new File(bin, WINDOWS ? "java.exe" : "java");
         all.add(java.exists() || !WINDOWS ? java.getPath() : new File(bin, "javaw.exe").getPath());
-        Collections.addAll(all, "-Xmx" + memory + "m", "-Xms" + Math.min(256L, memory) + "m", "-XX:+UseG1GC",
-                "-XX:InitiatingHeapOccupancyPercent=30", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
-                "-XX:SurvivorRatio=2", "-XX:TargetSurvivorRatio=90",
+        Collections.addAll(all, "-Xmx" + memory + "m", "-Xms" + memory + "m", "-Xmn" + memory * YOUNG_PERCENT / 100L + "m",
+                "-XX:+UseParallelGC", "-XX:+UseParallelOldGC", "-XX:-UseAdaptiveSizePolicy", "-XX:-UseGCOverheadLimit",
+                "-XX:SurvivorRatio=3", "-XX:MaxTenuringThreshold=3",
                 "-XX:ParallelGCThreads=" + Math.max(1, Math.min(CORES >= WIDE_CORES ? 12 : 4, CORES / 2)),
                 "-XX:+IgnoreUnrecognizedVMOptions", "-XX:PerMethodTrapLimit=" + (MANY_CORES ? 100 : 0), "-XX:+ExitOnOutOfMemoryError",
                 "-XX:CompilerThreadPriority=0");
