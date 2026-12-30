@@ -25,6 +25,11 @@ final class StepScope {
         return level == ROOMS.length - 1;
     }
 
+    StepScope wider(boolean leads) {
+        StepScope next = wider();
+        return next != null && !leads && next.room == room ? next.wider() : next;
+    }
+
     StepScope wider() {
         return level + 1 < ROOMS.length ? new StepScope(level + 1) : null;
     }
