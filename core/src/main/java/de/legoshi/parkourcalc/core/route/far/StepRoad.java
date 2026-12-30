@@ -267,6 +267,8 @@ final class StepRoad {
         renews();
         kept.begins(asks);
         recalled = isles.size();
+        joinsKept(real);
+        joinsKept(null);
         stale = true;
         renews();
         joinsOn(real);
@@ -309,6 +311,20 @@ final class StepRoad {
             isle.places.put(at.node.part, place);
         } else if (known.from == from && at.node.stands() && !at.node.slime && known.others.size() < MOST_OTHERS) {
             known.others.add(at);
+        }
+    }
+
+    private void joinsKept(Isle into) {
+        for (boolean any = true; any; ) {
+            any = false;
+            for (Isle isle : new ArrayList<Isle>(isles)) {
+                Start start = isle.starts.get(0);
+                Place before = isle == real || !isles.contains(isle) ? null : kept.onto(start, into);
+                if (before != null) {
+                    joins(before.from.isle, isle, start, before, null);
+                    any = true;
+                }
+            }
         }
     }
 

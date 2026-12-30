@@ -74,16 +74,16 @@ final class StepRoadSeams {
         if (start.before == null) {
             return trial(start, null, start.player, start.running, wrong);
         }
-        if (start.stop == null) {
-            return trial(start, null, start.before.at.player.copy(), StepRoad.running(start.before, 0), wrong);
+        Trial best = start.stop != null ? null : trial(start, null, start.before.at.player.copy(), StepRoad.running(start.before, 0), wrong);
+        if (best != null && (best.lost == 0.0 || !StepPark.rests(best.player) || !StepPark.rests(start.player))) {
+            return best;
         }
         StepArrival from = start.before.at;
         StepWorlds worlds = new StepWorlds(task).clicked(0, from.tick + StepRoadPiece.LATER, StepRoad.clicks(start.before));
         FastPlayer spot = start.player;
-        StepPark.Stop first = StepPark.same(worlds, from, spot, start.stop);
+        StepPark.Stop first = start.stop == null ? null : StepPark.same(worlds, from, spot, start.stop);
         first = first == null ? StepPark.onto(worlds, from, spot) : first;
-        Trial best = null;
-        StepPark.Stop stop = first;
+        StepPark.Stop stop = best == null || first != null && first.keys.length > 0 ? first : null;
         for (int i = 0; i < STOPS && first != null && (best == null || best.lost > 0.0); i++) {
             if (stop != null) {
                 Trial trial = trial(start, stop, stop.player, StepRoad.running(start.before, stop.keys.length), wrong);
