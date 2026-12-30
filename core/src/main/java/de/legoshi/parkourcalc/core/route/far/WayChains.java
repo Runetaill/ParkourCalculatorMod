@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 final class WayChains {
 
     private static final double QUIET = 3.0;
+    private static final double SOON = 0.5;
     private static final double SHARE = 0.6;
     private static final double SECONDS = 0.25;
     private static final double MOVED_SECONDS = 0.4;
@@ -114,12 +115,17 @@ final class WayChains {
     private double quiet;
     private double before;
     private double paused;
+    private boolean isSoon;
 
     WayChains(StepWays ways, HopScenes scenes, RouteEngine.Task task, RouteEngine.Found found) {
         this.ways = ways;
         this.scenes = scenes;
         this.task = task;
         this.found = found;
+    }
+
+    void soon() {
+        isSoon = true;
     }
 
     void asks(double seconds) {
@@ -131,7 +137,7 @@ final class WayChains {
         if (way != ways.way) {
             way = ways.way;
             waiting.clear();
-            quiet = now + QUIET;
+            quiet = now + (isSoon ? SOON : QUIET);
             before = solved;
             paused = 0.0;
         }
