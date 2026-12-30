@@ -121,11 +121,11 @@ final class StepRoad {
     private static final int MARKS = 16;
     private static final double SAME_STRENGTH = 0.02;
     private static final long LEARNS = 1_000_000_000L;
-    private static final double FLYING = Double.parseDouble(System.getProperty("fly", "0.25"));
-    private static final double FLYING_STILL = Double.parseDouble(System.getProperty("flystill", "0.5"));
+    private static final double FLYING = 0.25;
+    private static final double FLYING_STILL = 0.5;
     private static final double STANDS_STILL = 3.0e9;
     private static final double TURN = 2.0e9;
-    private static final double OTHERS = Double.parseDouble(System.getProperty("others", "1.0"));
+    private static final double OTHERS = 0.0;
     private static final int[] STARTS_BACK = {0, 1, 0, 2};
     private static final double LONG_WAY = 3000.0;
     private static final double PER_TICK = 0.15e9;

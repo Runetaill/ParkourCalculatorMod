@@ -20,6 +20,7 @@ final class StepVoyagePlan {
 
     static final int NEVER = 1 << 28;
     private static final int REFUSED = 3000;
+    private static final int CLICKED = 1 << 20;
     private static final int[] DOUBTED = {0, 3_000, 9_000, 15_000};
     private static final int PAIR = 800;
     private static final int HOPES = 200_000;
@@ -41,7 +42,7 @@ final class StepVoyagePlan {
     private static final double SOON = 1.5;
     private static final int ROUNDS = 60;
     private static final double[] WIDTHS = {1.02, 1.4, 3.0};
-    private static final int[] LOOKS = {5_000, 10_000, Integer.MAX_VALUE};
+    private static final int[] LOOKS = {600, 10_000, Integer.MAX_VALUE};
     private static final int ANY = -1;
     private static final int ALL = -2;
 
@@ -234,6 +235,10 @@ final class StepVoyagePlan {
         return (long) (before + 1) << 42 | (long) from << 21 | to;
     }
 
+    private static int to(StepMap.Step step) {
+        return step.doors.isEmpty() ? step.to.id : step.to.id | CLICKED;
+    }
+
     static long asked(StepMap.Step step) {
         return (step.doors.isEmpty() && !step.swims ? 0L : 1L << 62) | key(step.edge.id, step.to.id);
     }
@@ -264,11 +269,11 @@ final class StepVoyagePlan {
     }
 
     Integer paired(StepMap.Step first, StepMap.Step next) {
-        return paired.get(key(first.from.id, next.from.id, next.to.id));
+        return paired.get(key(first.from.id, next.from.id, to(next)));
     }
 
     void pairs(StepMap.Step first, StepMap.Step next, boolean lands) {
-        long key = key(first.from.id, next.from.id, next.to.id);
+        long key = key(first.from.id, next.from.id, to(next));
         Integer had = paired.get(key);
         paired.put(key, lands ? 0 : 1 + (had == null ? 0 : had));
         if (!lands) {
@@ -290,7 +295,7 @@ final class StepVoyagePlan {
     }
 
     static long paired(int before, StepMap.Step step) {
-        return key(before, step.from.id, step.to.id);
+        return key(before, step.from.id, to(step));
     }
 
     StepMap.Step step(StepLand.Node from, StepLand.Node to) {
@@ -298,17 +303,18 @@ final class StepVoyagePlan {
     }
 
     int times(StepMap.Step step) {
-        return times.getOrDefault(key(step.from.id, step.to.id), 0);
+        return times.getOrDefault(key(step.from.id, to(step)), 0);
     }
 
     void lands(StepArrival at) {
-        long key = key(at.before.node.id, at.node.id);
+        boolean clicked = !at.clicks.isEmpty();
+        long key = key(at.before.node.id, clicked ? at.node.id | CLICKED : at.node.id);
         landed.add(key);
         if (tired.remove(key) != null) {
             prices(at.before.node.id);
         }
         for (StepMap.Step step : steps[at.before.node.id]) {
-            if (step.to == at.node) {
+            if (step.to == at.node && step.doors.isEmpty() != clicked) {
                 proves(step);
             }
         }
@@ -351,11 +357,11 @@ final class StepVoyagePlan {
     }
 
     void misses(int before, StepMap.Step step, long nanos) {
-        long key = key(step.from.id, step.to.id);
+        long key = key(step.from.id, to(step));
         double seconds = Math.max(LEAST_MISS, nanos / SECOND);
         times.merge(key, 1, Integer::sum);
         double missed = misses.merge(key, seconds, Double::sum);
-        missesFrom.merge(key(before, step.from.id, step.to.id), seconds, Double::sum);
+        missesFrom.merge(key(before, step.from.id, to(step)), seconds, Double::sum);
         marked.add(step.from.id);
         if (!landed.contains(key)) {
             tired.put(key, missed);
@@ -379,7 +385,7 @@ final class StepVoyagePlan {
     }
 
     int own(StepMap.Step step) {
-        long key = key(step.from.id, step.to.id);
+        long key = key(step.from.id, to(step));
         double worn = tired.getOrDefault(key, 0.0) - AWAKE;
         int refused = Boolean.FALSE.equals(judged(step)) ? REFUSED : DOUBTED[Math.min(DOUBTED.length - 1, doubts(step))];
         double missed = Math.min(landed.contains(key) ? MISSED_LANDED : MISSED, PER_MISS * misses.getOrDefault(key, 0.0));
@@ -390,7 +396,7 @@ final class StepVoyagePlan {
         if (!marked.contains(step.from.id)) {
             return 0;
         }
-        long key = key(before, step.from.id, step.to.id);
+        long key = key(before, step.from.id, to(step));
         double missed = missesFrom.getOrDefault(key, 0.0);
         return (int) Math.min(MOST_MISSED, PER_MISS_FROM * missed * missed) + PAIR * paired.getOrDefault(key, 0);
     }
@@ -414,7 +420,7 @@ final class StepVoyagePlan {
         int before = before(at);
         for (StepMap.Step step : way) {
             if (price(step) + after(before, step) - step.ticks >= 100) {
-                out.append(String.format(java.util.Locale.ROOT, " | %s > %s +%d own %d beside %.0f from %d%s", StepRoad.at(step.from), StepRoad.at(step.to), price(step) - step.ticks, own(step), beside.applyAsDouble(step), after(before, step), landed.contains(key(step.from.id, step.to.id)) ? " landed" : ""));
+                out.append(String.format(java.util.Locale.ROOT, " | %s > %s +%d own %d beside %.0f from %d%s", StepRoad.at(step.from), StepRoad.at(step.to), price(step) - step.ticks, own(step), beside.applyAsDouble(step), after(before, step), landed.contains(key(step.from.id, to(step))) ? " landed" : ""));
             }
             before = step.from.id;
         }
@@ -567,7 +573,7 @@ final class StepVoyagePlan {
                 Way to = new Way();
                 to.node = step.to;
                 to.speed = lands(step, next.speed);
-                boolean freed = mark && paired.getOrDefault(key(before, step.from.id, step.to.id), 0) == 1;
+                boolean freed = mark && paired.getOrDefault(key(before, step.from.id, to(step)), 0) == 1;
                 to.ticks = next.ticks + price(step) - (doubts(step) == 1 ? DOUBTED[1] : 0) + (mark ? after(before, step) : 0) - (freed ? PAIR : 0);
                 to.whole = to.ticks;
                 to.by = next;

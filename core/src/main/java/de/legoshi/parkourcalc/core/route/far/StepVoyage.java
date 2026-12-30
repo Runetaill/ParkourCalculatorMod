@@ -23,7 +23,8 @@ import java.util.function.Consumer;
 final class StepVoyage {
 
     private static final double WEIGHT = 1.3;
-    private static final double PER_VISIT = 20.0;
+    private static final double PER_VISIT = 8.0;
+    private static final double PER_LANDED = 30.0;
     private static final double PER_FAIL = 6.0;
     private static final int HOPES = 6;
     private static final int APPEALS = 2;
@@ -55,6 +56,7 @@ final class StepVoyage {
     private static final class Stand {
         private final StepArrival at;
         private int fails;
+        private int landings;
         private int visited;
         private double rank;
         private List<StepMap.Step> way;
@@ -223,7 +225,7 @@ final class StepVoyage {
         long since = StepClock.nanos();
         StepMap.Step first = stand.way.get(0);
         int had = plan.times(first);
-        int level = Math.max(stand.fails, had == 0 ? 0 : Math.min(MOST_LEVEL, (int) (Math.log(1.0 + had / 2.0) / Math.log(2.0))));
+        int level = Math.max(Math.min(stand.fails, stand.fails - stand.landings + 1), had == 0 ? 0 : Math.min(MOST_LEVEL, (int) (Math.log(1.0 + had / 2.0) / Math.log(2.0))));
         visits.merge(stand.at.node.part, 1, Integer::sum);
         boolean lands;
         if (!first.doors.isEmpty()) {
@@ -234,7 +236,9 @@ final class StepVoyage {
             lands = jumps(steps, stand, level);
         }
         stand.fails++;
-        if (!lands) {
+        if (lands) {
+            stand.landings++;
+        } else {
             plan.misses(before(stand.at), first, StepClock.nanos() - since);
         }
     }
@@ -536,7 +540,7 @@ final class StepVoyage {
     }
 
     private double rank(Stand stand, int left) {
-        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1) + (stand.fails > 0 ? 0.0 : PER_VISIT * visited(stand));
+        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1) + PER_LANDED * stand.landings * (stand.landings + 1) + (stand.fails > 0 ? 0.0 : PER_VISIT * visited(stand));
     }
 
     private void ranks(Stand stand) {
