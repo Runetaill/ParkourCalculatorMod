@@ -17,6 +17,7 @@ import java.util.stream.IntStream;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 public class JumpProofTest {
@@ -184,6 +185,25 @@ public class JumpProofTest {
             never += parts ? 1 : 0;
         }
         assertTrue("never " + never, never > 5 && never < 35);
+    }
+
+    @Test
+    public void aStoppedProofEndsAtOnceAndNeverSaysNever() {
+        FastWorld world = new FastWorld(-2, -10, -2, 30, 20, 30);
+        world.set(0, 0, 0, STONE);
+        JumpProof proof = new JumpProof(new FastPlayer(), world);
+        double[][] floor = top(0, 0, 0);
+        double[][] goal = top(4, 0, 4);
+        int[] asked = new int[1];
+        assertEquals(JumpProof.NEVER, proof.until(() -> asked[0]++ < 0).leastTicks(floor, 1.0, 0.0, goal, 2.0, false, NODES));
+        int all = asked[0];
+        assertTrue("asked " + all, all > 20);
+        for (int stop = 0; stop < all; stop += Math.max(1, all / 20)) {
+            int at = stop;
+            asked[0] = 0;
+            assertNotEquals("stopped after " + stop, JumpProof.NEVER, proof.until(() -> asked[0]++ >= at).leastTicks(floor, 1.0, 0.0, goal, 2.0, false, NODES));
+            assertTrue("asked " + asked[0] + " times, stopped after " + stop, asked[0] <= stop + 4);
+        }
     }
 
     private static FastPlayer bounced(double x) {
