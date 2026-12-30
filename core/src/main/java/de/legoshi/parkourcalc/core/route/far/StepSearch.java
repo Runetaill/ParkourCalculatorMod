@@ -58,6 +58,9 @@ final class StepSearch implements HeapFloor.Eased {
     private static final double DEEPER = 0.15;
     private static final int ANEW = 2;
     private static final long ANEW_NANOS = 300_000_000L;
+    private static final int SOAKS = -11;
+    private static final int MOST_SOAKS = 1;
+    private static final long SOAK_NANOS = 500_000_000L;
     private static final int ALONG = -1;
     private static final int ONWARD = -7;
     private static final int CLIMB = -2;
@@ -201,7 +204,36 @@ final class StepSearch implements HeapFloor.Eased {
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
         int next = flies(via, step, level);
+        StepArrival landing = unreached(step) ? soaks(via, step, level) : null;
+        if (landing != null) {
+            told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+            between(via, landing);
+            takes(landing.before, step, landing);
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         return pressesOnward(via, step, level) ? board.ends(step) ? level + 1 : StepBoard.FIRST_PART : next;
+    }
+
+    StepArrival soaks(StepArrival via, StepMap.Step step, int level) {
+        if (!via.node.swims() && !via.node.dips() || via.before == null || level > MOST_SOAKS || !step.doors.isEmpty()) {
+            return null;
+        }
+        List<StepLand.Node> over = new ArrayList<StepLand.Node>();
+        StepArrival at = via;
+        for (int back = 1; back <= ANEW && at.before != null && via.tick - at.before.tick <= MOST_OVER && !board.task.over(); back++, at = at.before) {
+            over.add(0, at.node);
+            List<StepArrival> flown = at.before.notes().vainBefore.add(Arrays.asList(SOAKS, pool(step.to), pool(via.node), level)) ? board.back.chained(at.before, over, step.to, board.back.goal(board, step), HopChain.ROUNDS, back * back * SOAK_NANOS << level) : new ArrayList<StepArrival>();
+            if (!flown.isEmpty()) {
+                StepArrival landing = flown.get(flown.size() - 1);
+                landing.asks(landing.before, step);
+                return landing;
+            }
+        }
+        return null;
+    }
+
+    private static int pool(StepLand.Node node) {
+        return node.swims() || node.dips() ? Arrays.asList((int) Math.floor(node.x), (int) Math.floor(node.height), (int) Math.floor(node.z)).hashCode() : node.id;
     }
 
     private int flies(StepArrival via, StepMap.Step step, int level) {

@@ -1103,7 +1103,7 @@ final class StepBack implements HeapFloor.Eased {
     List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLand.Node first = from.node.hangs() ? from.node : place(from);
-        if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
+        if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs() && !node.swims() && !node.dips())) {
             return out;
         }
         List<HopGoal> stops = new ArrayList<HopGoal>();
@@ -1138,6 +1138,9 @@ final class StepBack implements HeapFloor.Eased {
             int tick = since + 1;
             while (tick < keys.length && !place.reached(states[tick], world.at(from.tick + tick))) {
                 tick++;
+            }
+            if (tick >= keys.length && (nodes.get(i).swims() || nodes.get(i).dips())) {
+                continue;
             }
             if (tick >= keys.length) {
                 return new ArrayList<StepArrival>();
