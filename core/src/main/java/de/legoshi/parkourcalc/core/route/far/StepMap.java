@@ -160,6 +160,7 @@ final class StepMap {
         private boolean judged;
         private volatile Step later;
         private int id = -1;
+        private float odds = -1.0F;
         StepWeigh.Known weighed = StepWeigh.Known.NOTHING;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
@@ -183,6 +184,13 @@ final class StepMap {
             if (soaks > 0.0) {
                 refuses(soaks);
             }
+        }
+
+        double risk() {
+            if (odds < 0.0F) {
+                odds = beside || from.part == to.part ? 0.0F : (float) StepOdds.price(this);
+            }
+            return odds;
         }
 
         private double guess() {
