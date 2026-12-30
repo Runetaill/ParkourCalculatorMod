@@ -561,8 +561,12 @@ final class RouteJob {
         return roams && !late && ticks == 0;
     }
 
+    private boolean sharesWithWidest() {
+        return nowhere || maps && lostAt != 0L && !isApart();
+    }
+
     private boolean waitsForMap() {
-        return maps && !nowhere && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+        return maps && !sharesWithWidest() && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
     }
 
     private boolean pressesNow() {
@@ -596,7 +600,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> sharesWithWidest() ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> lostAt = System.nanoTime(), found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);

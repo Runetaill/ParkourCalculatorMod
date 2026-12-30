@@ -29,7 +29,7 @@ final class StepScout {
     private static final int DISTRUSTS = 3;
     private static final double SISTER = 0.6;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
-    private static final double LOST = 30000.0;
+    static final double LOST = 30000.0;
     private static final int NEAR = 40;
     private static final int SOON = 10;
     private static final int NEXT = 3;
@@ -321,6 +321,9 @@ final class StepScout {
         double tick = front.tick;
         for (int i = 0; i < plan.size() && later(i) <= turn; i++) {
             StepMap.Step step = plan.get(i);
+            if (step.never()) {
+                return null;
+            }
             Look look = look(step);
             Ahead out = look.level == turn - later(i) ? first(step, before, (int) tick) : null;
             if (out != null) {
@@ -403,6 +406,9 @@ final class StepScout {
     private Ahead more() {
         Look before = null;
         for (StepMap.Step step : plan) {
+            if (step.never()) {
+                return null;
+            }
             Look look = look(step);
             if (look.lands.isEmpty() && !step.landed()) {
                 StepArrival from = look.level == 0 || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick);
@@ -505,7 +511,7 @@ final class StepScout {
     }
 
     private boolean opens(StepMap.Step step, Look look) {
-        if (look.busy || look.level >= LEVELS) {
+        if (look.busy || look.level >= LEVELS || step.never()) {
             return false;
         }
         if (StepBounces.springs(step.to) && step.landed()) {

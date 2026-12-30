@@ -93,6 +93,7 @@ final class StepDirect implements HeapFloor.Eased {
     }
 
     void takesOver(StepDirect old) {
+        board.proof.takesOver(old.board.proof);
         old.jumps.forEach((key, jump) -> {
             jump.handed = jump.proven;
             jump.fanned = 0;
@@ -137,15 +138,19 @@ final class StepDirect implements HeapFloor.Eased {
     boolean isProven(StepMap.Step step) {
         StepLand.Node from = from(board.start, step);
         Jump jump = from == null ? null : jumps.get(key(from, step));
-        return from == null || !asks(from, step) || jump != null && (jump.proven || jump.spent);
+        return step.never() || from == null || !asks(from, step) || jump != null && (jump.proven || jump.spent);
     }
 
     boolean isShut(StepMap.Step step) {
-        return !step.landed() && board.there(step.to).isEmpty() && shut(step) > 0.0;
+        return step.never() || !step.landed() && board.there(step.to).isEmpty() && (shut(step) > 0.0 || board.proof.isKnown(step));
     }
 
     void closes(StepMap.Step step) {
-        step.doubts(shut(step), step.unfailed());
+        if (board.proof.isKnown(step)) {
+            step.rulesOut();
+        } else {
+            step.doubts(shut(step), step.unfailed());
+        }
     }
 
     boolean slow(StepArrival via, StepMap.Step step) {
@@ -158,14 +163,21 @@ final class StepDirect implements HeapFloor.Eased {
         return jump == null ? 0.0 : jump.shut;
     }
 
-    private StepLand.Node from(StepArrival via, StepMap.Step step) {
+    StepLand.Node from(StepArrival via, StepMap.Step step) {
         return step.from.kind != StepLand.Kind.START ? step.from : via.player.onGround ? board.ground.under(via.player, board.worlds(via).at(via.tick)) : null;
     }
 
     void proves(StepMap.Step step) {
+        board.proof.rules(step);
         StepLand.Node from = from(board.start, step);
         Jump jump = from == null ? null : jumps.computeIfAbsent(key(from, step), key -> new Jump());
         if (jump == null) {
+            return;
+        }
+        if (step.never()) {
+            jump.proof = jump.proof == null && asks(from, step) ? new Proof(from, step, floors(from, step), board.worlds(board.start).at(board.start.tick)) : jump.proof;
+            jump.shut = CLOSED;
+            jump.proven = true;
             return;
         }
         if (!jump.busy.tryLock()) {
@@ -201,6 +213,12 @@ final class StepDirect implements HeapFloor.Eased {
         Jump jump = jumps.computeIfAbsent(key(from, step), key -> new Jump());
         if (jump.shut > 0.0) {
             closes(jump, step);
+            return null;
+        }
+        if (step.guessed() || step.failures() > 0) {
+            board.proof.rules(step);
+        }
+        if (step.never()) {
             return null;
         }
         long spent = step.spent() + more;
