@@ -55,8 +55,8 @@ public class StepRoadTest {
             if (node == part.start || like == null) {
                 continue;
             }
-            List<Double> kept = like.hops.values().stream().filter(hop -> part.nodes.stream().anyMatch(one -> one != part.start && one.part == hop.to.part)).map(hop -> (double) hop.ticks).sorted().collect(Collectors.toList());
-            assertEquals(kept, node.hops.values().stream().map(hop -> (double) hop.ticks).sorted().collect(Collectors.toList()));
+            List<Double> kept = like.hops.values().stream().filter(hop -> part.nodes.stream().anyMatch(one -> one != part.start && one.part == hop.to.part)).map(hop -> (double) hop.by.ticks).sorted().collect(Collectors.toList());
+            assertEquals(kept, node.hops.values().stream().map(hop -> (double) hop.by.ticks).sorted().collect(Collectors.toList()));
             checked += kept.size();
         }
         assertTrue(checked > 5);

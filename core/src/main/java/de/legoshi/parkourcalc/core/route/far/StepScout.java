@@ -58,6 +58,8 @@ final class StepScout {
     static final long PAIR_NANOS = 50_000_000L;
     static final int LEAP_LEVELS = 3;
     private static final int SPRUNG = 2;
+    private static final double DETOUR = 20.0;
+    private static final double WEAKER = 0.03;
     private static final long BACK_NANOS = 300_000_000L;
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
@@ -433,6 +435,18 @@ final class StepScout {
         }
         StepBounces.Way way = chains.way(node, speed);
         return way.next == null ? StepMap.NEVER : way.left;
+    }
+
+    double least(StepLand.Node node, double weakest, double strongest) {
+        double most = left(node, strongest) + DETOUR;
+        if (most >= StepMap.NEVER || left(node, weakest) <= most) {
+            return weakest;
+        }
+        double out = strongest;
+        while (out - WEAKER > weakest && left(node, out - WEAKER) <= most) {
+            out -= WEAKER;
+        }
+        return out;
     }
 
     double left(StepArrival from) {
