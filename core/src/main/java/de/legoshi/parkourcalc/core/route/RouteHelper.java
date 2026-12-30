@@ -159,6 +159,7 @@ final class RouteHelper {
         all.add(java.exists() || !WINDOWS ? java.getPath() : new File(bin, "javaw.exe").getPath());
         Collections.addAll(all, "-Xmx" + memory + "m", "-Xms" + Math.min(256L, memory) + "m", "-XX:+UseG1GC",
                 "-XX:InitiatingHeapOccupancyPercent=30", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
+                "-XX:SurvivorRatio=2", "-XX:TargetSurvivorRatio=90",
                 "-XX:ParallelGCThreads=" + Math.max(1, Math.min(CORES >= WIDE_CORES ? 12 : 4, CORES / 2)),
                 "-XX:+IgnoreUnrecognizedVMOptions", "-XX:PerMethodTrapLimit=" + (MANY_CORES ? 100 : 0), "-XX:+ExitOnOutOfMemoryError",
                 "-XX:CompilerThreadPriority=0");
