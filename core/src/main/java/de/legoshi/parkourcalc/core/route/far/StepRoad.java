@@ -469,6 +469,7 @@ final class StepRoad {
         }
         warned = priced;
         aside.clear();
+        says("ROAD plans %d steps to %s, %.0f ticks, %d parts", plan.size(), plan.isEmpty() ? "nowhere" : at(plan.get(plan.size() - 1).to), real.least(), isles.size());
         if (plan.stream().noneMatch(this::refuses)) {
             return;
         }
@@ -478,8 +479,10 @@ final class StepRoad {
         Place lead = real.places.values().stream().min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player))).get();
         places(line(lead, null));
         line(lead, aside);
+        says("ROAD goes around over %d parts, %d parts", aside.size(), isles.size());
         wary = false;
         reach = known;
+        stale = true;
     }
 
     private boolean refuses(StepMap.Step step) {

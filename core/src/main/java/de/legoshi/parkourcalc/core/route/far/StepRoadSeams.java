@@ -2,9 +2,11 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
@@ -17,6 +19,7 @@ final class StepRoadSeams {
 
     private static final int STOPS = 10;
     private static final double GOAL = 1000.0;
+    private static final double TOLD = 5.0;
 
     private static final class Trial {
         private StepPark.Stop stop;
@@ -54,6 +57,9 @@ final class StepRoadSeams {
             Trial best = best(start, wrong);
             if (best == null || !begun.add(start)) {
                 continue;
+            }
+            if (RouteWhy.on() && best.lost > 0.0) {
+                tells(start, best);
             }
             start.player = best.player;
             start.running = best.running;
@@ -107,6 +113,32 @@ final class StepRoadSeams {
             }
         }
         return out;
+    }
+
+    private void tells(StepRoad.Start start, Trial best) {
+        for (StepRoad.Place place : places.getOrDefault(start, new ArrayList<StepRoad.Place>())) {
+            if (best.holds.containsKey(place) || worth(place) < TOLD) {
+                continue;
+            }
+            StepArrival at = place.at;
+            FastPlayer[] both = {start.player, best.player};
+            for (int i = 0; i <= at.keys.length; i++) {
+                int[] keys = Arrays.copyOf(at.keys, i);
+                float[] yaws = Arrays.copyOf(at.yaws, i);
+                both[0] = replays(place, start.player, start.running, keys, yaws);
+                both[1] = replays(place, best.player, best.running, keys, yaws);
+                if (!StepRoad.near(both[0], both[1]) || i == at.keys.length) {
+                    RouteWhy.says("ROAD seam %.1f %.2f %.1f loses %.0f at tick %d of %d, %d and %d clicks run, planned %s, real %s", start.node.x, start.node.height, start.node.z, worth(place), i, at.keys.length, start.running.size(), best.running.size(), both[0].describe(), both[1].describe());
+                    break;
+                }
+            }
+        }
+    }
+
+    private FastPlayer replays(StepRoad.Place place, FastPlayer player, List<StepPresser.Click> running, int[] keys, float[] yaws) {
+        List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>(running);
+        clicks.addAll(place.at.clicks);
+        return new StepWorlds(task).clicked(0, place.at.tick + 1, clicks).plays(new StepArrival(place.from.node, player), keys, yaws);
     }
 
     private double worth(StepRoad.Place place) {
