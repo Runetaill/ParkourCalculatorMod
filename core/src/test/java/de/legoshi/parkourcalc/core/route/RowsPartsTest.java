@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -34,6 +35,7 @@ public class RowsPartsTest {
     private static final double NEAR = 0.01;
     private static final int IDLE = 240;
     private static final int LONGEST = 400;
+    private static final int STANDS = 60;
 
     private static FastPlayer standing(FastWorld world) {
         FastSimulator game = new FastSimulator(Movement189.on(world));
@@ -157,6 +159,41 @@ public class RowsPartsTest {
         }).shorten(task);
         assertTrue("still " + best[0], best[0] < quick.size());
         assertTrue(refused[0] + " refused", refused[0] <= 3);
+    }
+
+    @Test
+    public void aStretchWhereThePlayerHardlyMovesIsLookedAtTwice() {
+        FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 80)};
+        ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 78);
+        List<InputRow> rows = zigzag();
+        int stands = 2 * LEG + 1;
+        for (int i = 0; i < STANDS; i++) rows.add(stands, new InputRow());
+        RowsParts parts = new RowsParts(new RowsParts.Whole(rows, standing(worlds[0]), new int[0], worlds), new NearGoal(0.0, 0.0, 0.0, 0.3), Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> null);
+        for (int look = 0; look < 2; look++) {
+            List<RowsParts.Part> slow = parts.crawls();
+            assertEquals(1, slow.size());
+            assertTrue(slow.get(0).from() < stands - LEG / 2);
+            assertTrue(slow.get(0).from() + slow.get(0).size() > stands + STANDS);
+        }
+        assertEquals(0, parts.crawls().size());
+        assertEquals(0, new RowsParts(new RowsParts.Whole(zigzag(), standing(worlds[0]), new int[0], worlds), new NearGoal(0.0, 0.0, 0.0, 0.3), Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> null).crawls().size());
+    }
+
+    @Test
+    public void aCobwebIsCrossedSoonerAlsoWithAClickBehindIt() {
+        FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 80)};
+        ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 78);
+        for (int x = -20; x < 20; x++) worlds[0].set(x, 0, 12, block("minecraft:web", 0));
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < IDLE; i++) rows.add(row(0.0F, false));
+        RowsParts.Whole plain = new RowsParts.Whole(rows, standing(worlds[0]), new int[0], worlds);
+        FastPlayer[] states = RouteRows.play(rows, standing(worlds[0]), worlds).states;
+        int last = IntStream.range(0, states.length).filter(i -> states[i].inWeb).max().getAsInt() + 1;
+        assertEquals(1, new RowsParts(plain, new NearGoal(0.0, 0.0, 0.0, 0.3), Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> null).webs().size());
+        int click = last + 5;
+        List<RowsParts.Part> webs = new RowsParts(new RowsParts.Whole(rows, standing(worlds[0]), new int[]{click}, worlds), new NearGoal(0.0, 0.0, 0.0, 0.3), Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> null).webs();
+        assertEquals(1, webs.size());
+        assertEquals(click, webs.get(0).from() + webs.get(0).size());
     }
 
     private static BlockKind block(String id, int meta, double... box) {
