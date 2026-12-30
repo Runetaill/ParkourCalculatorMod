@@ -256,6 +256,33 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aBounceWeighedAsTooWeakKeepsTheWayOpenForAStrongerOneBehindTheSlimeBefore() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(4, 0, 0, SLIME);
+        world.set(7, 1, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 2.0, -0.3), new Vec3dCore(8.3, 2.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepLand.Node second = land.nodes.stream().filter(node -> node.x > 4.0 && node.x < 5.0).findFirst().get();
+        StepMap.Step over = map.known(second).stream().filter(step -> step.to.height == 2.0).findFirst().get();
+        StepMap.Step into = map.known(at(land, 1.0)).stream().filter(step -> step.to == second).findFirst().get();
+        double weak = 1.0;
+        double weaker = StepBounces.strength(weak, 0.0);
+        assertTrue(over.carried(weaker));
+        double before = map.ends(into, map.reach(step -> 0.0, null, 0.0), weak);
+        over.weighed = over.weighed.with(Double.NEGATIVE_INFINITY, weaker + StepMap.STRONGER, 600.0);
+        map.respread();
+        StepSpread.Reach after = map.reach(step -> 0.0, null, 0.0);
+        assertTrue(map.ends(into, after, weak) > before + 10.0);
+        assertEquals(before, map.ends(into, after, into.from.bounce), 1.0);
+    }
+
+    @Test
     public void aPlanWithoutThePricesOfTheTriesIsTheOneOfANewMap() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(-1, 29, 0, STONE);

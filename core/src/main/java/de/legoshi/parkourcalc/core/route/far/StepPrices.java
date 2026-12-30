@@ -19,6 +19,11 @@ enum StepPrices {
         }
 
         @Override
+        double cheaper(StepMap.Step step, double speed) {
+            return step.landed() ? Double.POSITIVE_INFINITY : step.weighed.cheaper(speed);
+        }
+
+        @Override
         boolean carried(StepMap.Step step, double speed) {
             return step.carried(speed);
         }
@@ -56,6 +61,11 @@ enum StepPrices {
         }
 
         @Override
+        double cheaper(StepMap.Step step, double speed) {
+            return Double.POSITIVE_INFINITY;
+        }
+
+        @Override
         boolean carried(StepMap.Step step, double speed) {
             return step.carriedUp(speed);
         }
@@ -81,6 +91,8 @@ enum StepPrices {
     abstract double weakest(StepMap.Step step);
 
     abstract double unfailed(StepMap.Step step);
+
+    abstract double cheaper(StepMap.Step step, double speed);
 
     abstract boolean carried(StepMap.Step step, double speed);
 

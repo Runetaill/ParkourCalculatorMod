@@ -93,6 +93,16 @@ final class StepWeigh {
             return out;
         }
 
+        double cheaper(double speed) {
+            double price = price(speed);
+            double out = Double.POSITIVE_INFINITY;
+            for (double[] one : seen) {
+                double past = Math.nextUp(one[1]);
+                out = past > speed && past < out && price(past) < price ? past : out;
+            }
+            return out;
+        }
+
         double least() {
             double out = 0.0;
             for (double[] one : seen) {

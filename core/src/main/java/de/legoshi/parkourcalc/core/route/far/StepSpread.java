@@ -244,6 +244,9 @@ final class StepSpread {
             if (unfailed > least && into.bounce >= unfailed) {
                 springs(out, open, into, unfailed, ticks + prices.cost(step, unfailed), step, prices);
             }
+            for (double past = prices.cheaper(step, least); into.bounce >= past; past = prices.cheaper(step, past)) {
+                springs(out, open, into, past, ticks + prices.cost(step, past), step, prices);
+            }
         }
     }
 
