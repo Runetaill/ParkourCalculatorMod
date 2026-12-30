@@ -24,6 +24,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BinaryOperator;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class StepRoad {
 
@@ -65,6 +66,8 @@ final class StepRoad {
     private static final long LEAST_SPENT = 1_000_000_000L;
     private static final long WAIT_NANOS = 30_000_000L;
     private static final int MOST_BESIDE = 4;
+    private static final int ON_PLAN = 3;
+    private static final int ALL = 4;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
@@ -209,6 +212,7 @@ final class StepRoad {
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
+    private final Set<Isle> planned = new HashSet<Isle>();
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
     private final Map<Integer, Integer> vain = new HashMap<Integer, Integer>();
@@ -725,11 +729,23 @@ final class StepRoad {
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
                 .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> effort(isle, on.contains(isle) ? on : aside))).collect(Collectors.toList());
         boolean whole = on.stream().anyMatch(isle -> isle.end != null);
+        planned.clear();
+        planned.addAll(on);
+        planned.add(real);
         if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
             return job(front, beside);
         }
+        int share = hands <= FEW ? 0 : Math.min(MOST_BESIDE, hands * ON_PLAN / ALL / planned.size());
+        boolean shares = true;
         Place later = null;
         for (Isle isle : open) {
+            if (shares && !planned.contains(isle)) {
+                shares = false;
+                Job job = beside(planned.stream().filter(shared -> shared.end == null && shared.busy > 0 && shared.busy < share && !handsOver(shared)), beside);
+                if (job != null) {
+                    return job;
+                }
+            }
             Place place = leads(isle);
             if (place != null && targets.containsKey(target(place).to.part)) {
                 later = later == null ? place : later;
@@ -738,16 +754,18 @@ final class StepRoad {
             }
         }
         later = later == null ? front : later;
-        return later == null ? beside(on, beside) : job(later, beside);
+        return later == null ? beside(beside) : job(later, beside);
     }
 
-    private Job beside(List<Isle> on, Plan beside) {
+    private Job beside(Plan beside) {
         if (hands <= FEW) {
             return null;
         }
-        List<Isle> shared = isles.stream().filter(isle -> isle.end == null && isle.busy > 0 && isle.busy < MOST_BESIDE && !handsOver(isle))
-                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> isle.busy)).collect(Collectors.toList());
-        for (Isle isle : shared) {
+        return beside(isles.stream().filter(isle -> isle.end == null && isle.busy > 0 && isle.busy < MOST_BESIDE && !handsOver(isle)), beside);
+    }
+
+    private Job beside(Stream<Isle> shared, Plan beside) {
+        for (Isle isle : shared.sorted(Comparator.comparing((Isle isle) -> !planned.contains(isle)).thenComparing(isle -> isle.busy)).collect(Collectors.toList())) {
             Place place = front(isle, false);
             if (place != null) {
                 return job(place, beside);
@@ -1264,7 +1282,7 @@ final class StepRoad {
         }
         boolean gains = isle.end != null && piece.end != null && job.to.aim || gains(isle, piece);
         gained = gains ? System.nanoTime() : gained;
-        says("ROAD piece %s > %s %s, %s, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
+        says("ROAD piece %s > %s %s, %s, %s plan, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), planned.contains(isle) ? "on" : aside.contains(isle) ? "beside" : "off", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
         isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
         if (piece.end != null && !gains) {
