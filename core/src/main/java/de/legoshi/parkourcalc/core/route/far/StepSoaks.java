@@ -21,19 +21,21 @@ final class StepSoaks {
 
     private final JumpProof proof;
     private final double apex;
+    private final double slow;
     private final Map<Object, Double> known = new ConcurrentHashMap<Object, Double>();
 
-    StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex) {
-        this(new JumpProof(origin, worlds.toArray(new FastWorld[0])), apex);
+    StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex, double pace) {
+        this(new JumpProof(origin, worlds.toArray(new FastWorld[0])), apex, SLOW * pace);
     }
 
-    private StepSoaks(JumpProof proof, double apex) {
+    private StepSoaks(JumpProof proof, double apex, double slow) {
         this.proof = proof;
         this.apex = apex;
+        this.slow = slow;
     }
 
     StepSoaks anew() {
-        return new StepSoaks(proof, apex);
+        return new StepSoaks(proof, apex, slow);
     }
 
     double price(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes) {
@@ -68,6 +70,6 @@ final class StepSoaks {
             return OUT_OF_REACH;
         }
         double[] hull = HopRects.hull(nodes.stream().filter(node -> node.part == from.part && node.stands()).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new));
-        return Math.hypot(hull[1] - hull[0], hull[3] - hull[2]) < SMALL && proof.leastTicks(from.rects, from.height, pool.rects, low, true, SLOW, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return Math.hypot(hull[1] - hull[0], hull[3] - hull[2]) < SMALL && proof.leastTicks(from.rects, from.height, pool.rects, low, true, slow, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
     }
 }
