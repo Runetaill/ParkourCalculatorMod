@@ -23,6 +23,7 @@ final class StepRoadKept {
     private static final double FADES = 0.8;
     private static final double LEAST = 4.0;
     private static final int MOST_ALIKE = 3;
+    private static final List<StepAsks.Answer> CHECKED = Arrays.asList(StepAsks.Answer.YES, StepAsks.Answer.UNKNOWN, StepAsks.Answer.NO);
 
     private static final class Way {
         private final StepRoad.Start from;
@@ -173,14 +174,17 @@ final class StepRoadKept {
 
     StepAsks.Answer checked(List<StepMap.Step> run) {
         KnownHop hop = ways.hop(board.worlds.at(0), StepKnown.at(run.get(0).edge), StepKnown.at(run.get(run.size() - 1).to), code(run));
-        return hop == null || hop.asked >= StepAsks.Answer.values().length ? null : StepAsks.Answer.values()[(int) hop.asked];
+        return hop == null || hop.asked >= CHECKED.size() ? null : CHECKED.get((int) hop.asked);
     }
 
     void checks(List<StepMap.Step> run, StepAsks.Answer answer) {
+        if (!CHECKED.contains(answer)) {
+            return;
+        }
         List<double[]> places = new ArrayList<double[]>();
         places.add(StepKnown.at(run.get(0).edge));
         run.forEach(step -> places.add(StepKnown.at(step.to)));
-        ways.says(board.worlds.at(0), places.get(0), places.get(run.size()), code(run), KnownWays.box(places), false, answer.ordinal());
+        ways.says(board.worlds.at(0), places.get(0), places.get(run.size()), code(run), KnownWays.box(places), false, CHECKED.indexOf(answer));
     }
 
     private static int code(List<StepMap.Step> run) {
