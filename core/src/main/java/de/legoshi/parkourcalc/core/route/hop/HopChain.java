@@ -610,6 +610,15 @@ public final class HopChain {
         HopNode[] line = way.leg.tail.end().line();
         boolean same = from.y == line[way.leg.from].y && from.vy == line[way.leg.from].vy;
         way.node = same ? way.leg.tail.after(from, way.leg.from) : again(way.before, line, way.leg.from, way.leg.to == null);
+        boolean lands = way.leg.tail.end().ground;
+        for (int i = 0; way.node == null && same && lands && i < SHORT_STAY && !over.getAsBoolean(); i++) {
+            HopNode stood = from;
+            from = nexts(stood).stream().filter(next -> next.kind == HopNode.Kind.LAND && next.ground && next.pad == stood.pad && next.y == stood.y && next.vy == stood.vy).findFirst().orElse(null);
+            if (from == null || from.tick + way.leg.soonest() > most.getAsInt()) {
+                break;
+            }
+            way.node = way.leg.tail.after(from, way.leg.from);
+        }
         if (way.node != null && way.leg.to != null) {
             if (!isSoft(way.node) || way.leg.to.reaches(way.node, alike)) {
                 goesOn(way, way.leg.to);
@@ -800,18 +809,24 @@ public final class HopChain {
         if (line.fit.miss > slack(line.lines.shape.ticks(line.shift))) {
             return false;
         }
-        for (int i = 0; i < line.shift.length * SHIFTS.length && !over.getAsBoolean(); i++) {
+        boolean isTimed = most.getAsInt() < NEVER;
+        int[] best = null;
+        LineDesk.Fit least = line.fit;
+        for (int i = 0; i < line.shift.length * SHIFTS.length && !over.getAsBoolean() && (best == null || isTimed); i++) {
             int[] to = line.shifted();
             if (line.lines.shape.ticks(to) > most.getAsInt()) {
                 continue;
             }
-            LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, line.fit.miss, MORE_STEPS);
-            if (fit != null && fit.miss < line.fit.miss - BETTER && line.lines.shifted(to) != null) {
-                line.takes(to, fit);
-                return true;
+            LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, least.miss, MORE_STEPS);
+            if (fit != null && fit.miss < least.miss - BETTER && line.lines.shifted(to) != null) {
+                best = to;
+                least = fit;
             }
         }
-        return false;
+        if (best != null) {
+            line.takes(best, least);
+        }
+        return best != null;
     }
 
     private boolean lands(Line line, HopLine.Landed landed) {
