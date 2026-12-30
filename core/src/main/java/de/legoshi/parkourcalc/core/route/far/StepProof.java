@@ -332,7 +332,7 @@ final class StepProof {
     }
 
     private long free() {
-        return board.alone() ? 0L : FREE_NANOS * Math.min(FREE_CREW, board.workers());
+        return board.workers() > 1 && board.alone() ? 0L : FREE_NANOS * Math.min(FREE_CREW, board.workers());
     }
 
     boolean waits() {
