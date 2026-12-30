@@ -457,7 +457,7 @@ final class StepRoadLeaps {
         StepArrival at = stands(scenes, step);
         double[] spot = at == null ? null : StepAsks.inside(step.edge, at.before.player.posX, at.before.player.posZ);
         FastPlayer rest = spot == null || over.getAsBoolean() ? null : StepPark.rests(world, step.edge, like, spot);
-        StepArrival inside = rest == null ? null : hops(scenes, step.from, rest, step.to, PER_SPOT);
+        StepArrival inside = rest == null ? null : hops(scenes, step.from, rest, step, PER_SPOT);
         return inside != null ? inside : at;
     }
 
