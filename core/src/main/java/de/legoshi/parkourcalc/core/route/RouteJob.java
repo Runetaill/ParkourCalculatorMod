@@ -847,11 +847,15 @@ final class RouteJob {
             if (searchedUntil != 0L || stops > 0) return;
             Played way = now(null);
             int[] size = {now.keys.length};
-            if (way != null) new RowsSwap(worlds, goal, known, () -> over() || searchedUntil != 0L || ticks < size[0], (keys, yaws) -> {
+            BooleanSupplier ends = () -> over() || searchedUntil != 0L || ticks < size[0];
+            RouteEngine.Found taker = (keys, yaws) -> {
                 boolean taken = swapped(keys, yaws);
                 if (taken) size[0] = keys.length;
                 return taken;
-            }).swap(way);
+            };
+            if (way != null) new RowsSwap(worlds, goal, known, ends, taker).swap(way);
+            way = now(null);
+            if (way != null && way.keys.length == size[0]) new RowsWeb(worlds, ends, taker).enters(way);
             tried = now;
         }
     }
