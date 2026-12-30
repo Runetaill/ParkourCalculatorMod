@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
@@ -53,6 +54,7 @@ final class StepAsks {
     private final HopScenes scenes = HopScenes.narrow();
     private final Set<List<Long>> asked = new HashSet<List<Long>>();
     private final Set<List<Long>> open = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Flight> flights = new ConcurrentHashMap<Long, Flight>();
     private final Set<List<Long>> near = ConcurrentHashMap.newKeySet();
     private final Set<List<Long>> closed = new HashSet<List<Long>>();
     private final Set<Long> landed = new HashSet<Long>();
@@ -169,12 +171,36 @@ final class StepAsks {
             boolean longer = one[3] > 0.0;
             StepClock ends = StepClock.after(longer ? LONGER_NANOS : SHORT_NANOS);
             FastPlayer from = begins(edge, spot, heading(run, spot) + Math.toRadians(one[1]), one[0]);
-            if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || ends.over() || until.over(), (keys, yaws, line) -> true, longer ? HopChain.ROUNDS : 1)) {
+            FastPlayer start = from.copy();
+            if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || ends.over() || until.over(), (keys, yaws, line) -> knows(run, start, keys, yaws), longer ? HopChain.ROUNDS : 1)) {
                 return Answer.YES;
             }
             whole &= !longer || !ends.over() && !until.over();
         }
         return glances ? Answer.MAYBE : searches(run, spots, whole);
+    }
+
+    private boolean knows(List<StepMap.Step> run, FastPlayer from, int[] keys, float[] yaws) {
+        if (run.size() == 1) {
+            flights.put(StepRoad.key(run.get(0)), new Flight(from, keys.clone(), yaws.clone()));
+        }
+        return true;
+    }
+
+    Flight flight(StepMap.Step step) {
+        return flights.remove(StepRoad.key(step));
+    }
+
+    static final class Flight {
+        final FastPlayer from;
+        final int[] keys;
+        final float[] yaws;
+
+        Flight(FastPlayer from, int[] keys, float[] yaws) {
+            this.from = from;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
     }
 
     private static List<double[]> tries(StepLand.Node edge, int spots) {
@@ -227,7 +253,8 @@ final class StepAsks {
             StepClock until = StepClock.after(SEARCH_NANOS);
             boolean[] lands = {false};
             BooleanSupplier ends = () -> lands[0] || over.getAsBoolean() || until.over();
-            HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, begins(edge, at, heading(run, at), i == Math.min(SEARCHED_SPOTS, spots.size()) ? FAST : SLOW), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = true);
+            FastPlayer from = begins(edge, at, heading(run, at), i == Math.min(SEARCHED_SPOTS, spots.size()) ? FAST : SLOW);
+            HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, from.copy(), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = knows(run, from, keys, yaws));
             search.shorterThan(MOST_TICKS);
             search.run(ends);
             if (lands[0]) {
@@ -240,7 +267,8 @@ final class StepAsks {
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {
         StepMap.Step step = run.get(0);
-        return hops(world, scenes, begins(step.edge, spot, heading(run, spot), 0.0), step, over, (keys, yaws, line) -> true);
+        FastPlayer from = begins(step.edge, spot, heading(run, spot), 0.0);
+        return hops(world, scenes, from, step, over, (keys, yaws, line) -> knows(run, from, keys, yaws));
     }
 
     static boolean hops(FastWorld world, HopScenes scenes, FastPlayer from, StepMap.Step step, BooleanSupplier over, HopLine.Landed landed) {
