@@ -64,7 +64,7 @@ final class StepProof {
             if (waits()) {
                 return false;
             }
-            long began = System.nanoTime();
+            long began = StepClock.nanos();
             out = neverLands(from, step.to);
             if (board.task.over()) {
                 return false;
@@ -103,7 +103,7 @@ final class StepProof {
         if (proof == null) {
             return 0.0;
         }
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
         double[][] slime = part(step.from).stream().filter(node -> node.slime && node.height == step.from.height).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
         double out = Math.min(step.from.bounce, proof.leastBounce(slime, step.from.height, step.from.bounce, step.to.rects, step.to.height, step.to.hangs(), MOST_PARTS));
         tells(step, "not below " + out, began);
@@ -115,7 +115,7 @@ final class StepProof {
     }
 
     private void tells(StepMap.Step step, String answer, long began) {
-        long took = System.nanoTime() - began;
+        long took = StepClock.nanos() - began;
         spent.addAndGet(took);
         if (board.why != null) {
             board.why.proved(step, answer, took);

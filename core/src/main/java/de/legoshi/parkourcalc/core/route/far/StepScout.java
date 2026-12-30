@@ -285,6 +285,9 @@ final class StepScout {
         double tick = front.tick;
         for (int i = 0; i < plan.size() && later(i) <= turn; i++) {
             StepMap.Step step = plan.get(i);
+            if (step.never()) {
+                return null;
+            }
             Look look = look(step);
             int level = turn - later(i);
             if (look.level == level && level < LEVELS && opens(step, look)) {
@@ -325,9 +328,12 @@ final class StepScout {
     private Ahead more() {
         Look before = null;
         for (StepMap.Step step : plan) {
+            if (step.never()) {
+                return null;
+            }
             Look look = look(step);
             if (look.lands.isEmpty() && !step.landed()) {
-                StepArrival from = look.level == 0 || step.never() || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick);
+                StepArrival from = look.level == 0 || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick);
                 if (from != null) {
                     look.tries++;
                     look.more++;
