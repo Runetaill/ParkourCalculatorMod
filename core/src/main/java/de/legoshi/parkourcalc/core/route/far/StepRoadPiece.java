@@ -28,6 +28,7 @@ final class StepRoadPiece {
     private static final long CHAINS = 2_500_000_000L;
     private static final long DRY_CHAINS = 400_000_000L;
     private static final long LONG_CHAINS = 500_000_000L;
+    private static final long RUN_BEFORE_WATER = 2_000_000_000L;
     private static final long BOUNCED_CHAINS = 1_600_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
@@ -116,8 +117,15 @@ final class StepRoadPiece {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips();
             long chaining = wet ? CHAINS : takeoff.slime ? BOUNCED_CHAINS : job.chain.size() > 2 ? LONG_CHAINS : DRY_CHAINS;
+            if (wet && !job.clicks && worlds == null && !start.node.swims() && !start.node.dips()) {
+                rest = StepClock.after(RUN_BEFORE_WATER);
+                flying = System.nanoTime();
+                flyer.throwing(!job.to.aim);
+                flyer.flies();
+                harvests();
+            }
             rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * CHAINS : wet ? CHAINS : chaining + chaining / 2);
-            if (!(job.clicks ? flyer.presses(job.chain, CHAINS) : flyer.chains(job.chain, chaining))) {
+            if (!ends && !(job.clicks ? flyer.presses(job.chain, CHAINS) : flyer.chains(job.chain, chaining))) {
                 return;
             }
             rest = StepClock.after(flight);
