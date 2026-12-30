@@ -455,6 +455,26 @@ public class StepRoadTest {
         assertTrue(road.hasIsle(far));
     }
 
+    @Test
+    public void aSolvedPartInsideAnotherIsFreedOnceTheWayStandsAtItsStart() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start root = road.recalls(stands(3 * APART + 0.5), stone(board, 3));
+        StepRoad.Isle isle = root.isle;
+        StepRoad.Start one = behind(board, road, root, 6);
+        StepRoad.Start far = behind(board, road, one, 7);
+        road.recalls(far, new StepArrival(stone(board, 8), stands(8 * APART + 0.5)), false);
+        StepRoad.Place own = isle.places.put(stone(board, 6).part, new StepRoad.Place(one, new StepArrival(stone(board, 6), stands(6 * APART + 0.5)), 0.0));
+        road.lands(road.real.starts.get(0), waits(board, 6, 10));
+        assertSame(own, isle.places.get(stone(board, 6).part));
+        assertTrue(one.isle != isle);
+        assertSame(one, one.isle.starts.get(0));
+        assertSame(one.isle, far.isle);
+        assertEquals(3, one.isle.places.size());
+        assertEquals(2, isle.places.size());
+    }
+
     private StepRoad.Start behind(StepBoard board, StepRoad road, StepRoad.Start from, int stone) {
         StepLand.Node node = stone(board, stone);
         road.recalls(from, new StepArrival(node, stands(stone * APART + 0.5)), false);
