@@ -297,6 +297,7 @@ final class ReachCone {
         double[] right = new double[n];
         boolean[] free = new boolean[n];
         Arrays.fill(free, true);
+        double last = 1.0;
         for (int round = 0; round < 60; round++) {
             sum(by);
             if (exact(by) < 0.0) {
@@ -328,7 +329,7 @@ final class ReachCone {
             if (off < 4.0e-6 && mean < 1.0e-7) {
                 break;
             }
-            double aim = mean * (round < 2 ? 0.5 : 0.1);
+            double aim = mean * (round < 2 ? 0.5 : last > 0.7 ? 0.1 : last > 0.3 ? 0.4 : 0.9);
             for (int i = 0; i < n; i++) {
                 Arrays.fill(bend[i], 0.0);
                 bend[i][i] = gap[i] / by[i];
@@ -421,6 +422,7 @@ final class ReachCone {
                 }
             }
             double size = Math.min(long0, long1);
+            last = size;
             for (int i = 0; i < n; i++) {
                 gap[i] += size * wide[i];
                 by[i] += size * more[i];
