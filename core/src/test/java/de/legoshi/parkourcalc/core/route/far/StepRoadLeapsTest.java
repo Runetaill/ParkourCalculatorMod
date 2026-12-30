@@ -44,4 +44,26 @@ public class StepRoadLeapsTest {
         leaps.drops();
         assertSame(jumps.get(jumps.size() - 2), leaps.next(HANDS, step -> false));
     }
+
+    @Test
+    public void aJumpLeftHalfwayComesBackAlthoughNewOnesAreAsked() {
+        for (int x : new int[]{0, 4, 8}) {
+            world.set(x, 0, 0, STONE);
+        }
+        FastPlayer player = new FastPlayer();
+        Movement189.on(world).setPosition(player, 0.5, 1.0, 0.5);
+        player.onGround = true;
+        StepLand land = new StepLand(world, null, player, GOAL, StepScope.FIRST, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        StepMap steps = new StepMap(land, GOAL);
+        List<StepMap.Step> jumps = land.nodes.stream().flatMap(node -> steps.into(node).stream()).filter(step -> !step.beside && step.from.part != step.to.part && !step.to.aim).collect(Collectors.toList());
+        assertTrue(jumps.size() > 1);
+        StepRoadLeaps leaps = new StepRoadLeaps(new StepGround(land, true), world, player, () -> false);
+        StepMap.Step halfway = jumps.get(0);
+        leaps.asks(halfway, Collections.singletonList(halfway));
+        assertSame(halfway, leaps.next(HANDS, step -> false));
+        leaps.waits(halfway);
+        leaps.drops();
+        jumps.subList(1, jumps.size()).forEach(jump -> leaps.asks(jump, Collections.singletonList(jump)));
+        assertSame(halfway, leaps.next(HANDS, step -> false));
+    }
 }

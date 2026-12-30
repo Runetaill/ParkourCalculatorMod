@@ -256,6 +256,7 @@ final class StepRoad {
     private int unbroken;
     private final Map<Long, Double> said = new ConcurrentHashMap<Long, Double>();
     private double closest = StepMap.NEVER;
+    private double shortest = StepMap.NEVER;
     private long worked;
     private long forgives = FORGIVES;
 
@@ -583,10 +584,14 @@ final class StepRoad {
 
     private void forgives() {
         double left = real.places.values().stream().mapToDouble(place -> steps.plain(place.at.node)).min().orElse(StepMap.NEVER);
+        double way = real.least();
         if (left < closest - HEADWAY) {
-            closest = left;
-            worked = 0L;
             forgives = FORGIVES;
+        }
+        if (left < closest - HEADWAY || way < shortest - HEADWAY) {
+            closest = Math.min(closest, left);
+            shortest = Math.min(shortest, way);
+            worked = 0L;
         }
         if (worked < forgives || over()) {
             return;
@@ -594,6 +599,7 @@ final class StepRoad {
         says("ROAD forgives %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
         worked = 0L;
         forgives += FORGIVES / 2;
+        shortest = StepMap.NEVER;
         dear.clear();
         dear.putAll(said);
         spent.clear();
@@ -1428,7 +1434,7 @@ final class StepRoad {
         List<StepMap.Step> line = line(front, null);
         String out = line.stream().filter(step -> price(step, Costs.KNOWN) >= DEAR).limit(6)
                 .map(step -> String.format(Locale.ROOT, "%s > %s +%.0f", at(step.from), at(step.to), price(step, Costs.KNOWN))).collect(Collectors.joining(" | "));
-        says("ROAD front %s, %d fails, %.0f left, %d jumps, dear: %s", at(front.at.node), front.fails, front.left, line.size(), out);
+        says("ROAD front %s, %d fails, %.0f left, %.0f at least, nearest %.0f, %d jumps, dear: %s", at(front.at.node), front.fails, front.left, steps.plain(front.at.node), closest, line.size(), out);
     }
 
     private void roots(Job job, StepRoadPiece piece) {

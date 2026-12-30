@@ -24,6 +24,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class StepRoadLeaps {
 
@@ -71,6 +72,7 @@ final class StepRoadLeaps {
     private final FastPlayer like;
     private final BooleanSupplier over;
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
+    private final Deque<StepMap.Step> halfway = new ArrayDeque<StepMap.Step>();
     private final Deque<StepMap.Step> later = new ArrayDeque<StepMap.Step>();
     private final Map<Long, Integer> rounds = new HashMap<Long, Integer>();
     private final Map<StepMap.Step, Deep> deep = new HashMap<StepMap.Step, Deep>();
@@ -95,8 +97,10 @@ final class StepRoadLeaps {
         if (step.to.slime ? !leavesSlime(step, plan) : !isPlain(step) || step.to.aim) {
             return;
         }
-        if (!open.contains(step) && asked.merge(StepRoad.key(step), 1, Integer::sum) <= MOST_ASKED) {
-            open.add(step);
+        if (halfway.remove(step)) {
+            halfway.addFirst(step);
+        } else if (open.remove(step) || asked.merge(StepRoad.key(step), 1, Integer::sum) <= MOST_ASKED) {
+            open.addLast(step);
         }
     }
 
@@ -147,10 +151,12 @@ final class StepRoadLeaps {
         if (busy >= Math.max(1, hands / PER_LEAP) || spent > FIRST + (System.nanoTime() - began) / SHARE * hands) {
             return null;
         }
+        halfway.removeIf(landed.or(open::contains));
         later.removeIf(landed.or(open::contains));
         deep.keySet().removeIf(landed);
-        boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
-        StepMap.Step out = waits ? later.pollFirst() : open.pollLast();
+        List<Deque<StepMap.Step>> waits = Stream.of(open, halfway, later).filter(queue -> !queue.isEmpty()).collect(Collectors.toList());
+        Deque<StepMap.Step> now = waits.isEmpty() ? open : waits.get(turns % waits.size());
+        StepMap.Step out = now == open ? now.pollLast() : now.pollFirst();
         busy += out == null ? 0 : 1;
         turns += out == null ? 0 : 1;
         return out;
@@ -259,12 +265,13 @@ final class StepRoadLeaps {
                 }
             }
         } finally {
-            ends(now);
+            ends(quick ? StepClock.nanos() : now);
             synchronized (this) {
                 took.put(StepRoad.key(step), StepClock.nanos() - since);
             }
         }
         if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS && !over.getAsBoolean()) {
+            StepRoad.says("ROAD leaps %s > %s halfway, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), tries, (StepClock.nanos() - since) / 1.0e9);
             waits(step);
             return true;
         }
@@ -404,9 +411,9 @@ final class StepRoadLeaps {
         return took.getOrDefault(StepRoad.key(step), 0L) >= MOST_NANOS ? 0L : took.getOrDefault(StepRoad.key(step), 0L);
     }
 
-    private synchronized void waits(StepMap.Step step) {
-        if (!open.contains(step)) {
-            open.addFirst(step);
+    synchronized void waits(StepMap.Step step) {
+        if (!open.contains(step) && !halfway.contains(step)) {
+            halfway.addLast(step);
         }
     }
 
