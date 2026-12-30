@@ -81,6 +81,35 @@ public class StepCrewTest {
     }
 
     @Test
+    public void threadsThatGetFreeJoinAMapThatIsBeingMade() {
+        Random random = new Random(11);
+        for (int i = 0; i < 400; i++) {
+            world.set(random.nextInt(41) - 20, random.nextInt(14), random.nextInt(41) - 20, STONE);
+        }
+        world.set(0, 0, 0, STONE);
+        world.set(0, 1, 0, BlockKind.EMPTY);
+        world.set(0, 2, 0, BlockKind.EMPTY);
+        world.set(12, 6, 12, STONE);
+        RouteGoal goal = on(12, 6, 12);
+        AtomicInteger asked = new AtomicInteger();
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 4, () -> 0, () -> false, Thread::new).with(() -> asked.incrementAndGet() < 40 ? 2 : 4);
+        assertEquals(hops(map(goal, StepCrew.ALONE)), hops(map(goal, new StepCrew(task))));
+        assertTrue(asked.get() > 40);
+        AtomicInteger hands = new AtomicInteger();
+        StepCrew crew = new StepCrew(task.with(hands::get));
+        List<Thread> helpers = new ArrayList<Thread>();
+        List<Integer> sizes = new ArrayList<Integer>();
+        for (int free : new int[]{1, 2, 4, 1}) {
+            hands.set(free);
+            crew.helps(helpers, () -> {
+            });
+            sizes.add(helpers.size());
+        }
+        crew.waits(helpers);
+        assertEquals(Arrays.asList(0, 1, 3, 3), sizes);
+    }
+
+    @Test
     public void allPartsAreThereWhenTheWaitingThreadIsInterrupted() {
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(3, 0, 0), 4, () -> 0, () -> false, Thread::new);
         Thread waiting = Thread.currentThread();

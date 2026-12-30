@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -44,7 +45,7 @@ final class StepLaunches {
     private final StepCrew crew;
     private final PriorityBlockingQueue<Turn> open = new PriorityBlockingQueue<Turn>();
     private final boolean alone;
-    private List<Thread> helpers;
+    private final List<Thread> helpers = new ArrayList<Thread>();
     private volatile double most = Double.POSITIVE_INFINITY;
     private volatile boolean over;
 
@@ -91,9 +92,7 @@ final class StepLaunches {
         if (alone) {
             return land.launched(node, node.bounce, StepDoors.NONE);
         }
-        if (helpers == null) {
-            helpers = crew.helps(this::helps);
-        }
+        crew.helps(helpers, this::helps);
         Job job = job(node, node.bounce, there, false);
         if (job.taken.compareAndSet(false, true)) {
             flies(job);
@@ -141,8 +140,6 @@ final class StepLaunches {
 
     void ends() {
         over = true;
-        if (helpers != null) {
-            crew.waits(helpers);
-        }
+        crew.waits(helpers);
     }
 }

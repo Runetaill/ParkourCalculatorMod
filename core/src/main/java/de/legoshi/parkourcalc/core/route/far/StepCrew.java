@@ -39,20 +39,24 @@ final class StepCrew {
         }
     }
 
-    List<Thread> helps(Runnable work) {
-        return helps(work, hands());
-    }
-
     private List<Thread> helps(Runnable work, int hands) {
         List<Thread> out = new ArrayList<Thread>();
-        for (int i = hands; i > 1; i--) {
+        helps(out, work, hands);
+        return out;
+    }
+
+    void helps(List<Thread> out, Runnable work) {
+        helps(out, work, hands());
+    }
+
+    private void helps(List<Thread> out, Runnable work, int hands) {
+        while (out.size() + 1 < hands) {
             out.add(task.beside(() -> {
                 try (RouteTimes.Span span = RouteTimes.span("helps with the map")) {
                     work.run();
                 }
             }));
         }
-        return out;
     }
 
     void waits(List<Thread> helpers) {
