@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.Sines;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -193,6 +194,10 @@ final class StepToss {
     private int webbed;
     private boolean within;
     private boolean shakes;
+    private final int[] pushed = new int[LONGEST];
+    private final double[] pushes = new double[LONGEST];
+    private final double[] pushX = new double[LONGEST];
+    private final double[] pushZ = new double[LONGEST];
     private double onward = Double.NaN;
     private double pullX;
     private double pullZ;
@@ -473,14 +478,16 @@ final class StepToss {
 
     private void fits(Line line, float[] was, float[] views, int[] holds) {
         int end = Math.min(line.near, holds.length);
+        int size = 0;
         double awayX = line.toX - line.nearX;
         double awayZ = line.toZ - line.nearZ;
         for (int tick = line.left + 1; tick < end; tick++) {
             if ((holds[tick] & FastMovement.W) != 0) {
-                double turn = Math.toRadians(was[tick] - slant(holds[tick]));
-                double push = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
-                awayX -= push * Math.sin(turn);
-                awayZ += push * Math.cos(turn);
+                float turn = (float) Math.toRadians(was[tick] - slant(holds[tick]));
+                pushes[size] = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
+                awayX -= pushes[size] * Sines.sin(turn);
+                awayZ += pushes[size] * Sines.cos(turn);
+                pushed[size++] = tick;
             }
         }
         for (int round = 0; round < FITS; round++) {
@@ -489,32 +496,27 @@ final class StepToss {
             double xx = 1.0e-9;
             double xz = 0.0;
             double zz = 1.0e-9;
-            for (int tick = line.left + 1; tick < end; tick++) {
-                if ((holds[tick] & FastMovement.W) != 0) {
-                    double turn = Math.toRadians(views[tick] - slant(holds[tick]));
-                    double push = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
-                    double x = -push * Math.cos(turn);
-                    double z = -push * Math.sin(turn);
-                    offX -= z;
-                    offZ += x;
-                    xx += x * x;
-                    xz += x * z;
-                    zz += z * z;
-                }
+            for (int i = 0; i < size; i++) {
+                float turn = (float) Math.toRadians(views[pushed[i]] - slant(holds[pushed[i]]));
+                double x = -pushes[i] * Sines.cos(turn);
+                double z = -pushes[i] * Sines.sin(turn);
+                pushX[i] = x;
+                pushZ[i] = z;
+                offX -= z;
+                offZ += x;
+                xx += x * x;
+                xz += x * z;
+                zz += z * z;
             }
             if (offX * offX + offZ * offZ < CLOSE * CLOSE) {
                 return;
             }
-            double size = xx * zz - xz * xz;
-            double pullsX = (zz * offX - xz * offZ) / size;
-            double pullsZ = (xx * offZ - xz * offX) / size;
-            for (int tick = line.left + 1; tick < end; tick++) {
-                if ((holds[tick] & FastMovement.W) != 0) {
-                    double turn = Math.toRadians(views[tick] - slant(holds[tick]));
-                    double push = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
-                    double by = Math.toDegrees(-push * (Math.cos(turn) * pullsX + Math.sin(turn) * pullsZ));
-                    views[tick] += (float) Math.max(-MOST_FIT, Math.min(MOST_FIT, by));
-                }
+            double whole = xx * zz - xz * xz;
+            double pullsX = (zz * offX - xz * offZ) / whole;
+            double pullsZ = (xx * offZ - xz * offX) / whole;
+            for (int i = 0; i < size; i++) {
+                double by = Math.toDegrees(pushX[i] * pullsX + pushZ[i] * pullsZ);
+                views[pushed[i]] += (float) Math.max(-MOST_FIT, Math.min(MOST_FIT, by));
             }
         }
     }
