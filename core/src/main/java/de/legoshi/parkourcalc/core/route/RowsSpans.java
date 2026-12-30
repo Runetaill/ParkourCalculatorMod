@@ -33,6 +33,8 @@ final class RowsSpans {
     private static final double ROOM = 5.0;
     private static final double LEAST_ROOM = 0.5;
     private static final int WILD_ROUNDS = 2;
+    private static final int WET_ROUNDS = 5;
+    private static final double WET_LONGER = 8.0;
     private static final int WILD_LANDINGS = 2;
     private static final double FIRST_EASE = 0.1;
     private static final double MOST_YIELD = 8.0;
@@ -98,11 +100,12 @@ final class RowsSpans {
         final RowsCut.Arrival lead;
         private final double ease;
         private final double whole;
+        private final boolean wet;
         private final int ticks;
         private int at;
         long nanos;
 
-        private Span(Known known, Asked asked, int from, int to, RowsCut.Arrival lead, int ticks, double ease) {
+        private Span(Known known, Asked asked, int from, int to, RowsCut.Arrival lead, int ticks, double ease, boolean wet) {
             this.known = known;
             this.asked = asked;
             this.from = from;
@@ -110,23 +113,30 @@ final class RowsSpans {
             this.lead = lead;
             this.ease = ease;
             this.ticks = ticks;
-            whole = whole(ticks);
+            this.wet = wet && isWild();
+            whole = whole(ticks) * (this.wet ? WET_LONGER : 1.0);
         }
 
         boolean isWild() {
             return asked == known.wild;
         }
 
+        private int rounds() {
+            return wet ? WET_ROUNDS : WILD_ROUNDS;
+        }
+
         private double rank() {
             if (known.running != null && System.nanoTime() - known.until > 0L) return Double.POSITIVE_INFINITY;
             int level = asked == known.running ? asked.level + 1 : asked.level;
             double nanos = asked.nanos(whole, level);
-            if (asked.done || nanos >= MOST_NANOS || isWild() && level >= WILD_ROUNDS) return Double.POSITIVE_INFINITY;
+            if (asked.done || nanos >= MOST_NANOS || isWild() && level >= rounds()) return Double.POSITIVE_INFINITY;
             double rest = nanos - asked.used;
-            if (isWild()) return rest * ease * WILD_EASE * Math.pow(2.0, level);
+            if (isWild() && !wet) return rest * ease * WILD_EASE * Math.pow(2.0, level);
             double room = known.proven > 0 ? ticks - known.proven : Math.max(ROOM, ticks - known.guess);
             double share = ROOM / Math.max(LEAST_ROOM, room);
-            return rest * ease * (asked.isNew(level) ? FIRST_EASE : 1.0) * (1.0 + REFUSED * known.arrivals.size()) * (share < 1.0 && ease <= 1.0 && known.guess < ticks ? share * share : share);
+            share = share < 1.0 && ease <= 1.0 && known.guess < ticks ? share * share : share;
+            if (wet) return rest / WET_LONGER * ease * share;
+            return rest * ease * (asked.isNew(level) ? FIRST_EASE : 1.0) * (1.0 + REFUSED * known.arrivals.size()) * share;
         }
     }
 
@@ -144,13 +154,15 @@ final class RowsSpans {
         private final int from;
         private final int b;
         private final boolean wild;
+        private final boolean wet;
         private final double ease;
 
-        private Pair(Known known, int from, int b, boolean wild, double ease) {
+        private Pair(Known known, int from, int b, boolean wild, boolean wet, double ease) {
             this.known = known;
             this.from = from;
             this.b = b;
             this.wild = wild;
+            this.wet = wet;
             this.ease = ease;
         }
     }
@@ -197,7 +209,7 @@ final class RowsSpans {
         double first = Double.POSITIVE_INFINITY;
         double best = Double.POSITIVE_INFINITY;
         for (int i = 0; i < ranks.length; i++) {
-            double rank = spans.get(i).isWild() ? ranks[i] * later : ranks[i];
+            double rank = spans.get(i).isWild() && !spans.get(i).wet ? ranks[i] * later : ranks[i];
             first = Math.min(first, rank);
             if (rank < best && spans.get(i).known.running == null) {
                 best = rank;
@@ -268,7 +280,7 @@ final class RowsSpans {
         span.asked.level++;
         span.asked.done |= done;
         if (known.hops.done) known.search = null;
-        if (known.wild.level >= WILD_ROUNDS) known.runs = null;
+        if (span.isWild() && known.wild.level >= span.rounds()) known.runs = null;
         known.due = span.isWild() ? known.due : span.rank();
         ranks(known);
         resting.add(known);
@@ -295,10 +307,14 @@ final class RowsSpans {
                 Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
                 known.guess = keepsEnd ? guess(way.states[from], way.states[to]) : to - from;
                 double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS)) * (lands ? 1.0 : RUNG_EASE);
-                out.add(new Pair(known, from, b, lands && landings <= WILD_LANDINGS, ease));
+                out.add(new Pair(known, from, b, lands && landings <= WILD_LANDINGS, isWet(way, from, to), ease));
             }
         }
         return out;
+    }
+
+    private static boolean isWet(Played way, int from, int to) {
+        return Arrays.stream(way.states, from, to).anyMatch(p -> p.inWater);
     }
 
     private List<Span> spans(Played way) {
@@ -307,8 +323,8 @@ final class RowsSpans {
             Known known = pair.known;
             int from = pair.from;
             int to = joints.get(pair.b);
-            out.add(new Span(known, known.hops, from, to, null, to - from, pair.ease));
-            if (pair.wild) out.add(new Span(known, known.wild, from, to, null, to - from, pair.ease));
+            out.add(new Span(known, known.hops, from, to, null, to - from, pair.ease, pair.wet));
+            if (pair.wild) out.add(new Span(known, known.wild, from, to, null, to - from, pair.ease, pair.wet));
             goesOn(out, way, known, from, pair.b, 1.0 / LEAD_EASE);
         }
         return out;
@@ -325,7 +341,7 @@ final class RowsSpans {
             RowsCut.Arrival lead = known.arrivals.get(i);
             Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(Math.max(0, known.hops.level - 1)));
             int ahead = to - from - lead.ticks();
-            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (ahead * ahead)));
+            out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (ahead * ahead), false));
             goesOn(out, way, next, from, then, ease * (i + 1));
         }
     }
