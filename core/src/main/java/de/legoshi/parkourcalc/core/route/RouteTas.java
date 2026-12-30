@@ -120,9 +120,10 @@ final class RouteTas {
         List<BlockOverride> all = inputs.getBlockOverrides().all();
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         for (BlockOverride o : all) {
-            boolean moves = o.button() != null || PressedBlocks.isHatch(o.block) || PressedBlocks.isPiston(o.block)
-                    || all.stream().anyMatch(piston -> PressedBlocks.isPiston(piston.block) && PistonMove.movesWith(piston, o));
-            if (moves && !o.waits() && !o.player && o.startTick <= first + 1 && o.endTick != BlockOverride.NO_END && !clickedAt(o.startTick, inputs.size() - 1, o.endTick + 1)) out.add(o);
+            boolean slides = PressedBlocks.isPiston(o.block) || all.stream().anyMatch(piston -> PressedBlocks.isPiston(piston.block) && PistonMove.movesWith(piston, o));
+            boolean moves = o.button() != null || PressedBlocks.isHatch(o.block) || slides;
+            boolean began = o.startTick <= first + 1 || slides && clickedAt(0, first - 1, o.startTick - PistonMove.OUT);
+            if (moves && !o.waits() && !o.player && began && o.endTick != BlockOverride.NO_END && !clickedAt(o.startTick, inputs.size() - 1, o.endTick + 1)) out.add(o);
         }
         for (BlockOverride o : all) {
             if (o.player || o.endTick != BlockOverride.NO_END) continue;

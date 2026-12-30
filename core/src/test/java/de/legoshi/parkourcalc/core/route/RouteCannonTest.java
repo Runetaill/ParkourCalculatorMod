@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -7,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
@@ -15,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class RouteCannonTest {
@@ -66,6 +69,20 @@ public class RouteCannonTest {
             }
         }).run();
         assertTrue(found.stream().anyMatch(route -> route.clicks.length == 0 && route.ticks() < last));
+    }
+
+    @Test
+    public void theBlocksOfAClickBeforeStartKeepTheirTicks() {
+        InputData inputs = new InputData();
+        for (int i = 0; i < 40; i++) inputs.getRows().add(new InputRow());
+        inputs.get(CLICK).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        List<BlockOverride> rows = PressedBlocks.findSwitches(world(), BUTTON, BUTTON).get(0).pistons.get(0).rows(CLICK, 20);
+        inputs.getBlockOverrides().replaceAll(rows);
+        assertEquals(CLICK + 1 + OUT, rows.get(0).startTick);
+        for (int start = CLICK + 1; start < 30; start++) {
+            RouteAsk ask = new RouteTas(inputs, new AngleSolverState(), null).read(start, start, false, tick -> null);
+            assertEquals(inputs.getBlockOverrides().all(), ask.blocks);
+        }
     }
 
     private static FastWorld world() {
