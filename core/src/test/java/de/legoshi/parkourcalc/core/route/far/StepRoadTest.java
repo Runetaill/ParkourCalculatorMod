@@ -16,7 +16,9 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
@@ -335,6 +337,25 @@ public class StepRoadTest {
         assertEquals(Collections.singleton(StepRoad.key(other)), road.prices().keySet());
         road.closes(hop, 3000.0);
         assertEquals(2, road.prices().size());
+    }
+
+    @Test
+    public void aJumpAPieceTriedInVainGetsDearerAtOnceAndALandedOneStaysFree() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step landed = board.steps.from(stone(board, 3)).get(0);
+        StepMap.Step tried = board.steps.from(stone(board, 5)).get(0);
+        road.answers(Collections.singletonList(landed), StepAsks.Answer.YES, System.nanoTime());
+        Map<Long, int[]> missed = new HashMap<>();
+        Map<Long, Double> prices = new HashMap<>();
+        for (StepMap.Step step : Arrays.asList(landed, tried)) {
+            missed.put(StepRoad.key(step), new int[]{1});
+            prices.put(StepRoad.key(step), StepOdds.tried(step));
+        }
+        road.misses(missed, prices);
+        assertEquals(Collections.singleton(StepRoad.key(tried)), road.prices().keySet());
+        assertTrue(road.prices().get(StepRoad.key(tried)) > StepOdds.price(tried) + 100.0);
     }
 
     private StepArrival waits(StepBoard board, int stone, int ticks) {

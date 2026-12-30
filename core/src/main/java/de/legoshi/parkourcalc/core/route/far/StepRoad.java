@@ -2126,8 +2126,14 @@ final class StepRoad {
         });
     }
 
-    void misses(Map<Long, int[]> all) {
+    synchronized void misses(Map<Long, int[]> all, Map<Long, Double> prices) {
         all.forEach((key, missed) -> this.missed.merge(key, missed, StepRoad::adds));
+        prices.forEach((key, price) -> {
+            if (!landed.contains(key) && !needsSpeed.contains(key) && !sure.contains(key) && dear.getOrDefault(key, 0.0) < price) {
+                costs(key, price, Math::max);
+                stale = true;
+            }
+        });
     }
 
     static int[] adds(int[] a, int[] b) {

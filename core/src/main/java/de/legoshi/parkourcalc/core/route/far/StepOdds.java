@@ -18,6 +18,10 @@ final class StepOdds {
     private static final double PER_BLOCK_THROUGH_WATER = 0.46;
     private static final double INTO_WATER = 2.11;
 
+    private static final double[] DRY_AFTER_A_MISS = {0.17, 0.21, 0.15, 0.08, 0.04};
+    private static final double[] HANGING_AFTER_A_MISS = {0.15, 0.27, 0.08, 0.05, 0.04};
+    private static final double[] WET_AFTER_A_MISS = {0.04, 0.08, 0.09, 0.04, 0.04};
+
     private StepOdds() {
     }
 
@@ -32,11 +36,22 @@ final class StepOdds {
         return Math.min(MOST_MISSED, RISK * (1.0 - lands) / lands * MISSED[Math.min(times, MISSED.length - 1)]);
     }
 
-    static double lands(StepMap.Step step) {
+    static double tried(StepMap.Step step) {
+        double[] later = step.from.swims() || step.to.swims() ? WET_AFTER_A_MISS : step.from.hangs() || step.to.hangs() ? HANGING_AFTER_A_MISS : DRY_AFTER_A_MISS;
+        double lands = Math.min(lands(step), later[(int) Math.max(0.0, Math.min(later.length - 1, Math.floor(margin(step)) + 3.0))]);
+        return Math.min(MOST_MISSED, RISK * (1.0 - lands) / lands);
+    }
+
+    private static double margin(StepMap.Step step) {
         double up = step.to.height - step.from.height;
         double reach = LEVEL_REACH - PER_BLOCK_UP * Math.max(up, 0.0) + PER_BLOCK_DOWN * Math.pow(Math.max(-up, 0.0), 0.8);
+        return HopRects.gap(step.from.rects, step.to.rects) - reach;
+    }
+
+    static double lands(StepMap.Step step) {
+        double up = step.to.height - step.from.height;
         double gap = HopRects.gap(step.from.rects, step.to.rects);
-        double margin = gap - reach;
+        double margin = margin(step);
         double sum = 0.70 - 0.63 * Math.max(-3.0, Math.min(2.0, margin)) + 0.28 * Math.max(0.0, margin + 0.5);
         sum += 0.69 * Math.max(0.0, up - 0.6) - 0.81 * Math.max(0.0, up - 1.3) - 0.10 * Math.max(0.0, -up - 2.0);
         sum -= step.from.slime ? 1.48 : 0.0;

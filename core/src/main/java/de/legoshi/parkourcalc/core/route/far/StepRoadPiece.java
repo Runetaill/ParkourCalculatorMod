@@ -164,16 +164,18 @@ final class StepRoadPiece {
             lands(end);
         }
         learns();
-        road.misses(misses());
+        Map<Long, Double> prices = new HashMap<Long, Double>();
+        road.misses(misses(prices), prices);
     }
 
-    private Map<Long, int[]> misses() {
+    private Map<Long, int[]> misses(Map<Long, Double> prices) {
         Map<Long, int[]> out = new HashMap<Long, int[]>();
         for (StepLand.Node to : board.map.nodes) {
             for (StepMap.Step step : to.id < parts.length ? board.steps.into(to) : new ArrayList<StepMap.Step>()) {
                 int[] missed = step.beside || step.landed() || !step.doors.isEmpty() || step.from.part == to.part ? new int[0] : step.missed();
                 if (missed.length > 0) {
                     out.merge(StepRoad.key(step), missed, StepRoad::adds);
+                    prices.merge(StepRoad.key(step), StepOdds.tried(step), Math::min);
                 }
             }
         }
