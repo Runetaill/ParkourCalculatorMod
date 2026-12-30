@@ -19,6 +19,8 @@ import static org.junit.Assert.assertTrue;
 public class StepGuidedJumpTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind RUNG = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 40, 40, 20);
@@ -51,6 +53,29 @@ public class StepGuidedJumpTest {
         assertTrue("miss " + miss, miss > 0.8 && miss < StepClimb.FAR);
     }
 
+    @Test(timeout = 60000)
+    public void aJumpWithNothingToSpareLandsAfterAHopOnTheSpot() {
+        world.set(0, 0, 0, RUNG);
+        for (int z = 1; z <= 2; z++) {
+            for (int y = 0; y <= 4; y++) {
+                world.set(0, y, z, STONE);
+            }
+        }
+        for (int y = 0; y <= 4; y++) {
+            for (int z = -2; z <= 3; z++) {
+                world.set(1, y, z, STONE);
+            }
+            for (int x = -3; x <= 1; x++) {
+                world.set(x, y, 4, STONE);
+            }
+        }
+        world.set(0, 1, 3, SLAB);
+        Movement189.on(world).reset(player, 0.6, 1.0, 0.6, 0.0, -0.0784000015258789, 0.0, 0.0F);
+        player.onGround = true;
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, -0.3, 1.0, true, true), Constraint.range(Constraint.Field.Z, 2.7, 4.0, true, true)), 1.5);
+        assertEquals(0.0, climbs(34, goal, new double[]{0.2, 1.5}), 0.0);
+    }
+
     private void runUp(int height) {
         for (int x = -4; x <= 0; x++) {
             world.set(x, height, 0, STONE);
@@ -62,11 +87,15 @@ public class StepGuidedJumpTest {
     private double climbs(int ticks, double[]... places) {
         double[] last = places[places.length - 1];
         ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, last[0] - 0.8, last[0] + 0.8, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), last[1]);
+        return climbs(ticks, goal, places);
+    }
+
+    private double climbs(int ticks, ConstraintGoal goal, double[]... places) {
         StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, player, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
         List<StepLand.Node> way = new ArrayList<StepLand.Node>();
         for (double[] place : places) {
             way.add(board.map.nodes.stream().filter(node -> node.stands() && Math.abs(node.x - place[0]) < 0.1 && node.height == place[1]).findFirst().get());
         }
-        return new StepClimb(world, player, way, ticks, 1L).climbs(150_000, () -> false, (keys, yaws) -> true);
+        return new StepClimb(world, player, way, ticks, 1L).climbs(1_500_000, () -> false, (keys, yaws) -> true);
     }
 }

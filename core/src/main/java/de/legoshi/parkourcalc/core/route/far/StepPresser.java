@@ -15,6 +15,8 @@ public interface StepPresser {
 
     FastWorld[] opened(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most);
 
+    FastWorld[] around(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most);
+
     RoutePresser.Pressed joined(FastPlayer start, FastWorld[] worlds, int[] keys, float[] yaws, List<Click> clicks, float pitch, boolean goesOn);
 
     final class Guide {

@@ -49,6 +49,11 @@ public class StepStillTest {
         }
 
         @Override
+        public FastWorld[] around(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most) {
+            return worlds;
+        }
+
+        @Override
         public RoutePresser.Pressed joined(FastPlayer start, FastWorld[] worlds, int[] keys, float[] yaws, List<Click> clicks, float pitch, boolean goesOn) {
             return null;
         }

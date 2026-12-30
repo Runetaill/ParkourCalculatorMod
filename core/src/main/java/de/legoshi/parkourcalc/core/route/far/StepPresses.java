@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -38,8 +39,16 @@ final class StepPresses {
     private static final int MOST_LONGER = 3;
     private static final int RUNS = 3;
     private static final int RUN_PATIENCE = 20;
+    private static final int CLIMBS = 4;
+    private static final int FLIGHTS = 600_000;
+    private static final long CLIMB_NANOS = 300_000_000L;
+    private static final int MOST_CLOSE = 3;
+    private static final double CLOSE = 0.3;
+    private static final long MORE_NANOS = 8_000_000_000L;
+    private static final int RUN_TICKS = 24;
 
     private final Map<Long, Integer> runs = new ConcurrentHashMap<Long, Integer>();
+    private final Map<Long, Integer> close;
     private final Set<Long> through = ConcurrentHashMap.newKeySet();
     private final StepBoard board;
     private final StepPresser presser;
@@ -48,15 +57,20 @@ final class StepPresses {
     private final boolean goesOn;
 
     StepPresses(StepBoard board, StepPresser presser, float pitch, boolean goesOn, RoutePresser.Found found) {
+        this(board, presser, pitch, goesOn, found, new ConcurrentHashMap<Long, Integer>());
+    }
+
+    private StepPresses(StepBoard board, StepPresser presser, float pitch, boolean goesOn, RoutePresser.Found found, Map<Long, Integer> close) {
         this.board = board;
         this.presser = presser;
         this.pitch = pitch;
         this.goesOn = goesOn;
         this.found = found;
+        this.close = close;
     }
 
     StepPresses on(StepBoard board, RoutePresser.Found found) {
-        return new StepPresses(board, presser, pitch, goesOn, found);
+        return new StepPresses(board, presser, pitch, goesOn, found, close);
     }
 
     boolean onlyMissesTheClick(StepMap.Step step) {
@@ -164,10 +178,16 @@ final class StepPresses {
     }
 
     private StepArrival pressed(StepArrival from, StepMap.Step step, List<List<PressedBlocks>> doors, StepPresser.Guide guide, int patience, long nanos) {
-        long until = StepClock.nanos() + nanos;
         StepPresser.Leg leg;
         try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
-            leg = presser.press(from.player, board.worlds(from).from(from.tick), doors, goal(step), MOST, guide, patience, () -> board.task.over() || StepClock.nanos() > until);
+            boolean climbs = guide == null && !doors.isEmpty() && !step.to.swims() && !step.to.dips();
+            double[] closest = {Double.POSITIVE_INFINITY};
+            leg = climbs ? climbed(from, step, doors, patience, CLIMB_NANOS, closest) : null;
+            long until = StepClock.nanos() + nanos;
+            leg = leg != null ? leg : presser.press(from.player, board.worlds(from).from(from.tick), doors, goal(step), MOST, guide, patience, () -> board.task.over() || StepClock.nanos() > until);
+            if (leg == null && closest[0] < CLOSE && close.merge(StepRoad.key(step), 1, Integer::sum) <= MOST_CLOSE) {
+                leg = climbed(from, step, doors, patience, MORE_NANOS, closest);
+            }
         }
         if (leg == StepPresser.Leg.ONLY_THROUGH) {
             through.add(StepRoad.key(step));
@@ -179,6 +199,30 @@ final class StepPresses {
         out.worlds = new StepWorlds(leg.worlds[0], leg.worlds, out.tick);
         out.clicks = leg.clicks.stream().map(click -> new StepPresser.Click(click.blocks, from.tick + click.tick)).collect(Collectors.toList());
         return out;
+    }
+
+    private StepPresser.Leg climbed(StepArrival from, StepMap.Step step, List<List<PressedBlocks>> doors, int patience, long nanos, double[] closest) {
+        FastWorld[] worlds = board.worlds(from).from(from.tick);
+        FastWorld open = presser.around(from.player, worlds, doors, MOST)[0];
+        long until = StepClock.nanos() + nanos;
+        for (int i = 0; i < CLIMBS; i++) {
+            StepPresser.Guide[] flown = new StepPresser.Guide[1];
+            StepClimb climb = new StepClimb(open, from.player, Collections.singletonList(step.to), Math.min(MOST, step.ticks + RUN_TICKS), StepRoad.key(step) + nanos + i);
+            climb.climbs(FLIGHTS, () -> board.task.over() || StepClock.nanos() > until, (keys, yaws) -> (flown[0] = new StepPresser.Guide(keys, yaws)) != null);
+            closest[0] = Math.min(closest[0], climb.closest());
+            if (flown[0] == null) {
+                StepRoad.says("CLICK climbs %s > %s past %s in vain, nearest %.2f, %.2f s", StepRoad.at(from.node), StepRoad.at(step.to), Arrays.toString(doors.get(0).get(0).button), climb.closest(), (StepClock.nanos() - until + nanos) / 1.0e9);
+                return null;
+            }
+            long placing = StepClock.nanos() + FIRST_NANOS;
+            StepPresser.Leg leg = presser.press(from.player, worlds, doors, goal(step), MOST, flown[0], patience, () -> board.task.over() || StepClock.nanos() > placing);
+            boolean placed = leg != null && leg != StepPresser.Leg.ONLY_THROUGH;
+            StepRoad.says("CLICK climbs %s > %s past %s, %d ticks, click %s, %.2f s", StepRoad.at(from.node), StepRoad.at(step.to), Arrays.toString(doors.get(0).get(0).button), flown[0].keys.length, placed ? "placed" : "not placed", (StepClock.nanos() - until + nanos) / 1.0e9);
+            if (placed) {
+                return leg;
+            }
+        }
+        return null;
     }
 
     private final class Opened {

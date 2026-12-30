@@ -121,7 +121,7 @@ public final class PressLeg implements StepPresser {
                 guides.add(at.walk(known.keys, known.yaws));
             }
             HopSearch through = guide(at, opened, guides);
-            FastWorld[] gone = doors.size() == 1 && doors.get(0).get(0).byHand() ? now(doors.get(0).get(0), at).goneFrom(at.worlds) : null;
+            FastWorld[] gone = gone(at, doors);
             HopSearch around = gone == null ? null : guide(at, gone, guides);
             boolean over = false;
             boolean past = gone == null;
@@ -311,6 +311,10 @@ public final class PressLeg implements StepPresser {
         return out;
     }
 
+    private static FastWorld[] gone(PressWay at, List<List<PressedBlocks>> doors) {
+        return doors.size() == 1 && doors.get(0).get(0).byHand() ? now(doors.get(0).get(0), at).goneFrom(at.worlds) : null;
+    }
+
     private static PressWay start(FastPlayer from, FastWorld[] worlds, int most) {
         FastWorld[] plain = new FastWorld[Math.max(most, worlds.length) + LONGER];
         for (int i = 0; i < plain.length; i++) {
@@ -322,6 +326,13 @@ public final class PressLeg implements StepPresser {
     @Override
     public FastWorld[] opened(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most) {
         return opened(start(from, worlds, most), doors);
+    }
+
+    @Override
+    public FastWorld[] around(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most) {
+        PressWay at = start(from, worlds, most);
+        FastWorld[] gone = gone(at, doors);
+        return gone == null ? opened(at, doors) : gone;
     }
 
     @Override
