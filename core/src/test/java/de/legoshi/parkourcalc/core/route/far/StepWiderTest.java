@@ -105,6 +105,20 @@ public class StepWiderTest {
     }
 
     @Test
+    public void withButtonsTheSmallMapIsKeptWhileItLeadsToANearGoal() {
+        fill(STONE, -1, 0, -1, 1, 0, 1);
+        for (int x = 4; x <= 40; x += 3) {
+            block(x, 0, 0);
+        }
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(40, 0, 0), 2, () -> 0, () -> false, Thread::new);
+        StepBoard board = RouteSteps.board(task, (keys, yaws) -> false, StepScope.FIRST, null);
+        assertTrue(board.map.scope.tight() && board.map.leads());
+        assertTrue(board.stuck());
+        board.presses = new StepPresses(board, null, 0.0F, false, route -> true);
+        assertFalse(board.stuck());
+    }
+
+    @Test
     public void aLongWalkOnOneFloorIsFound() {
         fill(STONE, -2, 0, -1, 30, 0, 1);
         fill(STONE, -2, 4, -1, 26, 4, 1);
