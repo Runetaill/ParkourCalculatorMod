@@ -274,7 +274,12 @@ final class StepRoad {
                 begins();
             }
         }
-        works();
+        first.lends(1);
+        try {
+            works();
+        } finally {
+            first.lends(-1);
+        }
         synchronized (this) {
             if (++left == hands) {
                 ends();
