@@ -359,7 +359,7 @@ final class StepMap {
                 if (near(node, to) && !reached[node.id]) {
                     synchronized (intos) {
                         Into one = intos[node.id] == null ? new Into() : intos[node.id];
-                        one.misses(id, nanos);
+                        one.misses(id, HopRects.gap(from.rects, node.rects), nanos);
                         intos[node.id] = one;
                     }
                 }
@@ -375,7 +375,7 @@ final class StepMap {
 
         private double around() {
             Into one = intos[to.id];
-            return one == null ? 0.0 : one.price(intoDoubles);
+            return one == null || !one.asked ? 0.0 : one.price(gap(), intoDoubles);
         }
 
         void seeks(long nanos, boolean lands) {
@@ -716,15 +716,17 @@ final class StepMap {
         private final Set<Integer> askers = new HashSet<Integer>();
         private volatile boolean asked;
         private volatile double seconds;
+        private volatile double nearest = NEVER;
 
-        private void misses(int step, long nanos) {
+        private void misses(int step, double gap, long nanos) {
             askers.add(step);
+            nearest = Math.min(nearest, gap);
             seconds += nanos / 1.0e9;
             asked = askers.size() >= INTO_ASKERS;
         }
 
-        private double price(double doubles) {
-            return asked ? Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0)) : 0.0;
+        private double price(double gap, double doubles) {
+            return gap >= nearest - SAME_GAP ? Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0)) : 0.0;
         }
     }
 

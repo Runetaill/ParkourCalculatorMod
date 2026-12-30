@@ -35,16 +35,27 @@ final class StepReach {
         final int yaws;
         final double place;
         final double speed;
+        final double wide;
 
         Grid(int yaws, double place, double speed) {
+            this(yaws, place, speed, 360.0);
+        }
+
+        private Grid(int yaws, double place, double speed, double wide) {
             this.yaws = yaws;
             this.place = place;
             this.speed = speed;
+            this.wide = wide;
+        }
+
+        private float yaw(double turn, float ahead) {
+            return (float) (wide < 360.0 ? ahead + (turn - 0.5) * wide : turn * 360.0);
         }
     }
 
     static final Grid COARSE = new Grid(16, 0.06, 0.03);
     static final Grid FINE = new Grid(24, 0.03, 0.015);
+    static final Grid AHEAD_ONLY = new Grid(24, 0.015, 0.0075, 90.0);
 
     private static final class State {
         final FastPlayer player = new FastPlayer();
@@ -183,7 +194,7 @@ final class StepReach {
                 for (int k = -1; k <= grid.yaws; k++) {
                     p.copyFrom(state.player);
                     int key = k == grid.yaws ? 0 : FORWARD;
-                    float yaw = k < 0 ? heads(alongX, alongZ) : (float) ((k + random.nextDouble()) * 360.0 / grid.yaws);
+                    float yaw = k < 0 ? heads(alongX, alongZ) : grid.yaw((k + random.nextDouble()) / grid.yaws, heads(alongX, alongZ));
                     worlds.tick(movement, p, tick + t, key, yaw);
                     played++;
                     if (p.onGround || hangs && grabs(p)) {

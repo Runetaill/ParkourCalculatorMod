@@ -331,6 +331,30 @@ public class StepTurnsTest {
     }
 
     @Test
+    public void aTakeoffNearerThanAllThatMissedKeepsItsPrice() {
+        for (int[] at : new int[][]{{0, 0}, {5, 3}, {5, -3}, {3, 0}, {5, 0}}) {
+            world.set(at[0], 0, at[1], STONE);
+        }
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, stands(0.5), goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        List<StepMap.Step> into = board.map.nodes.stream().flatMap(node -> board.steps.from(node).stream())
+                .filter(step -> step.to.stands() && step.to.x == 5.5 && step.to.z == 0.5 && !step.beside).collect(Collectors.toList());
+        StepMap.Step near = into.stream().filter(step -> step.from.x == 3.5).findFirst().get();
+        List<StepMap.Step> far = into.stream().filter(step -> step.from.x != 3.5).collect(Collectors.toList());
+        assertTrue(far.size() + " jumps from further away", far.size() >= 3);
+        double before = near.cost();
+        double other = far.get(2).cost();
+        far.get(0).seeks(9_000_000_000L, false);
+        far.get(1).seeks(9_000_000_000L, false);
+        far.get(2).seeks(9_000_000_000L, false);
+        assertEquals(before, near.cost(), 0.0);
+        assertTrue(far.get(2).cost() > other + 100.0);
+        near.seeks(1_000_000L, false);
+        assertTrue(near.cost() > before + 100.0);
+    }
+
+    @Test
     public void aPlaceThatThreeJumpsMissedCostsMoreFromEverywhereUntilSomebodyLands() {
         for (int[] at : new int[][]{{0, 0}, {5, 0}, {2, 3}, {2, -3}, {2, 0}}) {
             world.set(at[0], 0, at[1], STONE);

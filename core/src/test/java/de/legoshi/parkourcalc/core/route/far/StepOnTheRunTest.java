@@ -57,7 +57,7 @@ public class StepOnTheRunTest {
         StepBoard board = board(10);
         StepMap.Step step = board.step(top(board, 5), top(board, 10));
         List<StepArrival> landings = new ArrayList<>();
-        assertTrue(new StepSearch(board).onTheRun(StepArrival.guess(top(board, 0), stands(0.5), 0), Arrays.asList(step.from), step, 5_000_000_000L, landings));
+        assertTrue(new StepSearch(board).onTheRun(StepArrival.guess(top(board, 0), stands(0.5), 0), Arrays.asList(step.from), step, board.back.goal(step.to), 5_000_000_000L, landings));
         assertSame(step.to, landings.get(0).node);
         assertSame(step.from, landings.get(0).before.node);
     }
