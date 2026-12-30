@@ -584,7 +584,7 @@ final class StepRoadLeaps {
         List<FastPlayer> rests = StepAsks.rests(world, like, step);
         boolean[] landed = {false};
         if (!rests.isEmpty()) {
-            new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).gathers(MOST_HARD, MOST_HARD, () -> over.getAsBoolean() || clock.over(), (start, end, keys, yaws) -> {
+            new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).gathers(MOST_HARD, MOST_HARD, MOST_HARD, () -> over.getAsBoolean() || clock.over(), (start, end, keys, yaws) -> {
                 StepArrival flown = flown(step.from, rests.get(start), step.to, keys, yaws);
                 if (flown == null) {
                     return 0.0;

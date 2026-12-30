@@ -45,6 +45,7 @@ final class StepToss {
     private static final double EDGE = 1.0e-3;
     private static final double LANDED = 1.0e3;
     static final double LATE = 0.02;
+    static final double ENOUGH = 0.4;
     private static final double BLOCKED = 1.0;
     private static final double BELOW = 0.7;
     private static final double NEARBY = 0.4;
@@ -210,12 +211,13 @@ final class StepToss {
         double takes(int start, FastPlayer end, int[] keys, float[] yaws);
     }
 
-    void gathers(int most, int first, BooleanSupplier over, Taker taker) {
+    void gathers(int most, int first, int narrow, BooleanSupplier over, Taker taker) {
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
         Arrays.fill(misses, NEVER);
         boolean good = false;
-        for (int round = 0; round < (good ? most : first); round++) {
+        boolean landed = false;
+        for (int round = 0; round < (good ? most : landed ? narrow : first); round++) {
             if (round % ASKS == 0 && over.getAsBoolean()) {
                 return;
             }
@@ -228,7 +230,8 @@ final class StepToss {
                 if (Double.isNaN(worth)) {
                     return;
                 }
-                good |= worth + LATE * ticks >= 0.0;
+                good |= worth + LATE * ticks >= ENOUGH;
+                landed = true;
                 miss = slot % 2 == 0 ? 0.0 : -LANDED - worth;
             }
             if (miss <= misses[slot]) {
