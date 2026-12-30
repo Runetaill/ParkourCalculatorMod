@@ -147,35 +147,54 @@ final class StepProbe {
         return p;
     }
 
-    private static List<double[]> spots(StepLand.Node from, StepLand.Node to) {
-        double[] in = {from.region[0] + INSIDE, from.region[1] - INSIDE, from.region[2] + INSIDE, from.region[3] - INSIDE};
-        double[] near = {held(to.x, in[0], in[1]), held(to.z, in[2], in[3])};
-        double far = Math.max(1.0e-9, Math.hypot(to.x - near[0], to.z - near[1]));
-        List<double[]> out = new ArrayList<double[]>();
-        adds(out, near[0], near[1]);
-        for (int side = 0; side < 4; side++) {
-            adds(out, held(to.region[side % 2], in[0], in[1]), held(to.region[2 + side / 2], in[2], in[3]));
-        }
-        for (double x : new double[]{in[0], (in[0] + in[1]) / 2.0, in[1]}) {
-            for (double z : new double[]{in[2], (in[2] + in[3]) / 2.0, in[3]}) {
-                if (Math.hypot(x - near[0], z - near[1]) < AROUND) {
-                    adds(out, x, z);
-                }
+    static double[] onto(StepLand.Node node, double x, double z) {
+        double[] out = {node.x, node.z};
+        double least = Double.POSITIVE_INFINITY;
+        for (double[] rect : node.rects) {
+            double[] at = within(rect, x, z);
+            double off = Math.hypot(at[0] - x, at[1] - z);
+            if (off < least) {
+                least = off;
+                out = at;
             }
-        }
-        for (double back : BACK) {
-            adds(out, held(near[0] - (to.x - near[0]) / far * back, in[0], in[1]), held(near[1] - (to.z - near[1]) / far * back, in[2], in[3]));
         }
         return out;
     }
 
-    private static void adds(List<double[]> spots, double x, double z) {
-        if (spots.stream().noneMatch(spot -> Math.hypot(spot[0] - x, spot[1] - z) < SAME)) {
-            spots.add(new double[]{x, z});
+    static double[] within(double[] rect, double x, double z) {
+        return new double[]{held(x, rect[0] + INSIDE, rect[1] - INSIDE), held(z, rect[2] + INSIDE, rect[3] - INSIDE)};
+    }
+
+    static List<double[]> spots(StepLand.Node from, StepLand.Node to) {
+        double[] near = onto(from, to.x, to.z);
+        double[] in = from.region;
+        double far = Math.max(1.0e-9, Math.hypot(to.x - near[0], to.z - near[1]));
+        List<double[]> out = new ArrayList<double[]>();
+        adds(out, near);
+        for (int side = 0; side < 4; side++) {
+            adds(out, onto(from, to.region[side % 2], to.region[2 + side / 2]));
+        }
+        for (double x : new double[]{in[0], (in[0] + in[1]) / 2.0, in[1]}) {
+            for (double z : new double[]{in[2], (in[2] + in[3]) / 2.0, in[3]}) {
+                double[] at = onto(from, x, z);
+                if (Math.hypot(at[0] - near[0], at[1] - near[1]) < AROUND) {
+                    adds(out, at);
+                }
+            }
+        }
+        for (double back : BACK) {
+            adds(out, onto(from, near[0] - (to.x - near[0]) / far * back, near[1] - (to.z - near[1]) / far * back));
+        }
+        return out;
+    }
+
+    private static void adds(List<double[]> spots, double[] at) {
+        if (spots.stream().noneMatch(spot -> Math.hypot(spot[0] - at[0], spot[1] - at[1]) < SAME)) {
+            spots.add(at);
         }
     }
 
     private static double held(double value, double low, double high) {
-        return Math.max(low, Math.min(high, value));
+        return low > high ? (low + high) / 2.0 : Math.max(low, Math.min(high, value));
     }
 }

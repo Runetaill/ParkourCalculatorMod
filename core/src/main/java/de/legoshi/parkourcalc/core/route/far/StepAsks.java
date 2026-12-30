@@ -21,7 +21,6 @@ final class StepAsks {
     private static final long LONGEST = 2_000_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
-    private static final double EDGE = 0.25;
     private static final int SPOTS = 7;
     private static final long[] ROUND_NANOS = {120_000_000L, 500_000_000L};
     private static final int[] ROUNDS = {1, HopChain.ROUNDS};
@@ -147,12 +146,11 @@ final class StepAsks {
         List<double[]> free = new ArrayList<double[]>();
         for (double[] rect : edge.hangs() ? new double[0][] : edge.rects) {
             for (int i = 0; i <= SPOTS * SPOTS; i++) {
-                double x = i == 0 ? to.x : rect[0] - EDGE + (rect[1] - rect[0] + 2.0 * EDGE) * ((i - 1) % SPOTS) / (SPOTS - 1);
-                double z = i == 0 ? to.z : rect[2] - EDGE + (rect[3] - rect[2] + 2.0 * EDGE) * ((i - 1) / SPOTS) / (SPOTS - 1);
-                x = Math.max(rect[0] - EDGE, Math.min(rect[1] + EDGE, x));
-                z = Math.max(rect[2] - EDGE, Math.min(rect[3] + EDGE, z));
-                if (StepPark.free(world, x, edge.height, z)) {
-                    free.add(new double[]{x, z});
+                double x = i == 0 ? to.x : rect[0] + (rect[1] - rect[0]) * ((i - 1) % SPOTS) / (SPOTS - 1);
+                double z = i == 0 ? to.z : rect[2] + (rect[3] - rect[2]) * ((i - 1) / SPOTS) / (SPOTS - 1);
+                double[] at = StepProbe.within(rect, x, z);
+                if (StepPark.free(world, at[0], edge.height, at[1])) {
+                    free.add(at);
                 }
             }
         }
