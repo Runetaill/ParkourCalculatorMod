@@ -231,6 +231,7 @@ final class StepWhy {
             int there = board.places();
             int landings = board.arrivals().size();
             RouteWhy.says("%s front %s tick %d left %.0f, last gain %.1f s ago, landings %d (%+d) places %d (%+d) best %s", when, name(front.node), front.tick, left, (System.nanoTime() - gainedAt) / 1.0e9, landings, landings - landed, there, there - places, board.best() == Integer.MAX_VALUE ? "none" : "" + board.best());
+            RouteWhy.says("  THREADS %s", board.shares());
             places = there;
             landed = landings;
             furthest();
