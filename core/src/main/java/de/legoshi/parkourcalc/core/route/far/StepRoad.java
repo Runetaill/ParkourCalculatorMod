@@ -1448,10 +1448,7 @@ final class StepRoad {
             return;
         }
         into.places.remove(join.place.at.node.part, join.place);
-        if (!join.fresh) {
-            return;
-        }
-        says("ROAD refuses a join at %s", at(start.node));
+        says("ROAD refuses a join at %s, asked before %b", at(start.node), !join.fresh);
         if (++isle.refused >= MOST_REFUSED) {
             advances(isle);
         }

@@ -39,6 +39,7 @@ final class StepAsks {
     private static final long GLIDE_NANOS = 1_000_000_000L;
     private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
+    private static final double OFF_THE_EDGE = 0.04;
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
@@ -281,9 +282,16 @@ final class StepAsks {
         return spots(world, edge, to);
     }
 
+    private static double[] inside(double[] rect) {
+        double x = Math.min(OFF_THE_EDGE, (rect[1] - rect[0]) / 4.0);
+        double z = Math.min(OFF_THE_EDGE, (rect[3] - rect[2]) / 4.0);
+        return new double[]{rect[0] + x, rect[1] - x, rect[2] + z, rect[3] - z};
+    }
+
     static List<double[]> spots(FastWorld world, StepLand.Node edge, StepLand.Node to) {
         List<double[]> free = new ArrayList<double[]>();
-        for (double[] rect : edge.hangs() ? new double[0][] : edge.rects) {
+        for (double[] whole : edge.hangs() ? new double[0][] : edge.rects) {
+            double[] rect = inside(whole);
             for (int i = 0; i <= SPOTS * SPOTS; i++) {
                 double x = i == 0 ? to.x : rect[0] + (rect[1] - rect[0]) * ((i - 1) % SPOTS) / (SPOTS - 1);
                 double z = i == 0 ? to.z : rect[2] + (rect[3] - rect[2]) * ((i - 1) / SPOTS) / (SPOTS - 1);
