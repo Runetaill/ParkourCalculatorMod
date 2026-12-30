@@ -37,8 +37,25 @@ public class StepOddsTest {
         assertTrue(StepOdds.price(far) > 600.0);
     }
 
+    @Test
+    public void aLongFallOverAWideGapIsNoLongShot() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 40, 20);
+        world.set(0, 24, 0, STONE);
+        for (int x = 9; x < 12; x++) {
+            for (int z = -1; z < 2; z++) {
+                world.set(x, 4, z, STONE);
+            }
+        }
+        StepMap.Step fall = step(steps(world, 25.0, Arrays.asList(Constraint.range(Constraint.Field.X, 8.7, 12.3, true, true), Constraint.range(Constraint.Field.Z, -1.3, 2.3, true, true)), 5.0), 5.0);
+        assertTrue(StepOdds.lands(fall) > 0.35);
+    }
+
     private static StepMap.Step over(boolean wet, double height) {
-        return steps(wet, height, 4).stream().filter(step -> step.to.stands() && step.to.x > 3.0 && step.to.height == height).findFirst()
+        return step(steps(wet, height, 4), height);
+    }
+
+    private static StepMap.Step step(List<StepMap.Step> steps, double height) {
+        return steps.stream().filter(step -> step.to.stands() && step.to.x > 3.0 && step.to.height == height).findFirst()
                 .orElseThrow(() -> new AssertionError("no step to " + height));
     }
 
@@ -50,10 +67,14 @@ public class StepOddsTest {
             world.set(away, y, 0, WATER);
         }
         world.set(away, (int) height - 1, 0, STONE);
+        return steps(world, 1.0, Arrays.asList(Constraint.range(Constraint.Field.X, away - 0.3, away + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
+    }
+
+    private static List<StepMap.Step> steps(FastWorld world, double from, List<Constraint> area, double height) {
         FastPlayer start = new FastPlayer();
-        Movement189.on(world).reset(start, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        Movement189.on(world).reset(start, 0.5, from, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
         start.onGround = true;
-        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, away - 0.3, away + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
+        ConstraintGoal goal = new ConstraintGoal(area, height);
         StepLand map = new StepLand(world, null, start, goal.region(), () -> false);
         return new StepMap(map, goal.region()).known(map.start);
     }
