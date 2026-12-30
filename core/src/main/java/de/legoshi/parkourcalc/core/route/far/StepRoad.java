@@ -967,9 +967,11 @@ final class StepRoad {
             if (front == null || !judged.add(front.at.node.part)) {
                 return null;
             }
+            Set<Integer> places = new HashSet<Integer>();
             first.map.nodes.stream().filter(node -> node.part == front.at.node.part).flatMap(node -> steps.known(node).stream())
                     .filter(step -> !isLanded(key(step)) && left(step, StepLand.JUMP, known) < StepMap.NEVER)
-                    .sorted(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known))).forEach(leaving::add);
+                    .sorted(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known)))
+                    .filter(step -> places.contains(step.to.id) || places.size() < StepProof.MOST_LEAVING && places.add(step.to.id)).forEach(leaving::add);
         }
         return leaving.poll();
     }

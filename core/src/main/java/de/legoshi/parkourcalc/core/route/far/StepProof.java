@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,15 +29,18 @@ final class StepProof {
 
     private static final int MOST_LEVELS = 12;
     private static final int MOST_WORLDS = 6;
+    private static final int QUICK_PARTS = 4000;
     private static final int MOST_PARTS = 5000;
     private static final int ARRIVAL_PARTS = 2000;
-    private static final int FRONT = 3;
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
     private static final int LEAVING_SHARE = 20;
     private static final long LEAVING_NANOS = 60_000_000L;
     private static final long LONGEST_NANOS = 1_000_000_000L;
+    private static final long QUICK_NANOS = 200_000_000L;
+    private static final long HARD_NANOS = 300_000_000L;
+    static final int MOST_LEAVING = 64;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
     private static final double PACES = 0.05;
@@ -94,7 +98,7 @@ final class StepProof {
             return false;
         }
         for (int i = 0; i < plan.size(); i++) {
-            int parts = parts(i);
+            int parts = parts(plan.get(i));
             if (isNew(plan.get(i), parts) && handed.getOrDefault(plan.get(i), 0) < parts) {
                 handed.put(plan.get(i), parts);
                 out = true;
@@ -110,16 +114,18 @@ final class StepProof {
         }
         stood.add(key);
         Stream<StepLand.Node> floor = node.stands() ? part(node).stream().filter(StepLand.Node::stands) : Stream.of(node);
+        Set<Integer> places = new HashSet<Integer>();
         floor.flatMap(from -> board.steps.known(from).stream()).filter(step -> isNew(step, MOST_PARTS) && board.steps.left(step.to) < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to))).forEach(leaving::add);
+                .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to)))
+                .filter(step -> places.contains(step.to.id) || places.size() < MOST_LEAVING && places.add(step.to.id)).forEach(leaving::add);
     }
 
     boolean isLeaving() {
         return !leaving.isEmpty() && !rests();
     }
 
-    private static int parts(int ahead) {
-        return ahead < FRONT ? DEEP_PARTS : MOST_PARTS;
+    private static int parts(StepMap.Step step) {
+        return step.spent() > DEEP_NANOS ? DEEP_PARTS : step.spent() > MISSED_NANOS ? MOST_PARTS : QUICK_PARTS;
     }
 
     private boolean isNew(StepMap.Step step, int parts) {
@@ -190,9 +196,10 @@ final class StepProof {
             fewer = false;
             for (int i = 0; i < plan.size(); i++) {
                 StepMap.Step step = plan.get(i);
-                if (isNew(step, parts(i)) && !board.task.over() && !waits() && StepClock.nanos() - began < TURN_NANOS) {
-                    asked.put(step, parts(i));
-                    rules(step, parts(i));
+                int parts = parts(step);
+                if (isNew(step, parts) && !board.task.over() && !waits() && StepClock.nanos() - began < TURN_NANOS) {
+                    asked.put(step, parts);
+                    rules(step, parts);
                     fewer |= step.never();
                 }
             }
@@ -201,7 +208,7 @@ final class StepProof {
     }
 
     void rules(StepMap.Step step) {
-        rules(step, step.spent() > DEEP_NANOS ? DEEP_PARTS : MOST_PARTS);
+        rules(step, parts(step));
     }
 
     private void rules(StepMap.Step step, int parts) {
@@ -243,7 +250,7 @@ final class StepProof {
     }
 
     boolean neverLands(StepMap.Step step) {
-        return neverLands(step, step.spent() > DEEP_NANOS ? DEEP_PARTS : MOST_PARTS);
+        return neverLands(step, parts(step));
     }
 
     private boolean neverLands(StepMap.Step step, int parts) {
@@ -267,7 +274,7 @@ final class StepProof {
                 return false;
             }
             long began = StepClock.nanos();
-            out = neverLands(until(shared, !plans ? LEAVING_NANOS : parts < DEEP_PARTS ? LONGEST_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
+            out = neverLands(until(shared, !plans ? LEAVING_NANOS : parts >= DEEP_PARTS ? DEEP_NANOS : parts >= MOST_PARTS ? HARD_NANOS : QUICK_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
             if (board.task.over()) {
                 return false;
             }
