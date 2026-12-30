@@ -86,6 +86,28 @@ public class HopChainTest {
     }
 
     @Test
+    public void aJumpThatNeedsOneMoreTickOnTheGroundIsNotDropped() {
+        block(0, 0, 0, STONE);
+        block(2, 0, 2, STONE);
+        block(5, 1, 4, STONE);
+        block(7, 1, 6, STONE);
+        for (double speed = 0.0; speed < 0.25; speed += 0.1) {
+            int ticks = least(speed, top(0, 0, 0), top(2, 0, 2), top(5, 1, 4), top(7, 1, 6));
+            assertTrue(ticks + " ticks from speed " + speed, ticks <= 26);
+        }
+    }
+
+    @Test
+    public void aSpareTickGoesToTheFloorWhereItHelpsMost() {
+        block(0, 0, 0, STONE);
+        block(4, 0, 1, STONE);
+        block(8, 0, 3, SLAB);
+        block(10, 0, 5, STONE);
+        int ticks = least(0.0, top(0, 0, 0), top(4, 0, 1), HopGoal.stand(8 - OVER, 9.0 + OVER, 3 - OVER, 4.0 + OVER, 0.5), top(10, 0, 5));
+        assertTrue(ticks + " ticks", ticks <= 33);
+    }
+
+    @Test
     public void blocksFarFromTheChainCostItNothing() {
         block(0, 0, 0, STONE);
         block(4, 0, 0, STONE);
@@ -401,6 +423,22 @@ public class HopChainTest {
 
     private static HopGoal top(int x, int y, int z) {
         return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 1.0);
+    }
+
+    private int least(double speed, HopGoal... places) {
+        FastPlayer from = on(0, 0, 0);
+        from.motionX = speed;
+        from.sprinting = speed > 0.0;
+        int[] least = {99};
+        for (int known = 100; least[0] < known; ) {
+            known = least[0];
+            HopChain.lands(new HopScenes(), world, from.copy(), Arrays.asList(places), over, (keys, yaws, end) -> {
+                least[0] = Math.min(least[0], keys.length);
+                return false;
+            }, 1, () -> least[0] - 1);
+        }
+        assertFalse("the time ran out", over.getAsBoolean());
+        return least[0];
     }
 
     private boolean lands(FastPlayer from, HopGoal... places) {
