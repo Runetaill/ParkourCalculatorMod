@@ -20,7 +20,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 2000.0;
-    private static final double FAR_TICKS = 300.0;
+    private static final double FAR_TICKS = 60.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
