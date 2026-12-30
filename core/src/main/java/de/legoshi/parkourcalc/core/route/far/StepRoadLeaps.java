@@ -259,6 +259,7 @@ final class StepRoadLeaps {
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
+                    StepRoad.says("ROAD single start from %s lands on %s, %d ticks", StepRoad.at(from), StepRoad.at(at.node), at.tick);
                     lands.lands(from, rest, at);
                 }
             }
