@@ -1651,6 +1651,7 @@ final class StepRoad {
         says("ROAD piece %s > %s %s, %s, %s plan, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), planned.contains(isle) ? "on" : aside.contains(isle) ? "beside" : "off", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
         if (piece.isLetGo()) {
+            from.fails += piece.reached.isEmpty() ? 1 : 0;
             finishes();
             return;
         }

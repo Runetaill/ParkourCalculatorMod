@@ -69,6 +69,8 @@ final class StepRoadLeaps {
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
     private static final long THROWING = 1_500_000_000L;
+    private static final long HARD = 4_000_000_000L;
+    private static final int MOST_HARD = 10_000_000;
     private static final long STARTING = 3_500_000_000L;
 
     interface Lands {
@@ -253,7 +255,7 @@ final class StepRoadLeaps {
             return deeper(steps, step, lands);
         }
         long before = StepClock.nanos();
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || startsQuickly(steps, step, lands))) {
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || startsQuickly(steps, step, lands) || throwsHard(step, lands))) {
             ends(before);
             return true;
         }
@@ -382,6 +384,35 @@ final class StepRoadLeaps {
             }
         }
         return false;
+    }
+
+    private boolean throwsHard(StepMap.Step step, Lands lands) {
+        if (!StepBeam.asks(step.edge, step.to) || StepBounces.springs(step.from)) {
+            return false;
+        }
+        long began = StepClock.nanos();
+        StepClock clock = StepClock.after(HARD);
+        List<FastPlayer> rests = new ArrayList<FastPlayer>();
+        for (double[] spot : StepAsks.spots(world, step.edge, step.to)) {
+            FastPlayer rest = StepPark.rests(world, step.edge, like, spot);
+            if (rest != null) {
+                rests.add(rest);
+            }
+        }
+        boolean[] landed = {false};
+        if (!rests.isEmpty()) {
+            new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).gathers(MOST_HARD, MOST_HARD, () -> over.getAsBoolean() || clock.over(), (start, end, keys, yaws) -> {
+                StepArrival flown = flown(step.from, rests.get(start), step.to, keys, yaws);
+                if (flown == null) {
+                    return 0.0;
+                }
+                StepRoad.says("ROAD hard throws from %s land on %s, %d ticks, %.2f s", StepRoad.at(step.from), StepRoad.at(step.to), flown.tick, (StepClock.nanos() - began) / 1.0e9);
+                lands.lands(step.from, rests.get(start), flown);
+                landed[0] = true;
+                return Double.NaN;
+            });
+        }
+        return landed[0];
     }
 
     private boolean startsQuickly(StepMap steps, StepMap.Step step, Lands lands) {
