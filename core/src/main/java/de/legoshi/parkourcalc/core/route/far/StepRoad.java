@@ -311,6 +311,7 @@ final class StepRoad {
     private Place lineFrom;
     private List<StepMap.Step> nextLine;
     private Plan plan;
+    private Map<StepLand.Node, StepMap.Step> nexts;
     private boolean stale = true;
     private int plans;
     private int changes;
@@ -1309,9 +1310,14 @@ final class StepRoad {
         Plan beside = picks ? plans(Costs.OTHERS, proven, asked) : null;
         Plan wary = warns ? plans(Costs.WARY, proven, asked) : null;
         synchronized (this) {
-            Job out = done ? null : picks(beside, wary);
-            rested = out == null ? seen : -1;
-            return out;
+            nexts = new HashMap<StepLand.Node, StepMap.Step>();
+            try {
+                Job out = done ? null : picks(beside, wary);
+                rested = out == null ? seen : -1;
+                return out;
+            } finally {
+                nexts = null;
+            }
         }
     }
 
@@ -1344,6 +1350,7 @@ final class StepRoad {
                 says("ROAD asks the doubtful %s > %s before a piece is there", at(step.from), at(step.to));
                 leaps.asks(step, line);
             });
+            forgetsNexts();
             if (wary != null) {
                 asides(wary);
             }
@@ -1419,13 +1426,24 @@ final class StepRoad {
     private void asides(Plan wary) {
         warned = priced;
         aside.clear();
-        plan = wary;
+        follows(wary);
         Place lead = real.places.values().stream().min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player))).get();
         places(line(lead, null));
         line(lead, aside);
         says("ROAD goes around over %d parts, %d parts", aside.size(), isles.size());
-        plan = known;
+        follows(known);
         stale = true;
+    }
+
+    private void follows(Plan next) {
+        plan = next;
+        forgetsNexts();
+    }
+
+    private void forgetsNexts() {
+        if (nexts != null) {
+            nexts.clear();
+        }
     }
 
     private boolean works(StepMap.Step step) {
@@ -1446,7 +1464,7 @@ final class StepRoad {
             return front;
         }
         return isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(place -> place.left + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElseGet(() -> isle.busy > 0 ? null : saysBack(front));
+                .sorted(Comparator.comparingDouble(place -> place.left + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> over() || !returns(place)).findFirst().orElseGet(() -> isle.busy > 0 ? null : saysBack(front));
     }
 
     private Place saysBack(Place front) {
@@ -1743,16 +1761,16 @@ final class StepRoad {
         if (beside == null || from.from.isle.busy == 0) {
             return begins(from);
         }
-        plan = beside;
+        follows(beside);
         Place best = from.from.isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElse(null);
+                .sorted(Comparator.comparingDouble(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> over() || !returns(place)).findFirst().orElse(null);
         if (best == null) {
-            plan = known;
+            follows(known);
             says("ROAD finds only ways back beside %s", at(from.at.node));
             return begins(from);
         }
         Job out = begins(best);
-        plan = known;
+        follows(known);
         return out;
     }
 
@@ -1893,7 +1911,7 @@ final class StepRoad {
 
     private void renews(Plan now) {
         known = now;
-        plan = now;
+        follows(now);
         for (Isle isle : isles) {
             isle.places.values().forEach(place -> place.left = left(place.at.node, place.at.player));
         }
@@ -1993,15 +2011,7 @@ final class StepRoad {
                     }
                 }
             }
-            StepMap.Step best = null;
-            double least = StepMap.NEVER;
-            for (StepMap.Step step : steps.from(at)) {
-                double left = seen.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
-                if (left < least) {
-                    least = left;
-                    best = step;
-                }
-            }
+            StepMap.Step best = next(at, speed, seen);
             if (onto != null && StepBounces.springs(at)) {
                 promises(onto, at, speed, promised);
             }
@@ -2015,6 +2025,30 @@ final class StepRoad {
             out.add(best);
         }
         return out;
+    }
+
+    private StepMap.Step next(StepLand.Node at, double speed, Set<Integer> seen) {
+        if (nexts == null || StepBounces.springs(at)) {
+            return best(at, speed, seen);
+        }
+        if (!nexts.containsKey(at)) {
+            nexts.put(at, best(at, speed, Collections.<Integer>emptySet()));
+        }
+        StepMap.Step known = nexts.get(at);
+        return known == null || !seen.contains(known.to.id) ? known : best(at, speed, seen);
+    }
+
+    private StepMap.Step best(StepLand.Node at, double speed, Set<Integer> seen) {
+        StepMap.Step best = null;
+        double least = StepMap.NEVER;
+        for (StepMap.Step step : steps.from(at)) {
+            double left = seen.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
+            if (left < least) {
+                least = left;
+                best = step;
+            }
+        }
+        return best;
     }
 
     private double bounce(StepMap.Step onto) {
@@ -2038,6 +2072,7 @@ final class StepRoad {
             return;
         }
         falls.put(key(onto), more);
+        forgetsNexts();
         marks(key(onto));
         priced++;
         stale = true;
