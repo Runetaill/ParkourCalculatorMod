@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepTwinTest {
@@ -43,6 +45,20 @@ public class StepTwinTest {
         StepMap.Step clicked = board.steps.others(plain).get(0);
         assertFalse(clicked.doors.isEmpty());
         StepArrival from = StepArrival.guess(middle, player, 0);
+        StepScout scout = new StepScout(board);
+        scout.first(plain, null, 0);
+        plain.look.busy = false;
+        plain.spends(1_000L);
+        assertTrue(new StepProbe(board).lands(plain));
+        assertTrue(scout.trusts(plain));
+        assertFalse(board.yields(from, plain));
+        assertNull(scout.first(plain, null, 0));
+        scout.misses(board.start, plain);
+        assertTrue(board.yields(from, plain));
+        assertSame(clicked, scout.first(plain, null, 0).step);
+        scout.misses(board.start, plain);
+        scout.misses(board.start, plain);
+        assertFalse(plain.landed());
         assertFalse(board.yields(from, plain));
         plain.spends(2_000L);
         assertTrue(board.yields(from, plain));

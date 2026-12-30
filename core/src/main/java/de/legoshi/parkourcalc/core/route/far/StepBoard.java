@@ -1020,7 +1020,8 @@ final class StepBoard {
     }
 
     boolean yields(StepArrival from, StepMap.Step step) {
-        if (step.landed() || step.spent() == 0L || step.beside || !step.doors.isEmpty()) {
+        long own = step.landed() ? 1L : step.spent();
+        if (StepScout.sure(step) || own == 0L || step.beside || !step.doors.isEmpty()) {
             return false;
         }
         long spent = 0L;
@@ -1032,7 +1033,7 @@ final class StepBoard {
             spent += other.doors.isEmpty() ? other.spent() : other.spent() / CLICKED;
             asks |= from.leadsTo(other) && open(other, from.notes().levels.getOrDefault(slot(other), 0)) && opens(from, other) < StepMap.GONE;
         }
-        return asks && spent < step.spent();
+        return asks && spent < own;
     }
 
     private Job pick() {
