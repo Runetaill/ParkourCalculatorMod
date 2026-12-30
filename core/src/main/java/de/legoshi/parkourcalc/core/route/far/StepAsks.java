@@ -15,14 +15,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 final class StepAsks {
 
@@ -50,7 +53,19 @@ final class StepAsks {
     private static final double FULL_RUN = 2.0;
     private static final double ALONG = 0.26;
     private static final double STEPS_UP = 0.6;
+    private static final double ARRIVES = 0.2;
+    private static final double SPREAD = 0.08;
+    private static final long ARRIVE_NANOS = 2_000_000_000L;
+    private static final long PER_ARRIVAL = 50_000_000L;
+    private static final long CORNER_NANOS = 1_000_000_000L;
+    private static final double PAST_THE_EDGE = 0.25;
+    private static final double WAYS_IN = Math.PI / 4.0;
+    private static final int MOST_WAYS_IN = 4;
     private static final double RESTING = -0.0784000015258789;
+
+    interface Corners {
+        boolean lands(StepArrival from, List<StepMap.Step> run, long nanos);
+    }
 
     enum Answer { YES, MAYBE, NO, NEVER, UNKNOWN }
 
@@ -64,7 +79,7 @@ final class StepAsks {
     private final Set<List<Long>> closed = new HashSet<List<Long>>();
     private final Set<Long> landed = new HashSet<Long>();
     private Predicate<StepMap.Step> never = step -> false;
-    private BiPredicate<StepArrival, StepMap.Step> climbs = (from, step) -> false;
+    private Corners corners = (from, run, nanos) -> false;
     private Function<StepLand.Node, List<StepMap.Step>> into;
 
     StepAsks(FastWorld world, FastPlayer like, BooleanSupplier over) {
@@ -150,8 +165,8 @@ final class StepAsks {
         return this;
     }
 
-    StepAsks climbing(BiPredicate<StepArrival, StepMap.Step> off) {
-        climbs = off;
+    StepAsks turning(Corners lines) {
+        corners = lines;
         return this;
     }
 
@@ -273,10 +288,13 @@ final class StepAsks {
         if (run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null) {
             return Answer.YES;
         }
-        if (run.size() == 1 && edge.hangs() && climbs.test(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0))) {
+        if (run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot)) {
             return Answer.YES;
         }
-        if (run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot)) {
+        if (corners.lands(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run, CORNER_NANOS)) {
+            return Answer.YES;
+        }
+        if (arrives(run)) {
             return Answer.YES;
         }
         for (int i = 0; run.size() == 1 && edge.stands() && i <= Math.min(SEARCHED_SPOTS, spots.size()); i++) {
@@ -295,6 +313,40 @@ final class StepAsks {
             whole &= !until.over();
         }
         return whole && !over.getAsBoolean() ? Answer.NO : Answer.UNKNOWN;
+    }
+
+    private boolean arrives(List<StepMap.Step> run) {
+        StepLand.Node edge = run.get(0).edge;
+        List<Double> ways = edge.stands() ? waysIn(run.get(0)) : Collections.<Double>emptyList();
+        SplittableRandom luck = new SplittableRandom(StepRoad.key(run.get(0)));
+        StepClock until = StepClock.after(ARRIVE_NANOS);
+        while (!ways.isEmpty() && !until.over() && !over.getAsBoolean()) {
+            double heading = ways.get(luck.nextInt(ways.size())) + WAYS_IN * (luck.nextDouble() - 0.5);
+            double[] rect = edge.rects[luck.nextInt(edge.rects.length)];
+            double x = rect[0] + (rect[1] - rect[0]) * luck.nextDouble();
+            double z = rect[2] + (rect[3] - rect[2]) * luck.nextDouble();
+            double[] far = StepProbe.within(rect, x + FULL_RUN * Math.cos(heading), z + FULL_RUN * Math.sin(heading));
+            double past = PAST_THE_EDGE * (2.0 * luck.nextDouble() - 1.0);
+            double[] at = {far[0] + past * Math.cos(heading), far[1] + past * Math.sin(heading)};
+            if (StepPark.free(world, at[0], edge.height, at[1]) && corners.lands(new StepArrival(edge, begins(edge, at, heading, ARRIVES + SPREAD * luck.nextDouble())), run, PER_ARRIVAL)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<Double> waysIn(StepMap.Step step) {
+        StepLand.Node edge = step.edge;
+        Map<Long, Double> out = new HashMap<Long, Double>();
+        for (StepMap.Step before : into == null ? Collections.<StepMap.Step>emptyList() : into.apply(step.from)) {
+            StepLand.Node from = before.from;
+            if (from != step.to && from.part != step.from.part && from.stands() && Math.hypot(edge.x - from.x, edge.z - from.z) >= RUN_UP) {
+                double heading = Math.atan2(edge.z - from.z, edge.x - from.x);
+                out.putIfAbsent(Math.floorMod(Math.round(heading / WAYS_IN), Math.round(2.0 * Math.PI / WAYS_IN)), heading);
+            }
+        }
+        double towards = Math.atan2(step.to.z - edge.z, step.to.x - edge.x);
+        return out.values().stream().sorted(Comparator.comparingDouble(in -> -Math.cos(in - towards))).limit(MOST_WAYS_IN).collect(Collectors.toList());
     }
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {

@@ -12,11 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 final class StepCorners {
 
     private static final long NANOS = 250_000_000L;
-    private static final long CLIMB_NANOS = 1_000_000_000L;
     private static final int LONGER = 4;
     private static final int SPRUNG = 2;
     private static final int RESTING = 3;
@@ -24,6 +24,7 @@ final class StepCorners {
     private static final int ANEW = 8;
     private static final int ANY_BOUNCE = 3;
     private static final double LEAST_BOUNCE = 0.5;
+    private static final double MOVES = 0.1;
     private static final int[] BACKS = {0, 0, 1};
 
     private final StepBoard board;
@@ -46,15 +47,21 @@ final class StepCorners {
         return via.node.hangs() && !via.slips && step.to.stands();
     }
 
-    boolean climbsOff(StepArrival from, StepMap.Step step, BooleanSupplier over) {
-        if (!asks(from, step)) {
+    boolean landsLine(StepArrival from, List<StepMap.Step> run, long nanos, BooleanSupplier over) {
+        StepMap.Step last = run.get(run.size() - 1);
+        if (!asks(from, last)) {
             return false;
         }
-        StepClock end = StepClock.after(CLIMB_NANOS);
+        StepClock end = StepClock.after(nanos);
+        List<StepLand.Node> between = run.stream().skip(1).map(step -> step.from).collect(Collectors.toList());
         List<StepArrival> found = new ArrayList<StepArrival>();
-        double springs = StepBounces.springs(step.to) ? LEAST_BOUNCE * step.bounce : Double.NEGATIVE_INFINITY;
-        new StepCorner(board, from, Collections.<StepLand.Node>emptyList(), step.to, Collections.singleton(step.to), 0, springs, ThreadLocalRandom.current().nextLong()).lands(() -> end.over() || over.getAsBoolean(), 1, found);
+        double springs = StepBounces.springs(last.to) ? LEAST_BOUNCE * last.bounce : Double.NEGATIVE_INFINITY;
+        new StepCorner(board, from, between, last.to, Collections.singleton(last.to), moves(from) ? StepCorner.AS_IT_IS : 0, springs, ThreadLocalRandom.current().nextLong()).lands(() -> end.over() || over.getAsBoolean(), 1, found);
         return !found.isEmpty();
+    }
+
+    private static boolean moves(StepArrival at) {
+        return Math.hypot(at.player.motionX, at.player.motionZ) > MOVES;
     }
 
     private static boolean rests(StepArrival at) {

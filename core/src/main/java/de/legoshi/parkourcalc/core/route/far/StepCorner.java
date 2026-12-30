@@ -20,6 +20,8 @@ import java.util.function.BooleanSupplier;
 
 final class StepCorner {
 
+    static final int AS_IT_IS = -1;
+
     private static final int STARTS = 6;
     private static final int BEST = 12;
     private static final int LONGEST = 90;
@@ -175,7 +177,7 @@ final class StepCorner {
             spreads(from);
             return;
         }
-        if (from.springs()) {
+        if (from.springs() || skipped == AS_IT_IS) {
             return;
         }
         List<Map.Entry<StepLand.Node, double[]>> spots = StepStroll.spots(from.node, between.isEmpty() ? targets : Collections.singleton(between.get(0)));
