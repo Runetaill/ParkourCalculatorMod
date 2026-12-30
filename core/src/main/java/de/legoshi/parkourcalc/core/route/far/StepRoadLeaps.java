@@ -155,6 +155,10 @@ final class StepRoadLeaps {
     }
 
     private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
+        StepArrival glided = StepAsks.glides(world, new StepArrival(from, rest), to);
+        if (glided != null) {
+            return flown(from, rest, to, glided.keys, glided.yaws);
+        }
         StepClock clock = StepClock.after(PER_START);
         StepArrival[] out = {null};
         BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || clock.over();

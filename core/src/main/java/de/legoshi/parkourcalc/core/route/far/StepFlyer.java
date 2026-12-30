@@ -32,7 +32,7 @@ final class StepFlyer {
     private static final int MOST_MISSES = 4;
     private static final double DEAREST = 3000.0;
     private static final double BETTER = 1.0;
-    private static final long QUIET = 2_500_000_000L;
+    private static final long QUIET = 1_800_000_000L;
     private static final long SOON = 400_000_000L;
     private static final long PER_LINE = 700_000_000L;
     private static final int MOST_LINED = 3;

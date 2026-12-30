@@ -27,6 +27,9 @@ final class RowsWeb {
     private static final int CLIMBS = 3;
     private static final double SLOWS = 0.25;
     private static final double CREEPS = SLOWS * MovementRules.SPRINT_AIR_PUSH;
+    private static final int ASIDE = 40;
+    private static final int WAYS = 16;
+    private static final int LATE = 4;
     private static final long SEED = 7L;
     private static final int FALLS = 20;
     private static final int DROPS = 6_000;
@@ -207,8 +210,8 @@ final class RowsWeb {
     private boolean creeps(Entry best, int in, int last) {
         int most = last - start;
         int n = way.keys.length;
-        int[] keys = new int[most + FALLS];
-        float[] yaws = new float[most + FALLS];
+        int[] keys = new int[most + FALLS + LATE];
+        float[] yaws = new float[most + FALLS + LATE];
         FastPlayer p = way.states[start].copy();
         p.follows = false;
         int at = 0;
@@ -221,8 +224,10 @@ final class RowsWeb {
         FastPlayer a = way.states[middle];
         FastPlayer b = way.states[middle + 1];
         double lean = way.yaws[middle] - Math.toDegrees(Math.atan2(b.posZ - a.posZ, b.posX - a.posX));
+        double aside = Double.NaN;
         while (p.inWeb && at < most) {
-            float yaw = (float) (Math.toDegrees(Math.atan2(out.posZ - p.posZ, out.posX - p.posX)) + lean);
+            if (Double.isNaN(aside) && Far.of(out.posX - p.posX, out.posZ - p.posZ) < creep) aside = aside(p, way.keys[middle], lean, start + at);
+            float yaw = (float) (Double.isNaN(aside) ? Math.toDegrees(Math.atan2(out.posZ - p.posZ, out.posX - p.posX)) + lean : aside);
             step(p, way.keys[middle], yaw, start + at);
             keys[at] = way.keys[middle];
             yaws[at++] = p.yaw;
@@ -235,16 +240,22 @@ final class RowsWeb {
             at = falls(p, way.states[joint], keys, yaws, at);
             if (at < 0) return false;
             p = player.copy();
+            p.follows = false;
         }
-        int saved = joint - start - at;
-        if (saved <= 0) return false;
         int[] oldKeys = Arrays.copyOfRange(way.keys, joint, n);
         float[] oldYaws = Arrays.copyOfRange(way.yaws, joint, n);
         FastPlayer[] states = Arrays.copyOfRange(way.states, joint, n + 1);
         FastWorld[] seen = new FastWorld[oldKeys.length + 1];
         Arrays.fill(seen, ModelReplay.at(worlds, n));
         RowsReturn.Result back = RowsReturn.after(seen, p, oldKeys, oldYaws, states, 0, over);
-        if (back.keys == null) return false;
+        for (int more = 0; back.keys == null && more < Math.min(LATE, oldKeys.length) && joint - start - at > 1; more++) {
+            step(p, oldKeys[more], oldYaws[more], start + at);
+            keys[at] = oldKeys[more];
+            yaws[at++] = p.yaw;
+            back = RowsReturn.after(seen, p, oldKeys, oldYaws, states, 0, over);
+        }
+        int saved = joint - start - at;
+        if (back.keys == null || saved <= 0) return false;
         int size = n - saved;
         int[] allKeys = new int[size];
         float[] allYaws = new float[size];
@@ -259,6 +270,22 @@ final class RowsWeb {
         if (!found.take(allKeys, allYaws)) return false;
         way = new Played(allKeys, allYaws, way.states[0], worlds);
         return true;
+    }
+
+    private double aside(FastPlayer from, int key, double lean, int at) {
+        double best = lean;
+        int least = ASIDE;
+        for (int i = 0; i < WAYS; i++) {
+            double yaw = 360.0 * i / WAYS + lean;
+            player.copyFrom(from);
+            player.follows = false;
+            int t = 0;
+            while (player.inWeb && t < least) step(player, key, (float) yaw, at + t++);
+            if (player.inWeb || t >= least) continue;
+            least = t;
+            best = yaw;
+        }
+        return best;
     }
 
     private int falls(FastPlayer from, FastPlayer to, int[] keys, float[] yaws, int at) {

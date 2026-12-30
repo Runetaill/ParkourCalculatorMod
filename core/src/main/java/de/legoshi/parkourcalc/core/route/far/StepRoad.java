@@ -67,6 +67,7 @@ final class StepRoad {
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
+    private static final double SAME_BOUNCE = 0.02;
     private static final int MARKS = 16;
 
     static final class Start {
@@ -196,6 +197,7 @@ final class StepRoad {
     private final Map<Long, int[]> missed = new ConcurrentHashMap<Long, int[]>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
+    private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
@@ -1014,13 +1016,17 @@ final class StepRoad {
         return least;
     }
 
+    private boolean isWeak(StepMap.Step step, double speed) {
+        return !weak.isEmpty() && StepBounces.springs(step.from) && speed <= weak.getOrDefault(key(step), 0.0) + SAME_BOUNCE;
+    }
+
     private double left(StepMap.Step step, double speed, Plan plan) {
         if (step.beside || StepBounces.springs(step.from) && !StepPrices.UNTRIED.carried(step, speed)) {
             return StepMap.NEVER;
         }
         double after = step.to.aim ? 0.0 : steps.ends(step, plan.reach, speed);
         after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond(step.id())) : after;
-        return StepPrices.UNTRIED.cost(step, speed) + price(step, plan.costs) + after;
+        return StepPrices.UNTRIED.cost(step, speed) + price(step, plan.costs) + (isWeak(step, speed) ? NO : 0.0) + after;
     }
 
     List<StepMap.Step> line(Place from, List<Isle> on) {
@@ -1121,7 +1127,7 @@ final class StepRoad {
     }
 
     synchronized void learns(Map<Long, double[]> costs, Set<Long> lands, Start start) {
-        int skip = start.moves || start.node == first.map.start ? 0 : start.node.part;
+        int skip = (start.moves || start.node == first.map.start) && !StepBounces.springs(start.node) ? 0 : start.node.part;
         costs.forEach((key, cost) -> {
             if (skip != 0 && (int) (key >> 32) == skip) {
                 return;
@@ -1279,6 +1285,14 @@ final class StepRoad {
         if (from.from.isle == real && !stuck.from.slime && !stuck.from.aim && exited.add(stuck.from.part)) {
             exits.add(stuck.from);
         }
+        double up = from.at.player.motionY;
+        if (stuck.from.part == from.at.node.part && StepBounces.springs(stuck.from) && !isWeak(stuck, up)) {
+            weak.put(key(stuck), up);
+            stale = true;
+            says("ROAD bounces too weakly at %s > %s with %.2f up", at(stuck.from), at(stuck.to), up);
+            asksAgain(from, stuck);
+            return;
+        }
         double old = dear.getOrDefault(key(stuck), 0.0);
         boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
@@ -1295,7 +1309,7 @@ final class StepRoad {
         if (!denies(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
+        costs(key(stuck), landed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         priced++;
         stale = true;
     }
