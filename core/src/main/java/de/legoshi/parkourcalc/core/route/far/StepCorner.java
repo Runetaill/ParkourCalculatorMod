@@ -25,6 +25,10 @@ final class StepCorner {
     private static final int MOST_HOP = 40;
     private static final int MOST_RUN = 14;
     private static final int LEGS = 5;
+    private static final int RUNGS = 3;
+    private static final int CLIMB = 40;
+    private static final int MOST_RUNG = 16;
+    private static final int HOLDS = 1 << RUNGS;
     private static final double WIDE = 1.2;
     private static final double FRESH = 0.25;
     private static final double BELOW = 0.1;
@@ -48,6 +52,7 @@ final class StepCorner {
     private static final class Flight {
         private final double[] headings = new double[LEGS];
         private final int[] ticks = new int[LEGS];
+        private int holds;
 
         private Flight() {
         }
@@ -55,6 +60,7 @@ final class StepCorner {
         private Flight(Flight of) {
             System.arraycopy(of.headings, 0, headings, 0, LEGS);
             System.arraycopy(of.ticks, 0, ticks, 0, LEGS);
+            holds = of.holds;
         }
     }
 
@@ -78,6 +84,7 @@ final class StepCorner {
 
     private static final class Throw {
         private final Flight[] flights;
+        private Flight climb;
         private boolean hops;
         private int before;
         private double start;
@@ -150,14 +157,14 @@ final class StepCorner {
         this.board = board;
         this.to = to;
         this.between = between;
-        this.longest = LONGEST * (1 + between.size());
+        this.longest = LONGEST * (1 + between.size()) + (from.node.hangs() ? CLIMB : 0);
         this.keys = new int[longest];
         this.yaws = new float[longest];
         this.targets = targets;
         this.worlds = board.worlds(from);
         this.luck = new SplittableRandom(seed);
         starts.add(new Start(from));
-        if (from.springs()) {
+        if (from.springs() || from.node.hangs()) {
             return;
         }
         List<Map.Entry<StepLand.Node, double[]>> spots = StepStroll.spots(from.node, between.isEmpty() ? targets : Collections.singleton(between.get(0)));
@@ -189,7 +196,7 @@ final class StepCorner {
                 landings.add(new StepArrival(start.at, landed, p.copy(), Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks)));
                 continue;
             }
-            if (!to.hangs() && !next.meets && next.miss < Math.min(CLOSE, SMALLER * start.mended)) {
+            if (!to.hangs() && next.climb == null && !next.meets && next.miss < Math.min(CLOSE, SMALLER * start.mended)) {
                 start.mended = next.miss;
                 mends(start.at, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), over, landings);
             }
@@ -495,7 +502,8 @@ final class StepCorner {
                 flight.ticks[i] = i > 0 ? 1 + luck.nextInt(8) : k > 0 ? luck.nextInt(3) : luck.nextInt(MOST_RUN);
             }
             if (k == 0) {
-                out.hops = !start.at.springs() && luck.nextBoolean();
+                out.climb = start.at.node.hangs() ? rungs() : null;
+                out.hops = out.climb == null && !start.at.springs() && luck.nextBoolean();
                 out.before = luck.nextInt(MOST_RUN);
                 out.start = heading + WIDE * gauss();
                 out.hop = out.start + 0.3 * gauss();
@@ -508,8 +516,19 @@ final class StepCorner {
         return out;
     }
 
+    private Flight rungs() {
+        Flight out = new Flight();
+        for (int i = 0; i < RUNGS; i++) {
+            out.headings[i] = 2.0 * Math.PI * luck.nextDouble();
+            out.ticks[i] = luck.nextInt(MOST_RUNG);
+        }
+        out.holds = luck.nextInt(HOLDS) & luck.nextInt(HOLDS);
+        return out;
+    }
+
     private Throw changed(Throw of) {
         Throw out = new Throw(of.flights.length);
+        out.climb = of.climb == null ? null : changed(of.climb, Math.pow(10.0, -2.0 * luck.nextDouble()));
         out.hops = of.hops;
         out.before = Math.max(0, of.before + (luck.nextInt(LEGS) == 0 ? luck.nextInt(3) - 1 : 0));
         out.start = of.start;
@@ -543,6 +562,10 @@ final class StepCorner {
         p.copyFrom(from.player);
         landed = null;
         used = 0;
+        if (how.climb != null && !climbs(movement, from, how.climb)) {
+            used = 0;
+            return 0;
+        }
         if (how.hops) {
             for (int i = 0; i < how.before; i++) {
                 presses(movement, from, how.start, false);
@@ -569,6 +592,19 @@ final class StepCorner {
         return used;
     }
 
+    private boolean climbs(Movement189 movement, StepArrival from, Flight climb) {
+        int leg = 0;
+        int left = climb.ticks[0];
+        while (used < longest / 2 && StepWorlds.climbs(p, worlds.at(from.tick + used))) {
+            while (left <= 0 && leg < RUNGS - 1) {
+                left = climb.ticks[++leg];
+            }
+            holds(movement, from, climb.headings[leg], (climb.holds >> leg & 1) != 0);
+            left--;
+        }
+        return used < longest / 2 && !p.onGround;
+    }
+
     private boolean flies(Movement189 movement, StepArrival from, Throw how, int k) {
         Flight flight = how.flights[k];
         boolean last = k == between.size();
@@ -576,11 +612,11 @@ final class StepCorner {
         double height = hangs ? lowest : last ? to.height : between.get(k).height;
         double nearest = StepMap.NEVER;
         boolean bounced = k == between.size() - 1 && (to.hangs() ? lowest : to.height) > height + 1.3;
-        boolean bounces = StepArrival.springs(p);
+        boolean bounces = StepArrival.springs(p) || k == 0 && how.climb != null;
         for (int i = 0; !bounces && i < flight.ticks[0] && p.onGround && used < longest - 1; i++) {
             presses(movement, from, flight.headings[0], false);
         }
-        if (!p.onGround || used == longest - 1) {
+        if (!p.onGround && (k > 0 || how.climb == null) || used == longest - 1) {
             used = k == 0 ? 0 : used;
             return false;
         }
@@ -641,6 +677,13 @@ final class StepCorner {
 
     private boolean catches(StepLand.Node node) {
         return node != null && (to.hangs() ? node.hangs() && node.group == to.group : node.part == to.part);
+    }
+
+    private void holds(Movement189 movement, StepArrival from, double heading, boolean sneaks) {
+        keys[used] = sneaks ? FastMovement.W | FastMovement.SNEAK : StepRuns.RUN;
+        yaws[used] = (float) Math.toDegrees(heading);
+        worlds.tick(movement, p, from.tick + used, keys[used], yaws[used]);
+        used++;
     }
 
     private void presses(Movement189 movement, StepArrival from, double heading, boolean jumps) {

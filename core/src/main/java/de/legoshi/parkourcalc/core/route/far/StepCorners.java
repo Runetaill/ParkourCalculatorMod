@@ -37,7 +37,11 @@ final class StepCorners {
     }
 
     static boolean asks(StepArrival via, StepMap.Step step) {
-        return (rests(via) || via.springs() && via.node.stands() && via.before != null && rests(via.before)) && (step.to.hangs() && !step.to.aim || step.to.stands()) && step.doors.isEmpty() && !step.beside;
+        return (rests(via) || climbs(via, step) || via.springs() && via.node.stands() && via.before != null && rests(via.before)) && (step.to.hangs() && !step.to.aim || step.to.stands()) && step.doors.isEmpty() && !step.beside;
+    }
+
+    private static boolean climbs(StepArrival via, StepMap.Step step) {
+        return via.node.hangs() && !via.slips && step.to.stands();
     }
 
     private static boolean rests(StepArrival at) {
@@ -48,7 +52,7 @@ final class StepCorners {
         double springs = springs(via, step);
         StepArrival from = via;
         List<StepLand.Node> between = new ArrayList<StepLand.Node>();
-        for (int back = via.springs() ? 1 : BACKS[ThreadLocalRandom.current().nextInt(BACKS.length)]; back > 0 && from.before != null && rests(from.before); back--) {
+        for (int back = via.node.hangs() ? 0 : via.springs() ? 1 : BACKS[ThreadLocalRandom.current().nextInt(BACKS.length)]; back > 0 && from.before != null && rests(from.before); back--) {
             between.add(0, from.node);
             from = from.before;
         }
