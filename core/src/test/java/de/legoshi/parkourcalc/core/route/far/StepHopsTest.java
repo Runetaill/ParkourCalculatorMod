@@ -12,6 +12,8 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -21,6 +23,9 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepHopsTest {
+
+    private static final int ROUNDS = 4000;
+    private static final int THREADS = 8;
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
@@ -74,6 +79,43 @@ public class StepHopsTest {
         assertEquals(all, new ArrayList<StepLand.Hop>(hops.values()));
         assertEquals(all.size(), hops.keySet().size());
         assertFalse(hops.containsKey(null));
+    }
+
+    @Test(timeout = 60_000L)
+    public void manyThreadsAskTheSameListForTheFirstTimeAtOnce() throws InterruptedException {
+        List<StepLand.Hop> all = new ArrayList<StepLand.Hop>(widest(map()).hops.values());
+        StepHops[] lists = new StepHops[ROUNDS];
+        for (int i = 0; i < ROUNDS; i++) {
+            lists[i] = new StepHops();
+            all.forEach(lists[i]::adds);
+        }
+        AtomicInteger wrong = new AtomicInteger();
+        AtomicInteger[] there = Stream.generate(AtomicInteger::new).limit(ROUNDS).toArray(AtomicInteger[]::new);
+        List<Thread> threads = new ArrayList<Thread>();
+        for (int t = 0; t < THREADS; t++) {
+            Thread thread = new Thread(() -> {
+                for (int i = 0; i < ROUNDS; i++) {
+                    there[i].incrementAndGet();
+                    while (there[i].get() < THREADS) {
+                        Thread.yield();
+                    }
+                    for (StepLand.Hop hop : all) {
+                        try {
+                            wrong.addAndGet(lists[i].get(hop.to) == hop ? 0 : 1);
+                        } catch (RuntimeException broken) {
+                            wrong.incrementAndGet();
+                        }
+                    }
+                }
+            });
+            thread.setDaemon(true);
+            thread.start();
+            threads.add(thread);
+        }
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        assertEquals(0, wrong.get());
     }
 
     @Test

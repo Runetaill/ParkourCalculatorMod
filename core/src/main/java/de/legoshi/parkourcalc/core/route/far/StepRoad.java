@@ -324,6 +324,7 @@ final class StepRoad {
     private int turns;
     private int warned = -1;
     private volatile boolean begun;
+    private final StepRoadWatch watch = new StepRoadWatch(this::over);
     private final AtomicBoolean hearing = new AtomicBoolean();
     private long listened;
     private int heard;
@@ -346,7 +347,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(this::neverLands).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(this::neverLands).turning(first.corners::landsLine).into(steps::into);
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isOwn);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -431,6 +432,7 @@ final class StepRoad {
     }
 
     private void begins() {
+        watch.begins();
         steps = first.steps;
         says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), steps.plain(first.map.start));
         if (kept != null) {
@@ -565,6 +567,7 @@ final class StepRoad {
     private void works(BooleanSupplier leaves) {
         while (!over() && !leaves.getAsBoolean()) {
             Join join = joined();
+            watch.turns();
             if (join != null) {
                 long since = System.nanoTime();
                 parks(join);
@@ -613,6 +616,7 @@ final class StepRoad {
                 spends(0, since);
                 continue;
             }
+            doubtsInVain();
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)), ahead);
             long began = System.nanoTime();
             long busy = StepClock.nanos();
@@ -722,11 +726,24 @@ final class StepRoad {
             closesBeside(leap, from);
         } else if (!from.isEmpty()) {
             opens(leap);
-        } else if (!over() && leaps.soughtInVain(leap)) {
-            givesUp(leap);
-            distrusts(leap);
-            closes(leap, UNKNOWN);
+        } else if (!over() && leaps.soughtInVain(leap, sure.contains(key(leap)))) {
+            pricesVain(leap);
         }
+    }
+
+    private void doubtsInVain() {
+        for (StepMap.Step leap : leaps.inVain(step -> sure.contains(key(step)), 0L)) {
+            if (dear.getOrDefault(key(leap), 0.0) < UNKNOWN && !landed.contains(key(leap))) {
+                says("ROAD in vain so far %s > %s", at(leap.from), at(leap.to));
+                pricesVain(leap);
+            }
+        }
+    }
+
+    private void pricesVain(StepMap.Step leap) {
+        givesUp(leap);
+        distrusts(leap);
+        closes(leap, UNKNOWN);
     }
 
     synchronized void givesUp(StepMap.Step leap) {
@@ -1533,13 +1550,18 @@ final class StepRoad {
     }
 
     private boolean presses(Place at, StepMap.Step stuck, int asked) {
-        List<Place> before = asked == 0 && at.at.node.stands() ? Collections.singletonList(at) : contacts(at, asked);
+        int back = asked == 0 && !canStop(at) ? 1 : asked;
+        List<Place> before = back == 0 ? Collections.singletonList(at) : contacts(at, back);
         if (before.isEmpty() || before.get(0).at.node.slime) {
             return false;
         }
-        chained.put(key(stuck), asked + 1);
+        chained.put(key(stuck), back + 1);
         agains.add(new Again(before.get(0), stuck, Arrays.asList(stuck.from, stuck.to)));
         return true;
+    }
+
+    private boolean canStop(Place at) {
+        return at.at.node.stands() && (!isMoving(at) || StepPark.stops(new StepWorlds(task).clicked(0, at.at.tick + StepRoadPiece.LATER, clicks(at)), at.at) != null);
     }
 
     private List<Place> behindTakeoff(Place at, Place asked, StepMap.Step stuck) {
@@ -2077,6 +2099,7 @@ final class StepRoad {
     }
 
     synchronized boolean passes(Job job) {
+        watch.turns();
         Isle isle = job.from.from.isle.now();
         Place there = isle.places.get(job.to.part);
         if (!job.chain.isEmpty() && there != null && there.from != job.from.start) {

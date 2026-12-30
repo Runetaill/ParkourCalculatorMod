@@ -86,6 +86,26 @@ public class StepTossTest {
         assertTrue(toss(6.5, 5).lands(StepToss.THROWS[1], () -> false));
     }
 
+    @Test
+    public void underALowCeilingItHopsAgainstItToGatherSpeed() {
+        for (int x = 0; x < 3; x++) {
+            world.set(x, 0, 0, STONE);
+            world.set(x, 3, 0, STONE);
+        }
+        world.set(7, 1, 0, STONE);
+        StepLand land = new StepLand(world, null, start(2), new AABB(new Vec3dCore(7.0, 2.0, 0.0), new Vec3dCore(8.0, 2.0, 1.0)), () -> false);
+        StepLand.Node floor = at(land, 1.5);
+        StepLand.Node goal = land.nodes.stream().filter(node -> node.stands() && node.height == 2.0 && node.x > 5.5).findFirst().orElseThrow(AssertionError::new);
+        int[] landed = {0};
+        for (int seed = 0; seed < 40; seed++) {
+            new StepToss(world, start(2), floor, goal).from(StepAsks.everyRest(world, start(2), floor), seed).gathers(400, 400, () -> false, (from, end, keys, yaws) -> {
+                landed[0]++;
+                return Double.NaN;
+            });
+        }
+        assertTrue("landed " + landed[0], landed[0] >= 35);
+    }
+
     private StepToss toss(double x, int speed) {
         AABB goal = new AABB(new Vec3dCore(x - 0.5, 1.0, 0.0), new Vec3dCore(x + 0.5, 1.0, 1.0));
         StepLand land = new StepLand(world, null, start(speed), goal, () -> false);

@@ -32,6 +32,7 @@ final class StepAsks {
 
     private static final long GLANCE = 200_000_000L;
     private static final long LONGEST = 800_000_000L;
+    private static final long MOST_ASKED = 1_500_000_000L;
     private static final long BESIDE_NANOS = 100_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
@@ -51,6 +52,8 @@ final class StepAsks {
     private static final double OFF_THE_EDGE = 0.04;
     private static final double ON_THE_RECT = 1.0e-4;
     private static final int MOST_SPOTS = 6;
+    private static final double APART = 0.25;
+    private static final double SAME = 0.15;
     private static final double ON_LADDER = 0.1;
     private static final double RUN_UP = 1.0;
     private static final double FULL_RUN = 2.0;
@@ -67,7 +70,7 @@ final class StepAsks {
     private static final double RESTING = -0.0784000015258789;
 
     interface Corners {
-        boolean lands(StepArrival from, List<StepMap.Step> run, long nanos);
+        boolean lands(StepArrival from, List<StepMap.Step> run, long nanos, BooleanSupplier over);
     }
 
     enum Answer { YES, MAYBE, NO, NEVER, UNKNOWN }
@@ -75,6 +78,7 @@ final class StepAsks {
     private final FastWorld world;
     private final FastPlayer like;
     private final BooleanSupplier over;
+    private final ThreadLocal<StepClock> asking = new ThreadLocal<StepClock>();
     private final HopScenes scenes = HopScenes.narrow();
     private final Set<List<Long>> asked = new HashSet<List<Long>>();
     private final Set<List<Long>> open = ConcurrentHashMap.newKeySet();
@@ -83,13 +87,13 @@ final class StepAsks {
     private final Set<Long> sped = ConcurrentHashMap.newKeySet();
     private final Set<Long> landed = new HashSet<Long>();
     private Predicate<StepMap.Step> never = step -> false;
-    private Corners corners = (from, run, nanos) -> false;
+    private Corners corners = (from, run, nanos, ends) -> false;
     private Function<StepLand.Node, List<StepMap.Step>> into;
 
     StepAsks(FastWorld world, FastPlayer like, BooleanSupplier over) {
         this.world = world;
         this.like = like;
-        this.over = over;
+        this.over = () -> over.getAsBoolean() || asking.get() != null && asking.get().over();
     }
 
     void lands(long key) {
@@ -212,6 +216,15 @@ final class StepAsks {
     }
 
     Answer lands(List<StepMap.Step> run) {
+        asking.set(StepClock.after(MOST_ASKED));
+        try {
+            return answer(run);
+        } finally {
+            asking.remove();
+        }
+    }
+
+    private Answer answer(List<StepMap.Step> run) {
         boolean glances = !open.contains(keys(run));
         Answer out = lands(run, glances);
         if (glances && out == Answer.MAYBE && run.size() == 1 && never.test(run.get(0))) {
@@ -308,6 +321,21 @@ final class StepAsks {
         return spots(world, step.edge, step.to).stream().map(spot -> StepPark.rests(world, step.edge, like, spot)).filter(Objects::nonNull).collect(Collectors.toList());
     }
 
+    static List<FastPlayer> everyRest(FastWorld world, FastPlayer like, StepLand.Node edge) {
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        for (double[] rect : edge.rects) {
+            for (double x = rect[0]; x < rect[1] + APART; x += APART) {
+                for (double z = rect[2]; z < rect[3] + APART; z += APART) {
+                    FastPlayer rest = StepPark.rests(world, edge, like, new double[]{Math.min(x, rect[1]), Math.min(z, rect[3])});
+                    if (rest != null && out.stream().noneMatch(one -> Math.hypot(one.posX - rest.posX, one.posZ - rest.posZ) < SAME)) {
+                        out.add(rest);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     boolean needsRunUp(StepMap.Step step) {
         if (!StepBeam.asks(step.edge, step.to) || step.from.slime || step.edge.hangs()) {
             return false;
@@ -369,7 +397,7 @@ final class StepAsks {
             double[] far = StepProbe.within(rect, x + FULL_RUN * Math.cos(heading), z + FULL_RUN * Math.sin(heading));
             double past = PAST_THE_EDGE * (2.0 * luck.nextDouble() - 1.0);
             double[] at = {far[0] + past * Math.cos(heading), far[1] + past * Math.sin(heading)};
-            if (StepPark.free(world, at[0], edge.height, at[1]) && corners.lands(new StepArrival(edge, begins(edge, at, heading, ARRIVES + SPREAD * luck.nextDouble())), run, PER_ARRIVAL)) {
+            if (StepPark.free(world, at[0], edge.height, at[1]) && corners.lands(new StepArrival(edge, begins(edge, at, heading, ARRIVES + SPREAD * luck.nextDouble())), run, PER_ARRIVAL, over)) {
                 return true;
             }
         }
@@ -393,7 +421,7 @@ final class StepAsks {
     private boolean isSpecial(List<StepMap.Step> run, double[] spot) {
         StepLand.Node edge = run.get(0).edge;
         boolean glides = run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null;
-        return glides || run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot) || corners.lands(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run, CORNER_NANOS);
+        return glides || run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot) || corners.lands(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run, CORNER_NANOS, over);
     }
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {

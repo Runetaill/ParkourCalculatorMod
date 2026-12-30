@@ -23,6 +23,9 @@ final class StepToss {
     private static final int LINES = 8;
     private static final int LONGEST_RUN = 16;
     private static final int MOST_BACK = 6;
+    private static final double HEAD_ROOM = 0.8;
+    private static final int MOST_LOW_HOPS = 3;
+    private static final int LONGEST_LOW_RUN = 6;
     private static final double LEAVES = 0.4;
     private static final int FRESH = 20;
     private static final int SPOTS = 24;
@@ -154,6 +157,7 @@ final class StepToss {
     private final float[] yaws = new float[LONGEST];
     private final double fastest;
     private List<FastPlayer> given;
+    private boolean low;
     private double rise;
     private FastPlayer start;
     private int ticks;
@@ -181,7 +185,20 @@ final class StepToss {
     StepToss from(List<FastPlayer> starts, long seed) {
         given = starts;
         random = new SplittableRandom(seed);
+        low = !from.hangs() && !starts.isEmpty() && isLow(starts.get(0));
         return this;
+    }
+
+    private boolean isLow(FastPlayer rest) {
+        FastPlayer jumping = rest.copy();
+        double floor = jumping.posY;
+        double top = floor;
+        movement.tick(jumping, FastMovement.JUMP);
+        while (jumping.posY > top) {
+            top = jumping.posY;
+            movement.tick(jumping, 0);
+        }
+        return top > floor && top - floor < HEAD_ROOM;
     }
 
     StepToss toward(StepLand.Node next) {
@@ -329,6 +346,12 @@ final class StepToss {
         line.clings = hangs && random.nextBoolean();
         line.tops = hangs && to.height > from.height && random.nextBoolean() ? to.height - LEAVES * random.nextDouble() : NEVER;
         line.run = given != null && !hangs && random.nextInt(6) == 0 ? random.nextInt(LONGEST_RUN) : line.run;
+        if (low && random.nextInt(4) > 0) {
+            line.walks = false;
+            line.backs = 0;
+            line.hops = 1 + random.nextInt(MOST_LOW_HOPS);
+            line.run = 1 + random.nextInt(LONGEST_LOW_RUN);
+        }
         return line;
     }
 

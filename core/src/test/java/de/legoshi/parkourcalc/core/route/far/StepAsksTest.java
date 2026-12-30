@@ -14,6 +14,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotEquals;
 
 public class StepAsksTest {
@@ -52,6 +53,27 @@ public class StepAsksTest {
         StepMap.Step far = step(map, small, at(land, 5.5));
         assertEquals(StepAsks.Answer.YES, answer(new StepAsks(world, start(), () -> false), far));
         assertNotEquals(StepAsks.Answer.YES, answer(new StepAsks(world, start(), () -> false).into(node -> Collections.emptyList()), far));
+    }
+
+    @Test
+    public void aQuestionWithoutAnAnswerEndsSoon() {
+        world.set(0, 0, 0, POST);
+        world.set(5, 0, 0, STONE);
+        AABB goal = new AABB(new Vec3dCore(5.0, 1.0, 0.0), new Vec3dCore(6.0, 1.0, 1.0));
+        StepLand land = new StepLand(world, null, start(), goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        List<StepMap.Step> far = Collections.singletonList(step(map, at(land, 0.5), at(land, 5.5)));
+        StepAsks asks = new StepAsks(world, start(), () -> false).into(node -> Collections.emptyList()).turning((from, run, nanos, ends) -> {
+            StepClock until = StepClock.after(nanos);
+            while (!until.over() && !ends.getAsBoolean()) {
+                Math.sqrt(nanos);
+            }
+            return false;
+        });
+        asks.lands(far);
+        long since = StepClock.nanos();
+        assertEquals(StepAsks.Answer.UNKNOWN, asks.lands(far));
+        assertTrue((StepClock.nanos() - since) / 1.0e9 < 2.5);
     }
 
     private static StepAsks.Answer answer(StepAsks asks, StepMap.Step step) {
