@@ -88,9 +88,18 @@ public class StepTossTest {
 
     @Test
     public void underALowCeilingItHopsAgainstItToGatherSpeed() {
+        hopsUnderACeilingFrom(0);
+    }
+
+    @Test
+    public void aLowCeilingOverAPartOfTheFloorIsEnoughForHops() {
+        hopsUnderACeilingFrom(1);
+    }
+
+    private void hopsUnderACeilingFrom(int first) {
         for (int x = 0; x < 3; x++) {
             world.set(x, 0, 0, STONE);
-            world.set(x, 3, 0, STONE);
+            world.set(x, 3, 0, x < first ? BlockKind.EMPTY : STONE);
         }
         world.set(7, 1, 0, STONE);
         StepLand land = new StepLand(world, null, start(2), new AABB(new Vec3dCore(7.0, 2.0, 0.0), new Vec3dCore(8.0, 2.0, 1.0)), () -> false);
