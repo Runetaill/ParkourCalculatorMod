@@ -187,6 +187,7 @@ final class RowsParts {
         private final Set<Long> swapped = new HashSet<Long>();
         private int times;
         private boolean busy;
+        private boolean apart;
 
         Part(Whole whole, int from, int to, RouteGoal goal) {
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
@@ -362,8 +363,10 @@ final class RowsParts {
             cut.spans(() -> now.way, during(task, hands, millis, () -> cut.isThrough(now.way, nanos)), this::takes, () -> {
             });
             RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
-            if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
+            if (apart) cut.waysWithChains(() -> now.way, others, this::takes);
+            else if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
             else cut.ways(() -> now.way, others, this::takes);
+            if (apart) swaps(task);
         }
 
         private RouteEngine.Task during(RouteEngine.Task task, int hands, long millis, BooleanSupplier over) {
@@ -442,7 +445,7 @@ final class RowsParts {
     private void shorten(RouteEngine.Task task, boolean isLong) {
         shared = System.nanoTime();
         begins(parts(SIZE, false));
-        crew(task, task.threads, () -> {
+        crew(task, task.threads, () -> false, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
         });
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
@@ -460,7 +463,7 @@ final class RowsParts {
         begins(cuts(round, isLong));
         int hands = Math.max(1, task.threads / Math.max(1, parts.size()));
         int sharers = Math.max(1, task.threads / hands);
-        crew(task, sharers, () -> work(task, hands, sharers, nanos, millis));
+        crew(task, sharers, () -> hands == 1 && returns(), () -> work(task, hands, sharers, nanos, millis));
     }
 
     private List<Part> cuts(int round, boolean isLong) {
@@ -471,22 +474,26 @@ final class RowsParts {
 
     private void begins(List<Part> parts) {
         this.parts = parts;
+        parts.forEach(part -> part.apart = detours != null);
         next = 0;
         open = parts.size();
     }
 
-    private void crew(RouteEngine.Task task, int hands, Runnable work) {
+    private void crew(RouteEngine.Task task, int hands, BooleanSupplier grows, Runnable work) {
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < hands; i++) crew.add(task.beside(work));
-        for (Thread t : crew) waits(t);
+        for (int i = 0; i < crew.size(); i++) waits(crew.get(i), () -> {
+            if (grows.getAsBoolean()) crew.add(task.beside(work));
+        });
         joins();
     }
 
-    private void waits(Thread t) {
+    private void waits(Thread t, Runnable looks) {
         try {
             while (t.isAlive()) {
                 t.join(LOOK_MILLIS);
                 joins();
+                looks.run();
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -513,6 +520,12 @@ final class RowsParts {
         boolean out = working > threads - lane;
         working -= out ? 1 : 0;
         return out;
+    }
+
+    private synchronized boolean returns() {
+        boolean in = open > 0 && working < threads - lane;
+        working += in ? 1 : 0;
+        return in;
     }
 
     private synchronized void leaves(Part part, boolean first) {
