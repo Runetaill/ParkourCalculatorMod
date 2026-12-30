@@ -1086,19 +1086,19 @@ final class StepRoad {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = answer != StepAsks.Answer.NEVER && first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
-            double price = answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
+            double price = answer == StepAsks.Answer.NEVER ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
             said.merge(key, price, Math::max);
             costs(key, price, Math::max);
             if (answer != StepAsks.Answer.MAYBE && answer != StepAsks.Answer.UNKNOWN && asked.size() == 1) {
                 misses(last);
             }
-            if (answer == StepAsks.Answer.NO || answer == StepAsks.Answer.NEVER) {
+            if (answer == StepAsks.Answer.NEVER) {
                 denied.add(key);
             }
             if (answer == StepAsks.Answer.NEVER && !landed.contains(twin(key))) {
                 costs(twin(key), NO, Math::max);
             }
-            if ((answer == StepAsks.Answer.MAYBE || answer == StepAsks.Answer.UNKNOWN) && asked.size() == 1) {
+            if (answer != StepAsks.Answer.NEVER && asked.size() == 1) {
                 doubtful.add(key);
             }
             if (answer != StepAsks.Answer.NO && asked.size() == 1) {
@@ -2261,7 +2261,7 @@ final class StepRoad {
         if (!denies(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), works(stuck) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
+        costs(key(stuck), works(stuck) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) && old >= NO ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
         misses(stuck);
         priced++;
