@@ -417,6 +417,25 @@ public class StepRoadTest {
         assertSame(two, two.isle.starts.get(0));
     }
 
+    @Test
+    public void aLandingThatCannotStopOnAPartsSpotIsKeptAndNotFlownAgainForThatPart() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        StepLand.Node far = stone(board, 5);
+        StepRoad.Start entry = road.recalls(stands(5 * APART + 0.5), far);
+        road.lands(start, waits(board, 5, 20));
+        StepRoad.Place landed = road.real.places.get(far.part);
+        road.refuses(entry.isle, landed, true);
+        assertSame(landed, road.real.places.get(far.part));
+        assertFalse(road.hasIsle(far));
+        StepRoad.Start next = road.recalls(stands(5 * APART + 0.5), far);
+        road.refuses(next.isle, landed, false);
+        assertNull(road.real.places.get(far.part));
+        assertTrue(road.hasIsle(far));
+    }
+
     private StepRoad.Start behind(StepBoard board, StepRoad road, StepRoad.Start from, int stone) {
         StepLand.Node node = stone(board, stone);
         road.recalls(from, new StepArrival(node, stands(stone * APART + 0.5)), false);

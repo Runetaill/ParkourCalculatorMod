@@ -2503,14 +2503,18 @@ final class StepRoad {
             out.joins(start, join.onto, join.stop, running(join.onto, join.stop.keys.length));
             return out;
         }
-        if (into.places.size() > 1) {
-            into.places.remove(join.place.at.node.part, join.place);
-        }
         says("ROAD refuses a join at %s, asked before %b", at(start.node), !join.fresh);
-        if (++isle.refused >= MOST_REFUSED) {
-            advances(isle);
-        }
+        refuses(isle, join.place, !join.fresh);
         return null;
+    }
+
+    synchronized void refuses(Isle isle, Place place, boolean known) {
+        Isle into = place.from.isle.now();
+        if (known || ++isle.refused >= MOST_REFUSED) {
+            advances(isle);
+        } else if (into.places.size() > 1) {
+            into.places.remove(place.at.node.part, place);
+        }
     }
 
     private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop, StepRoadSeams seams) {
