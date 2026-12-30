@@ -49,6 +49,19 @@ public class StepSoaksTest {
         assertFalse(over(4, 1, 0, 1).needsSpeed());
     }
 
+    @Test
+    public void aJumpIsPricedOutOnlyWhenItEndsMoreThanABlockShort() {
+        assertTrue(shortTwice(0.9) < StepSoaks.NEEDS_SPEED);
+        assertTrue(shortTwice(1.4) >= StepSoaks.OUT_OF_REACH);
+    }
+
+    private static double shortTwice(double off) {
+        StepMap.Step step = over(4, 1, 0, 1);
+        step.fallsShort(off, true);
+        step.fallsShort(off, false);
+        return step.cost();
+    }
+
     private static StepMap.Step over(int gap, int up, int side, int length) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
         for (int i = 0; i <= length; i++) {

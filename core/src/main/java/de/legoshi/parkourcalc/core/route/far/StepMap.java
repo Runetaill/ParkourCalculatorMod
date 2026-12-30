@@ -42,7 +42,7 @@ final class StepMap {
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
-    private static final double SHORT = 0.5;
+    private static final double SHORT = 1.0;
     private static final int SHORT_TRIES = 2;
     private static final double SAME_GAP = 1.0e-6;
     private static final int ENOUGH = 3;
