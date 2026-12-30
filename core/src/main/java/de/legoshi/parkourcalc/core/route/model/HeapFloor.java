@@ -4,6 +4,7 @@ import com.sun.management.GcInfo;
 
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryUsage;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +26,8 @@ public final class HeapFloor {
     private static final double ROOMY = 0.5;
     private static final double UNCLEANED = 0.6;
     private static final com.sun.management.GarbageCollectorMXBean FULLY = fully();
+    private static final String FIXED_OLD = "PS Old Gen";
+    private static final long MOST = most(ManagementFactory.getMemoryPoolMXBeans(), Runtime.getRuntime().maxMemory());
 
     public interface Eased {
         void eases();
@@ -48,7 +51,7 @@ public final class HeapFloor {
         least = Math.min(least, runtime.totalMemory() - runtime.freeMemory());
         if (now - since >= WINDOW_NANOS) {
             long total = cleaning();
-            share = share(least, held(), runtime.maxMemory());
+            share = share(least, held(), MOST);
             double cleaning = (total - cleaned) * 1.0e6 / (now - since);
             choked = share > FULL && cleaning > CHOKED ? choked + 1 : 0;
             strained = share > TIGHT && cleaning > STRAINED && now - easedAt > EASES_AFTER_NANOS;
@@ -63,6 +66,10 @@ public final class HeapFloor {
     static double share(long least, long held, long most) {
         double used = (double) least / most;
         return held < 0L ? used : Math.min(used, held == 0L ? UNCLEANED : (double) held / most);
+    }
+
+    static long most(List<MemoryPoolMXBean> pools, long heap) {
+        return pools.stream().filter(pool -> FIXED_OLD.equals(pool.getName())).mapToLong(pool -> pool.getUsage().getMax()).filter(most -> most > 0L).findFirst().orElse(heap);
     }
 
     private static long held() {
