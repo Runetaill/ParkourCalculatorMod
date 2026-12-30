@@ -145,6 +145,7 @@ final class StepLand {
     private static final double LONG = 300.0;
     private static final class Flown {
         private final List<Seen> seen = new ArrayList<Seen>();
+        private final Set<Node> stepped = new HashSet<Node>(0);
         private boolean passes;
     }
 
@@ -236,6 +237,10 @@ final class StepLand {
             return now.passes;
         }
 
+        void stepsUp(Node to) {
+            now.stepped.add(to);
+        }
+
         void meetsDoor() {
             now.passes = true;
         }
@@ -254,6 +259,7 @@ final class StepLand {
         private void adds(Flown one) {
             now.seen.addAll(one.seen);
             now.passes |= one.passes;
+            now.stepped.addAll(one.stepped);
         }
 
         void tells(StepLaunches launches, double there) {
@@ -294,6 +300,7 @@ final class StepLand {
         double soaked = Double.POSITIVE_INFINITY;
         boolean rushed = true;
         boolean guessed;
+        boolean stepsUp;
         List<StepDoors.Door> doors = Collections.emptyList();
         private boolean shared;
 
@@ -310,6 +317,7 @@ final class StepLand {
             out.soaked = soaked;
             out.rushed = rushed;
             out.guessed = guessed;
+            out.stepsUp = stepsUp;
             out.doors = doors;
             return out;
         }
@@ -325,7 +333,7 @@ final class StepLand {
                 return false;
             }
             Leap leap = (Leap) other;
-            return ticks == leap.ticks && needs == leap.needs && swims == leap.swims && rushed == leap.rushed && guessed == leap.guessed
+            return ticks == leap.ticks && needs == leap.needs && swims == leap.swims && rushed == leap.rushed && guessed == leap.guessed && stepsUp == leap.stepsUp
                     && Double.compare(bounce, leap.bounce) == 0 && Double.compare(weaker, leap.weaker) == 0 && Double.compare(soaked, leap.soaked) == 0 && doors.equals(leap.doors);
         }
     }
@@ -1122,6 +1130,12 @@ final class StepLand {
         launch.node.passes |= launch.passes();
         for (Seen seen : launch.seen) {
             hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked, seen.rushed, seen.weaker);
+        }
+        for (Node to : launch.now.stepped) {
+            Hop hop = launch.node.hops.get(to);
+            if (hop != null && !hop.by.stepsUp) {
+                hop.own().stepsUp = true;
+            }
         }
     }
 

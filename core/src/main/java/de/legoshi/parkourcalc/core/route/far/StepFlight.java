@@ -352,6 +352,9 @@ final class StepFlight {
                 continue;
             }
             if (to != from && to.part != from.part) {
+                if (leg.blipped) {
+                    launch.stepsUp(to);
+                }
                 double bounce = to.slime && leg.vy < DROP - EDGE ? slows(leg, -leg.vy) + MovementRules.SPEED_CUT_1_8 : 0.0;
                 if (!launch.known(to, leg.tick, leg.swims, bounce, leg.soaked, false) && leg.far + SPARE >= launch.gap(to)) {
                     runup = to.floor == last ? runup : runup(leg, to);
@@ -437,6 +440,9 @@ final class StepFlight {
             int ticks = leg.cells.meets(blocks.box(rung)) && leg.far + SPARE >= launch.gap(rung) ? runup(leg, rung) : HopRunup.NEVER;
             if (ticks < HopRunup.NEVER) {
                 if (rung != from && (from.stands() || rung.group != from.group)) {
+                    if (leg.blipped) {
+                        launch.stepsUp(rung);
+                    }
                     launch.lands(rung, leg.tick + ticks, leg.swims, 0.0, leg.soaked, rushed);
                 }
                 if (launch.bounce <= 0.0 || leg.vy <= 0.0) {

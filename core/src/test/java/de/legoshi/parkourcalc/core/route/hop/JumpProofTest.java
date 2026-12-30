@@ -353,6 +353,15 @@ public class JumpProofTest {
         assertFalse(misses(bounces(0.6), 3, 1, 0));
     }
 
+    @Test
+    public void aJumpThatIsCutShortByAStepIsNotCountedTooLong() {
+        world.set(0, 0, 0, STONE);
+        world.set(1, 1, 0, SLAB);
+        world.set(2, 1, 0, STONE);
+        int ticks = new JumpProof(new FastPlayer(), world).leastTicks(top(0, 0, 0), 1.0, 0.0, top(2, 1, 0), 2.0, false, NODES);
+        assertTrue("" + ticks, ticks <= 5);
+    }
+
     private boolean misses(FastPlayer from, int x, int y, int z) {
         return new JumpProof(new FastPlayer(), world).missesWater(from, new double[][]{{x, x + 1.0, z, z + 1.0}}, y, y, 5000);
     }

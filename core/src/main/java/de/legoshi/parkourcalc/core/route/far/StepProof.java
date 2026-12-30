@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.hop.JumpProof;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -30,6 +31,8 @@ final class StepProof {
 
     private static final int MOST_LEVELS = 12;
     private static final int MOST_WORLDS = 6;
+    private static final double SAME = 1.0e-6;
+    private static final double LANDS_BESIDE = 0.6;
     private static final int QUICK_PARTS = 4000;
     private static final int MOST_PARTS = 5000;
     private static final int ARRIVAL_PARTS = 2000;
@@ -63,7 +66,7 @@ final class StepProof {
     }
 
     private final StepBoard board;
-    private final Map<Integer, Integer> floors = new ConcurrentHashMap<Integer, Integer>();
+    private final Map<List<Object>, Integer> floors = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<StepMap.Step, Integer> asked = new ConcurrentHashMap<StepMap.Step, Integer>();
     private final Map<StepMap.Step, Integer> handed = new ConcurrentHashMap<StepMap.Step, Integer>();
     private final Map<StepLand.Node, List<List<int[]>>> pools = new ConcurrentHashMap<StepLand.Node, List<List<int[]>>>();
@@ -238,8 +241,26 @@ final class StepProof {
     }
 
     private List<Object> key(StepLand.Node from, StepLand.Node to) {
-        int all = floors.computeIfAbsent(from.part, part -> part(from).stream().filter(StepLand.Node::stands).mapToInt(node -> 31 * Arrays.deepHashCode(node.rects) + Double.hashCode(node.height)).sum());
-        return from.hangs() ? Arrays.<Object>asList(Arrays.hashCode(from.region), from.height, Arrays.hashCode(to.region), to.height, to.kind) : Arrays.<Object>asList(all, Arrays.hashCode(to.region), to.height, to.kind);
+        return Arrays.<Object>asList(from.hangs() ? Arrays.hashCode(from.region) : all(from, 0.0), from.height, all(to, LANDS_BESIDE), to.height, to.kind);
+    }
+
+    private int all(StepLand.Node node, double wider) {
+        return node.hangs() ? Arrays.hashCode(node.region) : floors.computeIfAbsent(Arrays.<Object>asList(node.id, wider), k -> ground(node, wider).stream().mapToInt(one -> 31 * Arrays.deepHashCode(one.rects) + Double.hashCode(one.height)).sum());
+    }
+
+    private List<StepLand.Node> ground(StepLand.Node node, double wider) {
+        double[] around = {node.region[0] - wider, node.region[1] + wider, node.region[2] - wider, node.region[3] + wider};
+        List<StepLand.Node> out = part(node).stream().filter(StepLand.Node::stands).collect(Collectors.toCollection(ArrayList::new));
+        for (StepLand.Node beside : board.map.standing(node.height - SAME, node.height + SAME)) {
+            if (beside.part != node.part && Arrays.stream(beside.rects).anyMatch(rect -> HopRects.touch(rect, around))) {
+                out.add(beside);
+            }
+        }
+        return out;
+    }
+
+    private double[][] goal(StepLand.Node to) {
+        return to.hangs() ? to.rects : ground(to, LANDS_BESIDE).stream().filter(node -> Math.abs(node.height - to.height) <= SAME).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
     }
 
     private boolean runsUp(StepLand.Node from) {
@@ -287,44 +308,48 @@ final class StepProof {
     }
 
     private boolean neverLands(JumpProof proof, StepLand.Node from, StepLand.Node to, int parts) {
+        double[][] goal = goal(to);
         if (from.hangs()) {
             double[] cell = from.rects[0];
             int[] ladder = {(int) Math.floor((cell[0] + cell[1]) / 2.0), (int) Math.floor(from.height), (int) Math.floor((cell[2] + cell[3]) / 2.0)};
-            return proof.leastTicks(ladder[0], ladder[1], ladder[2], to.rects, to.height, to.hangs(), parts) == JumpProof.NEVER && !touches(proof, null, from.height, ladder, to, parts);
+            return proof.leastTicks(ladder[0], ladder[1], ladder[2], goal, to.height, to.hangs(), parts) == JumpProof.NEVER && !touches(proof, null, from.height, ladder, to, goal, parts);
         }
         Map<Double, List<double[]>> levels = new TreeMap<Double, List<double[]>>();
-        for (StepLand.Node node : part(from)) {
+        for (StepLand.Node node : ground(from, 0.0)) {
             if (node.slime) {
                 return false;
             }
-            if (node.stands()) {
-                levels.computeIfAbsent(node.height, height -> new ArrayList<double[]>()).addAll(Arrays.asList(node.rects));
-            }
+            levels.computeIfAbsent(node.height, height -> new ArrayList<double[]>()).addAll(Arrays.asList(node.rects));
         }
         if (levels.isEmpty() || levels.size() > MOST_LEVELS) {
             return false;
         }
-        if (levels.keySet().stream().anyMatch(height -> board.map.soaks.blips(height, to.height))) {
+        if (levels.keySet().stream().anyMatch(height -> board.map.soaks.blips(height, to.height)) || stepsUp(from, to)) {
             return false;
         }
         long began = StepClock.nanos();
         for (Map.Entry<Double, List<double[]>> level : levels.entrySet()) {
             double[][] floor = level.getValue().toArray(new double[0][]);
-            if (board.task.over() || StepClock.nanos() - began > DEEP_NANOS || proof.leastTicks(floor, level.getKey(), 0.0, to.rects, to.height, to.hangs(), parts) != JumpProof.NEVER) {
+            if (board.task.over() || StepClock.nanos() - began > DEEP_NANOS || proof.leastTicks(floor, level.getKey(), 0.0, goal, to.height, to.hangs(), parts) != JumpProof.NEVER) {
                 return false;
             }
         }
         for (Map.Entry<Double, List<double[]>> level : levels.entrySet()) {
-            if (touches(proof, level.getValue().toArray(new double[0][]), level.getKey(), null, to, parts)) {
+            if (touches(proof, level.getValue().toArray(new double[0][]), level.getKey(), null, to, goal, parts)) {
                 return false;
             }
         }
         return true;
     }
 
-    private boolean touches(JumpProof proof, double[][] floor, double height, int[] ladder, StepLand.Node to, int parts) {
+    private boolean stepsUp(StepLand.Node from, StepLand.Node to) {
+        List<StepLand.Node> goals = to.hangs() ? Collections.singletonList(to) : ground(to, LANDS_BESIDE);
+        return ground(from, 0.0).stream().anyMatch(node -> goals.stream().map(node.hops::get).anyMatch(hop -> hop != null && hop.by.stepsUp));
+    }
+
+    private boolean touches(JumpProof proof, double[][] floor, double height, int[] ladder, StepLand.Node to, double[][] goal, int parts) {
         long until = StepClock.nanos() + (parts < DEEP_PARTS ? DETOUR_NANOS : DEEP_DETOUR_NANOS);
-        return proof.mayTouch(floor, height, ladder, to.rects, to.height, to.hangs(), new StepPlaces(board.map), DETOUR_TICKS, parts, () -> board.task.over() || StepClock.nanos() > until);
+        return proof.mayTouch(floor, height, ladder, goal, to.height, to.hangs(), new StepPlaces(board.map), DETOUR_TICKS, parts, () -> board.task.over() || StepClock.nanos() > until);
     }
 
     double weakest(StepMap.Step step) {
