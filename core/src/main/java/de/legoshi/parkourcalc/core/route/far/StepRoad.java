@@ -887,7 +887,7 @@ final class StepRoad {
             into.starts.add(one);
         }
         isle.places.forEach(into.places::putIfAbsent);
-        joinsOn(isle);
+        joinsOn(into);
         into.end = into.end == null ? isle.end : into.end;
         into.busy += isle.busy;
         isle.into = into;
