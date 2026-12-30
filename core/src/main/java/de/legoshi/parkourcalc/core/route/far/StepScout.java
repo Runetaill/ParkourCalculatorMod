@@ -62,7 +62,7 @@ final class StepScout {
     private static final double VAIN = 50.0;
     private static final double CIRCLES = 1000.0;
     private static final int MOST_CIRCLES = 4;
-    private static final double RUSHED = 100.0;
+    private static final double RUSHED = 200.0;
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
     static final long SECOND_NANOS = 100_000_000L;
@@ -95,6 +95,7 @@ final class StepScout {
         private double speed;
         private boolean busy;
         private boolean trusts;
+        private boolean rushed;
         private int won;
         private int more;
         private int lost;
@@ -401,7 +402,13 @@ final class StepScout {
     }
 
     private static double doubts(Look look, int level) {
-        return (look.closest < CLOSE ? CLOSER : 1.0) * DOUBTS[Math.min(level, DOUBTS.length - 1)] * Math.max(1.0, level < DOUBTS.length ? 1.0 : look.spent / SURELY_SPENT);
+        return doubts(look.rushed, look.closest, look.spent, level);
+    }
+
+    static double doubts(boolean rushed, double closest, double spent, int level) {
+        double near = closest < CLOSE && !rushed ? CLOSER : 1.0;
+        double waited = level < DOUBTS.length ? 1.0 : Math.max(1.0, spent / SURELY_SPENT);
+        return (rushed ? RUSHED : 0.0) + near * DOUBTS[Math.min(level, DOUBTS.length - 1)] * waited;
     }
 
     private Ahead more() {
@@ -566,15 +573,20 @@ final class StepScout {
         return higher || step.landed() || !look.lands.isEmpty() ? 0.0 : Math.max(0.0, SISTER * sisters.getOrDefault(key, 0.0) - step.cost() + step.ticks);
     }
 
+    private static boolean isRushed(StepMap.Step step) {
+        return step.rushed && !StepBounces.springs(step.to);
+    }
+
     private static double jumps(StepMap.Step step) {
         int ticks = step.ticks - step.legs.stream().mapToInt(leg -> leg.ticks).sum();
-        double risk = RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))] + (step.rushed ? RUSHED : 0.0);
+        double risk = RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))] + (isRushed(step) ? RUSHED : 0.0);
         return StepBounces.springs(step.to) ? Math.min(risk, ONTO_SLIME) : risk;
     }
 
     Look look(StepMap.Step step) {
         if (step.look == null) {
             step.look = new Look();
+            step.look.rushed = isRushed(step);
             step.look.nearer = nearer(step);
             step.look.vain = step.doors.isEmpty() && !step.swims ? Collections.<Integer>emptyList() : vain.computeIfAbsent(Arrays.asList(place(step.to), step.doors), k -> new ArrayList<Integer>());
             looked.add(step);
