@@ -85,6 +85,7 @@ public final class RouteSearchController {
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
+    private boolean leavesSwitches;
     private boolean rough;
     private boolean outdated;
     private int missed;
@@ -234,7 +235,7 @@ public final class RouteSearchController {
         ask = null;
         failure = null;
         outdated = false;
-        userStopped = nothingToPress = edited = searched = rough = false;
+        userStopped = nothingToPress = leavesSwitches = edited = searched = rough = false;
         missed = 0;
         sight = null;
         hurried = false;
@@ -463,6 +464,7 @@ public final class RouteSearchController {
             return;
         }
         nothingToPress = progress.nothingToPress;
+        leavesSwitches = progress.leavesSwitches;
         rough = progress.rough;
         missed = progress.missed;
         String failed = broken && userStopped ? null : run.failure();
@@ -717,6 +719,10 @@ public final class RouteSearchController {
 
     boolean nothingToPress() {
         return nothingToPress;
+    }
+
+    boolean leavesSwitches() {
+        return leavesSwitches;
     }
 
     boolean rough() {
