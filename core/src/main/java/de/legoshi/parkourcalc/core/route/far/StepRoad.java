@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BinaryOperator;
 import java.util.function.BooleanSupplier;
@@ -64,6 +65,7 @@ final class StepRoad {
     private static final double LEAST_GAP = 20.0;
     private static final long LEAST_SPENT = 1_000_000_000L;
     private static final long WAIT_NANOS = 30_000_000L;
+    private static final long HEARS_NANOS = 250_000_000L;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
@@ -226,6 +228,9 @@ final class StepRoad {
     private int turns;
     private int warned = -1;
     private volatile boolean begun;
+    private final AtomicBoolean hearing = new AtomicBoolean();
+    private long listened;
+    private int heard;
     private int unbroken;
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
@@ -449,6 +454,7 @@ final class StepRoad {
                 spends(1, began);
                 continue;
             }
+            hears();
             Job job = picks();
             spends(2, began);
             began = System.nanoTime();
@@ -1110,6 +1116,50 @@ final class StepRoad {
             known.others.add(place.at);
         }
         joinsAt(known != null && known.from == from ? known : place, isle);
+    }
+
+    void hears() {
+        if (!hearing.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            synchronized (this) {
+                if (known == null) {
+                    renews();
+                }
+            }
+            if (System.nanoTime() - listened > HEARS_NANOS) {
+                List<StepArrival> all = first.arrivals();
+                takesOver(all.subList(heard > all.size() ? 0 : heard, all.size()));
+                heard = all.size();
+                listened = System.nanoTime();
+            }
+        } finally {
+            hearing.set(false);
+        }
+    }
+
+    private void takesOver(List<StepArrival> reached) {
+        List<StepArrival> all = new ArrayList<StepArrival>();
+        for (StepArrival at : reached) {
+            StepLand.Node node = at.before == null || at.tick == 0 || at.guessed || at.slips ? null : ground.under(at.player, first.worlds(at).at(at.tick));
+            if (node != null && left(node, at.player, known) < StepMap.NEVER) {
+                all.add(StepRoadPiece.whole(realStart(), at, node));
+            }
+        }
+        synchronized (this) {
+            double before = real.least();
+            all.forEach(at -> lands(realStart(), at));
+            joinsAll();
+            if (real.least() < before - BETTER) {
+                gained = System.nanoTime();
+                stale = true;
+                says("ROAD takes over %d landings of the ordinary search, real %.0f > %.0f", all.size(), before, real.least());
+            }
+            if (real.end != null) {
+                finishes();
+            }
+        }
     }
 
     synchronized boolean passes(Job job) {
