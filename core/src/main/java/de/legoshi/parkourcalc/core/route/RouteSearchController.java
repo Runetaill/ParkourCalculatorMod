@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -49,7 +50,7 @@ public final class RouteSearchController {
     private static final double SETTLED_SECONDS = 4.0;
     private static final int MOST_KNOWN = 60;
     private static final double HINT_SPAN = 16.0;
-    private static final long HELPER_NANOS = 3_000_000_000L;
+    private static final long HELPER_NANOS = 25_000_000_000L;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
 
@@ -84,7 +85,9 @@ public final class RouteSearchController {
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
+    private boolean leavesSwitches;
     private boolean rough;
+    private boolean outdated;
     private int missed;
     private String failure;
     private long signature;
@@ -96,6 +99,7 @@ public final class RouteSearchController {
     private double searchedAt;
     private double firstAt;
     private long waitsUntil;
+    private boolean inGame;
     private boolean edited;
     private boolean searched;
     private int written;
@@ -230,7 +234,8 @@ public final class RouteSearchController {
         shown = null;
         ask = null;
         failure = null;
-        userStopped = nothingToPress = edited = searched = rough = false;
+        outdated = false;
+        userStopped = nothingToPress = leavesSwitches = edited = searched = rough = false;
         missed = 0;
         sight = null;
         hurried = false;
@@ -252,10 +257,13 @@ public final class RouteSearchController {
             return;
         }
         if (had != null) ask.known = had.rows.subList(had.lead, had.rows.size());
-        RouteHelper helper = RouteHelper.ready();
-        Sines.follow(mc::sineAndCosine);
-        if (helper == null && RouteHelper.isStarting() && Sines.kind() != Sines.Kind.ASKED) waitsUntil = startedAt + HELPER_NANOS;
-        else begin(helper);
+        begin();
+    }
+
+    private void begin() {
+        RouteHelper.triesAgain();
+        waitsUntil = System.nanoTime() + HELPER_NANOS;
+        waitForHelper();
     }
 
     private void waitForHelper() {
@@ -265,8 +273,16 @@ public final class RouteSearchController {
             endedByEdit();
             return;
         }
+        Sines.follow(mc::sineAndCosine);
         RouteHelper helper = RouteHelper.ready();
-        if (helper == null && RouteHelper.isStarting() && System.nanoTime() < waitsUntil) return;
+        if (helper == null && inGame && Sines.kind() != Sines.Kind.ASKED) {
+            RouteHelper.wanted(this::rules, memory.getAsLong());
+            boolean lost = RouteHelper.isLost();
+            if (!lost && System.nanoTime() < waitsUntil) return;
+            waitsUntil = 0L;
+            fail(lost ? "Route search failed: Its own process does not start" : "Route search failed: Its own process is not ready yet", false);
+            return;
+        }
         waitsUntil = 0L;
         begin(helper);
     }
@@ -278,7 +294,6 @@ public final class RouteSearchController {
     }
 
     private void begin(RouteHelper helper) {
-        Sines.follow(mc::sineAndCosine);
         Path ways = waysFile.get();
         ask.ways = ways == null ? null : ways.toString();
         run = RouteRun.begin(ask, mc, Sines.kind() == Sines.Kind.ASKED ? null : helper);
@@ -437,9 +452,10 @@ public final class RouteSearchController {
             if (!mc.runOnServerThread(check::step)) return;
             Route tried = check.route;
             boolean holds = check.holds;
+            String ended = check.ended;
             check = null;
             if (holds) take(tried);
-            else System.out.println("[PKC-ROUTE] the game refuses a route of " + tried.ticks() + " ticks");
+            else refuses(tried, ended);
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
@@ -448,6 +464,7 @@ public final class RouteSearchController {
             return;
         }
         nothingToPress = progress.nothingToPress;
+        leavesSwitches = progress.leavesSwitches;
         rough = progress.rough;
         missed = progress.missed;
         String failed = broken && userStopped ? null : run.failure();
@@ -469,11 +486,11 @@ public final class RouteSearchController {
 
     private void goOn() {
         known.remove(key);
-        RouteHelper helper = RouteHelper.ready();
         searched = false;
         overAt = 0L;
         run.forget();
-        begin(helper);
+        run = null;
+        begin();
     }
 
     void take(Route route) {
@@ -495,6 +512,7 @@ public final class RouteSearchController {
         private Checkpoint at;
         private int tick;
         private boolean holds;
+        private String ended = "before its first tick";
 
         private Check(Route route) {
             this.route = route;
@@ -512,7 +530,10 @@ public final class RouteSearchController {
             simulator.restoreCheckpoint(at);
             try {
                 while (tick < route.rows.size()) {
-                    if (route.lead > 0 && tick == route.lead && !new ConstraintGoal(ask.between).reached(RouteProbe.read(simulator))) return true;
+                    if (route.lead > 0 && tick == route.lead && !new ConstraintGoal(ask.between).reached(RouteProbe.read(simulator))) {
+                        ended = ended();
+                        return true;
+                    }
                     tick(route.rows.get(tick), blocks.patchesAtRow(ask.first - route.lead + tick));
                     tick++;
                     if (tick < route.rows.size() && System.nanoTime() >= until) {
@@ -524,8 +545,25 @@ public final class RouteSearchController {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
             holds = new ConstraintGoal(ask.goal).reached(RouteProbe.read(simulator));
+            ended = ended();
             return true;
         }
+
+        private String ended() {
+            RouteProbe p = RouteProbe.read(simulator);
+            return String.format(Locale.ROOT, "after %d ticks at %.3f %.3f %.3f, %s", tick - route.lead, p.position.x, p.position.y, p.position.z, p.onGround ? "on the ground" : "in the air");
+        }
+    }
+
+    private void refuses(Route route, String ended) {
+        String changed = run.changedBlocks(ask, mc);
+        outdated |= changed != null;
+        System.out.println("[PKC-ROUTE] the game refuses a route of " + route.ticks() + " ticks from tick " + (ask.first + 1) + ", in the game it ended " + ended
+                + ", blocks since the search began: " + (changed == null ? "none changed" : changed));
+    }
+
+    boolean isOutdated() {
+        return outdated;
     }
 
     void forgetResult() {
@@ -598,6 +636,7 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
+        inGame = true;
         if (mc.isReady() && !solving) RouteHelper.wanted(this::rules, memory.getAsLong());
     }
 
@@ -680,6 +719,10 @@ public final class RouteSearchController {
 
     boolean nothingToPress() {
         return nothingToPress;
+    }
+
+    boolean leavesSwitches() {
+        return leavesSwitches;
     }
 
     boolean rough() {

@@ -6,6 +6,7 @@ import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -24,6 +25,8 @@ public final class HeapFloor {
     private static final int MOST_EASED = 4;
     private static final double ROOMY = 0.5;
     private static final double UNCLEANED = 0.6;
+    private static final double SUSPECT = 0.82;
+    private static final int WINDOWS = 3;
     private static final com.sun.management.GarbageCollectorMXBean FULLY = fully();
 
     public interface Eased {
@@ -41,6 +44,8 @@ public final class HeapFloor {
     private boolean strained;
     private long easedAt = since;
     private double share;
+    private final double[] lately = new double[WINDOWS];
+    private int windows;
 
     public synchronized double share() {
         Runtime runtime = Runtime.getRuntime();
@@ -48,7 +53,8 @@ public final class HeapFloor {
         least = Math.min(least, runtime.totalMemory() - runtime.freeMemory());
         if (now - since >= WINDOW_NANOS) {
             long total = cleaning();
-            share = share(least, held(), runtime.maxMemory());
+            lately[windows++ % WINDOWS] = (double) least / runtime.maxMemory();
+            share = suspects(share(least, held(), runtime.maxMemory()), lately);
             double cleaning = (total - cleaned) * 1.0e6 / (now - since);
             choked = share > FULL && cleaning > CHOKED ? choked + 1 : 0;
             strained = share > TIGHT && cleaning > STRAINED && now - easedAt > EASES_AFTER_NANOS;
@@ -58,6 +64,10 @@ public final class HeapFloor {
             since = now;
         }
         return share;
+    }
+
+    static double suspects(double share, double... lately) {
+        return Arrays.stream(lately).min().orElse(0.0) > TIGHT ? Math.max(share, SUSPECT) : share;
     }
 
     static double share(long least, long held, long most) {

@@ -14,9 +14,12 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Assume;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.io.File;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -36,6 +39,7 @@ import static org.junit.Assert.assertTrue;
 @Category(SlowSolverTests.class)
 public class RouteSearchTest {
 
+    private static final File KILL = new File("/bin/kill");
     private static final double[] PLATFORM = {5.001, 6.999, -0.999, 0.999, 1.0};
     private static final double[] OUT_OF_REACH = {29.0, 30.0, 0.0, 1.0, 9.0};
 
@@ -264,6 +268,91 @@ public class RouteSearchTest {
         }
     }
 
+    @Test
+    public void aRouteThatNoLongerFitsBecauseBlocksChangedIsToldFromNoRoute() throws Exception {
+        Rig rig = new Rig(1);
+        rig.search.setBudget(() -> 2_000L);
+        rig.goal(PLATFORM);
+        rig.press();
+        assertFalse(rig.search.isOutdated());
+        Thread.sleep(6_000L);
+        ArrayWorldAccess.fill(rig.world, 2, 0, -8, 3, 6, 8);
+        rig.finish();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        assertTrue(rig.search.isOutdated());
+    }
+
+    @Test
+    public void aProcessThatStandsStillForAWhileKeepsItsSearch() throws Exception {
+        Assume.assumeTrue(KILL.canExecute());
+        RouteHelper helper = ready();
+        Rig rig = new Rig(1);
+        rig.goal(PLATFORM);
+        rig.press();
+        assertFalse(rig.search.isLocal());
+        signal(helper, "-STOP");
+        rig.polls(8_000L);
+        assertFalse("eight silent seconds are no reason to close it", helper.isOver());
+        signal(helper, "-CONT");
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+        assertSame(helper, RouteHelper.ready());
+    }
+
+    @Test
+    public void stopEndsASearchWhoseProcessStandsStillAndTheNextOneGetsANewProcess() throws Exception {
+        Assume.assumeTrue(KILL.canExecute());
+        RouteHelper helper = ready();
+        Rig rig = new Rig(1);
+        rig.search.windowShown(false);
+        rig.goal(OUT_OF_REACH);
+        rig.press();
+        rig.polls(500L);
+        signal(helper, "-STOP");
+        rig.search.cancel();
+        rig.polls(9_000L);
+        assertFalse(rig.search.isRunning());
+        assertTrue(helper.isOver());
+        rig = new Rig(1);
+        rig.search.windowShown(false);
+        rig.goal(PLATFORM);
+        rig.press();
+        rig.untilARoute();
+        assertFalse(rig.search.isLocal());
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+    }
+
+    @Test
+    public void howeverManyProcessesWereLostASearchNeverMovesIntoTheGame() throws InterruptedException {
+        for (int i = 0; i < 4; i++) {
+            Rig rig = new Rig(1);
+            rig.search.windowShown(false);
+            rig.goal(OUT_OF_REACH);
+            rig.press();
+            long late = System.currentTimeMillis() + 30_000L;
+            while (RouteHelper.ready() == null && System.currentTimeMillis() < late) rig.polls(20L);
+            rig.polls(100L);
+            assertTrue(rig.search.failure(), rig.search.isRunning());
+            assertFalse(rig.search.isLocal());
+            RouteHelper.ready().close();
+            rig.finish();
+            assertEquals("Route search failed: Its own process stopped", rig.search.failure());
+        }
+    }
+
+    private static void signal(RouteHelper helper, String name) throws Exception {
+        Object pid;
+        try {
+            pid = Process.class.getMethod("pid").invoke(helper.process);
+        } catch (NoSuchMethodException java8) {
+            Field field = helper.process.getClass().getDeclaredField("pid");
+            field.setAccessible(true);
+            pid = field.get(helper.process);
+        }
+        assertEquals(0, new ProcessBuilder(KILL.getPath(), name, String.valueOf(pid)).start().waitFor());
+    }
+
     private static RouteHelper ready() throws InterruptedException {
         long late = System.currentTimeMillis() + 30_000L;
         while (RouteHelper.ready() == null && System.currentTimeMillis() < late) {
@@ -406,6 +495,7 @@ public class RouteSearchTest {
 
     private static final class Rig {
         final FastSimulator sim;
+        final FastWorld world;
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
@@ -419,7 +509,7 @@ public class RouteSearchTest {
         }
 
         Rig(int rows, MovementRules rules) {
-            FastWorld world = ArrayWorldAccess.floor(30).play(rules);
+            world = ArrayWorldAccess.floor(30).play(rules);
             ArrayWorldAccess.fill(world, 5, 0, -1, 7, 1, 1);
             sim = new FastSimulator(Movement189.on(world));
             sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
@@ -493,6 +583,10 @@ public class RouteSearchTest {
             long late = System.currentTimeMillis() + 60_000L;
             while (search.isRunning() && search.foundTicks() == 0 && System.currentTimeMillis() < late) search.poll();
             assertTrue(search.isRunning());
+        }
+
+        void polls(long millis) throws InterruptedException {
+            for (long late = System.currentTimeMillis() + millis; System.currentTimeMillis() < late; Thread.sleep(5L)) search.poll();
         }
 
         void finish() {

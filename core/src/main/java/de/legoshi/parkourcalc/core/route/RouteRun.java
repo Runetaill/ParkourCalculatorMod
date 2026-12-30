@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.Sines;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -20,6 +21,7 @@ final class RouteRun implements RouteJob.Told {
     private volatile Progress progress = new Progress();
     private volatile RouteSight sight;
     private volatile RouteJob job;
+    private volatile FastWorld around;
     private int stops;
     private boolean hurries;
     private boolean sent;
@@ -48,6 +50,7 @@ final class RouteRun implements RouteJob.Told {
     private void work(RouteAsk ask, MinecraftAccess mc) {
         try {
             RouteJob.Worlds worlds = read(ask, mc);
+            around = RouteWorld.cut(worlds.search.base, RouteWorld.around(ask.start.position, ask.goal().region()));
             Sines.follow(mc::sineAndCosine);
             if (helper != null) {
                 ask.threads = Integer.getInteger("pkc.route.threads", helper.threads(ask.threads));
@@ -89,6 +92,13 @@ final class RouteRun implements RouteJob.Told {
         return worlds;
     }
 
+    String changedBlocks(RouteAsk ask, MinecraftAccess mc) {
+        FastWorld before = around;
+        if (before == null) return null;
+        int[] box = {before.minX(), before.minY(), before.minZ(), before.maxX(), before.maxY(), before.maxZ()};
+        return RouteWorld.changed(before, RouteWorld.read(mc, box, ask.blocks, ask.first, 0).base);
+    }
+
     private static RouteWorld later(RouteAsk ask, MinecraftAccess mc, int[] box, List<BlockOverride> blocks) {
         return RouteWorld.read(mc, box, blocks, ask.next(), ask.later.size());
     }
@@ -106,6 +116,7 @@ final class RouteRun implements RouteJob.Told {
         copy.smoothing = now.smoothing;
         copy.searched = now.searched;
         copy.nothingToPress = now.nothingToPress;
+        copy.leavesSwitches = now.leavesSwitches;
         copy.rough = now.rough;
         copy.missed = now.missed;
         copy.failure = now.failure;
@@ -127,6 +138,10 @@ final class RouteRun implements RouteJob.Told {
 
     boolean isLocal() {
         return helper == null;
+    }
+
+    synchronized boolean isStopped() {
+        return stops > 0 && !forgotten;
     }
 
     boolean broken() {

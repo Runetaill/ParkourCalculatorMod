@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.PlaybackController;
 import de.legoshi.parkourcalc.core.anglesolver.FlowVector;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
-import de.legoshi.parkourcalc.core.sim.ChunkRange;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.LazyEntitySimulator;
 import de.legoshi.parkourcalc.core.sim.Hitbox;
@@ -42,6 +41,8 @@ import java.util.List;
 
 @SuppressWarnings("DuplicatedCode")
 public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
+
+    private static final int NEAR = 8;
 
     private static volatile boolean serverThreadRequired;
 
@@ -191,8 +192,7 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
             throw new IllegalStateException("Cannot create simulator: player or world is null");
         }
         // SP (integrated server running): bind to WorldServer so chunks can page in from disk.
-        // We tick from the client thread against it; ChunkProviderServer is plain map access
-        // without thread routing here, so reads stay cheap and races are unlikely in practice.
+        // We tick from the client thread against it; missing chunks go through ServerChunks.
         // MP: no integrated server, stay on WorldClient.
         World simWorld = clientWorld;
         IntegratedServer server = mc.getIntegratedServer();
@@ -300,6 +300,7 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
     @Override
     protected Runnable placeBlockPatches(SimulatorEntity e, List<BlockPatch> patches) {
         if (!(e.getEntityWorld() instanceof WorldServer)) return null;
+        preloadChunksAround(e);
         return BlockOverridePlacer.place(e.getEntityWorld(), patches);
     }
 
@@ -357,28 +358,10 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
         }
     }
 
-    /** The loaded-chunk check short-circuits the common case; provideChunk only fires on miss. */
     private static void preloadChunksAround(SimulatorEntity e) {
-        //? if >=1.12 {
-        if (!(e.world instanceof WorldServer)) return;
-        WorldServer serverWorld = (WorldServer) e.world;
-        //?} else {
-        /*if (!(e.worldObj instanceof WorldServer)) return;
-        WorldServer serverWorld = (WorldServer) e.worldObj;
-        *///?}
-        int[] r = ChunkRange.around(e.posX, e.posZ);
-        for (int cx = r[0]; cx <= r[2]; cx++) {
-            for (int cz = r[1]; cz <= r[3]; cz++) {
-                //? if >=1.12 {
-                if (serverWorld.getChunkProvider().getLoadedChunk(cx, cz) == null) {
-                    serverWorld.getChunkProvider().provideChunk(cx, cz);
-                //?} else {
-                /*if (!serverWorld.theChunkProviderServer.chunkExists(cx, cz)) {
-                    serverWorld.theChunkProviderServer.provideChunk(cx, cz);
-                *///?}
-                }
-            }
-        }
+        int x = (int) Math.floor(e.posX);
+        int z = (int) Math.floor(e.posZ);
+        ServerChunks.load(e.getEntityWorld(), x - NEAR, z - NEAR, x + NEAR, z + NEAR);
     }
 
     @Override

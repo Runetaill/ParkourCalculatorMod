@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -23,6 +24,8 @@ final class RouteWorld {
     private static final int MOST_SIDE = 1024;
     private static final int NEAR_MARGIN = 80;
     private static final double FAR = 32.0;
+    private static final int NEAR = 12;
+    private static final int WATCHED = 80;
 
     static final AABB EVERYWHERE = new AABB(new Vec3dCore(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             new Vec3dCore(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
@@ -140,6 +143,50 @@ final class RouteWorld {
         }
         if (cells > MOST_CELLS[size] || MARGINS[size] > NEAR_MARGIN && far < FAR) return null;
         return new int[]{(int) from[0], (int) from[1], (int) from[2], (int) to[0], (int) to[1], (int) to[2]};
+    }
+
+    static int[] around(Vec3dCore place, AABB goal) {
+        double[] from = {place.x, place.y, place.z};
+        double[][] sides = {{goal.min.x, goal.max.x}, {goal.min.y, goal.max.y}, {goal.min.z, goal.max.z}};
+        int[] out = new int[6];
+        for (int a = 0; a < 3; a++) {
+            double low = from[a];
+            double high = from[a];
+            for (double side : sides[a]) {
+                low = Double.isInfinite(side) ? low : Math.min(low, side);
+                high = Double.isInfinite(side) ? high : Math.max(high, side);
+            }
+            out[a] = (int) Math.floor(Math.max(low, from[a] - WATCHED)) - NEAR;
+            out[a + 3] = (int) Math.floor(Math.min(high, from[a] + WATCHED)) + NEAR;
+        }
+        return out;
+    }
+
+    static FastWorld cut(FastWorld world, int[] box) {
+        FastWorld out = new FastWorld(box[0], box[1], box[2], box[3], box[4], box[5]);
+        for (int y = box[1]; y <= box[4]; y++) {
+            for (int z = box[2]; z <= box[5]; z++) {
+                for (int x = box[0]; x <= box[3]; x++) {
+                    if (world.at(x, y, z) != BlockKind.EMPTY) out.set(x, y, z, world.at(x, y, z));
+                }
+            }
+        }
+        return out;
+    }
+
+    static String changed(FastWorld before, FastWorld now) {
+        int count = 0;
+        String first = "";
+        for (int y = before.minY(); y <= before.maxY(); y++) {
+            for (int z = before.minZ(); z <= before.maxZ(); z++) {
+                for (int x = before.minX(); x <= before.maxX(); x++) {
+                    BlockKind was = before.at(x, y, z);
+                    BlockKind is = now.at(x, y, z);
+                    if (!was.equals(is) && count++ == 0) first = String.format("%d %d %d from %s to %s", x, y, z, was.id, is.id);
+                }
+            }
+        }
+        return count == 0 ? null : count + " changed, the first at " + first;
     }
 
     private static double finite(double v) {

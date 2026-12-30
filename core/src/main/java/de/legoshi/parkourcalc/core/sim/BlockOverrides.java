@@ -176,7 +176,15 @@ public final class BlockOverrides {
         return byPosition().size();
     }
 
+    public interface WorldBlocks {
+        String blockAt(int x, int y, int z);
+    }
+
     public static int firstChangedRow(List<BlockOverride> before, List<BlockOverride> after) {
+        return firstChangedRow(before, after, null);
+    }
+
+    public static int firstChangedRow(List<BlockOverride> before, List<BlockOverride> after, WorldBlocks world) {
         BlockOverrides a = new BlockOverrides();
         a.replaceAll(before);
         BlockOverrides b = new BlockOverrides();
@@ -185,10 +193,27 @@ public final class BlockOverrides {
         starts.add(Integer.MIN_VALUE);
         addChangeRows(starts, a.blocks);
         addChangeRows(starts, b.blocks);
+        if (world != null) {
+            a.restWhereTheWorldFits(b, world);
+            b.restWhereTheWorldFits(a, world);
+        }
         for (int row : starts) {
             if (!samePatches(a.patchesAtRow(row), b.patchesAtRow(row))) return Math.max(0, row);
         }
         return -1;
+    }
+
+    private void restWhereTheWorldFits(BlockOverrides other, WorldBlocks world) {
+        List<BlockOverride> resting = new ArrayList<BlockOverride>();
+        for (Map.Entry<Long, BlockOverride> e : other.basesByPosition().entrySet()) {
+            BlockOverride base = e.getValue();
+            if (byPosition().containsKey(e.getKey())) continue;
+            if (!BlockOverride.Spec.parse(base.atRest()).fits(world.blockAt(base.x, base.y, base.z))) continue;
+            resting.add(base.withTicks(Integer.MAX_VALUE, BlockOverride.NO_END));
+        }
+        if (resting.isEmpty()) return;
+        blocks.addAll(resting);
+        changed();
     }
 
     private static boolean samePatches(List<BlockPatch> a, List<BlockPatch> b) {

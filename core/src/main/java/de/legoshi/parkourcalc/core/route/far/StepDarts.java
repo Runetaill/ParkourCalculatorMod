@@ -432,6 +432,10 @@ final class StepDarts implements HeapFloor.Eased {
             this.base = of.base;
         }
 
+        private synchronized boolean isBegun() {
+            return count > 0;
+        }
+
         private synchronized void opens() {
             if (held == null) {
                 cells = new long[KEPT + 1];
@@ -1205,6 +1209,7 @@ final class StepDarts implements HeapFloor.Eased {
             for (Held one = from; one.before != null; one = one.before) {
                 legs.add(new Leg(one.before.place, one.by));
             }
+            legs.removeIf(leg -> !leg.from.isBegun());
             along = legs.toArray(new Leg[0]);
         }
         taker.ends(from.at, keys, yaws);
