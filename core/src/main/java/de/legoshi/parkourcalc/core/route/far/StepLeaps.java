@@ -50,7 +50,8 @@ final class StepLeaps {
     private static final int BRANCHES = 2;
     private static final double EASES = 0.25;
     private static final double ALIKE = 0.004;
-    private static final StepReach.Grid[] REACHES = {StepReach.COARSE, StepReach.FINE};
+    private static final StepReach.Grid[] REACHES = {StepReach.COARSE, StepReach.FINE, StepReach.AHEAD_ONLY};
+    private static final double NEARLY = 0.15;
 
     private final StepBoard board;
     private final StepSprings springs;
@@ -308,6 +309,9 @@ final class StepLeaps {
             BooleanSupplier over = () -> until.over() || most != null && most.over() || board.task.over();
             BooleanSupplier stop = () -> looks[0]++ % LOOKS == 0L && over.getAsBoolean();
             for (StepReach.Grid grid : REACHES) {
+                if (grid == StepReach.AHEAD_ONLY && reach.closest > NEARLY) {
+                    break;
+                }
                 for (StepReach.Path path : reach.lands(start, grid, onward == null ? REACHED : OTHERS, stop, (p, ticks) -> {
                     double lacks = onward == null ? -Math.round(p.motionY / ALIKE) : lacks(onward, works, p);
                     return onward != null && lacks > 0.0 || !lands(worlds, from, step, p, since + ticks, springs, ends) ? StepReach.REFUSED : lacks;
