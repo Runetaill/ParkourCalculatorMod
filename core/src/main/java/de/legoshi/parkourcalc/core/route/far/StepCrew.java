@@ -34,6 +34,9 @@ final class StepCrew {
         List<Thread> beside = helps(takes, Math.min(hands(), count / EACH));
         takes.run();
         waits(beside);
+        if (!beside.isEmpty()) {
+            task.over();
+        }
     }
 
     List<Thread> helps(Runnable work) {
@@ -53,13 +56,17 @@ final class StepCrew {
     }
 
     void waits(List<Thread> helpers) {
-        for (Thread thread : helpers) {
+        boolean interrupted = false;
+        for (int i = 0; i < helpers.size(); ) {
             try {
-                thread.join();
+                helpers.get(i).join();
+                i++;
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
+                interrupted = true;
             }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 }
