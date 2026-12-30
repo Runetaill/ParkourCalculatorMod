@@ -362,6 +362,7 @@ public final class HopChain {
     private final Set<Object> tried = new HashSet<Object>();
     private final PriorityQueue<Line> lines = new PriorityQueue<Line>(Comparator.comparingDouble((Line line) -> line.fit.miss));
     private long grown;
+    private long kept;
     private int begun;
     private int walked;
     private IntSupplier most = () -> NEVER;
@@ -450,6 +451,10 @@ public final class HopChain {
 
         public boolean isDone() {
             return round >= rounds;
+        }
+
+        public long size() {
+            return chain == null ? 0L : chain.kept;
         }
     }
 
@@ -766,6 +771,7 @@ public final class HopChain {
             node.home = node.home();
             out.add(node);
         });
+        kept += out.size();
         return out;
     }
 
@@ -965,6 +971,7 @@ public final class HopChain {
     private void opens(Part part) {
         if (parts.size() < MOST_OPEN && (!part.touches() || part.from.takes(part.first(), part.touched(), part.presses, alike) || part.keepsOn())) {
             parts.add(part);
+            kept += part.nodes.size();
         }
     }
 
