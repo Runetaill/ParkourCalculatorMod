@@ -70,6 +70,7 @@ final class StepRoadLeaps {
     private static final long PER_LINE = 1_500_000_000L;
     private static final double FARTHEST_LINE = 80.0;
     private static final int MOST_LEGS = 6;
+    private static final int MOST_VIAS = 3;
     private static final int MOST_LOOSE = 2;
     private static final int MOST_SLIMES = 2;
     private static final int MOST_ASKED = 4;
@@ -976,6 +977,7 @@ final class StepRoadLeaps {
         PriorityQueue<Leg> next = new PriorityQueue<Leg>(Comparator.comparingDouble((Leg leg) -> leg.ticks));
         Set<List<Integer>> done = new HashSet<List<Integer>>();
         Map<List<Integer>, Double> asked = new HashMap<List<Integer>, Double>();
+        Map<List<Integer>, Integer> vias = new HashMap<List<Integer>, Integer>();
         Map<List<Integer>, Leg> found = new HashMap<List<Integer>, Leg>();
         Leg last = null;
         double wanted = 0.0;
@@ -992,7 +994,7 @@ final class StepRoadLeaps {
         while (!next.isEmpty()) {
             Leg leg = next.poll();
             StepLand.Node at = leg.step.from;
-            if (!done.add(leg.place())) {
+            if (!done.add(leg.place()) || vias.merge(Arrays.asList(at.id, (int) (GRADES * leg.needs)), 1, Integer::sum) > MOST_VIAS) {
                 continue;
             }
             if (leg != first && at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved() && steps.left(at) >= steps.left(step.to)) {
