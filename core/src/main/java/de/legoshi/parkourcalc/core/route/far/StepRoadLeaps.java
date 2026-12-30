@@ -87,8 +87,7 @@ final class StepRoadLeaps {
     private static final long AROUND = 1_000_000_000L;
     private static final int ROUNDS_AROUND = 3;
     private static final int THROWS_PER_SPOT = 400;
-    private static final long HARD = 4_000_000_000L;
-    private static final int MOST_HARD = 10_000_000;
+    private static final long HARD = 2_000_000_000L;
     private static final int MOST_CONTACTS = 8;
     private static final long MENDING = 2_000_000_000L;
     private static final long STARTING = 2_000_000_000L;
