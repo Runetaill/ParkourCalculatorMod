@@ -92,6 +92,7 @@ final class StepRoad {
     private static final int VAIN = 8;
     private static final long TIMES = 20_000_000_000L;
     private static final int MOST_WAYS_MISSED = 2;
+    private static final int MOST_CUTS = 2;
     private static final double STRANDED = 200.0;
     private static final int MOST_VAIN = 4;
     private static final int MOST_CORNERS = 6;
@@ -128,6 +129,7 @@ final class StepRoad {
         List<StepPresser.Click> running = Collections.emptyList();
         boolean renewed;
         private boolean lost;
+        private int cuts;
 
         Start(FastPlayer player, StepLand.Node node, boolean moves) {
             this.player = player;
@@ -531,7 +533,47 @@ final class StepRoad {
     }
 
     private void joinsAt(Place place, Isle own) {
+        Isle cut = own == real ? cutsOut(place) : null;
         isles.stream().filter(isle -> isle != real && isle != own && isle.starts.get(0).node.part == place.at.node.part).forEach(isle -> joins.add(new Join(place, isle)));
+        if (cut != null && cut.places.containsKey(place.at.node.part)) {
+            joinsAt(cut.places.get(place.at.node.part), cut);
+        }
+    }
+
+    private Isle cutsOut(Place place) {
+        int part = place.at.node.part;
+        if (isle(part) != null) {
+            return null;
+        }
+        for (Isle isle : isles) {
+            Start root = isle.starts.get(0);
+            Start inner = isle == real || !isle.places.containsKey(part) ? null : isle.starts.stream().filter(start -> start != root && !start.moves && start.node.part == part && start.cuts < MOST_CUTS && staysOpen(start)).findFirst().orElse(null);
+            List<Place> behind = inner == null ? Collections.<Place>emptyList() : isle.places.values().stream().filter(one -> after(one.from, inner)).collect(Collectors.toList());
+            if (behind.stream().noneMatch(one -> one.left < place.left)) {
+                continue;
+            }
+            List<Start> starts = isle.starts.stream().filter(start -> after(start, inner)).collect(Collectors.toList());
+            Place end = isle.end;
+            isle.starts.removeAll(starts);
+            isle.places.values().removeAll(behind);
+            isle.end = end != null && after(end.from, inner) ? null : end;
+            if (inner.before != null) {
+                isle.places.putIfAbsent(part, inner.before);
+            }
+            if (inner.before != null && inner.before.start == inner) {
+                inner.before.start = null;
+            }
+            inner.cuts++;
+            splits(inner, starts, behind, end);
+            stale = true;
+            says("ROAD cuts %d places behind %s out of a part from %s, the way stands there now", behind.size(), at(inner.node), at(root.node));
+            return isle;
+        }
+        return null;
+    }
+
+    private static boolean staysOpen(Start start) {
+        return start.running.stream().allMatch(click -> click.blocks.stays() || click.blocks.staysOpen());
     }
 
     boolean hasIsle(StepLand.Node node) {
@@ -2192,7 +2234,7 @@ final class StepRoad {
 
     int scatters(Isle isle) {
         Start root = isle.starts.get(0);
-        List<Start> later = isle.starts.stream().filter(start -> !start.moves && apart(start.node, root.node) > SAME_ENTRY && start.running.stream().allMatch(click -> click.blocks.stays() || click.blocks.staysOpen())).collect(Collectors.toList());
+        List<Start> later = isle.starts.stream().filter(start -> !start.moves && apart(start.node, root.node) > SAME_ENTRY && staysOpen(start)).collect(Collectors.toList());
         if (later.isEmpty()) {
             return 0;
         }
