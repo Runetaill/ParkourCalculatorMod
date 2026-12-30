@@ -283,12 +283,11 @@ final class StepScout {
             Look look = look(step);
             if (look.lands.isEmpty() && !step.landed()) {
                 StepArrival from = look.level == 0 || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick);
-                if (from == null) {
-                    return null;
+                if (from != null) {
+                    look.tries++;
+                    look.more++;
+                    return running(new Ahead(step, from, look, look.level, true), before);
                 }
-                look.tries++;
-                look.more++;
-                return running(new Ahead(step, from, look, look.level, true), before);
             }
             before = look;
         }
@@ -785,6 +784,9 @@ final class StepScout {
             from.notes().vain.add(step.to.id);
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {
                 from.before.ends(board.step(from.before.node, from.node), step);
+            }
+            if (steps.landsAnew(from, step, landings)) {
+                return;
             }
         }
         double closest = 0.0;
