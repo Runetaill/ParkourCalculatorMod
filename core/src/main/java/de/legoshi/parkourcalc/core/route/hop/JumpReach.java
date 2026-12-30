@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 import java.util.TreeSet;
 
 public final class JumpReach {
@@ -157,6 +158,7 @@ public final class JumpReach {
     public boolean stuck;
     public boolean cropped;
     private boolean wet;
+    private BooleanSupplier over = () -> false;
 
     public JumpReach(ReachPace pace, Place from, Place to, double carry, int most) {
         this(pace, from, to, from.climbs ? CLINGS : carry > 0.0 ? new double[]{carry, carry, carry, carry, carry} : pace.motion(from.rects, from.height), most);
@@ -198,6 +200,11 @@ public final class JumpReach {
             sides[2 + 2 * o] = (cuts ? Math.max(0.0, -m) : -m) + SLACK;
         }
         return new JumpReach(pace, Place.arrival(at[0], at[1], at[2], motion[1]), to, sides, most);
+    }
+
+    JumpReach until(BooleanSupplier over) {
+        this.over = over;
+        return this;
     }
 
     public int soonest() {
@@ -273,6 +280,7 @@ public final class JumpReach {
     private Track first(List<Track> all) {
         all.sort((p, q) -> Integer.compare(p.takes, q.takes));
         for (Track track : all) {
+            ReachStop.asks(over);
             asked++;
             if (lands(track)) {
                 told = track.how + " " + track.takes;
@@ -364,6 +372,7 @@ public final class JumpReach {
     private TreeMap<Double, double[][]> lows(double height, double[][] rects) {
         TreeMap<Double, List<double[]>> found = new TreeMap<Double, List<double[]>>();
         for (Block block : blocks(height - MovementRules.STEP_HEIGHT - FALLS - 1.0, height)) {
+            ReachStop.asks(over);
             boolean near = false;
             for (int i = 0; i < rects.length && !near && !block.cell && block.high < height - TINY && block.high >= height - MovementRules.STEP_HEIGHT - FALLS - TINY; i++) {
                 near = touches(block.rect, rects[i], carry + STRIDE);
@@ -372,6 +381,7 @@ public final class JumpReach {
                 double[] r = block.rect;
                 List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
                 for (Block above : blocks(block.high, height - MovementRules.STEP_HEIGHT + TALL)) {
+                    ReachStop.asks(over);
                     if (!above.cell && !above.loose && above.high > block.high + TINY && above.low < height - MovementRules.STEP_HEIGHT + TALL - TINY) {
                         open = JumpTouch.without(open, above.rect, 0.0);
                     }
@@ -494,6 +504,7 @@ public final class JumpReach {
 
     private void gather(double[] region, double low, double high) {
         for (int x = (int) Math.floor(region[0]) - 1; x <= (int) Math.floor(region[1]) + 1; x++) {
+            ReachStop.asks(over);
             for (int z = (int) Math.floor(region[2]) - 1; z <= (int) Math.floor(region[3]) + 1; z++) {
                 for (int y = (int) Math.floor(low) - 2; y <= (int) Math.floor(high) + 1; y++) {
                     BlockKind first = world.at(x, y, z);
@@ -637,6 +648,7 @@ public final class JumpReach {
         }
         if (flyTop > 0.0) {
             double by = reach(push, drag, k);
+            ReachStop.asks(over);
             for (Map.Entry<Double, double[]> entry : roofs.subMap(y[k] + TALL - TINY, true, nextTop + TALL, false).entrySet()) {
                 double roof = entry.getKey();
                 if (entry.getValue()[0] >= by) {
@@ -811,6 +823,7 @@ public final class JumpReach {
     private List<double[]> solid(double[] region, double low, double high) {
         List<double[]> out = new ArrayList<double[]>();
         for (int x = (int) Math.floor(region[0]) - 1; x <= (int) Math.floor(region[1]) + 1; x++) {
+            ReachStop.asks(over);
             for (int z = (int) Math.floor(region[2]) - 1; z <= (int) Math.floor(region[3]) + 1; z++) {
                 for (int y = (int) Math.floor(low) - 2; y <= (int) Math.floor(high) + 2; y++) {
                     BlockKind kind = world.at(x, y, z);
@@ -945,6 +958,7 @@ public final class JumpReach {
         Deque<ReachCone> open = new ArrayDeque<ReachCone>();
         open.push(root);
         while (!open.isEmpty()) {
+            ReachStop.asks(over);
             if (nodes >= most || stuck) {
                 gave = true;
                 return true;

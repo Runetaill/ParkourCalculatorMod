@@ -59,7 +59,7 @@ final class RouteJob {
     private static final double USUAL_AREA = 40_000.0;
     static final double LONG_TICKS = 250.0;
     private static final long WIDEST_NANOS = 120_000_000_000L;
-    private static final int SHARING_THREADS = 4;
+    private static final int SHARING_THREADS = 3;
     private static final long MOST_ALONE_NANOS = 30_000_000_000L;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
