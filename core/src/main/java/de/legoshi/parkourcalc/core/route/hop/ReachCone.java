@@ -55,6 +55,12 @@ final class ReachCone {
     double[] weight = new double[0];
     boolean news = true;
 
+    private static final double ROUNDING = 1.0e-9;
+    private static final double LOOSE = 1.0e-4;
+    private final double[][] lows;
+    private final double[][] highs;
+    private final double[][] least;
+    private final double[][] most;
     private double[][] coef = new double[0][];
     private double[] room = new double[0];
     final double[][] pull;
@@ -90,6 +96,10 @@ final class ReachCone {
         face = new double[2][ticks];
         pull = new double[2][sources];
         made = new double[2][sources];
+        lows = new double[2][ticks + 1];
+        highs = new double[2][ticks + 1];
+        least = new double[2][ticks];
+        most = new double[2][ticks];
     }
 
     ReachCone(ReachCone o) {
@@ -110,6 +120,10 @@ final class ReachCone {
         weight = o.weight;
         pull = new double[2][sources];
         made = new double[2][sources];
+        lows = new double[2][ticks + 1];
+        highs = new double[2][ticks + 1];
+        least = new double[2][ticks];
+        most = new double[2][ticks];
     }
 
     ReachCone with(Row... more) {
@@ -254,6 +268,120 @@ final class ReachCone {
         return full >= cost ? full - cost / 2.0 : full * full / (2.0 * cost);
     }
 
+    boolean boxed() {
+        for (int axis = 0; axis < 2; axis++) {
+            if (!boxed(axis)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean boxed(int axis) {
+        double[] low = lows[axis];
+        double[] high = highs[axis];
+        double[] slow = new double[ticks + 1];
+        double[] fast = new double[ticks + 1];
+        double[] back = new double[ticks];
+        double[] ahead = new double[ticks];
+        Arrays.fill(low, Double.NEGATIVE_INFINITY);
+        Arrays.fill(high, Double.POSITIVE_INFINITY);
+        Arrays.fill(slow, Double.NEGATIVE_INFINITY);
+        Arrays.fill(fast, Double.POSITIVE_INFINITY);
+        Arrays.fill(back, Double.NEGATIVE_INFINITY);
+        Arrays.fill(ahead, Double.POSITIVE_INFINITY);
+        low[0] = start[2 * axis];
+        high[0] = start[2 * axis + 1];
+        slow[0] = -carry;
+        fast[0] = carry;
+        for (Row row : rows) {
+            if (row.axis == axis) {
+                int k = row.kind == THROUGH ? row.tick - 1 : row.tick;
+                double[] under = row.kind == PLACE ? low : row.kind == MOTION ? slow : back;
+                double[] over = row.kind == PLACE ? high : row.kind == MOTION ? fast : ahead;
+                if (row.sign > 0.0) {
+                    over[k] = Math.min(over[k], row.most);
+                } else {
+                    under[k] = Math.max(under[k], -row.most);
+                }
+            }
+        }
+        for (int round = 0; round < 3; round++) {
+            for (int k = 0; k < ticks; k++) {
+                double from = cuts[axis][k] == TAKEN ? 0.0 : cuts[axis][k] == OPEN ? slow[k] - cut : slow[k];
+                double to = cuts[axis][k] == TAKEN ? 0.0 : cuts[axis][k] == OPEN ? fast[k] + cut : fast[k];
+                double least = Math.max(from - push[k], back[k] - high[k]) - ROUNDING;
+                double most = Math.min(to + push[k], ahead[k] - low[k]) + ROUNDING;
+                if (hit[axis][k] == NEVER) {
+                    least = Math.max(least, Math.max(low[k + 1] - high[k], slow[k + 1] / drag[k]) - ROUNDING);
+                    most = Math.min(most, Math.min(high[k + 1] - low[k], fast[k + 1] / drag[k]) + ROUNDING);
+                }
+                if (least > most) {
+                    return false;
+                }
+                back[k] = Math.max(back[k], low[k] + least - ROUNDING);
+                ahead[k] = Math.min(ahead[k], high[k] + most + ROUNDING);
+                low[k] = Math.max(low[k], back[k] - most - ROUNDING);
+                high[k] = Math.min(high[k], ahead[k] - least + ROUNDING);
+                if (cuts[axis][k] == NEVER) {
+                    slow[k] = Math.max(slow[k], least - push[k] - ROUNDING);
+                    fast[k] = Math.min(fast[k], most + push[k] + ROUNDING);
+                }
+                if (hit[axis][k] == TAKEN) {
+                    low[k + 1] = Math.max(low[k + 1], face[axis][k] - ROUNDING);
+                    high[k + 1] = Math.min(high[k + 1], face[axis][k] + ROUNDING);
+                    slow[k + 1] = Math.max(slow[k + 1], 0.0);
+                    fast[k + 1] = Math.min(fast[k + 1], 0.0);
+                } else {
+                    boolean open = hit[axis][k] == OPEN;
+                    double down = open ? Math.min(0.0, least) : least;
+                    double up = open ? Math.max(0.0, most) : most;
+                    low[k + 1] = Math.max(low[k + 1], low[k] + down - ROUNDING);
+                    high[k + 1] = Math.min(high[k + 1], high[k] + up + ROUNDING);
+                    slow[k + 1] = Math.max(slow[k + 1], down * drag[k] - ROUNDING);
+                    fast[k + 1] = Math.min(fast[k + 1], up * drag[k] + ROUNDING);
+                    low[k] = Math.max(low[k], low[k + 1] - up - ROUNDING);
+                    high[k] = Math.min(high[k], high[k + 1] - down + ROUNDING);
+                }
+                if (low[k] > high[k] || low[k + 1] > high[k + 1] || slow[k + 1] > fast[k + 1]) {
+                    return false;
+                }
+            }
+            for (int k = ticks - 1; k >= 0; k--) {
+                if (hit[axis][k] != TAKEN) {
+                    boolean open = hit[axis][k] == OPEN;
+                    double from = slow[k] - (cuts[axis][k] == NEVER ? 0.0 : Math.max(cut, Math.abs(slow[k]))) - push[k];
+                    double to = fast[k] + (cuts[axis][k] == NEVER ? 0.0 : Math.max(cut, Math.abs(fast[k]))) + push[k];
+                    low[k] = Math.max(low[k], low[k + 1] - (open ? Math.max(0.0, to) : to) - ROUNDING);
+                    high[k] = Math.min(high[k], high[k + 1] - (open ? Math.min(0.0, from) : from) + ROUNDING);
+                    if (low[k] > high[k]) {
+                        return false;
+                    }
+                }
+            }
+        }
+        for (int k = 0; k < ticks; k++) {
+            least[axis][k] = back[k];
+            most[axis][k] = ahead[k];
+        }
+        return true;
+    }
+
+    boolean meets(int axis, int k, double[] by) {
+        int held = axis == 0 ? k : k + 1;
+        double at = by[1];
+        return at >= low(axis, k + 1) && at <= high(axis, k + 1) && by[2] <= high(1 - axis, held) && by[3] >= low(1 - axis, held)
+                && (by[0] > 0.0 ? low(axis, k) <= at && most[axis][k] + LOOSE >= at : high(axis, k) >= at && least[axis][k] - LOOSE <= at);
+    }
+
+    private double low(int axis, int k) {
+        return lows[axis][k] - LOOSE;
+    }
+
+    private double high(int axis, int k) {
+        return highs[axis][k] + LOOSE;
+    }
+
     boolean refuted() {
         int n = rows.length;
         coef = new double[n][sources];
@@ -297,6 +425,7 @@ final class ReachCone {
         double[] right = new double[n];
         boolean[] free = new boolean[n];
         Arrays.fill(free, true);
+        double last = 1.0;
         for (int round = 0; round < 60; round++) {
             sum(by);
             if (exact(by) < 0.0) {
@@ -328,7 +457,7 @@ final class ReachCone {
             if (off < 4.0e-6 && mean < 1.0e-7) {
                 break;
             }
-            double aim = mean * (round < 2 ? 0.5 : 0.1);
+            double aim = mean * (round < 2 ? 0.5 : last > 0.7 ? 0.1 : last > 0.3 ? 0.4 : 0.9);
             for (int i = 0; i < n; i++) {
                 Arrays.fill(bend[i], 0.0);
                 bend[i][i] = gap[i] / by[i];
@@ -421,6 +550,7 @@ final class ReachCone {
                 }
             }
             double size = Math.min(long0, long1);
+            last = size;
             for (int i = 0; i < n; i++) {
                 gap[i] += size * wide[i];
                 by[i] += size * more[i];

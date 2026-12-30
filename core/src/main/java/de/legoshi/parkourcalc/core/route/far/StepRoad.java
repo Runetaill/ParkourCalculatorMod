@@ -39,6 +39,7 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
+    private static final double NEVER = 20000.0;
     private static final double NO = 3000.0;
     private static final double MOST = 20000.0;
     private static final double UNKNOWN = 600.0;
@@ -456,7 +457,8 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                answers(asked, checks(asked), since);
+                StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
+                answers(never == null ? asked : Collections.singletonList(never), never == null ? checks(asked) : StepAsks.Answer.NEVER, since);
                 spends(0, since);
                 continue;
             }
@@ -650,9 +652,9 @@ final class StepRoad {
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
-            answer = first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
-            costs(key, answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
-            if (answer == StepAsks.Answer.NO) {
+            answer = answer != StepAsks.Answer.NEVER && first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
+            costs(key, answer == StepAsks.Answer.NEVER ? NEVER : answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
+            if (answer == StepAsks.Answer.NO || answer == StepAsks.Answer.NEVER) {
                 denied.add(key);
             }
             priced++;
