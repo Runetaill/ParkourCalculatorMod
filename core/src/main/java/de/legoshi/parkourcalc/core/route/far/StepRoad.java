@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BinaryOperator;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -399,6 +400,10 @@ final class StepRoad {
                 tells();
             }
         }
+    }
+
+    synchronized void shows(Consumer<Place> to) {
+        real.places.values().forEach(to);
     }
 
     private void tells() {
