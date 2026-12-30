@@ -147,6 +147,30 @@ public class StepBackTest {
     }
 
     @Test(timeout = 60000)
+    public void aJumpTheDirectCheckFoundTooSlowGetsItsRunUpOnTheNextTry() {
+        for (int x = -8; x <= -2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(2, 0, 0, STONE);
+        world.set(6, 0, 0, STONE);
+        world.set(11, 0, 0, STONE);
+        StepBoard board = board(-5.5, 11);
+        StepLand.Node takeoff = top(board, 6);
+        StepMap.Step step = board.step(takeoff, top(board, 11));
+        assertNotNull(step);
+        StepArrival slow = new StepArrival(board.start, takeoff, stands(6.5, 0.5), new int[20], new float[20]);
+        int slot = board.slot(step);
+        slow.notes().direct.put(slot, true);
+        assertTrue(board.direct.refuses(slow, step, 1));
+        StepSearch search = new StepSearch(board);
+        for (int i = 0; i < SLICES && !step.landed(); i++) {
+            slow.notes().levels.put(slot, 1);
+            search.search(slow, step);
+        }
+        assertTrue(step.landed());
+    }
+
+    @Test(timeout = 60000)
     public void aJumpThatNeedsSpeedUnderALowCeilingJumpsOnItsOwnFloorFirst() {
         for (int x = -3; x <= 2; x++) {
             world.set(x, 0, 0, STONE);
@@ -320,6 +344,38 @@ public class StepBackTest {
         for (int i = 0; i < 4; i++) {
             assertFalse(board.back.sprung(via, far, goal).lands());
         }
+    }
+
+    @Test(timeout = 60000)
+    public void aBounceNoLandingSpotMakesIsNotSampledAgainAtAWeakerStrength() {
+        world.set(0, 3, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 9, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 6, 10.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        int[][] keys = {null};
+        float[][] yaws = {null};
+        HopSearch search = new HopSearch(new FastWorld[]{world}, board.start.player.copy(), HopGoal.stand(2.7, 4.3, -0.3, 1.3, 1.0).rising(0.65), () -> keys[0] != null, (pressed, turned, end) -> {
+            keys[0] = pressed.clone();
+            yaws[0] = turned.clone();
+            return true;
+        });
+        search.run(() -> keys[0] != null);
+        assertNotNull(keys[0]);
+        FastPlayer landed = ModelReplay.states(new FastWorld[]{world}, 0, board.start.player.copy(), keys[0], yaws[0])[keys[0].length];
+        FastPlayer weaker = landed.copy();
+        weaker.motionY = landed.motionY - 0.1;
+        StepArrival strong = new StepArrival(board.start, slime, landed, keys[0], yaws[0]);
+        StepArrival weak = new StepArrival(board.start, slime, weaker, keys[0], yaws[0]);
+        HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 10.0);
+        for (int i = 0; i < 6 && !board.back.barren(strong, far); i++) {
+            assertFalse(board.back.sprung(strong, far, goal).lands());
+        }
+        assertTrue(board.back.barren(strong, far));
+        assertEquals(1, board.back.strengths(strong, far));
+        assertFalse(board.back.sprung(weak, far, goal).lands());
+        assertEquals(1, board.back.strengths(weak, far));
     }
 
     @Test(timeout = 60000)
