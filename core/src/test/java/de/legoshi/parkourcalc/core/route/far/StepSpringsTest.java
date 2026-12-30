@@ -72,7 +72,9 @@ public class StepSpringsTest {
     public void aBounceThatNoSpotCarriesIsToldFromOneThatEverySpotCarries() {
         StepWorlds worlds = board.worlds(board.start);
         StepSprings springs = new StepSprings(board);
+        assertFalse(board.weigh.unseen(up, bouncing(0.5)));
         assertSame(StepSprings.NOWHERE, springs.pads(worlds, 0, down, up, StepLeaps.pads(up.to), 0.5));
+        assertTrue(board.weigh.unseen(up, bouncing(0.5)));
         assertNotSame(StepSprings.NOWHERE, springs.pads(worlds, 0, down, up, StepLeaps.pads(up.to), StepScout.bounces(down, 0.0)));
     }
 

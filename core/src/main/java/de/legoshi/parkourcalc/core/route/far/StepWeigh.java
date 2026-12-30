@@ -163,7 +163,10 @@ final class StepWeigh {
     }
 
     void misses(StepMap.Step step, StepArrival via) {
-        double speed = via.player.motionY;
+        misses(step, via.player.motionY);
+    }
+
+    void misses(StepMap.Step step, double speed) {
         synchronized (board) {
             if (step.landed() || step.weighed.price(speed) >= UNSEEN) {
                 return;

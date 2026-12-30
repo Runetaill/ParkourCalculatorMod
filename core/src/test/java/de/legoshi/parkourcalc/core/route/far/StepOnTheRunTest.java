@@ -57,7 +57,7 @@ public class StepOnTheRunTest {
         StepBoard board = board(10);
         StepMap.Step step = board.step(top(board, 5), top(board, 10));
         List<StepArrival> landings = new ArrayList<>();
-        assertTrue(new StepSearch(board).onTheRun(StepArrival.guess(top(board, 0), stands(0.5), 0), step, 5_000_000_000L, false, landings));
+        assertTrue(new StepSearch(board).onTheRun(StepArrival.guess(top(board, 0), stands(0.5), 0), Arrays.asList(step.from), step, 5_000_000_000L, landings));
         assertSame(step.to, landings.get(0).node);
         assertSame(step.from, landings.get(0).before.node);
     }
@@ -98,5 +98,23 @@ public class StepOnTheRunTest {
         assertTrue(board.scout.runs(new StepSearch(board), falls.get(0), board.step(slime, ledge), landings));
         assertSame(ledge, landings.get(0).node);
         assertSame(slime, landings.get(0).before.node);
+    }
+
+    @Test
+    public void aFallOntoSlimeMayGoOverThePlaceBeside() {
+        world.set(0, 20, 0, STONE);
+        world.set(2, 20, 0, STONE);
+        world.set(0, 20, 9, STONE);
+        world.set(5, 6, 0, SLIME);
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 7.0);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, 0.5, 21.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        start.onGround = true;
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start.following(), goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        StepLand.Node slime = board.map.nodes.stream().filter(node -> node.slime).findFirst().get();
+        List<StepLand.Node> beside = StepBack.stepsAside(board, board.map.start, slime);
+        assertEquals(1, beside.size());
+        assertEquals(2.5, beside.get(0).x, 0.01);
     }
 }

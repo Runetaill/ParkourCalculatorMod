@@ -768,7 +768,19 @@ final class StepScout {
         boolean falls = StepBounces.springs(step.from);
         StepMap.Step into = board.step(from.node, via.node);
         boolean hopsFirst = falls && into != null && from.node.stands() && !StepBounces.springs(from.node) && toward(start.player, into) < SLOW_START;
-        return steps.onTheRun(start, step, (falls ? FALL_NANOS : RUN_NANOS) << turn, hopsFirst, landings);
+        List<List<StepLand.Node>> ways = new ArrayList<List<StepLand.Node>>();
+        ways.add(hopsFirst ? Arrays.asList(from.node, via.node) : Collections.singletonList(via.node));
+        if (falls && turn == 0) {
+            for (StepLand.Node side : StepBack.stepsAside(board, from.node, via.node)) {
+                ways.add(Arrays.asList(side, via.node));
+            }
+        }
+        for (List<StepLand.Node> way : ways) {
+            if (steps.onTheRun(start, way, step, (falls ? FALL_NANOS : RUN_NANOS) << turn, landings)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static double toward(FastPlayer p, StepMap.Step step) {
