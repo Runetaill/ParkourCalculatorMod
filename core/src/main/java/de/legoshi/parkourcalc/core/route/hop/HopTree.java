@@ -98,6 +98,7 @@ final class HopTree {
     }
 
     void grow(HopNode node, HopScene scene, HopBrood out) {
+        node.shade.settles();
         HopScene was = node.before == null ? null : node.before.scene;
         if (was != null && was.world == scene.world && !was.misses()) {
             node.scene = was;
@@ -574,6 +575,9 @@ final class HopTree {
             if (up ? here[axis * 2] > wall || there[axis * 2 + 1] <= wall : here[axis * 2 + 1] < wall || there[axis * 2] >= wall) {
                 return;
             }
+            if (axis == 0 && (here[3] < rect[2] || here[2] > rect[3])) {
+                return;
+            }
             double[] over = NO_WALL.clone();
             over[axis * 2 + (up ? 1 : 0)] = up ? wall + INSIDE : wall - INSIDE;
             double[] into = NO_WALL.clone();
@@ -611,7 +615,7 @@ final class HopTree {
                 return;
             }
             if (pool == null) {
-                pressed(like, like.vy, cut.pinned(axis, wall).within(room), side, wall, over, ends, null, late, out);
+                pressed(like, like.vy, cut.pinnedWithin(axis, wall, room), side, wall, over, ends, null, late, out);
                 return;
             }
             for (int kicks = 0; kicks < 2; kicks++) {
@@ -620,7 +624,7 @@ final class HopTree {
                     if (next == null) {
                         continue;
                     }
-                    pressed(like, kicks > 0 ? HopWater.KICK : like.vy, next.pinned(axis, wall).within(room), side, wall, over, ends, shore, late, out);
+                    pressed(like, kicks > 0 ? HopWater.KICK : like.vy, next.pinnedWithin(axis, wall, room), side, wall, over, ends, shore, late, out);
                 }
             }
         }
@@ -723,16 +727,16 @@ final class HopTree {
         private void press(HopNode like, HopShade after, HopShade into, double[] room, HopRung to, int side, double wall, double[] ledge, HopBrood out) {
             int axis = side / 2;
             double sign = side % 2 == 0 ? -1.0 : 1.0;
+            double[] box = after.box();
+            if (sign > 0.0 ? box[axis * 2 + 1] < wall : box[axis * 2] > wall) {
+                return;
+            }
             double[] close = NO_WALL.clone();
             close[axis * 2 + (sign > 0.0 ? 1 : 0)] = wall + sign * INSIDE;
             if (rung != null) {
                 close[axis * 2 + (sign > 0.0 ? 0 : 1)] = wall - sign * GRIP;
             }
-            double[] box = after.box();
-            if (sign > 0.0 ? box[axis * 2 + 1] < wall : box[axis * 2] > wall) {
-                return;
-            }
-            double[] cell = to.cell();
+            double[] cell = to.cell().clone();
             if (ledge != null) {
                 double[] beside = axis == 0 ? close : cell;
                 int other = 2 - axis * 2;
@@ -743,8 +747,7 @@ final class HopTree {
                     return;
                 }
             }
-            HopShade held = into.pinned(axis, wall);
-            held = held == null ? null : held.within(room);
+            HopShade held = into.pinnedWithin(axis, wall, room);
             if (held == null) {
                 return;
             }

@@ -38,7 +38,7 @@ final class HopBrood {
 
     void grow(HopNode rest) {
         for (Late late : rest.later) {
-            late.after.corners();
+            late.after.settles();
             late.step.grow(this);
         }
     }
