@@ -179,6 +179,7 @@ final class StepPilot implements HeapFloor.Eased {
 
     private final StepBoard board;
     private final StepProbe probe;
+    private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
     private final Map<Integer, List<StepArrival>> pools = new HashMap<Integer, List<StepArrival>>();
     private final Map<List<Object>, Edge> edges = new HashMap<List<Object>, Edge>();
     private final Map<List<Object>, Integer> tried = new HashMap<List<Object>, Integer>();
@@ -563,6 +564,30 @@ final class StepPilot implements HeapFloor.Eased {
                     dived(ask.edge, !was);
                 }
                 freshNanos += ask.part == 0 ? took : 0L;
+            }
+        }
+        return true;
+    }
+
+    boolean checks() {
+        StepMap.Step step;
+        synchronized (board) {
+            step = board.scout == null ? null : board.scout.plan().stream().filter(next -> !next.landed() && next.legs.isEmpty() && probe.asks(next) && !checking.contains(next)).findFirst().orElse(null);
+            if (step == null) {
+                return false;
+            }
+            checking.add(step);
+        }
+        long began = System.nanoTime();
+        boolean lands = probe.lands(step);
+        synchronized (board) {
+            checking.remove(step);
+            if (!lands && !step.landed()) {
+                step.doubts(FAILS, step.from.bounce > 0.0 ? step.from.bounce : 0.0);
+                board.scout.learns();
+            }
+            if (board.why != null) {
+                board.why.helped(lands ? "check yes" : "check no", 0, step, System.nanoTime() - began, 0, false);
             }
         }
         return true;

@@ -116,6 +116,7 @@ final class StepLand {
         }
     }
 
+    private static final double LONG = 600.0;
     private static final class Flown {
         private final List<Seen> seen = new ArrayList<Seen>();
         private boolean passes;
@@ -882,7 +883,7 @@ final class StepLand {
                 continue;
             }
             if (ends.contains(node)) {
-                most = Math.min(most, node.there + scope.spare);
+                most = Math.min(most, node.there + (node.there < LONG ? scope.spare : Math.max(scope.spare, node.there)));
                 launches.upTo(most);
             }
             if (launches(node, node.bounce)) {

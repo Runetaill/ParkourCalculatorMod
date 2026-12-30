@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 
 final class StepWhy {
 
+    private static final double FALSELY = 100.0;
     private static final long EVERY_NANOS = 5_000_000_000L;
     private static final int TIMED = 6;
     private static final int NEXT = 4;
@@ -196,6 +197,7 @@ final class StepWhy {
     void ends() {
         RouteWhy.reports(null);
         says("END OF THIS MAP");
+        doubted();
         List<Map.Entry<StepMap.Step, Tries>> most;
         synchronized (this) {
             most = new ArrayList<Map.Entry<StepMap.Step, Tries>>(tries.entrySet());
@@ -204,6 +206,17 @@ final class StepWhy {
         most.sort(Comparator.comparingLong(entry -> -entry.getValue().nanos));
         for (Map.Entry<StepMap.Step, Tries> entry : most.subList(0, Math.min(MOST_COSTS, most.size()))) {
             RouteWhy.says("NEVER LANDED %s", name(entry.getKey()));
+        }
+    }
+
+    private void doubted() {
+        for (int i = 0; i + 1 < known.size(); i++) {
+            Known from = known.get(i);
+            StepLand.Node to = known.get(i + 1).node;
+            List<StepMap.Step> steps = board.steps.known(from.node).stream().filter(step -> step.to == to).collect(Collectors.toList());
+            if (!steps.isEmpty() && steps.stream().allMatch(step -> step.cost() - step.ticks >= FALSELY)) {
+                RouteWhy.says("DOUBTED KNOWN JUMP row %d %s", from.row, steps.stream().map(this::name).collect(Collectors.joining(" | ")));
+            }
         }
     }
 

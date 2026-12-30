@@ -249,13 +249,13 @@ public final class RouteSteps implements RouteEngine {
         }
 
         private boolean pilots(int hand) {
-            if (!far || hand % 2 == 0 || board.quiet() < PILOT_QUIET || board.task.over()) {
+            if (!far || hand % 2 == 0 || board.best() < Integer.MAX_VALUE || board.task.over()) {
                 return false;
             }
             synchronized (this) {
                 pilot = pilot == null ? new StepPilot(board, 1L) : pilot;
             }
-            return pilot.run(steps, webs, runs, swims, kicks, clings);
+            return pilot.checks() || board.quiet() >= PILOT_QUIET && pilot.run(steps, webs, runs, swims, kicks, clings);
         }
 
         private void work() {
