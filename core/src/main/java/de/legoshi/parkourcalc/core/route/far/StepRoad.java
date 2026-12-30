@@ -327,7 +327,7 @@ final class StepRoad {
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
         this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
-        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
+        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isReal);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
         real.starts.add(start);
@@ -802,6 +802,10 @@ final class StepRoad {
 
     static boolean isBeside(StepLand.Node one, StepLand.Node other) {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
+    }
+
+    private synchronized boolean isReal(int part) {
+        return real.places.containsKey(part);
     }
 
     private synchronized boolean reaches(int part) {
