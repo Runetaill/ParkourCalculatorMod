@@ -170,6 +170,7 @@ final class StepRoad {
         StepLand.Node to;
         long free;
         List<StepLand.Node> chain = Collections.emptyList();
+        int chained;
         boolean refused;
         boolean clicks;
         private StepMap.Step again;
@@ -290,6 +291,9 @@ final class StepRoad {
     private int turns;
     private int warned = -1;
     private volatile boolean begun;
+    private long judging;
+    private int judgedJumps;
+    private int ruledOut;
     private final AtomicBoolean hearing = new AtomicBoolean();
     private long listened;
     private int heard;
@@ -809,6 +813,7 @@ final class StepRoad {
         if (System.nanoTime() - timed > TIMES) {
             timed = System.nanoTime();
             says("ROAD time %.0f s checks, %.0f s leaps, %.0f s plans, %.0f s idle, %.0f s pieces", times[0] / 1.0e9, times[1] / 1.0e9, times[2] / 1.0e9, times[3] / 1.0e9, times[4] / 1.0e9);
+            says("ROAD rules out %d of %d jumps in %.0f s", ruledOut, judgedJumps, judging / 1.0e9);
             says("ROAD parts %s", isles.stream().map(isle -> at(isle.starts.get(0).node) + " " + isle.places.size() + "/" + isle.starts.size() + String.format(Locale.ROOT, " %.0f", isle.least())).collect(Collectors.joining(" | ")));
         }
     }
@@ -968,10 +973,15 @@ final class StepRoad {
     }
 
     private void rulesOut(StepMap.Step step) {
-        if (isLanded(key(step)) || !first.proof.leaves(step)) {
-            return;
-        }
+        long since = System.nanoTime();
+        boolean never = !isLanded(key(step)) && first.proof.leaves(step);
         synchronized (this) {
+            judging += System.nanoTime() - since;
+            judgedJumps++;
+            if (!never) {
+                return;
+            }
+            ruledOut++;
             costs(key(step), NEVER, Math::max);
             denied.add(key(step));
             stale = true;
@@ -1298,6 +1308,7 @@ final class StepRoad {
             out.again = next.stuck;
             out.clicks = !next.stuck.doors.isEmpty();
             out.chain = next.chain;
+            out.chained = chained.getOrDefault(key(next.stuck), 1) - 1;
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
