@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.Once;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
@@ -136,7 +137,7 @@ final class PressAgain {
     }
 
     private void forgets() {
-        List<Source> all = Stream.concat(reached.stream(), joints.stream()).filter(source -> source.times != null).sorted(Comparator.comparingDouble(this::rank)).collect(Collectors.toList());
+        List<Source> all = Stream.concat(reached.stream(), joints.stream()).filter(source -> source.times != null).sorted(Once.by(this::rank)).collect(Collectors.toList());
         long most = best.get() == null ? MOST_NODES / FIRST_SHARE : MOST_NODES;
         long nodes = 0L;
         for (Source source : all) {

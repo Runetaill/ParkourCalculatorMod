@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.Once;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -267,7 +268,7 @@ final class StepFlyer {
     }
 
     private boolean lines() {
-        List<Landing> nearest = landings.stream().filter(one -> left(one.at) < StepMap.NEVER).sorted(Comparator.comparingDouble(one -> left(one.at))).limit(MOST_LINED).collect(Collectors.toList());
+        List<Landing> nearest = landings.stream().filter(one -> left(one.at) < StepMap.NEVER).sorted(Once.by(one -> left(one.at))).limit(MOST_LINED).collect(Collectors.toList());
         for (Landing one : nearest) {
             List<StepMap.Step> options = options(one.at.node, speed(one.at));
             if (options.isEmpty() || !lined.add(Arrays.asList((long) System.identityHashCode(one), StepRoad.key(options.get(0))))) {
@@ -533,7 +534,7 @@ final class StepFlyer {
         steps(at, speed).filter(step -> after(step, speed) < StepMap.NEVER)
                 .forEach(step -> best.merge(step.to.part, step, (a, b) -> after(a, speed) <= after(b, speed) ? a : b));
         List<StepMap.Step> out = new ArrayList<StepMap.Step>(best.values());
-        out.sort(Comparator.comparingDouble(step -> after(step, speed)));
+        out.sort(Once.by(step -> after(step, speed)));
         return out;
     }
 

@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.Once;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -481,7 +482,7 @@ final class StepRoadLeaps {
 
     private static List<List<StepMap.Step>> sorted(StepMap steps, StepMap.Step step, List<StepMap.Step> after, IntPredicate reached) {
         List<List<StepMap.Step>> out = lines(steps, step, after);
-        out.sort(Comparator.comparing(line -> !reached.test(line.get(0).from.part)));
+        out.sort(Once.first(line -> reached.test(line.get(0).from.part)));
         return out;
     }
 
@@ -506,7 +507,7 @@ final class StepRoadLeaps {
         StepClock clock = StepClock.after(CLIMBING);
         BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
         List<List<StepMap.Step>> ways = new ArrayList<List<StepMap.Step>>();
-        lines(steps, step, new ArrayList<StepMap.Step>()).stream().sorted(Comparator.comparing(line -> !reached.test(line.get(0).from.part))).limit(MOST_CLIMBS).forEach(ways::add);
+        lines(steps, step, new ArrayList<StepMap.Step>()).stream().sorted(Once.first(line -> reached.test(line.get(0).from.part))).limit(MOST_CLIMBS).forEach(ways::add);
         if (step.from.stands() && !step.from.slime) {
             ways.add(0, Collections.singletonList(step));
         }
@@ -559,7 +560,7 @@ final class StepRoadLeaps {
             line.forEach(leg -> way.add(leg.to));
             ways.add(way);
         }
-        ways.sort(Comparator.comparing(way -> !reached.test(way.get(0).part)));
+        ways.sort(Once.first(way -> reached.test(way.get(0).part)));
         for (List<StepLand.Node> way : ways) {
             StepLand.Node from = way.get(0);
             FastPlayer rest = ends.getAsBoolean() || !StepBeam.asks(from, way.get(1)) ? null : StepPark.rests(world, ground, from, like);
@@ -896,7 +897,7 @@ final class StepRoadLeaps {
                 best.merge(from.part, from, (x, y) -> steps.left(x) <= steps.left(y) ? x : y);
             }
         }
-        return best.values().stream().sorted(Comparator.comparingDouble(steps::left)).limit(MOST_SIDES).sorted(Comparator.comparingDouble(from -> StepReachNeed.of(from, to))).collect(Collectors.toList());
+        return best.values().stream().sorted(Once.by(steps::left)).limit(MOST_SIDES).sorted(Comparator.comparingDouble(from -> StepReachNeed.of(from, to))).collect(Collectors.toList());
     }
 
     private synchronized long looks(StepMap.Step step, long more) {
@@ -1293,7 +1294,7 @@ final class StepRoadLeaps {
             }
         }
         List<StepLand.Node> out = new ArrayList<StepLand.Node>(found.values());
-        out.sort(Comparator.comparingDouble(node -> node.part == step.from.part ? -StepMap.NEVER : ticks.get(node.id) - STRAIGHT * straight(node, step) - (front.test(step, node.part) ? FARTHEST : reached.test(node.part) ? REACHED : 0.0)));
+        out.sort(Once.by(node -> node.part == step.from.part ? -StepMap.NEVER : ticks.get(node.id) - STRAIGHT * straight(node, step) - (front.test(step, node.part) ? FARTHEST : reached.test(node.part) ? REACHED : 0.0)));
         return out.subList(0, Math.min(MOST_STARTS, out.size()));
     }
 

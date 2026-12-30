@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.Once;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
@@ -1133,7 +1134,7 @@ final class StepRoad {
             Set<Integer> places = new HashSet<Integer>();
             first.map.nodes.stream().filter(node -> node.part == front.at.node.part).flatMap(node -> steps.known(node).stream())
                     .filter(step -> !isLanded(key(step)) && left(step, StepLand.JUMP, known) < StepMap.NEVER)
-                    .sorted(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known)))
+                    .sorted(Once.by(step -> left(step, StepLand.JUMP, known)))
                     .filter(step -> places.contains(step.to.id) || places.size() < StepProof.MOST_LEAVING && places.add(step.to.id)).forEach(leaving::add);
         }
         return leaving.poll();
@@ -1178,7 +1179,7 @@ final class StepRoad {
         for (StepLand.Node from = exits.peek(); from != null; from = exits.peek()) {
             List<StepMap.Step> all = new ArrayList<StepMap.Step>(steps.from(from));
             all.removeIf(step -> step.beside || dear.getOrDefault(key(step), 0.0) >= UNKNOWN || left(step, StepLand.JUMP, known) >= StepMap.NEVER);
-            all.sort(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known)));
+            all.sort(Once.by(step -> left(step, StepLand.JUMP, known)));
             for (StepMap.Step step : all) {
                 List<StepMap.Step> out = asks.one(step);
                 if (out != null) {
@@ -1356,7 +1357,7 @@ final class StepRoad {
             return job(front, beside);
         }
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
-                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> effort(isle, on.contains(isle) ? on : aside))).collect(Collectors.toList());
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(Once.by(isle -> effort(isle, on.contains(isle) ? on : aside)))).collect(Collectors.toList());
         boolean whole = on.stream().anyMatch(isle -> isle.end != null);
         planned.clear();
         planned.addAll(on);
@@ -1747,7 +1748,7 @@ final class StepRoad {
         }
         plan = beside;
         Place best = from.from.isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElse(null);
+                .sorted(Once.by(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElse(null);
         if (best == null) {
             plan = known;
             says("ROAD finds only ways back beside %s", at(from.at.node));

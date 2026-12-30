@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Once;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -1497,7 +1498,7 @@ final class StepBoard {
                 out.add(step);
             }
         }
-        out.sort(Comparator.comparingDouble(step -> steps.ends(step, from.tick + step.cost())));
+        out.sort(Once.by(step -> steps.ends(step, from.tick + step.cost())));
         return out;
     }
 
@@ -1511,7 +1512,7 @@ final class StepBoard {
 
     synchronized List<StepMap.Step> leading(StepLand.Node pool) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>(steps.from(pool));
-        out.sort(Comparator.comparingDouble(step -> step.cost() + steps.left(step.to)));
+        out.sort(Once.by(step -> step.cost() + steps.left(step.to)));
         return out;
     }
 

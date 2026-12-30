@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.Once;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -822,7 +823,7 @@ public final class PressSearch implements RoutePresser {
     }
 
     private synchronized void forgets() {
-        List<Job> paused = open.stream().filter(job -> job.leg != null || job.times != null).sorted(Comparator.comparing((Job job) -> !leads(job)).thenComparingDouble(job -> job.rank)).collect(Collectors.toList());
+        List<Job> paused = open.stream().filter(job -> job.leg != null || job.times != null).sorted(Once.first(this::leads).thenComparingDouble(job -> job.rank)).collect(Collectors.toList());
         long most = HeapFloor.room(scenes.isShared() ? mostNodes / 2L : mostNodes);
         long nodes = 0L;
         int steps = 0;

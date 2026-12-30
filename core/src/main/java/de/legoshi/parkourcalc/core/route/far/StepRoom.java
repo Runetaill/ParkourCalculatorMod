@@ -1,11 +1,11 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.Once;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -123,7 +123,7 @@ final class StepRoom {
 
     private void drops(int count) {
         List<StepTrial> longest = new ArrayList<StepTrial>(running.values());
-        longest.sort(Comparator.comparingLong(StepTrial::spent).reversed());
+        longest.sort(Once.by(trial -> -trial.spent()));
         for (int i = 0; i < count; i++) {
             longest.get(i).drops();
         }
