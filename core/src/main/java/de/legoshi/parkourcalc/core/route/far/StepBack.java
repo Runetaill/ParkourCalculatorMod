@@ -874,11 +874,14 @@ final class StepBack implements HeapFloor.Eased {
         return lands;
     }
 
-    int weighs(StepArrival via, StepLand.Node to, HopGoal goal, double speed, int most, int enough, long nanos) {
+    int weighs(StepArrival via, StepLand.Node to, HopGoal goal, StepFall fall, double speed, int most, int enough, long nanos) {
         StepWorlds world = worlds.apply(via);
         List<FastPlayer> all = lands(via, to, speed, Movement189.on(world.at(via.tick)));
-        Collections.shuffle(all, new Random(all.size()));
         int good = all.isEmpty() ? enough : 0;
+        if (fall != null) {
+            all.removeIf(at -> !fall.gives(at));
+        }
+        Collections.shuffle(all, new Random(all.size()));
         for (int i = 0; i < Math.min(most, all.size()) && good < enough && !over.getAsBoolean(); i++) {
             Ask ask = new Ask(world, via.tick, all.get(i), goal, nanos);
             ask.run(over);
@@ -929,6 +932,14 @@ final class StepBack implements HeapFloor.Eased {
         Jump jump = jump(via, to);
         synchronized (jump) {
             return jump.sprung.size();
+        }
+    }
+
+    boolean unmet(StepArrival via, StepLand.Node to) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            Sprung had = jump.sprung.get(strength(via));
+            return had != null && !had.good.isEmpty() && had.spent > SPRUNG_JUMP_NANOS;
         }
     }
 

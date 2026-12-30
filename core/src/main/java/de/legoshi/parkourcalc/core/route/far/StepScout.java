@@ -81,6 +81,7 @@ final class StepScout {
     static final int PAIR = 2;
 
     static final class Look {
+        private static final int ASKED = 2;
         List<StepArrival> lands = new ArrayList<StepArrival>();
         int level;
         private int tries;
@@ -93,10 +94,17 @@ final class StepScout {
         private double doubted;
         private double circles;
         private long spent;
-        private final Map<StepArrival, Integer> asked = new IdentityHashMap<StepArrival, Integer>();
+        private Map<StepArrival, Integer> asked = Collections.emptyMap();
         private StepMap.Step nearer;
         private List<Integer> vain;
         private volatile double closest = OFF;
+
+        private int asks(StepArrival from) {
+            if (asked.isEmpty()) {
+                asked = new IdentityHashMap<StepArrival, Integer>(ASKED);
+            }
+            return asked.merge(from, 1, Integer::sum);
+        }
 
         private double strongest() {
             return lands.stream().mapToDouble(landing -> landing.player.motionY).max().orElse(Double.NEGATIVE_INFINITY);
@@ -218,7 +226,7 @@ final class StepScout {
             }
             now.weighed = was.weighed;
             look.nearer = nearer(now);
-            look.asked.clear();
+            look.asked = Collections.emptyMap();
             now.look = look;
             looked.add(now);
             look.lands.replaceAll(landing -> lands(landing, from, to));
@@ -426,10 +434,10 @@ final class StepScout {
         }
         look.more++;
         if (again != null) {
-            look.asked.merge(from, 1, Integer::sum);
+            look.asks(from);
             return again;
         }
-        Ahead out = new Ahead(step, from, look, Math.max(look.won, look.asked.merge(from, 1, Integer::sum) - 1), true);
+        Ahead out = new Ahead(step, from, look, Math.max(look.won, look.asks(from) - 1), true);
         out.landed = step.from.stands() && !StepBounces.springs(step.from) ? look.lands.stream().filter(landing -> landing.before != null && landing.before.before == null).findFirst().orElse(null) : null;
         return out;
     }
@@ -673,7 +681,7 @@ final class StepScout {
             return null;
         }
         StepArrival out = Collections.min(known, Comparator.<StepArrival>comparingInt(at -> StepBounces.springs(step.from) ? asked(look, at) : look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> last(at.player, step)));
-        look.asked.merge(out, 1, Integer::sum);
+        look.asks(out);
         return out;
     }
 

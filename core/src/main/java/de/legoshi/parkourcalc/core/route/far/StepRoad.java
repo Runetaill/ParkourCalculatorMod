@@ -141,6 +141,7 @@ final class StepRoad {
         long free;
         List<StepLand.Node> chain = Collections.emptyList();
         boolean refused;
+        boolean clicks;
 
         private Job(Place from) {
             this.from = from;
@@ -459,11 +460,13 @@ final class StepRoad {
                 spends(0, since);
                 continue;
             }
-            StepMap.Step leap = steps == null ? null : leaps.next(hands);
+            StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
             long began = System.nanoTime();
             if (leap != null) {
-                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap) || !leaps.leaps(steps, leap, this::reaches, this::leapt)) {
-                    closes(leap);
+                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
+                    closes(leap, NO);
+                } else {
+                    leaps(leap);
                 }
                 spends(1, began);
                 continue;
@@ -497,11 +500,28 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void closes(StepMap.Step leap) {
+    private boolean isLanded(long hop) {
+        return landed.contains(hop);
+    }
+
+    private void leaps(StepMap.Step leap) {
+        Set<Integer> from = new HashSet<Integer>();
+        boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
+            from.add(node.part);
+            leapt(node, rest, at);
+        });
+        if (!lands) {
+            closes(leap, NO);
+        } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
+            closes(leap, UNKNOWN);
+        }
+    }
+
+    private synchronized void closes(StepMap.Step leap, double price) {
         if (landed.contains(key(leap))) {
             return;
         }
-        costs(key(leap), NO, Math::max);
+        costs(key(leap), price, Math::max);
         priced++;
         stale = true;
     }
@@ -629,6 +649,7 @@ final class StepRoad {
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
+            answer = first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
             costs(key, answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
             if (answer == StepAsks.Answer.NO) {
                 denied.add(key);
@@ -814,6 +835,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.clicks = !next.stuck.doors.isEmpty();
             out.chain = next.chain;
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
@@ -989,6 +1011,7 @@ final class StepRoad {
             }
             ticks += step.ticks;
             out.line.add(step.to);
+            out.clicks |= !step.doors.isEmpty();
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
                 out.refused |= denies(step);
@@ -1349,6 +1372,10 @@ final class StepRoad {
         if (job.to.aim || isle(job.to.part) == null || !piece.searched() || over()) {
             return;
         }
+        StepMap.Step stuck = stuck(job.from, line(job.from, null), piece);
+        if (stuck == null || stuck.to.part != job.to.part) {
+            return;
+        }
         int misses = vain.merge(job.to.part, 1, Integer::sum);
         if (misses >= MOST_VAIN) {
             rooted.put(job.to.part, Math.min(DEAREST, ROOT * (1 << Math.min(8, misses - MOST_VAIN))));
@@ -1356,6 +1383,34 @@ final class StepRoad {
             priced++;
             stale = true;
         }
+    }
+
+    private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
+        for (StepMap.Step step : plan) {
+            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
+            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
+                return step;
+            }
+        }
+        return null;
+    }
+
+    synchronized void stands(Job job, StepRoadPiece piece) {
+        StepMap.Step stuck = over() ? null : stuck(job.from, line(job.from, null), piece);
+        if (stuck != null && !landed.contains(key(stuck))) {
+            leaps.lands(stuck);
+        }
+    }
+
+    boolean bouncesTooWeakly(StepArrival at, StepMap.Step stuck) {
+        double up = at.player.motionY;
+        if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
+            return false;
+        }
+        weak.put(key(stuck), up);
+        stale = true;
+        says("ROAD bounces too weakly at %s > %s with %.2f up", at(stuck.from), at(stuck.to), up);
+        return true;
     }
 
     private void fails(Place from, Start root, StepRoadPiece piece) {
@@ -1374,15 +1429,8 @@ final class StepRoad {
             return;
         }
         from.fails += piece.isVain() ? VAIN : 0;
-        StepMap.Step stuck = null;
         List<StepMap.Step> plan = line(from, null);
-        for (StepMap.Step step : plan) {
-            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
-            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
-                stuck = step;
-                break;
-            }
-        }
+        StepMap.Step stuck = stuck(from, plan, piece);
         if (stuck == null) {
             return;
         }
@@ -1394,11 +1442,7 @@ final class StepRoad {
         if (from.from.isle == real && !stuck.from.slime && !stuck.from.aim && exited.add(stuck.from.part)) {
             exits.add(stuck.from);
         }
-        double up = from.at.player.motionY;
-        if (stuck.from.part == from.at.node.part && StepBounces.springs(stuck.from) && !isWeak(stuck, up)) {
-            weak.put(key(stuck), up);
-            stale = true;
-            says("ROAD bounces too weakly at %s > %s with %.2f up", at(stuck.from), at(stuck.to), up);
+        if (bouncesTooWeakly(from.at, stuck)) {
             asksAgain(from, stuck);
             return;
         }
@@ -1508,10 +1552,7 @@ final class StepRoad {
             return;
         }
         into.places.remove(join.place.at.node.part, join.place);
-        if (!join.fresh) {
-            return;
-        }
-        says("ROAD refuses a join at %s", at(start.node));
+        says("ROAD refuses a join at %s, asked before %b", at(start.node), !join.fresh);
         if (++isle.refused >= MOST_REFUSED) {
             advances(isle);
         }

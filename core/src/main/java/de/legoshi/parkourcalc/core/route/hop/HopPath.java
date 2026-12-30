@@ -721,7 +721,7 @@ final class HopPath {
     }
 
     private boolean solve(boolean stops) {
-        return stills != null && solve(stops, stills) || solve(stops, null);
+        return stills != null && solve(stops, offset == 0 ? stills : Arrays.copyOfRange(stills, 2 * offset, stills.length)) || solve(stops, null);
     }
 
     private boolean solve(boolean stops, byte[] known) {

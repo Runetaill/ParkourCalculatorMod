@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.UnaryOperator;
 
 final class StepWeigh {
 
@@ -45,8 +44,18 @@ final class StepWeigh {
             return new Known(out);
         }
 
-        private boolean has(double speed) {
-            return Arrays.stream(seen).anyMatch(one -> speed >= one[0] && speed <= one[1]);
+        private boolean has(double speed, int from) {
+            return Arrays.stream(seen).anyMatch(one -> speed >= one[0] && speed <= one[1] && (one.length < 4 || one[3] == from));
+        }
+
+        private Known off(double speed, int from) {
+            double[][] out = Arrays.copyOf(seen, seen.length + 1);
+            out[seen.length] = new double[]{speed - GRADE, speed + GRADE / 2.0, UNSEEN, from};
+            return new Known(out);
+        }
+
+        private Known lands(double speed) {
+            return new Known(Arrays.stream(seen).filter(one -> one.length < 4 || speed < one[0] || speed > one[1]).toArray(double[][]::new));
         }
 
         boolean closes(double speed) {
@@ -93,10 +102,6 @@ final class StepWeigh {
         return Arrays.<Object>asList(Arrays.hashCode(step.from.region), step.from.height, Arrays.hashCode(step.to.region), step.to.height, step.to.kind);
     }
 
-    private void learns(StepMap.Step step, UnaryOperator<Known> more) {
-        step.weighed = like.known.compute(key(step), (k, was) -> more.apply(was == null ? step.weighed : was));
-    }
-
     private void recalls(StepMap.Step step) {
         Known was = step.weighed == Known.NOTHING ? like.known.get(key(step)) : null;
         if (was != null) {
@@ -110,15 +115,19 @@ final class StepWeigh {
     boolean weighs() {
         StepMap.Step step = null;
         double speed = 0.0;
+        StepLand.Node from = null;
+        StepLand.Node before = null;
         StepArrival front;
         synchronized (board) {
             boolean waits = board.scout == null || !board.scout.leads() || spent > FREE_NANOS + board.worked() / SHARE;
             for (StepMap.Step next : waits ? new ArrayList<StepMap.Step>() : board.scout.plan()) {
                 double bounce = board.scout.bouncing(next);
-                if (step == null && asks(next, bounce)) {
+                if (step == null && asks(next, bounce, before)) {
                     step = next;
                     speed = bounce;
+                    from = before;
                 }
+                before = next.from;
             }
             if (step == null) {
                 return false;
@@ -126,39 +135,64 @@ final class StepWeigh {
             weighing.add(step);
             front = board.front();
         }
-        weighs(step, speed, front);
+        weighs(step, speed, front, from);
         return true;
     }
 
     boolean closes(StepMap.Step step, StepArrival via) {
         double speed = via.player.motionY;
+        StepLand.Node before = via.before == null ? null : via.before.node;
         boolean asks;
         synchronized (board) {
-            asks = asks(step, speed) && weighing.add(step);
+            asks = asks(step, speed, before) && weighing.add(step);
         }
         if (asks) {
-            weighs(step, speed, via);
+            weighs(step, speed, via, before);
         }
         return step.weighed.closes(speed);
+    }
+
+    void misses(StepMap.Step step, StepArrival via) {
+        double speed = via.player.motionY;
+        synchronized (board) {
+            if (step.landed() || step.weighed.price(speed) >= UNSEEN) {
+                return;
+            }
+            step.weighed = step.weighed.with(speed - GRADE, speed + GRADE / 2.0, UNSEEN);
+            if (board.scout != null) {
+                board.scout.learns();
+            }
+            if (board.why != null) {
+                board.why.weighed(step, speed, 0, 0L);
+            }
+        }
     }
 
     boolean unseen(StepMap.Step step, StepArrival via) {
         return step.weighed.price(via.player.motionY) >= UNSEEN;
     }
 
-    private void weighs(StepMap.Step step, double speed, StepArrival front) {
+    private void weighs(StepMap.Step step, double speed, StepArrival front, StepLand.Node before) {
         long began = System.nanoTime();
+        StepFall fall = StepFall.onto(before, step.from, board.map.pace);
+        boolean off = false;
         int lands = FEW;
         try (RouteTimes.Span span = RouteTimes.span("weighs a planned bounce")) {
-            lands = lands(step, speed, front);
+            lands = lands(step, speed, front, fall, true);
+            off = lands == 0 && fall != null && lands(step, speed, front, null, false) > 0;
         } finally {
             synchronized (board) {
                 weighing.remove(step);
                 spent += System.nanoTime() - began;
-                double low = lands > 0 || speed > step.weakest() + LOW_SIDE ? speed - GRADE : Double.NEGATIVE_INFINITY;
-                double high = lands > 0 ? speed + GRADE : speed + GRADE / 2.0;
-                double price = lands == 0 ? UNSEEN : lands < FEW ? HARD : 0.0;
-                learns(step, was -> was.with(low, high, price));
+                if (off) {
+                    step.weighed = step.weighed.off(speed, before.id);
+                } else {
+                    double low = lands > 0 || speed > step.weakest() + LOW_SIDE ? speed - GRADE : Double.NEGATIVE_INFINITY;
+                    double high = lands > 0 ? speed + GRADE : speed + GRADE / 2.0;
+                    double price = lands == 0 ? UNSEEN : lands < FEW ? HARD : 0.0;
+                    step.weighed = step.weighed.lands(speed).with(low, high, price);
+                    like.known.compute(key(step), (k, was) -> (was == null ? Known.NOTHING : was).with(low, high, price));
+                }
                 if (lands < FEW && board.scout != null) {
                     board.scout.learns();
                 }
@@ -169,25 +203,25 @@ final class StepWeigh {
         }
     }
 
-    private boolean asks(StepMap.Step step, double speed) {
+    private boolean asks(StepMap.Step step, double speed, StepLand.Node before) {
         if (!StepBounces.springs(step.from) || speed <= StepLand.JUMP || step.landed() || step.swims || step.beside || !step.doors.isEmpty() || !step.to.stands() && !step.to.hangs() || weighing.contains(step)) {
             return false;
         }
         recalls(step);
-        return !step.weighed.has(speed);
+        return !step.weighed.has(speed, before == null ? -1 : before.id);
     }
 
-    private int lands(StepMap.Step step, double speed, StepArrival front) {
+    private int lands(StepMap.Step step, double speed, StepArrival front, StepFall fall, boolean longer) {
         List<StepWorlds> worlds = new ArrayList<StepWorlds>();
         worlds.add(board.worlds(front));
         if (!board.map.doors.between(step.from, step.to).isEmpty()) {
             worlds.add(new StepWorlds(board.map.doors.moved, null, 0));
         }
-        for (boolean quick : new boolean[]{true, false}) {
+        for (boolean quick : longer ? new boolean[]{true, false} : new boolean[]{true}) {
             for (StepWorlds world : worlds) {
                 StepArrival via = StepScout.springs(board, step.from, speed, front.tick);
                 via.worlds = world;
-                int good = board.back.weighs(via, step.to, board.back.goal(board, step), quick ? FAST : StepGoals.gap(step) < NEAR ? SLOW : USUAL, quick ? QUICK_ASKS : LONG_ASKS, quick ? FEW : 1, quick ? QUICK_NANOS : LONG_NANOS);
+                int good = board.back.weighs(via, step.to, board.back.goal(board, step), fall, quick ? FAST : StepGoals.gap(step) < NEAR ? SLOW : USUAL, quick ? QUICK_ASKS : LONG_ASKS, quick ? FEW : 1, quick ? QUICK_NANOS : LONG_NANOS);
                 if (good > 0) {
                     return good;
                 }

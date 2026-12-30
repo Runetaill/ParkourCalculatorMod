@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -31,7 +32,10 @@ final class StepPresses {
     static final int MOST_PAST = 2;
     private static final long PAST_NANOS = 600_000_000L;
     private static final int MOST_LONGER = 3;
+    private static final int RUNS = 3;
+    private static final int RUN_PATIENCE = 20;
 
+    private final Map<Long, Integer> runs = new ConcurrentHashMap<Long, Integer>();
     private final StepBoard board;
     private final StepPresser presser;
     private final RoutePresser.Found found;
@@ -78,6 +82,12 @@ final class StepPresses {
         }
         boolean first = level < asks.size();
         return pressed(at, step, doors, guide, first ? 1 : PATIENT, Math.min(most, first ? FIRST_NANOS : LONGER_NANOS));
+    }
+
+    StepArrival runsUp(StepArrival via, StepMap.Step step) {
+        List<StepDoors.Door> doors = board.map.doors.runUps(step.from, board.worlds(via).at(via.tick));
+        int turn = doors.isEmpty() ? 0 : runs.merge(StepRoad.key(step), 1, Integer::sum) - 1;
+        return turn >= RUNS * doors.size() ? null : pressed(via, step, Collections.singletonList(doors.get(turn % doors.size()).switches), null, RUN_PATIENCE, LONGER_NANOS);
     }
 
     StepArrival landsOnward(StepArrival via, StepMap.Step step) {
