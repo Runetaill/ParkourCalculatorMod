@@ -53,6 +53,7 @@ final class StepRoad {
     private static final double NOTABLE = 1.3;
     private static final double DEAREST = 3000.0;
     private static final double FAR_JUMP = 0.2;
+    private static final double BESIDE = 5.0;
     private static final int MOST_ISLES = 40;
     private static final int MOST_OTHERS = 6;
     private static final int MOST_REFUSED = 3;
@@ -498,6 +499,25 @@ final class StepRoad {
             closes(leap, NO);
         } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
             closes(leap, UNKNOWN);
+            closesBeside(leap, from);
+        }
+    }
+
+    private synchronized void closesBeside(StepMap.Step leap, Set<Integer> lands) {
+        int count = 0;
+        for (StepLand.Node from : steps.nodes()) {
+            if (from.part == leap.from.part || lands.contains(from.part) || from.part == leap.to.part || Math.hypot(from.x - leap.from.x, from.z - leap.from.z) > BESIDE || Math.abs(from.height - leap.from.height) > BESIDE) {
+                continue;
+            }
+            for (StepMap.Step step : steps.from(from)) {
+                if (step.to.part == leap.to.part && !step.from.slime && step.doors.isEmpty() && !landed.contains(key(step)) && dear.getOrDefault(key(step), 0.0) < UNKNOWN) {
+                    costs(key(step), UNKNOWN, Math::max);
+                    count++;
+                }
+            }
+        }
+        if (count > 0) {
+            says("ROAD prices %d jumps onto %s from beside %s", count, at(leap.to), at(leap.from));
         }
     }
 
