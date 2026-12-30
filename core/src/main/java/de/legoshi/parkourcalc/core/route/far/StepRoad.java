@@ -732,7 +732,10 @@ final class StepRoad {
                 break;
             }
         }
-        out.to = out.to == null ? from.at.node : out.to;
+        if (out.to == null) {
+            out.to = from.at.node;
+            from.fails++;
+        }
         return out;
     }
 
@@ -860,9 +863,11 @@ final class StepRoad {
     List<StepMap.Step> line(Place from, List<Isle> on) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>();
         Set<Integer> seen = new HashSet<Integer>();
+        Set<Integer> nodes = new HashSet<Integer>();
         StepLand.Node at = from.at.node;
         double speed = StepBounces.springs(at) ? Math.max(StepLand.JUMP, from.at.player.motionY) : StepLand.JUMP;
-        while (!at.aim && seen.add(at.part)) {
+        while (!at.aim && nodes.add(at.id)) {
+            seen.add(at.part);
             Isle isle = out.isEmpty() ? null : isle(at.part);
             if (isle != null) {
                 if (on != null) {
@@ -883,7 +888,7 @@ final class StepRoad {
             StepMap.Step best = null;
             double least = StepMap.NEVER;
             for (StepMap.Step step : steps.from(at)) {
-                double left = seen.contains(step.to.part) ? StepMap.NEVER : left(step, speed, plan);
+                double left = seen.contains(step.to.part) && step.to.part != at.part || nodes.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
                 if (left < least) {
                     least = left;
                     best = step;
@@ -1058,7 +1063,9 @@ final class StepRoad {
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
         says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
-        asksAgain(from, stuck);
+        if (!refuses(stuck)) {
+            asksAgain(from, stuck);
+        }
         costs(key(stuck), 2.0 * old + more, (before, now) -> now);
         priced++;
         stale = true;
