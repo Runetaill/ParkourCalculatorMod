@@ -257,7 +257,12 @@ final class StepRoad {
                 begins();
             }
         }
-        works(() -> leaves && System.nanoTime() - Math.max(since, gained) > STANDS);
+        first.lends(1);
+        try {
+            works(() -> leaves && System.nanoTime() - Math.max(since, gained) > STANDS);
+        } finally {
+            first.lends(-1);
+        }
         synchronized (this) {
             hands--;
             if (!over() && handed < gained) {
