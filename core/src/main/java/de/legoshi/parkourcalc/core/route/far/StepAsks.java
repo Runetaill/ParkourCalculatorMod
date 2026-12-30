@@ -121,7 +121,7 @@ final class StepAsks {
         return out;
     }
 
-    private static HopGoal goal(StepLand.Node to) {
+    static HopGoal goal(StepLand.Node to) {
         return to.hangs() ? StepTrial.holding(to) : to.swims() ? StepTrial.boost(to) : to.dips() ? StepTrial.dip(StepGoals.on(to), to) : StepTrial.on(StepGoals.on(to), to);
     }
 }
