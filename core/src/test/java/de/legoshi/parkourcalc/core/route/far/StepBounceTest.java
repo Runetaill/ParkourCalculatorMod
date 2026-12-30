@@ -583,6 +583,24 @@ public class StepBounceTest {
         assertTrue(plan.contains(hard));
     }
 
+    @Test
+    public void aBlockBeforeASlimeIsAsFarFromTheGoalAsTheBounceItReallyGets() {
+        StepBoard board = aroundTheSlime();
+        StepLand.Node slime = top(board.map, 5, 0);
+        StepArrival before = lands(board.start, top(board.map, 0, 0), 12, RESTS);
+        board.takes(before);
+        StepMap.Step down = step(board.steps, before.node, slime);
+        double real = down.bounce - 0.04;
+        StepArrival low = jumps(board, before, slime, real);
+        down.look.level = 1;
+        down.springs(0.0, 0.0);
+        misses(board, step(board.steps, top(board.map, 13, 4), top(board.map, 9, 0)), HARD);
+        step(board.steps, slime, top(board.map, 9, 0)).doubts(HARD, real - 0.03);
+        board.map.nodes.stream().flatMap(node -> board.steps.known(node).stream()).filter(step -> step.to == slime && step != down).forEach(step -> misses(board, step, 3.0 * HARD));
+        plans(board);
+        assertTrue(board.scout.ends(down, RESTS) + " ticks over the slime, " + board.scout.left(low) + " from it", board.scout.ends(down, RESTS) >= Math.min(HARD, board.scout.left(low)));
+    }
+
     private static StepArrival jumps(StepBoard board, StepArrival from, StepLand.Node to, double speed) {
         StepMap.Step step = step(board.steps, from.node, to);
         StepArrival out = lands(from, to, 12, speed);
