@@ -280,7 +280,7 @@ final class StepRoadLeaps {
 
     private synchronized void keeps(StepMap.Step step, Deep open) {
         if (open != null && later.contains(step)) {
-            deep.put(step, open);
+            holds(step, open);
         }
     }
 
@@ -632,13 +632,13 @@ final class StepRoadLeaps {
         private final long most;
         private final StepMap.Step step;
         private final Deque<Try> tries = new ArrayDeque<Try>();
+        private final HopScenes scenes = HopScenes.narrow();
         private long spent;
         private long ownSpent;
 
         private Deep(StepMap steps, StepMap.Step step, IntPredicate reached, long most, boolean own) {
             this.step = step;
             this.most = most;
-            HopScenes scenes = HopScenes.narrow();
             HopGoal wide = StepAsks.goal(step.to);
             HopGoal goal = step.to.hangs() ? wide.inside(WELL_INSIDE) : wide;
             List<Try> edges = new ArrayList<Try>();
@@ -675,6 +675,7 @@ final class StepRoadLeaps {
 
         private void forgets() {
             tries.forEach(one -> one.search = null);
+            scenes.forgets();
         }
 
         private boolean hadItsTurn() {
