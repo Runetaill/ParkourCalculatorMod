@@ -412,6 +412,18 @@ public class HopChainTest {
     }
 
     @Test
+    public void ticksMoveFromOneFloorToAnother() {
+        block(0, 0, 0, STONE);
+        block(2, 0, 1, SLAB);
+        block(5, 0, 2, SLAB);
+        block(7, 0, 4, STONE);
+        block(9, 0, 6, SLAB);
+        block(11, 0, 8, STONE);
+        int ticks = least(0.0, top(0, 0, 0), half(2, 0, 1), half(5, 0, 2), top(7, 0, 4), half(9, 0, 6), top(11, 0, 8));
+        assertTrue(ticks + " ticks", ticks <= 40);
+    }
+
+    @Test
     public void theCornerOfASlabIsSteppedOver() {
         block(0, 0, 0, STONE);
         block(1, 1, 0, SLAB);
