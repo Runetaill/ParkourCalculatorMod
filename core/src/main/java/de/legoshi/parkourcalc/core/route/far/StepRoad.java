@@ -217,6 +217,7 @@ final class StepRoad {
     private final Set<Integer> shut = new HashSet<Integer>();
     private final Map<Long, int[]> missed = new ConcurrentHashMap<Long, int[]>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
+    private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
@@ -522,6 +523,8 @@ final class StepRoad {
         if (!lands) {
             closes(leap, NO);
         } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
+            needsSpeed.add(key(leap));
+            dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
         }
@@ -546,7 +549,7 @@ final class StepRoad {
     }
 
     private synchronized void closes(StepMap.Step leap, double price) {
-        if (landed.contains(key(leap))) {
+        if (landed.contains(key(leap)) || price > UNKNOWN && needsSpeed.contains(key(leap))) {
             return;
         }
         costs(key(leap), price, Math::max);
@@ -1336,6 +1339,7 @@ final class StepRoad {
             all[0] += cost[0];
             all[1] += cost[1];
             double price = Math.min(DEAREST, PER_FAILURE * Math.min(MOST_FAILURES, all[1]) + PER_FAILURE * (Math.pow(2.0, all[0] / DOUBLES) - 1.0));
+            price = needsSpeed.contains(key) ? Math.min(UNKNOWN, price) : price;
             double old = dear.getOrDefault(key, 0.0);
             if (price > PER_FAILURE && price > old) {
                 costs(key, price, (before, now) -> now);
@@ -1531,7 +1535,7 @@ final class StepRoad {
         if (!denies(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), landed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
+        costs(key(stuck), landed.contains(key(stuck)) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
         priced++;
         stale = true;
