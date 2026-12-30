@@ -240,6 +240,7 @@ final class StepRoad {
     final StepGround ground;
     private final StepAsks asks;
     final StepRoadLeaps leaps;
+    private final Map<Long, Start> askers = new HashMap<Long, Start>();
     private final long[] times = new long[5];
     private long timed;
     private final boolean whole;
@@ -327,7 +328,7 @@ final class StepRoad {
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
         this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
-        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isReal);
+        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isOwn);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
         real.starts.add(start);
@@ -804,8 +805,9 @@ final class StepRoad {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
     }
 
-    private synchronized boolean isReal(int part) {
-        return real.places.containsKey(part);
+    private synchronized boolean isOwn(StepMap.Step step, int part) {
+        Start asker = askers.get(key(step));
+        return real.places.containsKey(part) || asker != null && asker.isle.places.containsKey(part);
     }
 
     private synchronized boolean reaches(int part) {
@@ -2205,6 +2207,7 @@ final class StepRoad {
             return;
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
+        askers.put(key(stuck), root);
         leaps.asks(stuck, plan);
         if (goesOn(root) && !from.rests) {
             stale = true;
