@@ -92,6 +92,21 @@ public class RowsBackTest {
     }
 
     @Test
+    public void theRowsUpToAClickStayWhenTheRowsAfterTheEndMeetTheOldRunAgain() {
+        RowsBack back = back();
+        int click = SPAN - 5;
+        for (float degrees = 5.0F; degrees <= 60.0F; degrees += 5.0F) {
+            List<InputRow> found = turned(degrees);
+            found.get(click).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+            Played played = RouteRows.play(found, start, worlds);
+            RowsBack.Fit fit = back.fit(found, played, worlds, worlds, true, () -> false);
+            Played now = fit == null ? played : RouteRows.play(fit.route, start, worlds);
+            for (int i = 0; i <= click; i++) assertEquals(played.yaws[i], now.yaws[i], 0.0F);
+        }
+        assertNotNull(back.fit(turned(5.0F), RouteRows.play(turned(5.0F), start, worlds), worlds, worlds, true, () -> false));
+    }
+
+    @Test
     public void theSmootherWorksOnTheRouteAndTheRowsBehindTogether() {
         Played old = RouteRows.play(rows, start, worlds);
         RowsBack back = back();

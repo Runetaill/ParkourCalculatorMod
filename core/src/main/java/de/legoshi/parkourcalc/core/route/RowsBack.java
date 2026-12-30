@@ -99,8 +99,9 @@ final class RowsBack {
         BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() - began > (patient ? PATIENT_NANOS : 2L * LOOK_NANOS);
         Fit best = null;
         int tried = -1;
+        int free = clicks == null ? behindClicks(rows) : clicks.behind;
         for (int wanted : patient ? MORE_LEADS : LEADS) {
-            int lead = Math.min(wanted, clicks == null ? rows.size() : clicks.behind);
+            int lead = Math.min(wanted, free);
             if (late.getAsBoolean() || best != null && (best.calm() || System.nanoTime() - began > LOOK_NANOS)) break;
             if (lead == tried) continue;
             tried = lead;
@@ -108,6 +109,12 @@ final class RowsBack {
             if (fit != null && fit.beats(best)) best = fit;
         }
         return best == null && ends(route.end(), old.states[0]) ? new Fit(rows, turned(route), 0.0, 0) : best;
+    }
+
+    private static int behindClicks(List<InputRow> rows) {
+        int free = 0;
+        while (free < rows.size() && !RouteRows.clicks(rows.get(rows.size() - 1 - free))) free++;
+        return free;
     }
 
     private static boolean ends(FastPlayer p, FastPlayer q) {
