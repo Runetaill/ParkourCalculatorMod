@@ -19,7 +19,8 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
-    private static final double LONG_WAY = 2000.0;
+    private static final double LONG_WAY = 600.0;
+    private static final double WHOLE_WAY = 2000.0;
     private static final double FAR_TICKS = 300.0;
 
     private final BooleanSupplier onlyAhead;
@@ -56,16 +57,15 @@ public final class RouteSteps implements RouteEngine {
 
     private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
-            boolean fresh = true;
-            boolean asked = false;
-            do {
-                if (!asked && isLong(wider.now())) {
-                    asked = true;
-                    if (new StepRoad(fresh ? wider.widest() : wider.now(), ways).run()) {
-                        return true;
-                    }
+            if (isLong(wider.now())) {
+                StepBoard widest = wider.widest();
+                if (widest.steps.left(widest.map.start) < WHOLE_WAY) {
+                    widest.road = widest.workers < 2 ? null : new StepRoad(widest, ways, widest.workers / 2);
+                } else if (new StepRoad(widest, ways).run()) {
+                    return true;
                 }
-                fresh = false;
+            }
+            do {
                 StepBoard board = wider.now();
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
@@ -250,8 +250,15 @@ public final class RouteSteps implements RouteEngine {
 
     private static void work(Crew crew, int hands) {
         List<Thread> beside = new ArrayList<Thread>();
+        StepRoad road = crew.board.road;
         for (int i = 1; i < hands; i++) {
-            beside.add(crew.board.task.beside(crew::work));
+            boolean helps = road != null && i % 2 == 1;
+            beside.add(crew.board.task.beside(() -> {
+                if (helps) {
+                    road.helps();
+                }
+                crew.work();
+            }));
         }
         crew.work();
         for (Thread thread : beside) {

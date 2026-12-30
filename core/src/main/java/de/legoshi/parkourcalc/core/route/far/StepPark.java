@@ -117,7 +117,7 @@ final class StepPark {
         return rests(p) && !p.inWeb && !p.inWater && Math.hypot(p.posX - spot[0], p.posZ - spot[1]) < SLIDES ? p : null;
     }
 
-    private static boolean free(FastWorld world, double x, double y, double z) {
+    static boolean free(FastWorld world, double x, double y, double z) {
         double half = MovementRules.HALF_WIDTH - INSIDE;
         for (int bx = (int) Math.floor(x - half); bx <= Math.floor(x + half); bx++) {
             for (int by = (int) Math.floor(y) - 1; by <= Math.floor(y + TALL); by++) {
