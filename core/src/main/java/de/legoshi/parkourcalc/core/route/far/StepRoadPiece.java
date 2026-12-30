@@ -88,8 +88,8 @@ final class StepRoadPiece {
         }
         if (worlds == null) {
             next.direct.shares(road.first.direct);
-            next.proof.shares(road.first.proof);
             next.back.shares(road.first.back);
+            next.proof.shares(road.first.proof);
             next.weigh.shares(road.first.weigh);
         }
         knows(next);

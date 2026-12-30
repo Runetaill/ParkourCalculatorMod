@@ -257,7 +257,7 @@ final class StepRoadLeaps {
                 took.put(StepRoad.key(step), StepClock.nanos() - since);
             }
         }
-        if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS && !over.getAsBoolean()) {
+        if (landed == 0 && !quick && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS && !over.getAsBoolean()) {
             waits(step);
             return true;
         }
@@ -423,6 +423,14 @@ final class StepRoadLeaps {
         if (!step.from.stands() || step.from.slime || step.from.moved()) {
             return null;
         }
+        StepArrival at = stands(scenes, step);
+        double[] spot = at == null ? null : StepAsks.inside(step.edge, at.before.player.posX, at.before.player.posZ);
+        FastPlayer rest = spot == null || over.getAsBoolean() ? null : StepPark.rests(world, step.edge, like, spot);
+        StepArrival inside = rest == null ? null : hops(scenes, step.from, rest, step.to, PER_SPOT);
+        return inside != null ? inside : at;
+    }
+
+    private StepArrival stands(HopScenes scenes, StepMap.Step step) {
         List<FastPlayer> rests = new ArrayList<FastPlayer>();
         for (double[] spot : StepAsks.spots(world, step.edge, step.to)) {
             FastPlayer rest = StepPark.rests(world, step.edge, like, spot);
