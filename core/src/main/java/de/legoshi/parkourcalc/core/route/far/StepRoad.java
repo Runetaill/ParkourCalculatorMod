@@ -892,6 +892,7 @@ final class StepRoad {
         Set<Integer> nodes = new HashSet<Integer>();
         StepLand.Node at = from.at.node;
         double speed = StepBounces.springs(at) ? Math.max(StepLand.JUMP, from.at.player.motionY) : StepLand.JUMP;
+        double before = StepMap.NEVER;
         while (!at.aim && nodes.add(at.id)) {
             seen.add(at.part);
             Isle isle = out.isEmpty() ? null : isle(at.part);
@@ -914,8 +915,9 @@ final class StepRoad {
             StepMap.Step best = null;
             double least = StepMap.NEVER;
             for (StepMap.Step step : steps.from(at)) {
-                double left = seen.contains(step.to.part) && step.to.part != at.part || nodes.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
-                if (left < least) {
+                double left = nodes.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
+                boolean again = seen.contains(step.to.part) && step.to.part != at.part;
+                if (left < least && (!again || left < before)) {
                     least = left;
                     best = step;
                 }
@@ -923,6 +925,7 @@ final class StepRoad {
             if (best == null) {
                 return out;
             }
+            before = least;
             speed = !StepBounces.springs(best.to) ? StepLand.JUMP : StepBounces.springs(at) ? StepBounces.strength(speed, best.to.height - at.height) : best.bounce;
             at = best.to;
             out.add(best);
