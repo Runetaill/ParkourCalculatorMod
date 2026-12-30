@@ -38,10 +38,11 @@ final class StepRoad {
     private static final double NO = 3000.0;
     private static final double MOST = 20000.0;
     private static final double UNKNOWN = 600.0;
+    private static final double MAYBE = 100.0;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
     private static final long ASKS = 4_000_000_000L;
-    private static final long ASKED = 3L;
+    private static final long ASKED = 5L;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -570,10 +571,13 @@ final class StepRoad {
         asking--;
         checked += System.nanoTime() - since;
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
+        if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
+            stale = true;
+        }
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
-            costs(key, answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
+            costs(key, answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
             if (answer == StepAsks.Answer.NO) {
                 denied.add(key);
             }
