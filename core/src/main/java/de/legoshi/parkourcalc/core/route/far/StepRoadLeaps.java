@@ -192,20 +192,30 @@ final class StepRoadLeaps {
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
-        long now = StepClock.nanos();
-        long since = now - took(step);
-        BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;
-        int tries = 0;
-        int landed = 0;
-        boolean joined = false;
         boolean quick = isLanded(step);
         if (!quick && round(step) > 0 && after(step).isEmpty()) {
             return deeper(steps, step, lands);
         }
+        long now = StepClock.nanos();
         try {
-            HopScenes scenes = HopScenes.narrow();
-            List<StepMap.Step> after = after(step);
-            StepArrival still = after.isEmpty() && begins(step.from, step.to) ? still(scenes, step) : null;
+            return leaps(steps, step, quick, reached, lands);
+        } finally {
+            ends(now);
+        }
+    }
+
+    private boolean leaps(StepMap steps, StepMap.Step step, boolean quick, IntPredicate reached, Lands lands) {
+        int tries = 0;
+        int landed = 0;
+        boolean joined = false;
+        HopScenes scenes = HopScenes.narrow();
+        List<StepMap.Step> after = after(step);
+        long spared = took(step);
+        StepArrival still = spared == 0L && after.isEmpty() && begins(step.from, step.to) ? still(scenes, step) : null;
+        long turn = StepClock.nanos();
+        long since = turn - spared;
+        BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - turn > PER_TURN;
+        try {
             if (still != null) {
                 landed++;
                 joined = reached.test(step.from.part);
@@ -264,12 +274,11 @@ final class StepRoadLeaps {
                 }
             }
         } finally {
-            ends(now);
             synchronized (this) {
-                took.put(StepRoad.key(step), StepClock.nanos() - since);
+                took.put(StepRoad.key(step), Math.max(1L, StepClock.nanos() - since));
             }
         }
-        if (landed == 0 && !quick && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS && !over.getAsBoolean()) {
+        if (landed == 0 && !quick && StepClock.nanos() - turn > PER_TURN && StepClock.nanos() - since < MOST_NANOS && !over.getAsBoolean()) {
             waits(step);
             return true;
         }
