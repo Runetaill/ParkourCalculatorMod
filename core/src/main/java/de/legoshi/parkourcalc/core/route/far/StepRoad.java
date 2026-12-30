@@ -219,6 +219,7 @@ final class StepRoad {
     private final Set<Integer> shut = new HashSet<Integer>();
     private final Map<Long, int[]> missed = new ConcurrentHashMap<Long, int[]>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
+    private final Set<Long> sure = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
@@ -547,6 +548,9 @@ final class StepRoad {
         Set<Integer> from = new HashSet<Integer>();
         boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
             from.add(node.part);
+            if (node.part == leap.from.part && at.node.part == leap.to.part) {
+                trusts(leap);
+            }
             leapt(node, rest, at);
         });
         if (!lands) {
@@ -556,8 +560,13 @@ final class StepRoad {
         }
     }
 
-    private synchronized void closes(StepMap.Step leap, double price) {
-        if (landed.contains(key(leap))) {
+    private synchronized void trusts(StepMap.Step hop) {
+        sure.add(key(hop));
+        stale |= dear.remove(key(hop)) != null;
+    }
+
+    synchronized void closes(StepMap.Step leap, double price) {
+        if (landed.contains(key(leap)) || price <= UNKNOWN && sure.contains(key(leap))) {
             return;
         }
         costs(key(leap), price, Math::max);
@@ -706,17 +715,21 @@ final class StepRoad {
         return null;
     }
 
-    private synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
+    synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
         asking--;
         checked += System.nanoTime() - since;
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
             stale = true;
         }
+        if (answer == StepAsks.Answer.YES && asked.size() == 1) {
+            sure.add(key(asked.get(0)));
+        }
         if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
             leaps.lands(asked.get(0));
         }
-        if (answer != StepAsks.Answer.YES) {
+        boolean open = answer == StepAsks.Answer.MAYBE || answer == StepAsks.Answer.UNKNOWN;
+        if (answer != StepAsks.Answer.YES && !(open && asked.size() == 1 && sure.contains(key(asked.get(0))))) {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = answer != StepAsks.Answer.NEVER && first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
@@ -861,8 +874,12 @@ final class StepRoad {
         stale = true;
     }
 
+    private boolean works(StepMap.Step step) {
+        return landed.contains(key(step)) || sure.contains(key(step));
+    }
+
     private boolean refuses(StepMap.Step step) {
-        return dear.getOrDefault(key(step), 0.0) >= UNKNOWN && !landed.contains(key(step));
+        return dear.getOrDefault(key(step), 0.0) >= UNKNOWN && !works(step);
     }
 
     private boolean denies(StepMap.Step step) {
@@ -1583,7 +1600,7 @@ final class StepRoad {
         if (!denies(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), landed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
+        costs(key(stuck), works(stuck) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
         priced++;
         stale = true;

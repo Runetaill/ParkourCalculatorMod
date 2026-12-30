@@ -12,6 +12,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -206,6 +207,23 @@ public class StepRoadTest {
         assertEquals(1, from.fails);
         assertNull(road.again());
         assertTrue(road.prices().isEmpty());
+    }
+
+    @Test
+    public void aJumpThatWasLandedOnceIsNotPricedAsDoubtfulLater() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step hop = board.steps.from(stone(board, 3)).get(0);
+        StepMap.Step other = board.steps.from(stone(board, 5)).get(0);
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, System.nanoTime());
+        road.closes(hop, 600.0);
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.UNKNOWN, System.nanoTime());
+        assertTrue(road.prices().isEmpty());
+        road.closes(other, 600.0);
+        assertEquals(Collections.singleton(StepRoad.key(other)), road.prices().keySet());
+        road.closes(hop, 3000.0);
+        assertEquals(2, road.prices().size());
     }
 
     private StepArrival waits(StepBoard board, int stone, int ticks) {
