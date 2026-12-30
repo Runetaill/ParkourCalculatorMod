@@ -129,7 +129,7 @@ final class StepAsks {
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
-        List<double[]> spots = spots(edge, run.get(0).to);
+        List<double[]> spots = spots(world, edge, run.get(0).to);
         boolean whole = true;
         for (double[] one : tries(edge, spots.size())) {
             if (until.over()) {
@@ -215,7 +215,7 @@ final class StepAsks {
         return out;
     }
 
-    private List<double[]> spots(StepLand.Node edge, StepLand.Node to) {
+    static List<double[]> spots(FastWorld world, StepLand.Node edge, StepLand.Node to) {
         List<double[]> free = new ArrayList<double[]>();
         for (double[] rect : edge.hangs() ? new double[0][] : edge.rects) {
             for (int i = 0; i <= SPOTS * SPOTS; i++) {

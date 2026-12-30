@@ -495,6 +495,13 @@ final class StepRoad {
         Start start = begun(from, rest);
         if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
             lands(start, at);
+            return;
+        }
+        StepPark.Stop walk = StepPark.onto(new StepWorlds(task), new StepArrival(start.node, start.player), rest);
+        StepArrival walked = walk == null ? null : leaps.flown(start.node, start.player, at.node, StepPark.both(walk.keys, at.allKeys()), StepPark.both(walk.yaws, at.allYaws()));
+        says("ROAD walks on %s to %.3f %.3f before the jump, %s", at(from), rest.posX, rest.posZ, walked == null ? "misses" : "lands");
+        if (walked != null) {
+            lands(start, walked);
         }
     }
 
