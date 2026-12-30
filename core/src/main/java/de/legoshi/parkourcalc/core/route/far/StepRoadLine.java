@@ -137,9 +137,9 @@ final class StepRoadLine {
     }
 
     private StepArrival asks(StepArrival from, StepMap.Step step, HopGoal goal, long nanos) {
-        long until = System.nanoTime() + nanos;
+        StepClock clock = StepClock.after(nanos);
         StepArrival[] out = {null};
-        BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || System.nanoTime() > until;
+        BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || clock.over();
         HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, from.player.copy(), goal, ends, (keys, yaws, end) -> {
             out[0] = out[0] == null ? flown(from, step.to, keys.clone(), yaws.clone()) : out[0];
             return true;

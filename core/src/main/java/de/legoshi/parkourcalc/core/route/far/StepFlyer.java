@@ -72,11 +72,11 @@ final class StepFlyer {
     void flies() {
         landings.add(new Landing(board.start));
         double nearest = StepMap.NEVER;
-        long gained = System.nanoTime();
-        while (!over.getAsBoolean() && System.nanoTime() - gained < QUIET) {
+        long gained = StepClock.nanos();
+        while (!over.getAsBoolean() && StepClock.nanos() - gained < QUIET) {
             reach = reach == null ? board.steps.reach(this::price, null) : reach;
-            if (System.nanoTime() - gained > SOON && lines()) {
-                gained = System.nanoTime();
+            if (StepClock.nanos() - gained > SOON && lines()) {
+                gained = StepClock.nanos();
                 continue;
             }
             reach = reach == null ? board.steps.reach(this::price, null) : reach;
@@ -88,7 +88,7 @@ final class StepFlyer {
             double left = left(next.at);
             if (left < nearest - BETTER) {
                 nearest = left;
-                gained = System.nanoTime();
+                gained = StepClock.nanos();
             }
             flies(next.at, TURNS[next.turn++]);
         }
@@ -132,8 +132,8 @@ final class StepFlyer {
             }
             line.addFirst(into);
             from = from.before;
-            long until = System.nanoTime() + PER_LINE;
-            StepArrival at = new StepRoadLine(scenes, board.worlds(from).at(from.tick), new ArrayList<StepMap.Step>(line), () -> over.getAsBoolean() || System.nanoTime() > until).lands(from);
+            StepClock clock = StepClock.after(PER_LINE);
+            StepArrival at = new StepRoadLine(scenes, board.worlds(from).at(from.tick), new ArrayList<StepMap.Step>(line), () -> over.getAsBoolean() || clock.over()).lands(from);
             StepRoad.says("FLYER line of %d jumps from %s to %s %s", line.size(), StepRoad.at(from.node), StepRoad.at(line.getLast().to), at == null ? "misses" : "lands");
             if (at != null) {
                 Deque<StepArrival> all = new ArrayDeque<StepArrival>();
@@ -203,11 +203,11 @@ final class StepFlyer {
     }
 
     private List<StepArrival> lands(StepArrival from, List<StepLand.Node> line, long nanos, int rounds) {
-        long until = System.nanoTime() + nanos;
+        StepClock clock = StepClock.after(nanos);
         List<HopGoal> places = new ArrayList<HopGoal>();
         line.forEach(node -> places.add(StepAsks.goal(node)));
         List<StepArrival> out = new ArrayList<StepArrival>();
-        HopChain.lands(scenes, board.worlds(from).at(from.tick), from.player.copy(), places, () -> over.getAsBoolean() || System.nanoTime() > until, (keys, yaws, way) -> {
+        HopChain.lands(scenes, board.worlds(from).at(from.tick), from.player.copy(), places, () -> over.getAsBoolean() || clock.over(), (keys, yaws, way) -> {
             out.clear();
             out.addAll(landings(from, line, keys, yaws));
             return true;

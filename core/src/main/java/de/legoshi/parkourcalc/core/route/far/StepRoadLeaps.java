@@ -105,7 +105,7 @@ final class StepRoadLeaps {
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
-        long since = System.nanoTime();
+        long since = StepClock.nanos();
         int tries = 0;
         int landed = 0;
         boolean joined = false;
@@ -117,7 +117,7 @@ final class StepRoadLeaps {
             for (List<StepMap.Step> line : lines) {
                 StepLand.Node from = line.get(0).from;
                 boolean known = reached.test(from.part);
-                FastPlayer rest = joined || !known && landed >= MOST_LOOSE || System.nanoTime() - since > MOST_NANOS || over.getAsBoolean() || !begins(from, step) ? null : StepPark.rests(world, ground, from, like);
+                FastPlayer rest = joined || !known && landed >= MOST_LOOSE || StepClock.nanos() - since > MOST_NANOS || over.getAsBoolean() || !begins(from, step) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : lines(scenes, rest, line);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
@@ -128,7 +128,7 @@ final class StepRoadLeaps {
                 }
             }
             for (StepLand.Node from : landed > 0 ? new ArrayList<StepLand.Node>() : starts(steps, step)) {
-                FastPlayer rest = landed > 0 || System.nanoTime() - since > MOST_NANOS || !after.isEmpty() || over.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
+                FastPlayer rest = landed > 0 || StepClock.nanos() - since > MOST_NANOS || !after.isEmpty() || over.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : leaps(scenes, from, rest, step.to);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
@@ -139,10 +139,10 @@ final class StepRoadLeaps {
         } finally {
             synchronized (this) {
                 busy--;
-                spent += System.nanoTime() - since;
+                spent += StepClock.nanos() - since;
             }
         }
-        StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", tries, (System.nanoTime() - since) / 1.0e9);
+        StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
         return landed > 0 || tries == 0 || over.getAsBoolean();
     }
 
@@ -155,9 +155,9 @@ final class StepRoadLeaps {
     }
 
     private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
-        long until = System.nanoTime() + PER_START;
+        StepClock clock = StepClock.after(PER_START);
         StepArrival[] out = {null};
-        BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || System.nanoTime() > until;
+        BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || clock.over();
         HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, rest.copy(), StepAsks.goal(to), ends, (keys, yaws, line) -> {
             out[0] = out[0] == null ? flown(from, rest, to, keys.clone(), yaws.clone()) : out[0];
             return true;
@@ -168,8 +168,8 @@ final class StepRoadLeaps {
     }
 
     private StepArrival lines(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line) {
-        long until = System.nanoTime() + PER_LINE;
-        StepArrival at = new StepRoadLine(scenes, world, line, () -> over.getAsBoolean() || System.nanoTime() > until).lands(new StepArrival(line.get(0).from, rest));
+        StepClock clock = StepClock.after(PER_LINE);
+        StepArrival at = new StepRoadLine(scenes, world, line, () -> over.getAsBoolean() || clock.over()).lands(new StepArrival(line.get(0).from, rest));
         return at == null ? null : flown(line.get(0).from, rest, line.get(line.size() - 1).to, at.allKeys(), at.allYaws());
     }
 
