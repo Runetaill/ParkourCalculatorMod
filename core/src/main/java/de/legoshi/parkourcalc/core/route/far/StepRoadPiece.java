@@ -81,6 +81,9 @@ final class StepRoadPiece {
         if (road.first.presses != null) {
             next.presses = road.first.presses.on(next, route -> ends = true);
         }
+        if (worlds == null) {
+            next.direct.shares(road.first.direct);
+        }
         knows(next);
         board = next;
         new StepFlyer(next, this::over).flies();

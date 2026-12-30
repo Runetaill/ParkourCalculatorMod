@@ -16,10 +16,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteKeepsTest {
@@ -123,6 +126,40 @@ public class RouteKeepsTest {
         RouteAsk.Route again = press(ask, file).get(0);
         assertEquals(last.rows.size(), again.rows.size());
         assertArrayEquals(last.clicks, again.clicks);
+    }
+
+    @Test
+    public void aRouteStaysWhenTheMemoryRunsOutAfterIt() throws Exception {
+        for (int x = 0; x <= LAST; x += x == 0 ? 4 : 3) {
+            world.set(x, 0, 0, STONE);
+        }
+        Path file = KnownWays.file(folder.getRoot().toPath(), "full");
+        assertFalse(press(file).isEmpty());
+        written(file);
+        RouteAsk ask = ask();
+        ask.ways = file.toString();
+        RouteJob.Worlds worlds = new RouteJob.Worlds();
+        worlds.search = new RouteWorld(world);
+        AtomicInteger routes = new AtomicInteger();
+        AtomicReference<RouteAsk.Progress> last = new AtomicReference<RouteAsk.Progress>();
+        new RouteJob(ask, worlds, new RouteJob.Told() {
+            @Override
+            public void route(RouteAsk.Route route) {
+                if (routes.incrementAndGet() == 1) throw new OutOfMemoryError();
+            }
+
+            @Override
+            public void progress(RouteAsk.Progress progress) {
+                last.set(progress);
+            }
+
+            @Override
+            public void sight(RouteSight sight) {
+            }
+        }).run();
+        assertTrue(routes.get() > 0);
+        assertTrue(last.get().over);
+        assertNull(last.get().failure);
     }
 
     private static void written(Path file) throws InterruptedException {
