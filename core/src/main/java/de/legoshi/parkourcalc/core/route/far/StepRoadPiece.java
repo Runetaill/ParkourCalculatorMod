@@ -117,6 +117,7 @@ final class StepRoadPiece {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
         flyer = new StepFlyer(next, this::over);
+        boolean chained = true;
         if (!job.chain.isEmpty()) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
@@ -131,7 +132,8 @@ final class StepRoadPiece {
                 harvests();
             }
             rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * asked : Math.min(most, StepFlyer.MOST_BESIDE * asked));
-            if (!ends && !(job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked))) {
+            chained = ends || (job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked));
+            if (!chained && job.clicks) {
                 return;
             }
             rest = StepClock.after(flight);
@@ -143,12 +145,14 @@ final class StepRoadPiece {
         if (job.chain.isEmpty() && job.line.size() > 1) {
             flyer.runsUp(job.line.get(1));
         }
-        flyer.flies();
+        if (chained) {
+            flyer.flies();
+        }
         if (flyer.thrown > 0) {
             StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
         }
         flown = System.nanoTime() - flying;
-        rest = StepClock.after(patience);
+        rest = StepClock.after(chained ? patience : Math.min(patience, PATIENCE));
         flying = 0L;
         harvests();
         if (!over()) {
