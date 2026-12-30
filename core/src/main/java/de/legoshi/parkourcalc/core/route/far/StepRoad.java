@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BinaryOperator;
 import java.util.function.BooleanSupplier;
@@ -106,6 +107,7 @@ final class StepRoad {
     private static final int MOST_BESIDE = 4;
     private static final int ON_PLAN = 3;
     private static final int ALL = 4;
+    private static final int MOST_BROKEN = 50;
     private static final long STILL = 15_000_000_000L;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
@@ -401,6 +403,8 @@ final class StepRoad {
         return (long) from << 32 ^ to & 0xFFFFFFFFL;
     }
 
+    private final AtomicInteger crashes = new AtomicInteger();
+
     private final class Wings {
         private final StepSearch search = new StepSearch(first);
         private final StepVoyageAsks judge = new StepVoyageAsks(first, search, StepRoad.this::over);
@@ -425,6 +429,9 @@ final class StepRoad {
             long since = StepClock.nanos();
             try {
                 return voyage(start).flies(search, judge);
+            } catch (RuntimeException broken) {
+                breaks(broken);
+                return true;
             } finally {
                 long spent = StepClock.nanos() - since;
                 flew(this, start, Math.max(WAIT_NANOS, spent));
@@ -600,6 +607,14 @@ final class StepRoad {
 
     void helps(boolean leaves) {
         guards(() -> worksOn(leaves));
+    }
+
+    private void breaks(RuntimeException broken) {
+        if (crashes.incrementAndGet() > MOST_BROKEN) {
+            throw broken;
+        }
+        StackTraceElement[] at = broken.getStackTrace();
+        says("FLIGHT FAILS and is flown again, %s at %s", broken, Arrays.asList(at).subList(0, Math.min(at.length, MOST_SAID)));
     }
 
     void flies(BooleanSupplier leaves) {

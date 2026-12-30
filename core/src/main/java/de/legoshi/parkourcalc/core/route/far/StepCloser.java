@@ -112,9 +112,15 @@ final class StepCloser {
             for (int i = 0; i <= cuts.length; i++) {
                 int begins = i == 0 ? 0 : cuts[i - 1];
                 int ends = i == cuts.length ? keys.length : cuts[i];
+                if (ends <= begins || ends > keys.length) {
+                    return false;
+                }
                 int[] pressed = Arrays.copyOfRange(keys, begins, ends);
                 float[] turned = Arrays.copyOfRange(yaws, begins, ends);
                 at = new StepArrival(at, joint.nodes.get(i), plays(at.player, pressed, turned), pressed, turned);
+                if (!goals.apply(at.node).reached(at.player, world)) {
+                    return false;
+                }
             }
             out[0] = at;
             return true;
