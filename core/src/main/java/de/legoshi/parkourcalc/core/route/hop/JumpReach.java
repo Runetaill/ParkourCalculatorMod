@@ -371,23 +371,45 @@ public final class JumpReach {
 
     private TreeMap<Double, double[][]> lows(double height, double[][] rects) {
         TreeMap<Double, List<double[]>> found = new TreeMap<Double, List<double[]>>();
-        for (Block block : blocks(height - MovementRules.STEP_HEIGHT - FALLS - 1.0, height)) {
-            ReachStop.asks(over);
-            boolean near = false;
-            for (int i = 0; i < rects.length && !near && !block.cell && block.high < height - TINY && block.high >= height - MovementRules.STEP_HEIGHT - FALLS - TINY; i++) {
-                near = touches(block.rect, rects[i], carry + STRIDE);
+        double step = height - MovementRules.STEP_HEIGHT;
+        List<Block> low = new ArrayList<Block>();
+        for (Block block : blocks(step - FALLS - 1.0, height)) {
+            if (!block.cell && block.high < height - TINY && block.high >= step - FALLS - TINY) {
+                low.add(block);
             }
-            if (near) {
-                double[] r = block.rect;
-                List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
-                for (Block above : blocks(block.high, height - MovementRules.STEP_HEIGHT + TALL)) {
-                    ReachStop.asks(over);
-                    if (!above.cell && !above.loose && above.high > block.high + TINY && above.low < height - MovementRules.STEP_HEIGHT + TALL - TINY) {
-                        open = JumpTouch.without(open, above.rect, 0.0);
-                    }
+        }
+        if (!low.isEmpty()) {
+            ReachCells near = new ReachCells(carry + STRIDE);
+            for (double[] rect : rects) {
+                ReachStop.asks(over);
+                near.adds(rect);
+            }
+            List<Block> above = new ArrayList<Block>();
+            ReachCells covers = new ReachCells(0.0);
+            for (Block block : blocks(step - FALLS - TINY, step + TALL)) {
+                ReachStop.asks(over);
+                if (!block.cell && !block.loose && block.low < step + TALL - TINY) {
+                    above.add(block);
+                    covers.adds(block.rect);
                 }
-                if (!open.isEmpty()) {
-                    found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).addAll(open);
+            }
+            for (Block block : low) {
+                ReachStop.asks(over);
+                double[] r = block.rect;
+                boolean touches = false;
+                for (int rect : near.around(r)) {
+                    touches |= touches(r, rects[rect], carry + STRIDE);
+                }
+                if (touches) {
+                    List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
+                    for (int cover : covers.around(open.get(0))) {
+                        if (above.get(cover).high > block.high + TINY) {
+                            open = JumpTouch.without(open, above.get(cover).rect, 0.0);
+                        }
+                    }
+                    if (!open.isEmpty()) {
+                        found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).addAll(open);
+                    }
                 }
             }
         }
