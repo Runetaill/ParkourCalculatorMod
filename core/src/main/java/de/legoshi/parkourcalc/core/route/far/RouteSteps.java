@@ -536,6 +536,10 @@ public final class RouteSteps implements RouteEngine {
                 }
                 return;
             }
+            if (job.glide != null) {
+                steps.glidesOut(job.from, job.glide, job.round);
+                return;
+            }
             try {
                 webs.search(job.from);
             } finally {

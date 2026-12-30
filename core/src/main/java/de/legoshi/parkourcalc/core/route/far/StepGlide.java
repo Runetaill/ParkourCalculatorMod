@@ -1,16 +1,15 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.WebCreep;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Random;
+import java.util.function.BooleanSupplier;
 
 final class StepGlide {
 
@@ -21,17 +20,17 @@ final class StepGlide {
     private static final int LATEST_HOP = 24;
     private static final int LONGEST = 700;
     private static final double SAME_HEIGHT = 0.01;
-    private static final double AHEAD = 1.62;
+    private static final double TIGHT = 0.02;
     private static final double HOPE = 0.3;
+    private static final double FAR = 2.5;
     private static final double BELOW = 0.5;
     private static final double LOW = 3.0;
     private static final double STANDS = 0.3;
     private static final double SHORT = 50.0;
     private static final double NEVER = 1.0e9;
-    private static final int FIRST = 1500;
-    private static final int KEPT = 24;
-    private static final int FEWEST = 8;
-    private static final int FRESH = 5;
+    private static final int FIRST = 2000;
+    private static final int STILL = 800;
+    private static final int CHAINS = 8;
     private static final double BACKWARD = 50.0;
     private static final double SPREAD = 20.0;
     private static final double WIDEST = 40.0;
@@ -41,8 +40,14 @@ final class StepGlide {
     private static final int EARLY = 3;
     private static final int LATE = 4;
     private static final int DEEP = 5;
+    private static final int STRAIGHT = 4;
+    private static final int BETWEEN = 5;
+    private static final int HELD = 4;
+    private static final double INSIDE = 0.1;
+    private static final int ANYWHERE = 2;
     private static final int HOP = 6;
-    private static final int HEADINGS = 7;
+    private static final int MIDDLE = 7;
+    private static final int HEADINGS = 8;
 
     private static final class Plan {
         private final int[] counts;
@@ -63,20 +68,24 @@ final class StepGlide {
     private final StepArrival from;
     private final StepLand.Node to;
     private final Random random;
+    private final WebCreep creep;
     private final Movement189 movement;
     private final FastPlayer p;
+    private final FastPlayer caught;
     private final int[] keys = new int[AIR + LONGEST];
     private final float[] yaws = new float[AIR + LONGEST];
-    private final List<Plan> best = new ArrayList<Plan>();
     private int ticks;
+    private double least = NEVER;
 
     StepGlide(StepWorlds worlds, StepArrival from, StepLand.Node to, long seed) {
         this.worlds = worlds;
         this.from = from;
         this.to = to;
         this.random = new Random(seed);
+        this.creep = new WebCreep(worlds.at(from.tick), to.rects, to.height);
         this.movement = Movement189.on(worlds.at(from.tick));
         this.p = from.player.copy();
+        this.caught = p.copy();
     }
 
     static boolean asks(StepArrival from, StepLand.Node to, StepWorlds worlds) {
@@ -97,31 +106,40 @@ final class StepGlide {
         return false;
     }
 
-    StepArrival lands(long nanos) {
+    static boolean leaves(StepArrival from, StepLand.Node to, StepWorlds worlds) {
+        return asks(from, to, worlds) && WebCreep.leads(worlds.at(from.tick), to.rects, to.height);
+    }
+
+    boolean isHopeless() {
+        return least > FAR;
+    }
+
+    StepArrival lands(long nanos, BooleanSupplier stops) {
         StepClock clock = StepClock.after(nanos);
+        BooleanSupplier over = () -> clock.over() || stops.getAsBoolean();
         float straight = (float) Math.toDegrees(Math.atan2(p.posX - to.x, to.z - p.posZ));
-        for (int i = 0; !clock.over(); i++) {
-            Plan plan = i < FIRST || best.size() < FEWEST || random.nextInt(FRESH) == 0 ? fresh(straight) : changed(best.get((int) (best.size() * Math.pow(random.nextDouble(), 2.0))).copy());
-            plan.misses = misses(plan);
-            if (plan.misses == 0.0) {
-                return new StepArrival(from, to, p.copy(), Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
-            }
-            if (plan.misses < NEVER && (best.size() < KEPT || plan.misses < best.get(KEPT - 1).misses)) {
-                best.add(plan);
-                best.sort(Comparator.comparingDouble(one -> one.misses));
-                if (best.size() > KEPT) {
-                    best.remove(KEPT);
+        for (int chain = 0; !over.getAsBoolean() && (chain < CHAINS || !isHopeless()); chain++) {
+            Plan best = fresh(straight);
+            for (int i = 0, still = 0; still < STILL && !over.getAsBoolean(); i++, still++) {
+                Plan plan = i < FIRST ? fresh(straight) : changed(best.copy());
+                plan.misses = misses(plan);
+                if (plan.misses == 0.0) {
+                    return new StepArrival(from, to, p.copy(), Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks));
                 }
+                still = i < FIRST || plan.misses < best.misses ? 0 : still;
+                best = plan.misses <= best.misses ? plan : best;
             }
+            least = Math.min(least, best.misses);
         }
         return null;
     }
 
     private Plan fresh(float straight) {
-        int[] counts = {random.nextInt(3) == 0 ? 0 : random.nextInt(12), random.nextInt(9), random.nextInt(12), Math.max(0, random.nextInt(5) - 2)};
+        int[] counts = {random.nextInt(3) == 0 ? 0 : random.nextInt(12), random.nextInt(9), random.nextInt(12), Math.max(0, random.nextInt(5) - 2), random.nextInt(HELD), random.nextInt(2) * random.nextInt(8)};
         float[] headings = new float[HEADINGS];
+        boolean around = random.nextInt(ANYWHERE) == 0;
         for (int i = 0; i < HEADINGS; i++) {
-            headings[i] = straight + (float) (i == BACK ? 180.0 + random.nextGaussian() * BACKWARD : random.nextGaussian() * SPREAD);
+            headings[i] = straight + (float) (around ? 360.0 * random.nextDouble() : i == BACK ? 180.0 + random.nextGaussian() * BACKWARD : random.nextGaussian() * SPREAD);
         }
         return new Plan(counts, headings);
     }
@@ -148,29 +166,50 @@ final class StepGlide {
             }
         }
         tick(LEAP, plan.headings[JUMP]);
-        int since = ticks;
+        int left = ticks;
         int hops = plan.counts[3];
+        double near = SHORT;
         while (!p.inWeb) {
+            near = Math.min(near, p.posY < to.height ? SHORT : 1.0 + creep.lacks(p.posX, p.posZ, p.posY));
             if (there()) {
                 return 0.0;
             }
             if (p.onGround && hops > 0 && ticks < AIR) {
                 hops--;
                 tick(LEAP, plan.headings[HOP]);
-            } else if (p.onGround || p.posY < to.height - BELOW || ticks - since > LATEST_HOP || ticks >= AIR) {
-                return SHORT + beside();
+            } else if (p.onGround || p.posY < to.height - BELOW || ticks - left > LATEST_HOP || ticks >= AIR) {
+                return near < SHORT ? near : SHORT + beside();
             } else {
-                tick(RUN, plan.headings[ticks - since < plan.counts[2] ? EARLY : LATE] + ASIDE);
+                tick(RUN, plan.headings[ticks - left < plan.counts[2] ? EARLY : ticks - left < plan.counts[2] + plan.counts[BETWEEN] ? MIDDLE : LATE] + ASIDE);
             }
         }
-        double missing = beside() - AHEAD * (p.posY - to.height);
-        if (p.posY < to.height || missing > HOPE) {
-            return 1.0 + Math.max(0.0, missing) + LOW * Math.max(0.0, to.height - p.posY);
+        if (p.posY < to.height) {
+            return Math.min(near, 1.0 + LOW * (to.height - p.posY));
         }
-        double above = beside();
+        WebCreep.Course course = creep.course(INSIDE);
+        tick(RUN, course.yaw(p) + ASIDE);
+        double missing = creep.missing(p.posX, p.posZ, p.posY);
+        boolean holds = plan.counts[STRAIGHT] == 0 && missing < HOPE;
+        if (missing > TIGHT && !holds) {
+            return missing;
+        }
+        int since = ticks;
+        caught.copyFrom(p);
+        double around = missing > TIGHT ? missing : glides(course, 0.0F);
+        if (around == 0.0 || !holds) {
+            return around;
+        }
+        p.copyFrom(caught);
+        ticks = since;
+        return Math.min(around, glides(null, plan.headings[DEEP]));
+    }
+
+    private double glides(WebCreep.Course course, float heading) {
+        double above = creep.way(p.posX, p.posZ, p.posY);
         while (ticks < keys.length && !p.onGround && p.posY > to.height - SAME_HEIGHT) {
-            above = p.posY >= to.height ? beside() : above;
-            tick(RUN, plan.headings[DEEP] + ASIDE);
+            above = p.posY >= to.height ? creep.way(p.posX, p.posZ, p.posY) : above;
+            boolean waits = course != null && course.arrived(p);
+            tick(waits ? 0 : RUN, waits ? p.yaw : (course == null ? heading : course.yaw(p)) + ASIDE);
         }
         return there() ? 0.0 : Math.min(1.0, p.onGround ? beside() + STANDS : above + SAME_HEIGHT);
     }

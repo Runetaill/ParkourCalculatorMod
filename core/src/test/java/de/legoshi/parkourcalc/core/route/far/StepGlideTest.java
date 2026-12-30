@@ -62,7 +62,7 @@ public class StepGlideTest {
             StepArrival start = board.start;
             StepLand.Node to = far(board);
             assertTrue(version, StepGlide.asks(start, to, board.worlds(start)));
-            StepArrival landed = new StepGlide(board.worlds(start), start, to, 1L).lands(MOST_NANOS);
+            StepArrival landed = new StepGlide(board.worlds(start), start, to, 1L).lands(MOST_NANOS, () -> false);
             assertNotNull(version, landed);
             FastPlayer played = board.worlds(start).plays(start, landed.keys, landed.yaws);
             assertTrue(version, landed.exact(played) && played.onGround);

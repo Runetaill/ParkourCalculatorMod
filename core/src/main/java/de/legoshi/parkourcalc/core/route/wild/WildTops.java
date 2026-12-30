@@ -227,7 +227,7 @@ final class WildTops {
     private void webs(FastWorld world, int[] web) {
         for (Top top : around(web[0] + 0.5, web[2] + 0.5)) {
             if (top.webs.length == 0 && web[1] + 1.0 > top.height && web[1] < top.height + MovementRules.HEIGHT && apart(top.rect, WildWeb.around(web[0], web[2])) == 0.0) {
-                top.webs = WildWeb.all(top, free(new FastWorld[]{world}, top).toArray(new double[0][]));
+                top.webs = WildWeb.all(top, free(new FastWorld[]{world}, top).toArray(new double[0][]), world);
             }
         }
     }

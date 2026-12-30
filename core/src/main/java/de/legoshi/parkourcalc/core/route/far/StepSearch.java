@@ -51,6 +51,8 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int SLOW_LEVEL = 1;
     private static final long FIRST_NANOS = 8_000_000L;
     private static final long FAN_NANOS = 30_000_000L;
+    private static final long GLIDE_NANOS = 2_000_000_000L;
+    private static final int LONGER_GLIDES = 2;
     private static final long[] GLIDES = {100_000_000L, 300_000_000L, 1_500_000_000L};
     private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
@@ -516,12 +518,22 @@ final class StepSearch implements HeapFloor.Eased {
         return board.takes(landing);
     }
 
+    void glidesOut(StepArrival from, StepMap.Step step, int round) {
+        StepGlide glide = new StepGlide(board.worlds(from), from, step.to, board.map.nodes.size() + GLIDES.length + round);
+        StepArrival landing = glide.lands(GLIDE_NANOS << Math.min(LONGER_GLIDES, round), board.task::over);
+        if (landing != null) {
+            takes(from, step, landing);
+        } else if (glide.isHopeless()) {
+            board.glidesNoMore(step);
+        }
+    }
+
     StepArrival glides(StepArrival via, StepMap.Step step) {
         if (!StepGlide.asks(via, step.to, board.worlds(via))) {
             return null;
         }
         int round = via.notes().glided.merge(step.to.id, 1, Integer::sum) - 1;
-        StepArrival landing = round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+        StepArrival landing = round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round], board.task::over) : null;
         boolean soft = landing != null && StepBounces.springs(step.to) && landing.player.motionY < StepScout.SPRINGS * StepScout.bounces(step, via.player.motionY);
         return soft ? null : landing;
     }

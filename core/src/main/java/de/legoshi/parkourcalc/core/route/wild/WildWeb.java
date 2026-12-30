@@ -1,17 +1,17 @@
 package de.legoshi.parkourcalc.core.route.wild;
 
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
+import de.legoshi.parkourcalc.core.route.hop.WebCreep;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 final class WildWeb extends WildAim {
 
-    private static final double CREEPS = 0.25 * MovementRules.SPRINT_AIR_PUSH;
     private static final double SLOWS = 0.25;
     private static final double SINKS = 0.05;
     private static final double SINK = SINKS * MovementRules.GRAVITY * MovementRules.FALL_DRAG;
-    private static final double IN = 0.002;
     private static final int LAST = 2;
     private static final int TRIES = 60000;
     private static final int SPEEDS = 12;
@@ -20,17 +20,20 @@ final class WildWeb extends WildAim {
 
     private final WildTops.Top top;
     private final double[][] rects;
+    private final WebCreep creep;
 
-    private WildWeb(WildTops.Top top, double[][] rects) {
+    private WildWeb(WildTops.Top top, double[][] rects, WebCreep creep) {
         super(top.height, HopRects.hull(rects), TRIES);
         this.top = top;
         this.rects = rects;
+        this.creep = creep;
     }
 
-    static WildWeb[] all(WildTops.Top top, double[][] rects) {
+    static WildWeb[] all(WildTops.Top top, double[][] rects, FastWorld world) {
         WildWeb[] out = new WildWeb[rects.length == 0 ? 0 : SPEEDS];
+        WebCreep creep = rects.length == 0 ? null : new WebCreep(world, rects, top.height);
         for (int i = 0; i < out.length; i++) {
-            out[i] = new WildWeb(top, rects);
+            out[i] = new WildWeb(top, rects, creep);
         }
         return out;
     }
@@ -83,21 +86,15 @@ final class WildWeb extends WildAim {
     }
 
     double ticks(FastPlayer p) {
-        return way(p) / CREEPS;
+        return way(p) / WebCreep.STEP;
     }
 
     boolean lands(FastPlayer p) {
         return top.holds(p);
     }
 
-    float toward(FastPlayer p, double inside) {
-        double[] rect = nearest(p.posX, p.posZ);
-        return WildWay.toward(p, within(p.posX, rect[0], rect[1], inside), within(p.posZ, rect[2], rect[3], inside));
-    }
-
-    private static double within(double at, double low, double high, double inside) {
-        double wide = Math.min((high - low) / 2.0, IN + inside * (high - low) / 2.0);
-        return Math.max(low + wide, Math.min(high - wide, at));
+    WebCreep.Course course(double inside) {
+        return creep.course(inside);
     }
 
     private double[] nearest(double x, double z) {
@@ -109,9 +106,7 @@ final class WildWeb extends WildAim {
     }
 
     private double way(FastPlayer p) {
-        double x = p.posX + SLOWS * p.motionX;
-        double z = p.posZ + SLOWS * p.motionZ;
-        return off(nearest(x, z), x, z);
+        return creep.way(p.posX + SLOWS * p.motionX, p.posZ + SLOWS * p.motionZ, p.posY);
     }
 
     private static double off(double[] rect, double x, double z) {
@@ -119,6 +114,6 @@ final class WildWeb extends WildAim {
     }
 
     private double reach(FastPlayer p) {
-        return CREEPS * (Math.floor((p.posY + SINKS * p.motionY - height) / SINK) - LAST);
+        return WebCreep.STEP * (Math.floor((p.posY + SINKS * p.motionY - height) / SINK) - LAST);
     }
 }

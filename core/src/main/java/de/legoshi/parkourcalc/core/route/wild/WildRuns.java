@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.wild;
 
+import de.legoshi.parkourcalc.core.route.hop.WebCreep;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -492,10 +493,12 @@ public final class WildRuns {
         for (int aim = 0; aim < AIMS; aim++) {
             p.copyFrom(before);
             next.size = size;
-            float yaw = web.toward(p, aim / (AIMS - 1.0)) + ASIDE;
+            WebCreep.Course course = web.course(aim / (AIMS - 1.0));
             while (p.inWeb && next.size < WildWay.MOST && !search.leaves(p, from.tick + next.size)) {
-                next.put(next.size, CREEP, yaw);
-                glide(p, from.tick + next.size++, yaw);
+                int keys = course.arrived(p) ? 0 : CREEP;
+                float yaw = keys == 0 ? p.yaw : course.yaw(p) + ASIDE;
+                next.put(next.size, keys, yaw);
+                glide(p, from.tick + next.size++, keys, yaw);
                 if (p.onGround && web.lands(p)) {
                     search.lands(from, p, from.tick + next.size, next, next.size);
                     return true;
@@ -505,12 +508,12 @@ public final class WildRuns {
         return false;
     }
 
-    private void glide(FastPlayer p, int tick, float yaw) {
+    private void glide(FastPlayer p, int tick, int keys, float yaw) {
         if (!search.still()) {
             movement.world(search.world(tick));
         }
         p.yaw = yaw;
-        movement.tick(p, CREEP);
+        movement.tick(p, keys);
     }
 
     private double crosses(WildArrival from, WildAim aim, int since) {
