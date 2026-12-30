@@ -384,6 +384,16 @@ public class JumpProofTest {
     }
 
     @Test
+    public void aPlayerWhoWasCaughtInACobwebLeavesItWithoutSpeed() {
+        world.set(0, 0, 0, STONE);
+        world.set(3, 1, 0, WEB);
+        world.set(6, -1, 0, STONE);
+        world.set(7, 0, 0, STONE);
+        assertTrue(ticks(top(0, 0, 0), top(6, -1, 0), 0.0) < JumpProof.NEVER);
+        assertEquals(JumpProof.NEVER, ticks(top(0, 0, 0), top(7, 0, 0), 1.0));
+    }
+
+    @Test
     public void aSecondCobwebIsOnlyEnteredAsHighAsTheFallReachesIt() {
         world.set(0, 0, 0, STONE);
         world.set(2, 1, 0, WEB);
