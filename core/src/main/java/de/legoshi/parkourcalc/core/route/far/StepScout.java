@@ -1346,7 +1346,11 @@ final class StepScout {
         }
         if (!hopeless && from.before != null && StepBounces.springs(step.from) && StepGoals.tooSlow(step, from.player, board.map.pace)) {
             hopeless = true;
-            if (aside || steps.stronger(from, step, true) || from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
+            if (aside || steps.stronger(from, step, true)) {
+                return;
+            }
+            from.notes().vain.add(step.to.id);
+            if (steps.landsAnew(from, step, landings)) {
                 return;
             }
         }

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 
@@ -160,5 +161,37 @@ public class StepCrewTest {
         StepLand map = new StepLand(world, null, start(), on(7, 0, 0).region(), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
         assertTrue(map.leads());
         assertEquals(0, doors.at(3, 0, 0));
+    }
+
+    @Test
+    public void mapsMadeSideBySideAnswerLikeOneAfterTheOther() {
+        assertEquals(0, sideBySide(0));
+        assertEquals(66, sideBySide(45));
+        assertEquals(1024, sideBySide(85));
+    }
+
+    private int sideBySide(int away) {
+        FastWorld wide = new FastWorld(-10, 0, -10, 70, 12, 100);
+        for (int i = 0; i <= 60; i += 3) {
+            wide.set(i, 0, away, STONE);
+        }
+        for (int i = 0; i <= away; i++) {
+            wide.set(0, 0, i, STONE);
+            wide.set(60, 0, i, STONE);
+        }
+        wide.set(3, 0, 1, STONE);
+        RouteGoal goal = on(60, 0, 0);
+        RouteEngine.Task task = new RouteEngine.Task(wide, null, start(), goal, 4, () -> 0, () -> false, Thread::new);
+        AtomicInteger nowhere = new AtomicInteger();
+        StepLand made = RouteSteps.widened(task, StepScope.FIRST, StepDoors.NOTHING, nowhere::incrementAndGet);
+        StepLand alone = null;
+        for (StepScope scope = StepScope.FIRST; scope != null && (alone == null || !alone.leads()); scope = scope.wider(false)) {
+            alone = new StepLand(wide, null, start(), goal.region(), scope, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        }
+        assertTrue(made.leads());
+        assertEquals(alone.scope.room, made.scope.room);
+        assertEquals(made.scope.everywhere() ? 1 : 0, nowhere.get());
+        assertEquals(hops(alone), hops(made));
+        return made.scope.room;
     }
 }

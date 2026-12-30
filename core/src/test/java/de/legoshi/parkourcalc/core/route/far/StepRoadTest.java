@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -57,6 +58,28 @@ public class StepRoadTest {
         assertTrue(road.least(road.realStart()) < before - 20.0);
         assertTrue(runs(road, board));
         replays(board);
+    }
+
+    @Test
+    public void thePreviewFollowsTheWayThatThePiecesReachWhileTheyStillSearch() {
+        StepBoard board = board(3);
+        board.road = new StepRoad(board, null, true);
+        StepSight look = new StepSight(board);
+        List<RouteSight> seen = new ArrayList<RouteSight>();
+        Thread searches = board.task.beside(() -> runs(board.road, board));
+        while (board.best() == Integer.MAX_VALUE && searches.isAlive()) {
+            RouteSight sight = new RouteSight();
+            look.accept(sight);
+            seen.add(sight);
+        }
+        assertTrue(seen.stream().anyMatch(sight -> sight.way.length > 30 && sight.reached > 5 && sight.pads.size() > 3));
+        RouteSight last = new RouteSight();
+        look.accept(last);
+        assertEquals(from, last.way[0], 0.0);
+        for (int i = 3; i < last.way.length; i += 3) {
+            assertTrue(Math.hypot(last.way[i] - last.way[i - 3], last.way[i + 2] - last.way[i - 1]) < 0.7);
+        }
+        assertTrue(last.way[last.way.length - 3] > APART * (STONES - 3));
     }
 
     private void replays(StepBoard board) {
@@ -352,12 +375,12 @@ public class StepRoadTest {
         road.renews();
         road.knows(7L, 3000.0);
         road.forgets();
-        assertFalse(road.prices().containsKey(7L));
+        assertEquals(1500.0, road.prices().get(7L), 0.0);
         road.knows(7L, 3000.0);
         road.knows(8L, 600.0);
         road.forgets();
         assertEquals(3000.0, road.prices().get(7L), 0.0);
-        assertFalse(road.prices().containsKey(8L));
+        assertEquals(300.0, road.prices().get(8L), 0.0);
     }
 
     @Test

@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BinaryOperator;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -186,6 +187,7 @@ final class StepRoad {
         StepLand.Node to;
         long free;
         List<StepLand.Node> chain = Collections.emptyList();
+        int chained;
         boolean refused;
         boolean clicks;
         private StepMap.Step again;
@@ -246,6 +248,8 @@ final class StepRoad {
     final StepGround ground;
     private final StepAsks asks;
     final StepRoadLeaps leaps;
+    private final Map<Long, Start> askers = new HashMap<Long, Start>();
+    private final Map<Long, Boolean> ruled = new ConcurrentHashMap<Long, Boolean>();
     private final long[] times = new long[5];
     private long timed;
     private final boolean whole;
@@ -325,6 +329,7 @@ final class StepRoad {
     private long worked;
     private long forgives = FORGIVES;
     private final Set<Long> forgiven = new HashSet<Long>();
+    private final Set<Long> gaveUp = new HashSet<Long>();
     private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
     private final Set<Long> shadowed = new HashSet<Long>();
     private final Set<Long> easy = new HashSet<Long>();
@@ -335,8 +340,8 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
-        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(this::neverLands).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
+        this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isOwn);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
         real.starts.add(start);
@@ -409,6 +414,10 @@ final class StepRoad {
                 tells();
             }
         }
+    }
+
+    synchronized void shows(Consumer<Place> to) {
+        real.places.values().forEach(to);
     }
 
     private void tells() {
@@ -594,7 +603,8 @@ final class StepRoad {
                         answer = checks(judged);
                     }
                 }
-                answers(judged, answer, since);
+                StepMap.Step beside = judged.size() > 1 || answer == StepAsks.Answer.YES || answer == StepAsks.Answer.NEVER ? null : first.proof.besides(judged.get(0)).limit(MOST_CORNERS).filter(step -> !over() && asks.landsBeside(step)).findFirst().orElse(null);
+                answers(beside == null ? judged : Collections.singletonList(beside), beside == null ? answer : StepAsks.Answer.YES, since);
                 spends(0, since);
                 continue;
             }
@@ -609,6 +619,7 @@ final class StepRoad {
                     leaps(leap);
                     says("ROAD turn at %s > %s, %.1f s, round %d, landed %b", at(leap.from), at(leap.to), (StepClock.nanos() - busy) / 1.0e9, leaps.round(leap), landed.contains(key(leap)));
                 }
+                says("ROAD turn %s > %s took %.1f s", at(leap.from), at(leap.to), (System.nanoTime() - began) / 1.0e9);
                 first.proof.works(StepClock.nanos() - busy);
                 spends(1, began);
                 continue;
@@ -681,6 +692,7 @@ final class StepRoad {
             leavesToSolved(leap);
         }
         if (!lands) {
+            givesUp(leap);
             closes(leap, NO);
             closesBeside(leap);
             asksLowerRung(leap);
@@ -692,7 +704,15 @@ final class StepRoad {
             closesBeside(leap, from);
         } else if (!from.isEmpty()) {
             opens(leap);
+        } else if (!over() && leaps.soughtInVain(leap)) {
+            givesUp(leap);
+            distrusts(leap);
+            closes(leap, UNKNOWN);
         }
+    }
+
+    synchronized void givesUp(StepMap.Step leap) {
+        gaveUp.add(key(leap));
     }
 
     private synchronized void opens(StepMap.Step leap) {
@@ -745,6 +765,10 @@ final class StepRoad {
         if (count > 0) {
             says("ROAD prices %d jumps onto %s from beside %s", count, at(leap.to), at(leap.from));
         }
+    }
+
+    private synchronized void distrusts(StepMap.Step hop) {
+        sure.remove(key(hop));
     }
 
     private synchronized void trusts(StepMap.Step hop) {
@@ -817,6 +841,23 @@ final class StepRoad {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
     }
 
+    private boolean neverLands(StepMap.Step step) {
+        Boolean known = ruled.get(key(step));
+        if (known != null) {
+            return known;
+        }
+        boolean never = first.map.soaks.never(step.from, step.to, first.map.nodes, this::over);
+        if (!over()) {
+            ruled.put(key(step), never);
+        }
+        return never;
+    }
+
+    private synchronized boolean isOwn(StepMap.Step step, int part) {
+        Start asker = askers.get(key(step));
+        return real.places.containsKey(part) || asker != null && asker.isle.places.containsKey(part);
+    }
+
     private synchronized boolean reaches(int part) {
         return isles.stream().anyMatch(isle -> isle.places.containsKey(part));
     }
@@ -875,15 +916,7 @@ final class StepRoad {
     }
 
     void forgets() {
-        Map<Long, Double> worn = new HashMap<Long, Double>();
-        dear.forEach((key, price) -> {
-            if (!forgiven.add(key) && price >= NO) {
-                worn.put(key, price);
-            }
-        });
-        dear.clear();
-        dear.putAll(said);
-        worn.forEach((key, price) -> dear.merge(key, price, Math::max));
+        dear.replaceAll((key, price) -> gaveUp.remove(key) || !forgiven.add(key) && price >= NO ? price : Math.max(said.getOrDefault(key, 0.0), price / 2.0));
         spent.clear();
         rooted.replaceAll((part, price) -> price / 2.0);
         shut.clear();
@@ -1373,6 +1406,7 @@ final class StepRoad {
             out.again = next.stuck;
             out.clicks = !next.stuck.doors.isEmpty();
             out.chain = next.chain;
+            out.chained = Math.max(0, chained.getOrDefault(key(next.stuck), 0) - 1);
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
@@ -2304,6 +2338,7 @@ final class StepRoad {
             return;
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
+        askers.put(key(stuck), root);
         leaps.asks(stuck, plan);
         if (goesOn(root) && !from.rests) {
             stale = true;
@@ -2323,7 +2358,7 @@ final class StepRoad {
         if (!stuck.to.aim && !sure.contains(key(stuck))) {
             looksAround(stuck.to);
         }
-        if (bouncesTooWeakly(from.at, stuck)) {
+        if (piece.tried(stuck) && bouncesTooWeakly(from.at, stuck)) {
             asksAgain(from, stuck);
             return;
         }

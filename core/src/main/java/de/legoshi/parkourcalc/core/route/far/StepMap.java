@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -286,6 +287,12 @@ final class StepMap {
                 least = StepLand.JUMP + StepLand.grade(least + FINE) * StepLand.GRADE;
             }
             tried().weakest = least;
+        }
+
+        void readies(double speed) {
+            if (leaves != null && speed > StepLand.JUMP && (falls() || carries(speed))) {
+                map.lands(leaves, StepLand.grade(speed));
+            }
         }
 
         private boolean falls() {
@@ -1050,8 +1057,25 @@ final class StepMap {
             lines = all.toArray(new Step[0]);
             starts = first.stream().mapToInt(Integer::intValue).toArray();
         }
+        readies(near);
         spread = new StepSpread(map.aims, back, count);
         spread();
+    }
+
+    private void readies(List<StepLand.Node> near) {
+        List<StepLand.Node> slimes = new ArrayList<StepLand.Node>();
+        List<Double> speeds = new ArrayList<Double>();
+        for (StepLand.Node node : near) {
+            Map<Integer, Double> grades = new TreeMap<Integer, Double>();
+            if (springs(node)) {
+                back.get(node.id).forEach(into -> grades.merge(StepLand.grade(into.bounce), into.bounce, Math::max));
+            }
+            for (double speed : grades.values()) {
+                slimes.add(node);
+                speeds.add(speed);
+            }
+        }
+        map.crew.each(slimes.size(), i -> from(slimes.get(i)).forEach(step -> step.readies(speeds.get(i))));
     }
 
     private void counts(Step step) {
