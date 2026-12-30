@@ -110,6 +110,14 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aPieceAlsoSearchesWithAimedJumps() {
+        StepBoard board = board(1);
+        long until = System.nanoTime() + LONGEST;
+        RouteSteps.runs(board, () -> board.hears != null || System.nanoTime() > until);
+        assertNotNull(board.hears);
+    }
+
+    @Test
     public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);

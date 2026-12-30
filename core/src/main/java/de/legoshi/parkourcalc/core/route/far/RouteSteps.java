@@ -217,6 +217,10 @@ public final class RouteSteps implements RouteEngine {
         return run(new Crew(board));
     }
 
+    static void runs(StepBoard board, BooleanSupplier over) {
+        run(crew(board, over, () -> false));
+    }
+
     public boolean leads() {
         return leads;
     }

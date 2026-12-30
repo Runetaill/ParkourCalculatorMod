@@ -212,7 +212,7 @@ final class StepBoard {
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
-    private StepDarts hears;
+    StepDarts hears;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
