@@ -1256,7 +1256,19 @@ final class StepBoard {
         }
         next.slips = next.node.hangs() && !worlds(next).holds(next.player, next.tick);
         boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
+        strikes(next);
         return (ends || wants(next)) && takes(next, ends);
+    }
+
+    private void strikes(StepArrival next) {
+        if (next.guessed || next.before == null || !StepBounces.springs(next.node)) {
+            return;
+        }
+        for (StepMap.Step step : steps.known(next.before.node)) {
+            if (step.to == next.node && !step.beside) {
+                step.strikes(next);
+            }
+        }
     }
 
     private boolean turns(StepArrival next) {

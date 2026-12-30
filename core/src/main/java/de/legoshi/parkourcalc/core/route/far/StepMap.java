@@ -77,6 +77,7 @@ final class StepMap {
         final StepLand.Node edge;
         List<Step> legs = Collections.emptyList();
         StepScout.Look look;
+        private volatile StepArrival struck;
         private volatile double carrying = Double.MAX_VALUE;
         private volatile double weakest = -1.0;
         private volatile double[] bounces;
@@ -325,6 +326,16 @@ final class StepMap {
 
         double stronger() {
             return stronger;
+        }
+
+        void strikes(StepArrival landing) {
+            if (struck == null || landing.player.motionY > struck.player.motionY) {
+                struck = landing;
+            }
+        }
+
+        StepArrival struck() {
+            return struck;
         }
 
         void springs(double most, double doubts) {
