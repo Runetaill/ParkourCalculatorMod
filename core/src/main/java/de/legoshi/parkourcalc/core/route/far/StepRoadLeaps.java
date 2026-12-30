@@ -317,7 +317,7 @@ final class StepRoadLeaps {
                 return true;
             }
             boolean begins = still == null && after.isEmpty() && since == now;
-            first = begins ? new Deep(steps, step, MOST_NANOS << 1) : takes(step);
+            first = begins && !quick ? new Deep(steps, step, MOST_NANOS << 1) : takes(step);
             boolean soon = still == null && first != null && !first.hadItsTurn() && first.lands(now, PER_TURN, lands);
             boolean goesOn = !soon && first != null && !first.hadItsTurn();
             long lined = since + looks(step, begins || still != null || soon || goesOn ? StepClock.nanos() - now : 0L);
@@ -383,7 +383,7 @@ final class StepRoadLeaps {
                 }
             }
         }
-        if (landed == 0 && !quick && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
+        if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
             waits(step, first);
             return true;
         }
