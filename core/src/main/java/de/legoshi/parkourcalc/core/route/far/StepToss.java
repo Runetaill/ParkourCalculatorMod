@@ -521,7 +521,7 @@ final class StepToss {
     }
 
     private boolean stands() {
-        return Math.abs(player.posY - to.height) < EDGE && off() < BESIDE;
+        return Math.abs(player.posY - to.height) < EDGE && off() < BESIDE && (!StepBounces.springs(to) || player.motionY > 0.0);
     }
 
     private double off() {

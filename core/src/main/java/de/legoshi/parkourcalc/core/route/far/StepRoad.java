@@ -85,6 +85,8 @@ final class StepRoad {
     private static final long LEARNS = 1_000_000_000L;
     private static final double FLYING = 0.75;
     private static final double REAL_FLIGHT = 0.33;
+    private static final double STANDS_STILL = 3.0e9;
+    private static final int[] STARTS_BACK = {0, 1, 0, 2};
 
     static final class Start {
         FastPlayer player;
@@ -132,6 +134,9 @@ final class StepRoad {
         private int busy;
         private long spent;
         private double flown;
+        private double gained;
+        private int leads = -1;
+        private int turns;
 
         private double least() {
             return places.values().stream().mapToDouble(place -> place.left).min().orElse(StepMap.NEVER);
@@ -454,6 +459,22 @@ final class StepRoad {
                 least = spent;
                 out = start;
             }
+        }
+        return out == null ? null : before(out);
+    }
+
+    private Start before(Start start) {
+        Isle isle = start.isle;
+        Place front = front(isle, true);
+        int leads = front == null ? -1 : front.at.node.part;
+        if (leads != isle.leads) {
+            isle.leads = leads;
+            isle.gained = isle.flown;
+        }
+        Start out = start;
+        int back = isle.flown - isle.gained < STANDS_STILL ? 0 : STARTS_BACK[isle.turns++ % STARTS_BACK.length];
+        for (; back > 0 && out.before != null && out.before.from.running.isEmpty(); back--) {
+            out = out.before.from;
         }
         return out;
     }

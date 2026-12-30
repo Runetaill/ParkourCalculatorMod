@@ -18,7 +18,7 @@ public class StepSpreadTest {
             for (int i = 0; i < 40; i++) {
                 double need = random.nextInt(12) / 10.0;
                 double after = random.nextInt(30);
-                reach.adds(0, need, after);
+                reach.adds(0, need, after, -1);
                 known.add(new double[]{need, after});
                 for (int speed = -1; speed < 13; speed++) {
                     assertEquals(fewest(known, speed / 10.0), reach.beyond(0, speed / 10.0), 0.0);
