@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 final class StepSprings {
 
     private static final double[][] ANYWHERE = {};
+    static final double[][] NOWHERE = {};
     private static final double CELL = 0.06;
     private static final int MOST_CELLS = 24;
     private static final int LOOKS = 5;
@@ -123,7 +124,7 @@ final class StepSprings {
                     }
                 }
             }
-            return out.toArray(ANYWHERE);
+            return out.isEmpty() && !until.over() ? NOWHERE : out.toArray(ANYWHERE);
         }
 
         private boolean nearest(Boolean[][] works, int row, int i) {

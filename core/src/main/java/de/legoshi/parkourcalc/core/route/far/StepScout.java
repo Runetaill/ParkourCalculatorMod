@@ -68,8 +68,10 @@ final class StepScout {
     static final long SECOND_NANOS = 100_000_000L;
     static final int LEAP_LEVELS = 3;
     private static final long RUN_NANOS = 400_000_000L;
-    private static final long FALL_NANOS = 800_000_000L;
+    private static final long FALL_NANOS = 1_300_000_000L;
+    private static final double SLOW_START = 0.1;
     private static final int RUNS = 2;
+    private static final int MOST_OTHERS = 6;
     private static final long EVEN_PARTS = 2L;
     private static final long STRONG_PARTS = 8L;
     private static final int SPRUNG = 2;
@@ -753,7 +755,14 @@ final class StepScout {
         }
         boolean rests = from.before == null && from.guessed && from.node.stands() && from.player.motionY <= 0.0;
         int turn = runs.merge(Arrays.<Object>asList(from.node.id, via.node.id, step.to.id, rests), 1, Integer::sum) - 1;
-        return turn < RUNS && steps.onTheRun(rests ? stands(from.node, via.node, from.tick, true) : from, step, (StepBounces.springs(step.from) ? FALL_NANOS : RUN_NANOS) << turn, landings);
+        if (turn >= RUNS) {
+            return false;
+        }
+        StepArrival start = rests ? stands(from.node, via.node, from.tick, true) : from;
+        boolean falls = StepBounces.springs(step.from);
+        StepMap.Step into = board.step(from.node, via.node);
+        boolean hopsFirst = falls && into != null && from.node.stands() && !StepBounces.springs(from.node) && toward(start.player, into) < SLOW_START;
+        return steps.onTheRun(start, step, (falls ? FALL_NANOS : RUN_NANOS) << turn, hopsFirst, landings);
     }
 
     private static double toward(FastPlayer p, StepMap.Step step) {
@@ -1086,7 +1095,24 @@ final class StepScout {
         return look.lands.isEmpty() ? (level == 0 ? STRONG : SPRINGS) * step.bounce : look.strongest() + (more ? -StepMap.STRONGER : StepMap.STRONGER);
     }
 
-    StepMap.Step onward(StepMap.Step step, double vy) {
+    StepMap.Step onward(StepMap.Step step, StepArrival from) {
+        StepMap.Step planned = onward(step, from.player.motionY);
+        if (planned == null || !StepLeaps.asks(step) || !board.leaps.barren(from, step, planned)) {
+            return planned;
+        }
+        double bounce = bounces(step, from.player.motionY);
+        Map<StepMap.Step, Double> others = new HashMap<StepMap.Step, Double>();
+        synchronized (board) {
+            for (StepMap.Step other : board.steps.from(step.to)) {
+                if (other != planned && !other.beside && other.doors.isEmpty() && other.to != step.from && (other.to.stands() || other.to.hangs()) && other.weakest() <= bounce) {
+                    others.put(other, other.cost() + board.steps.left(other.to));
+                }
+            }
+        }
+        return others.entrySet().stream().sorted(Map.Entry.comparingByValue()).limit(MOST_OTHERS).map(Map.Entry::getKey).filter(other -> !board.leaps.barren(from, step, other)).findFirst().orElse(planned);
+    }
+
+    private StepMap.Step onward(StepMap.Step step, double vy) {
         List<StepMap.Step> way = plan;
         int next = StepBounces.springs(step.to) ? way.indexOf(step) + 1 : 0;
         return next > 0 && next < way.size() && way.get(next).weakest() <= bounces(step, vy) ? way.get(next) : null;
@@ -1129,7 +1155,7 @@ final class StepScout {
             }
         }
         for (StepArrival at : all) {
-            StepMap.Step onward = onward(step, at.player.motionY);
+            StepMap.Step onward = onward(step, at);
             double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), STRONG * bounces(step, at.player.motionY));
             List<StepArrival> quick = onward == null ? new ArrayList<StepArrival>() : board.leaps.solves(at, step, onward, ELSEWHERE_NANOS);
             if (quick.isEmpty() && (onward == null || ahead.level >= STRONGER || !at.fails(step, onward))) {
@@ -1157,7 +1183,7 @@ final class StepScout {
             return;
         }
         steps.stronger(from, step, false);
-        StepMap.Step onward = onward(step, from.player.motionY);
+        StepMap.Step onward = onward(step, from);
         boolean strongest = onward != null && strongest(step, from);
         if (onward != null && StepLeaps.asks(step)) {
             board.leaps.allows(Math.min(LEAP_LEVELS, ahead.level), strongest ? STRONG_PARTS : EVEN_PARTS);
