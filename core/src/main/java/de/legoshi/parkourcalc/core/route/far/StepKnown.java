@@ -172,14 +172,15 @@ final class StepKnown {
     private StepArrival plays(StepArrival from, KnownLeg leg, StepLand.Node node) {
         StepWorlds seen = from.worlds == null ? worlds : from.worlds;
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>();
+        StepWorlds after = seen;
         for (KnownClick click : leg.clicks) {
-            PressedBlocks blocks = click.blocks(seen.at(from.tick + click.tick));
+            PressedBlocks blocks = click.blocks(after.at(from.tick + click.tick));
             if (blocks == null) {
                 return null;
             }
             clicks.add(new StepPresser.Click(blocks, from.tick + click.tick));
+            after = seen.clicked(from.tick, leg.keys.length + SHUTS, clicks);
         }
-        StepWorlds after = seen.clicked(from.tick, leg.keys.length + SHUTS, clicks);
         FastPlayer p = after.plays(from, leg.keys, leg.yaws);
         if (!leg.ends(p)) {
             return null;

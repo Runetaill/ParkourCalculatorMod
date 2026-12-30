@@ -3,11 +3,14 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.known.KnownClick;
+import de.legoshi.parkourcalc.core.route.known.KnownLeg;
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Before;
 import org.junit.Rule;
@@ -132,5 +135,28 @@ public class StepKnownTest {
         StepBoard board = RouteSteps.board(task, (keys, yaws) -> (found[0] = keys) != null);
         StepKnown.starts(ways, board).keeps(board);
         assertEquals(size, ways.all().size());
+    }
+
+    @Test
+    public void aSecondClickOnTheSameTrapdoorShutsItAgain() {
+        int[] at = {1, 1, 1};
+        world.set(at[0], at[1], at[2], BlockKind.of("minecraft:trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        PressedBlocks opens = PressedBlocks.findByHand(world, at, at).get(0);
+        FastWorld open = opens.timeline(new FastWorld[]{world, world}, 0)[1];
+        PressedBlocks shuts = PressedBlocks.findByHand(open, at, at).get(0);
+        FastPlayer waits = start();
+        waits.yaw = 90.0F;
+        float[] place = {StepLand.Kind.STAND.ordinal(), 0.5F, 1.0F, 0.5F, 0.0F};
+        KnownLeg root = ways.root(waits, place);
+        ways.after(root, new int[20], new float[20], Arrays.asList(new KnownClick(opens, 5), new KnownClick(shuts, 10)), waits, place);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal(), 1, () -> 0, () -> false, Thread::new);
+        StepKnown known = new StepKnown(ways, RouteSteps.board(task, (keys, yaws) -> false));
+        StepArrival after = known.roots.stream().flatMap(one -> one.ways().stream()).filter(way -> way.clicks.size() == 2).findFirst().get();
+        assertFalse(sameKind(after, 7, at));
+        assertTrue(sameKind(after, 15, at));
+    }
+
+    private boolean sameKind(StepArrival at, int tick, int[] block) {
+        return world.at(block[0], block[1], block[2]) == at.worlds.at(tick).at(block[0], block[1], block[2]) || Arrays.equals(world.at(block[0], block[1], block[2]).boxes, at.worlds.at(tick).at(block[0], block[1], block[2]).boxes);
     }
 }
