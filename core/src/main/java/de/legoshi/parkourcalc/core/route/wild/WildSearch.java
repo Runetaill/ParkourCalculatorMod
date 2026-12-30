@@ -31,6 +31,10 @@ public final class WildSearch {
         double left(FastPlayer p);
 
         void takes(WildArrival next, boolean ends);
+
+        default boolean lost() {
+            return false;
+        }
     }
 
     private static final double SIDE = 5.0;
@@ -161,6 +165,10 @@ public final class WildSearch {
         return left(p.posX, p.posX, p.posZ, p.posZ);
     }
 
+    private double away(FastPlayer p) {
+        return left(p) + Far.climbs(goal.min.y - p.posY, p.posY - goal.max.y);
+    }
+
     private double left(double x0, double x1, double z0, double z1) {
         return Math.max(0.0, Far.of(Math.max(0.0, Math.max(goal.min.x - x1, x0 - goal.max.x)), Math.max(0.0, Math.max(goal.min.z - z1, z0 - goal.max.z))) / PACE - FIRST);
     }
@@ -277,6 +285,9 @@ public final class WildSearch {
     }
 
     private double worth(WildArrival at, int lane) {
+        if (lane > 0 && route.lost()) {
+            return away(at.player) + TRIED * at.tries + CROWD * at.place.tries;
+        }
         double least = left(at.player);
         double left = lane == 0 ? least : at.left < 0.0 ? UNSEEN * least : Math.max(least, at.left);
         return at.tick + left + TRIED * at.tries + CROWD * at.place.tries;

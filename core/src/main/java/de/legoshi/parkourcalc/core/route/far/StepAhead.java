@@ -13,11 +13,16 @@ final class StepAhead implements StepDarts.Taker {
     private static final long FIRST_NANOS = 400_000_000L;
     private static final long SHORTEN_NANOS = 1_000_000_000L;
     private static final double SHARE = 1.0;
+    private static final double OPEN_SHARE = 0.33;
     private static final int CREW_SHARE = 4;
+    private static final int RENEWS = 20;
 
     private final StepBoard board;
     private final BooleanSupplier over;
-    private final StepDarts darts;
+    private final FastWorld[] worlds;
+    private volatile StepDarts darts;
+    private volatile StepMap known;
+    private volatile long again;
     private final int crew;
     private volatile boolean spent;
     private long thrown;
@@ -28,10 +33,24 @@ final class StepAhead implements StepDarts.Taker {
         this.board = board;
         this.over = over;
         this.crew = Math.max(1, board.workers / CREW_SHARE);
-        FastWorld[] worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
+        this.worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
+        renews();
+    }
+
+    private void renews() {
+        long began = System.nanoTime();
+        if (board.steps == known || known != null && began - again < 0L) {
+            return;
+        }
         synchronized (board) {
-            this.darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
-            board.tells(darts);
+            if (board.steps != known) {
+                board.arrivals().forEach(arrival -> arrival.held = null);
+                darts = new StepDarts(worlds, board.task.origin(), board.task.goal, board.map, board.steps, this);
+                board.tells(darts);
+                known = board.steps;
+                long ends = System.nanoTime();
+                again = ends + RENEWS * (ends - began);
+            }
         }
     }
 
@@ -42,6 +61,7 @@ final class StepAhead implements StepDarts.Taker {
 
     void run(BooleanSupplier alone) {
         for (long slice = begins(alone.getAsBoolean()); slice > 0L; slice = begins(alone.getAsBoolean())) {
+            renews();
             long began = StepClock.nanos();
             StepClock clock = StepClock.after(SLICE_NANOS);
             try (RouteTimes.Span span = RouteTimes.span("aimed jumps over the whole map")) {
@@ -83,7 +103,7 @@ final class StepAhead implements StepDarts.Taker {
     }
 
     private synchronized long begins(boolean alone) {
-        if (isOver() || !alone && thrown + SLICE_NANOS > FIRST_NANOS + SHARE * searched) {
+        if (isOver() || !alone && thrown + SLICE_NANOS > FIRST_NANOS + (board.map.isOpen() ? OPEN_SHARE : SHARE) * searched) {
             return 0L;
         }
         thrown += SLICE_NANOS;

@@ -23,6 +23,7 @@ public final class RouteSight {
     public List<double[]> quirks = new ArrayList<double[]>();
     public List<double[]> quirkPads = new ArrayList<double[]>();
     public List<double[]> tried = new ArrayList<double[]>();
+    public boolean offMap;
     public double[] stuck;
     public double[] stuckPad;
     public double[] button;
@@ -44,6 +45,7 @@ public final class RouteSight {
         out.quirks = quirks;
         out.quirkPads = quirkPads;
         out.tried = tried;
+        out.offMap = offMap;
         out.stuck = stuck;
         out.stuckPad = stuckPad;
         return out;

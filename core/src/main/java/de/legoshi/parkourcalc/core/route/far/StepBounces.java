@@ -138,7 +138,7 @@ final class StepBounces {
         double fastest = StepGoals.fastest(vy, pace);
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
-            if (ticks > 0 && vy > bounce.step.springs.get(0).by.weaker && ticks > bounce.step.springs.get(0).by.needs && bounce.gap < StepGoals.reach(reaches[ticks], fastest)) {
+            if (ticks > 0 && !bounce.step.weighed.closes(vy) && vy > bounce.step.springs.get(0).by.weaker && ticks > bounce.step.springs.get(0).by.needs && bounce.gap < StepGoals.reach(reaches[ticks - 1], fastest)) {
                 adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
         }

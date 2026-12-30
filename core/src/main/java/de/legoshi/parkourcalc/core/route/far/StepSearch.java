@@ -147,7 +147,21 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
-        if (StepGoals.outOfReach(step, via.player, board.map.pace)) {
+        boolean tooFar = StepGoals.outOfReach(step, via.player, board.map.pace);
+        boolean closed = via.before != null && board.weigh.closes(step, via);
+        if (!closed && level < QUICK && via.before != null && StepBounces.springs(via.node) && StepGoals.tooSlow(step, via.player, board.map.pace)) {
+            List<StepArrival> again = new ArrayList<StepArrival>();
+            if (via.notes().vain.add(step.to.id) && landsAnew(via, step, again)) {
+                told(via, step, 0, 0, level);
+                again.forEach(landing -> takes(landing.before, step, landing));
+                return StepBoard.DONE;
+            }
+            if (!tooFar) {
+                told(via, step, 0, 0, level);
+                return level + 1;
+            }
+        }
+        if (closed || tooFar) {
             told(via, step, 0, 0, level);
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;
@@ -198,6 +212,9 @@ final class StepSearch implements HeapFloor.Eased {
             told(via, step, glided.keys.length, 0, level);
             takes(via, step, glided);
             return StepBoard.FIRST_PART;
+        }
+        if (level >= QUICK - 1 && StepCorners.asks(via, step) && unreached(step) && corners(via, step, level)) {
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
         if (level >= QUICK && unreached(step) && backs(via, step, level)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
@@ -270,6 +287,41 @@ final class StepSearch implements HeapFloor.Eased {
         if (landings.isEmpty() && springs) {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
+        if (landings.isEmpty() && springs && board.back.barren(from, step.to)) {
+            step.refutes(from.player.motionY);
+        }
+        return keeps(step, landings);
+    }
+
+    void stronger(StepArrival from, StepMap.Step step) {
+        if (!StepBounces.springs(from.node) || from.before == null) {
+            return;
+        }
+        List<StepMap.Step> better = new ArrayList<StepMap.Step>();
+        synchronized (board) {
+            double least = step.ticks + board.steps.left(step.to);
+            for (StepMap.Step other : board.steps.from(from.node)) {
+                boolean open = !other.beside && other.doors.isEmpty() && other.to != from.node && (other.to.stands() || other.to.hangs());
+                if (open && !other.carried(from.player.motionY) && board.there(other.to).isEmpty() && other.ticks + board.steps.left(other.to) < least) {
+                    better.add(other);
+                }
+            }
+            better.sort(Comparator.comparingDouble(other -> other.ticks + board.steps.left(other.to)));
+        }
+        StepMap.Step best = better.stream().filter(other -> board.back.offers(from, other.to, other.weakest())).findFirst().orElse(null);
+        if (best == null) {
+            return;
+        }
+        StepBack.Answer answer = board.back.sprung(from, best.to, board.back.goal(best.to), best.weakest());
+        for (StepArrival landing : answer.lands() ? answer.landings : answer.reached) {
+            StepMap.Step into = board.step(landing.before.node, landing.node);
+            landing.asks(landing.before, into == null ? best : into);
+            landing.further = landing.node != best.to;
+            board.takes(landing);
+        }
+    }
+
+    private boolean keeps(StepMap.Step step, List<StepArrival> landings) {
         if (landings.isEmpty()) {
             return false;
         }
@@ -283,6 +335,21 @@ final class StepSearch implements HeapFloor.Eased {
         }
         landings.subList(0, landings.size() - 1).clear();
         return true;
+    }
+
+    private boolean corners(StepArrival via, StepMap.Step step, int level) {
+        StepArrival landing = board.corners.lands(via, step, level);
+        if (landing == null) {
+            return false;
+        }
+        for (StepArrival leg = landing; leg != null && !isBefore(leg, via); leg = leg.before) {
+            StepMap.Step into = leg == landing ? step : board.step(leg.before.node, leg.node);
+            leg.asks(leg.before, into == null ? step : into);
+            leg.further = leg != landing;
+        }
+        told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        between(via, landing);
+        return board.takes(landing);
     }
 
     private boolean unreached(StepMap.Step step) {
