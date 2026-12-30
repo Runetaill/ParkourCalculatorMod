@@ -56,6 +56,7 @@ final class StepFlyer {
     private static final int MOST_RUN = 40;
     private static final int RUNS_BACK = 2;
     private static final int PER_WATER = 6;
+    private static final int ENOUGH = 20_000;
     private static final AtomicLong WADED = new AtomicLong();
     private static final double APART = 0.03;
     private static final double SAME_SPEED = 0.01;
@@ -98,6 +99,8 @@ final class StepFlyer {
     private boolean throwsOn;
     private boolean throwsHome;
     private final Map<List<Double>, Double> sank = new HashMap<List<Double>, Double>();
+    final Map<Long, Integer> drowned = new HashMap<Long, Integer>();
+    private int stops;
     private final Set<Map.Entry<StepArrival, StepMap.Step>> clicked = new HashSet<Map.Entry<StepArrival, StepMap.Step>>();
     int thrown;
     int landedThrown;
@@ -505,6 +508,7 @@ final class StepFlyer {
         }
         long most = WADES << Math.min(MOST_WADED, misses.getOrDefault(StepRoad.key(first), 0) / WADED_MISS);
         StepArrival start = from;
+        stops = Integer.MAX_VALUE;
         for (int back = 0; back <= RUNS_BACK; back++) {
             if (wades(start, way, most << back)) {
                 return;
@@ -514,6 +518,9 @@ final class StepFlyer {
             }
             way.add(0, start.node);
             start = start.before;
+        }
+        if (stops < way.size()) {
+            drowns(stops == way.size() - 1 ? start.node : way.get(way.size() - stops - 2), way.get(way.size() - stops - 1));
         }
         misses.merge(StepRoad.key(first), WADED_MISS, Integer::sum);
         Stream.concat(Stream.of(first.to), way.stream()).filter(StepFlyer::isWet).forEach(water -> sank.merge(cell(water), shore.height, Math::max));
@@ -530,8 +537,18 @@ final class StepFlyer {
             found = Collections.emptyList();
         }
         StepRoad.says("FLYER wades from %s to %s %s after %d tries, %.2f off, %.3f s", StepRoad.at(start.node), way.stream().map(StepRoad::at).collect(Collectors.joining(" > ")), found.isEmpty() ? "misses" : "lands", wade.flown, wade.nearest(), (StepClock.nanos() - began) / 1.0e9);
+        stops = wade.flown < ENOUGH ? stops : Math.min(stops, way.size() - 1 - wade.reached());
         found.forEach(this::lands);
         return !found.isEmpty();
+    }
+
+    private void drowns(StepLand.Node a, StepLand.Node b) {
+        if (!isWet(a) && !isWet(b)) {
+            return;
+        }
+        Set<Integer> onto = board.map.nodes.stream().filter(node -> isBeside(node, b)).map(node -> node.part).collect(Collectors.toSet());
+        board.map.nodes.stream().filter(node -> isBeside(node, a)).flatMap(node -> board.steps.from(node).stream()).filter(step -> onto.contains(step.to.part))
+                .map(StepRoad::key).distinct().forEach(key -> drowned.merge(key, 1, Integer::sum));
     }
 
     private static boolean runs(StepArrival at) {

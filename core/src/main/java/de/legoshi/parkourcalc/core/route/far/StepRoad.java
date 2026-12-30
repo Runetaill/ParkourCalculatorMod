@@ -59,6 +59,7 @@ final class StepRoad {
     private static final double MAYBE = 100.0;
     private static final double LIKE_MISSED = 500.0;
     private static final double BY_TAKEOFF = 150.0;
+    private static final double BY_WATER = 200.0;
     private static final double NEAR_BY = 1.6;
     private static final double LOWEST_RUNG = 4.0;
     private static final double WARY = 3000.0;
@@ -2199,6 +2200,15 @@ final class StepRoad {
             spent.remove(key);
             said.remove(key);
             stale |= dear.remove(key) != null;
+        });
+    }
+
+    synchronized void drowns(Map<Long, Integer> all) {
+        all.forEach((key, times) -> {
+            if (!landed.contains(key) && dear.getOrDefault(key, 0.0) < UNKNOWN) {
+                costs(key, Math.min(UNKNOWN - dear.getOrDefault(key, 0.0), BY_WATER * times), Double::sum);
+                stale = true;
+            }
         });
     }
 

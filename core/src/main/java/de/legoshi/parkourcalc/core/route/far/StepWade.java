@@ -298,9 +298,13 @@ final class StepWade {
         kept = Math.min(KEPT, kept + 1);
     }
 
+    int reached() {
+        return Math.max(0, goals.length - (int) (nearest() / STAGE));
+    }
+
     int crossed() {
         int waters = 0;
-        for (int i = 0; i < goals.length - (int) (nearest() / STAGE); i++) {
+        for (int i = 0; i < reached(); i++) {
             waters += dry[i] ? 0 : 1;
         }
         return waters;

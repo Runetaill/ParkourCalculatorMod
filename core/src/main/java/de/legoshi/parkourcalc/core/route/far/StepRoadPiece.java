@@ -172,6 +172,7 @@ final class StepRoadPiece {
         }
         learns();
         road.misses(misses());
+        road.drowns(flyer.drowned);
     }
 
     private Map<Long, int[]> misses() {
