@@ -70,6 +70,7 @@ final class StepScout {
     static final long SECOND_NANOS = 100_000_000L;
     static final int LEAP_LEVELS = 3;
     private static final long RUN_NANOS = 400_000_000L;
+    private static final long SURE_RUN_NANOS = 3_000_000_000L;
     private static final long FALL_NANOS = 1_300_000_000L;
     private static final double SLOW_START = 0.1;
     private static final int RUNS = 2;
@@ -164,6 +165,7 @@ final class StepScout {
     }
 
     private final StepBoard board;
+    private final StepProbe checks;
     private final Random turns = new Random(1L);
     private List<StepMap.Step> looked = new ArrayList<StepMap.Step>();
     private List<StepMap.Step> plan = new ArrayList<StepMap.Step>();
@@ -189,6 +191,7 @@ final class StepScout {
 
     StepScout(StepBoard board) {
         this.board = board;
+        this.checks = new StepProbe(board);
     }
 
     List<StepMap.Step> plan() {
@@ -818,7 +821,8 @@ final class StepScout {
             return false;
         }
         boolean rests = from.before == null && from.guessed && from.node.stands() && from.player.motionY <= 0.0;
-        int turn = runs.merge(Arrays.<Object>asList(from.node.id, via.node.id, step.to.id, rests), 1, Integer::sum) - 1;
+        boolean works = board.probed.getOrDefault(StepProbe.key(step), 0) == StepProbe.LANDED;
+        int turn = runs.merge(Arrays.<Object>asList(from.node.id, via.node.id, step.to.id, rests, works), 1, Integer::sum) - 1;
         if (turn >= RUNS) {
             return false;
         }
@@ -835,7 +839,7 @@ final class StepScout {
             }
         }
         for (List<StepLand.Node> way : ways) {
-            if (steps.onTheRun(start, way, step, goal, (falls ? FALL_NANOS : RUN_NANOS) << turn, landings)) {
+            if (steps.onTheRun(start, way, step, goal, falls ? FALL_NANOS << turn : works ? SURE_RUN_NANOS : RUN_NANOS << turn, landings)) {
                 return true;
             }
         }
@@ -1362,7 +1366,7 @@ final class StepScout {
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
         double chased = steps.bouncesQuick(running, step, null, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
-        if (hopeless || landings.isEmpty() && runs(steps, running, step, landings)) {
+        if (hopeless || landings.isEmpty() && (runs(steps, running, step, landings) || refuses(ahead))) {
             return;
         }
         if (landings.isEmpty() && (closest < OFF || springy || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
@@ -1429,6 +1433,13 @@ final class StepScout {
         if (landings.isEmpty() && !StepBounces.springs(step.from) && ahead.level > STANDING) {
             steps.together(from, step, nanos / 2, landings);
         }
+    }
+
+    private boolean refuses(Ahead ahead) {
+        if (ahead.level < STANDING || ahead.level > STRONGER || ahead.from.before != null) {
+            return false;
+        }
+        return checks.fails(ahead.step) || checks.asks(ahead.step) && !checks.lands(ahead.step);
     }
 
     private void catches(StepArrival landing, StepMap.Step asked) {
