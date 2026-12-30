@@ -205,7 +205,7 @@ final class StepBack implements HeapFloor.Eased {
                 }
                 return true;
             });
-            search.shorterThan(LONGEST);
+            search.within(LONGEST);
         }
 
         boolean run(BooleanSupplier ends) {
