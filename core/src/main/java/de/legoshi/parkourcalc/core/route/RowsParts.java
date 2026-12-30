@@ -20,11 +20,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class RowsParts {
@@ -170,6 +173,7 @@ final class RowsParts {
         private Piece taken;
         private volatile int refused;
         private final Set<Long> swapped = new HashSet<Long>();
+        private RowsCut.Learned known;
         private int times;
         private boolean busy;
 
@@ -281,7 +285,7 @@ final class RowsParts {
             BooleanSupplier over = () -> task.over() || refused >= REFUSALS || System.currentTimeMillis() > swaps;
             for (Played way = null; way != now.way && !over.getAsBoolean(); ) {
                 way = now.way;
-                new RowsSwap(worlds, goal, swapped, over, this::takes).swap(way);
+                new RowsSwap(worlds, goal, known == null ? swapped : known.swapped, over, this::takes).swap(way);
             }
         }
 
@@ -291,17 +295,21 @@ final class RowsParts {
             }
         }
 
+        private RowsCut cut() {
+            RowsCut cut = known == null ? new RowsCut(rows, Collections.<InputRow>emptyList(), now.way.states[0], worlds, worlds) : new RowsCut(rows, now.way.states[0], worlds, known);
+            if (!last) cut.keepsEnd();
+            return cut;
+        }
+
         private void cuts(RouteEngine.Task task, int hands, int sharers, double nanos) {
             swaps(task);
-            FastPlayer from = now.way.states[0];
-            RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
-            if (!last) cut.keepsEnd();
+            RowsCut cut = cut();
             cut.shares(sharers);
             long millis = (long) (LEAST_MILLIS * nanos / FIRST_NANOS);
             cut.waysUntil(during(task, hands, millis + millis / WAYS_SHARE, () -> false));
             cut.spans(() -> now.way, during(task, hands, millis, () -> cut.isThrough(now.way, nanos)), this::takes, () -> {
             });
-            RouteEngine.Task others = during(task, hands, millis / WAYS_SHARE, () -> false);
+            RouteEngine.Task others = during(task, hands, (long) (millis / WAYS_SHARE * cut.waysShare()), () -> false);
             if (millis >= SHORTCUT_MILLIS) cut.shortcuts(() -> now.way, others, this::takes);
             else cut.ways(() -> now.way, others, this::takes);
         }
@@ -317,6 +325,7 @@ final class RowsParts {
     private final RouteGoal goal;
     private final List<ButtonHint> hints;
     private Whole whole;
+    private Known known;
     private List<Part> parts;
     private int next;
     private volatile int open;
@@ -335,6 +344,7 @@ final class RowsParts {
 
     void shorten(RouteEngine.Task task) {
         boolean isLong = whole.rows.size() > RouteJob.LONG_TICKS;
+        known = isLong ? new Known() : null;
         begins(parts(SIZE, false));
         crew(task, task.threads, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
@@ -351,6 +361,18 @@ final class RowsParts {
         }
     }
 
+    private static final class Known {
+        private final RowsSpans.Memory spans = new RowsSpans.Memory(true);
+        private final RowsCut.Learned first = new RowsCut.Learned(spans);
+        private final Map<FastWorld, RowsCut.Learned> worlds = new IdentityHashMap<FastWorld, RowsCut.Learned>();
+
+        private void turns(List<Part> parts) {
+            spans.turns();
+            parts.forEach(part -> part.known = worlds.computeIfAbsent(part.worlds[0], one -> first.in()));
+            worlds.values().retainAll(parts.stream().map(part -> part.known).collect(Collectors.toSet()));
+        }
+    }
+
     private List<Part> cuts(int round, boolean isLong) {
         if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS, false);
         if (isLong && round % 3 == 2) return around();
@@ -359,6 +381,7 @@ final class RowsParts {
 
     private void begins(List<Part> parts) {
         this.parts = parts;
+        if (known != null) known.turns(parts);
         next = 0;
         open = parts.size();
     }

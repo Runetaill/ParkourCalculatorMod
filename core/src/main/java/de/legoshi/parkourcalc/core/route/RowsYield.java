@@ -8,9 +8,9 @@ final class RowsYield {
 
     private double ticks;
     private double nanos;
-    private double rate = TICKS / NANOS;
+    private volatile double rate = TICKS / NANOS;
 
-    void adds(int saved, long spent) {
+    synchronized void adds(int saved, long spent) {
         double kept = Math.exp(-spent / LASTS_NANOS);
         ticks = ticks * kept + saved;
         nanos = nanos * kept + spent;

@@ -14,11 +14,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 final class RowsSpans {
 
@@ -62,11 +62,52 @@ final class RowsSpans {
             hops = new Asked(level);
         }
 
+        private long nodes() {
+            RouteHops kept = search;
+            return kept == null ? 0L : kept.size();
+        }
+
         private void forgets() {
             search = null;
             runs = null;
             hops.used = 0L;
             wild.used = 0L;
+        }
+    }
+
+    static final class Memory {
+        private final Map<List<Object>, Known> all = new ConcurrentHashMap<List<Object>, Known>();
+        private final Set<Known> resting = new HashSet<Known>();
+        private final boolean isShared;
+
+        Memory(boolean isShared) {
+            this.isShared = isShared;
+        }
+
+        synchronized void turns() {
+            for (Known one : resting) one.due = Double.POSITIVE_INFINITY;
+        }
+
+        private synchronized void wakes(Known known) {
+            resting.remove(known);
+        }
+
+        private synchronized void looks(Set<Known> mine) {
+            for (Known one : resting) if (mine.contains(one)) one.due = Double.POSITIVE_INFINITY;
+        }
+
+        private synchronized List<Known> rests(Known known, int sharers) {
+            List<Known> gone = new ArrayList<Known>();
+            resting.add(known);
+            long nodes = resting.stream().mapToLong(Known::nodes).sum();
+            while (resting.size() > MOST_RESTING / sharers || nodes > HeapFloor.room(MOST_NODES / sharers)) {
+                Known one = Collections.max(resting, Comparator.comparingDouble(rest -> rest.due));
+                nodes -= one.nodes();
+                one.forgets();
+                gone.add(one);
+                resting.remove(one);
+            }
+            return gone;
         }
     }
 
@@ -166,8 +207,8 @@ final class RowsSpans {
     }
 
     private final FastWorld[] worlds;
-    private final Map<List<Object>, Known> all = new HashMap<List<Object>, Known>();
-    private final Set<Known> resting = new HashSet<Known>();
+    private final Memory memory;
+    private final Set<Known> mine = new HashSet<Known>();
     private final Set<Known> running = new HashSet<Known>();
     private final RowsYield runs = new RowsYield();
     private final RowsYield hops = new RowsYield();
@@ -182,13 +223,18 @@ final class RowsSpans {
     int sharers = 1;
 
     RowsSpans(FastWorld[] worlds) {
+        this(worlds, new Memory(false));
+    }
+
+    RowsSpans(FastWorld[] worlds, Memory memory) {
+        this.memory = memory;
         this.worlds = worlds;
     }
 
     synchronized Span next(Played now) {
         if (now != way) {
             way = now;
-            resting.forEach(one -> one.due = Double.POSITIVE_INFINITY);
+            memory.looks(mine);
             lays(now);
         }
         running.forEach(this::ranks);
@@ -211,7 +257,7 @@ final class RowsSpans {
             out.asked.used = nanos;
             out.known.running = out.asked;
             out.known.until = System.nanoTime() + LATE_NANOS + 2L * out.nanos;
-            resting.remove(out.known);
+            memory.wakes(out.known);
             running.add(out.known);
         }
         return out;
@@ -223,20 +269,21 @@ final class RowsSpans {
             joints = joints(now, worlds);
             pairs = pairs(now);
         }
-        spans.forEach(span -> span.known.spans.clear());
+        mine.clear();
         spans = spans(now);
         spans.removeIf(span -> span.rank() == Double.POSITIVE_INFINITY && span.known.running == null);
         ranks = new double[spans.size()];
         for (int i = 0; i < ranks.length; i++) {
             Span span = spans.get(i);
             span.at = i;
+            if (mine.add(span.known)) span.known.spans.clear();
             span.known.spans.add(span);
             ranks(span);
         }
     }
 
     private void ranks(Known known) {
-        known.spans.forEach(this::ranks);
+        if (mine.contains(known)) known.spans.forEach(this::ranks);
     }
 
     private void ranks(Span span) {
@@ -271,15 +318,7 @@ final class RowsSpans {
         if (known.wild.level >= WILD_ROUNDS) known.runs = null;
         known.due = span.isWild() ? known.due : span.rank();
         ranks(known);
-        resting.add(known);
-        long nodes = resting.stream().mapToLong(one -> one.search == null ? 0 : one.search.size()).sum();
-        while (resting.size() > MOST_RESTING / sharers || nodes > HeapFloor.room(MOST_NODES / sharers)) {
-            Known one = Collections.max(resting, Comparator.comparingDouble(rest -> rest.due));
-            nodes -= one.search == null ? 0 : one.search.size();
-            one.forgets();
-            ranks(one);
-            resting.remove(one);
-        }
+        for (Known one : memory.rests(known, memory.isShared ? 1 : sharers)) ranks(one);
     }
 
     private List<Pair> pairs(Played way) {
@@ -292,7 +331,7 @@ final class RowsSpans {
                 boolean lands = lands(way, to);
                 landings += lands ? 1 : 0;
                 if (to - from < LEAST || !ends(way, to, worlds) || keepsEnd && to == way.keys.length) continue;
-                Known known = all.computeIfAbsent(name(way, from, to), key -> new Known(1));
+                Known known = memory.all.computeIfAbsent(name(way, from, to), key -> new Known(1));
                 known.guess = keepsEnd ? guess(way.states[from], way.states[to]) : to - from;
                 double ease = Math.pow(HARDER, Math.max(0, landings - 1) + Math.max(0, landings - EASY_LANDINGS)) * (lands ? 1.0 : RUNG_EASE);
                 out.add(new Pair(known, from, b, lands && landings <= WILD_LANDINGS, ease));
@@ -323,7 +362,7 @@ final class RowsSpans {
         known.arrivals.sort(Comparator.comparingInt(RowsCut.Arrival::ticks));
         for (int i = 0; i < known.arrivals.size(); i++) {
             RowsCut.Arrival lead = known.arrivals.get(i);
-            Known next = all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(Math.max(0, known.hops.level - 1)));
+            Known next = memory.all.computeIfAbsent(Arrays.<Object>asList(lead, name(way, to, onward)), key -> new Known(Math.max(0, known.hops.level - 1)));
             int ahead = to - from - lead.ticks();
             out.add(new Span(next, next.hops, from, onward, lead, onward - from - lead.ticks(), ease * (i + 1) / (ahead * ahead)));
             goesOn(out, way, next, from, then, ease * (i + 1));

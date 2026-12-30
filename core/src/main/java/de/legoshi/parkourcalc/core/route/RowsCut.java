@@ -30,6 +30,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
@@ -63,18 +65,48 @@ final class RowsCut {
     private static final double LIKE = 0.1;
     private static final double LIKE_SPEED = 0.03;
     private static final double CARRIED = 0.5;
+    private static final double MOST_LATER = 8.0;
     private static final long CARRY_NANOS = 200_000_000L;
+    private static final int ASKED = 0;
+    private static final int JOINED = 1;
+    private static final int WAYS = 2;
+
+    static final class Learned {
+        final Set<Long> swapped = Collections.newSetFromMap(new ConcurrentHashMap<Long, Boolean>());
+        private final RowsSpans.Memory spans;
+        private final WayShapes shapes = new WayShapes();
+        private final RowsYield[] yields;
+
+        private Learned(RowsSpans.Memory spans, RowsYield[] yields) {
+            this.spans = spans;
+            this.yields = yields;
+        }
+
+        private Learned() {
+            this(new RowsSpans.Memory(false), null);
+        }
+
+        Learned(RowsSpans.Memory spans) {
+            this(spans, new RowsYield[]{new RowsYield(), new RowsYield(), new RowsYield()});
+        }
+
+        Learned in() {
+            return new Learned(spans, yields);
+        }
+    }
 
     private final Played old;
     private final RowsSpans spans;
     private final HopScenes scenes;
     private final Supplier<RouteHops> engines;
+    private final AtomicInteger waysSaved = new AtomicInteger();
     private final Object waysLock = new Object();
     private StepWays ways;
     private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
     private volatile RowsStretches stretches;
-    private final WayShapes shapes = new WayShapes();
+    private final WayShapes shapes;
+    private final RowsYield[] yields;
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile long firstWay;
@@ -104,9 +136,20 @@ final class RowsCut {
         scenes.covers(before[0], old.states);
     }
 
+    RowsCut(List<InputRow> route, FastPlayer from, FastWorld[] before, Learned learned) {
+        this(route, Collections.<InputRow>emptyList(), from, before, before, new HopScenes(), null, learned);
+        scenes.covers(before[0], old.states);
+    }
+
     RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes, Supplier<RouteHops> engines) {
+        this(route, behind, from, before, later, scenes, engines, new Learned());
+    }
+
+    private RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes, Supplier<RouteHops> engines, Learned learned) {
         this.scenes = scenes;
-        this.engines = engines;
+        shapes = learned.shapes;
+        yields = learned.yields;
+        this.engines = engines == null ? () -> new RouteHops(scenes) : engines;
         this.later = later;
         size = route.size();
         this.before = ModelReplay.until(before, size);
@@ -114,7 +157,7 @@ final class RowsCut {
         List<InputRow> all = new ArrayList<InputRow>(route);
         all.addAll(behind);
         old = RouteRows.play(all, from, worlds(0, size, all.size()));
-        spans = new RowsSpans(this.before);
+        spans = new RowsSpans(this.before, learned.spans);
     }
 
     boolean cut(Played way, int below, BooleanSupplier over, RouteEngine.Found found) {
@@ -241,7 +284,9 @@ final class RowsCut {
             LockSupport.parkNanos(IDLE_NANOS);
         }
         if (waysTask != null || now.get().keys.length <= RowsStretches.LONG) {
+            long began = System.nanoTime();
             ways(task, now, found).work(task::over);
+            yields(WAYS, waysSaved.getAndSet(0), System.nanoTime() - began);
             return;
         }
         synchronized (waysLock) {
@@ -271,10 +316,12 @@ final class RowsCut {
         synchronized (waysLock) {
             shortcuts = shortcuts != null ? shortcuts : new StepShortcuts(task, all, () -> way(now), spans.sharers);
         }
+        long began = System.nanoTime();
         while (!task.over()) {
             shortcuts.work(turn(task));
             all.work(turn(task));
         }
+        yields(WAYS, waysSaved.getAndSet(0), System.nanoTime() - began);
     }
 
     private static BooleanSupplier turn(RouteEngine.Task task) {
@@ -289,7 +336,7 @@ final class RowsCut {
 
     private StepWays ways(RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
         synchronized (waysLock) {
-            ways = ways != null ? ways : new StepWays(waysTask == null ? task : waysTask, scenes, () -> way(now), found, spans.sharers);
+            ways = ways != null ? ways : new StepWays(waysTask == null ? task : waysTask, scenes, () -> way(now), counts(now, found, waysSaved), spans.sharers);
             return ways;
         }
     }
@@ -329,6 +376,7 @@ final class RowsCut {
                 done = asks(piece, span, now, task, found);
             } finally {
                 spans.ends(span, done, piece.arrivals, piece.saved);
+                yields(ASKED, piece.saved, span.nanos);
                 busy.decrementAndGet();
             }
         }
@@ -379,10 +427,13 @@ final class RowsCut {
         busy.incrementAndGet();
         joins(way);
         boolean any = true;
+        AtomicInteger saved = new AtomicInteger();
+        long began = System.nanoTime();
         try {
-            any = joined.next(now, task, found);
+            any = joined.next(now, task, counts(now, found, saved));
             return any;
         } finally {
+            yields(JOINED, saved.get(), System.nanoTime() - began);
             joined(way, any);
             busy.decrementAndGet();
         }
@@ -407,11 +458,30 @@ final class RowsCut {
         }
     }
 
+    private static RouteEngine.Found counts(Supplier<Played> now, RouteEngine.Found found, AtomicInteger saved) {
+        return (keys, yaws) -> {
+            Played before = now.get();
+            if (!found.take(keys, yaws)) return false;
+            saved.addAndGet(before == null ? 0 : Math.max(0, before.keys.length - keys.length));
+            return true;
+        };
+    }
+
+    private void yields(int kind, int saved, long nanos) {
+        if (yields != null) yields[kind].adds(saved, nanos);
+    }
+
+    double waysShare() {
+        return yields == null ? 1.0 : 1.0 / yields[ASKED].over(yields[WAYS], MOST_LATER);
+    }
+
     private synchronized double joinedRank(Played way) {
         if (joined == null || way == null || dry && way == joinedOn) {
             return Double.POSITIVE_INFINITY;
         }
-        return way != joinedOn ? 0.0 : joining * JOINED_NANOS + (joinedFor + joining * System.nanoTime()) * JOINED_SHARE / way.keys.length;
+        double later = yields == null ? 1.0 : yields[ASKED].over(yields[JOINED], MOST_LATER);
+        if (yields != null && way != joinedOn) return later * JOINED_NANOS / JOINED_SHARE;
+        return way != joinedOn ? 0.0 : later * (joining * JOINED_NANOS + (joinedFor + joining * System.nanoTime()) * JOINED_SHARE / way.keys.length);
     }
 
     static final class Arrival {
