@@ -118,7 +118,7 @@ final class StepScout {
         private StepArrival landed;
         private StepArrival running;
 
-        private Ahead(StepMap.Step step, StepArrival from, Look look, int level, boolean more) {
+        Ahead(StepMap.Step step, StepArrival from, Look look, int level, boolean more) {
             this.step = step;
             this.from = from;
             this.look = look;
@@ -359,11 +359,28 @@ final class StepScout {
         return out;
     }
 
+    boolean trusts(StepMap.Step step) {
+        Look look = step.look;
+        if (step.sure == null || look == null || look.trusts || look.busy || look.tries == 0 || !look.lands.isEmpty()) {
+            return false;
+        }
+        look.trusts = true;
+        look.lands.add(step.sure);
+        look.level = Math.max(1, look.level);
+        step.lands(look.least());
+        return true;
+    }
+
     void misses(StepArrival via, StepMap.Step step) {
         Look look = step.look;
-        if (look != null && look.trusts && !via.guessed && look.lands.size() == 1 && look.lands.get(0) == step.sure && ++look.lost >= DISTRUSTS) {
+        if (onlyTrusts(step) && !via.guessed && ++look.lost >= DISTRUSTS) {
             unlands(step, look, via.player.motionY);
         }
+    }
+
+    private static boolean onlyTrusts(StepMap.Step step) {
+        Look look = step.look;
+        return look != null && look.trusts && look.lands.size() == 1 && look.lands.get(0) == step.sure;
     }
 
     private void unlands(StepMap.Step step, Look look, double speed) {
@@ -823,6 +840,19 @@ final class StepScout {
         }
     }
 
+    boolean hasAnother(StepArrival from, StepMap.Step step) {
+        synchronized (board) {
+            double most = step.ticks + board.steps.left(step.to) + DOUBTS[0];
+            for (StepMap.Step other : board.steps.from(from.node)) {
+                boolean open = other.to != step.to && other.to != from.node && other.doors.isEmpty() && !other.beside && (other.landed() || other.look == null || other.look.level == 0 && other.look.tries == 0);
+                if (open && (other.to.stands() || other.to.hangs()) && other.carried(from.player.motionY) && !StepGoals.tooSlow(other, from.player, board.map.pace) && other.ticks + board.steps.left(other.to) < most) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private StepArrival stills(Ahead ahead, List<StepArrival> landings) {
         if (ahead.landed == null) {
             return ahead.from;
@@ -922,18 +952,19 @@ final class StepScout {
         boolean springy = from.before != null && StepBounces.springs(step.from);
         boolean slow = springy && StepGoals.outOfReach(step, from.player, board.map.pace);
         boolean hopeless = springy && (!step.carried(from.player.motionY) || board.weigh.closes(step, from) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
+        boolean aside = springy && ahead.level == 0 && hasAnother(from, step);
         if (hopeless) {
             from.notes().vain.add(step.to.id);
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {
                 from.before.ends(board.step(from.before.node, from.node), step);
             }
-            if (steps.landsAnew(from, step, landings)) {
+            if (!aside && steps.landsAnew(from, step, landings)) {
                 return;
             }
         }
         if (!hopeless && from.before != null && StepBounces.springs(step.from) && StepGoals.tooSlow(step, from.player, board.map.pace)) {
             hopeless = true;
-            if (from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
+            if (aside || from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
                 return;
             }
         }
@@ -947,7 +978,7 @@ final class StepScout {
                 return;
             }
             hopeless = from.notes().vain.contains(step.to.id);
-            if (hopeless && steps.landsAnew(from, step, landings)) {
+            if (hopeless && !aside && steps.landsAnew(from, step, landings)) {
                 return;
             }
             closest = board.leaps.closest();
@@ -1012,6 +1043,8 @@ final class StepScout {
             if (landings.isEmpty()) {
                 if (look.lands.isEmpty()) {
                     ahead.step.doubts(doubts(look, look.level), ahead.from.player.motionY);
+                } else if (onlyTrusts(ahead.step)) {
+                    misses(ahead.from, ahead.step);
                 } else if (++look.lost >= MOST_LOST) {
                     unlands(ahead.step, look, ahead.from.player.motionY);
                 }
@@ -1036,14 +1069,11 @@ final class StepScout {
         }
         if (!look.lands.isEmpty()) {
             look.level++;
+            misses(ahead.from, ahead.step);
             springs(ahead.step, look);
             return;
         }
-        if (ahead.step.sure != null && !look.trusts) {
-            look.trusts = true;
-            look.lands.add(ahead.step.sure);
-            look.level = Math.max(1, look.level);
-            ahead.step.lands(look.least());
+        if (trusts(ahead.step)) {
             return;
         }
         if (ahead.step.swims || !ahead.step.doors.isEmpty()) {

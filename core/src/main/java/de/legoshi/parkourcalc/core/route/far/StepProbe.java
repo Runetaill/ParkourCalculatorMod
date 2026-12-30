@@ -68,6 +68,9 @@ final class StepProbe {
         } finally {
             synchronized (board) {
                 checking.remove(step);
+                if (lands && board.scout.trusts(step)) {
+                    board.scout.learns();
+                }
                 if (lands ? missed > 0 : !step.landed()) {
                     closed.add(step);
                     step.refuses(lands ? 0.0 : price(step));
