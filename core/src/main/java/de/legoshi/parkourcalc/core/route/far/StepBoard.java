@@ -563,7 +563,7 @@ final class StepBoard {
         return Math.max(1, hands * 3 / 4);
     }
 
-    private boolean alone() {
+    synchronized boolean alone() {
         return hands == 1 && lent == 0;
     }
 
