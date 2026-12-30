@@ -73,9 +73,7 @@ public final class StepDoors {
         return new StepDoors(world, out);
     }
 
-    static StepDoors in(FastWorld world, List<ButtonHint> hints) {
-        int[] low = {world.minX(), world.minY(), world.minZ()};
-        int[] high = {world.maxX(), world.maxY(), world.maxZ()};
+    static StepDoors in(FastWorld world, List<ButtonHint> hints, int[] low, int[] high) {
         List<PressedBlocks> out = PressedBlocks.hinted(world, PressedBlocks.findSwitches(world, low, high), hints);
         out.addAll(PressedBlocks.findByHand(world, low, high));
         return new StepDoors(world, out);

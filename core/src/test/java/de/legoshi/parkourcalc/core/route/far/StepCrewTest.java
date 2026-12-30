@@ -108,7 +108,7 @@ public class StepCrewTest {
             RouteEngine.Task task = new RouteEngine.Task(small, null, start(), goal, 6, () -> 0, () -> false, Thread::new);
             List<List<String>> maps = new ArrayList<List<String>>();
             for (StepCrew crew : new StepCrew[]{StepCrew.ALONE, new StepCrew(task)}) {
-                StepDoors doors = StepDoors.in(small, new ArrayList<>());
+                StepDoors doors = StepDoors.in(small, new ArrayList<>(), new int[]{small.minX(), small.minY(), small.minZ()}, new int[]{small.maxX(), small.maxY(), small.maxZ()});
                 StepLand land = new StepLand(small, null, start(), goal.region(), StepScope.FIRST.wider().wider(), doors, crew, () -> false);
                 maps.add(hops(land));
                 maps.add(steps(land, goal));
@@ -137,7 +137,7 @@ public class StepCrewTest {
         world.set(2, 0, 0, STONE);
         world.set(2, 0, 1, BlockKind.of("minecraft:stone_button", 3, 0.6F, new double[0]));
         world.set(7, 0, 0, STONE);
-        StepDoors doors = StepDoors.in(world, new ArrayList<>());
+        StepDoors doors = StepDoors.in(world, new ArrayList<>(), new int[]{world.minX(), world.minY(), world.minZ()}, new int[]{world.maxX(), world.maxY(), world.maxZ()});
         assertEquals(1, doors.all.size());
         StepLand map = new StepLand(world, null, start(), on(7, 0, 0).region(), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
         assertTrue(map.leads());

@@ -103,7 +103,7 @@ final class StepBlocks {
     private final Map<Integer, StepPatch> deep = new ConcurrentHashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
-    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors, StepCrew crew) {
+    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, StepScope scope, StepDoors doors, StepCrew crew) {
         this.doors = doors;
         AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
@@ -111,13 +111,14 @@ final class StepBlocks {
         double[] at = {origin.posX, origin.posY, origin.posZ};
         double[] least = {goal.min.x, goal.min.y, goal.min.z};
         double[] most = {goal.max.x, goal.max.y, goal.max.z};
-        int[] first = {world.minX(), world.minY(), world.minZ()};
-        int[] last = {world.maxX(), world.maxY(), world.maxZ()};
+        int[][] area = scope.area(world, origin, open);
+        int[] first = area[0];
+        int[] last = area[1];
         for (int i = 0; i < 3; i++) {
             low[i] = (int) Math.floor(from[i]);
             high[i] = (int) Math.floor(to[i]);
-            low[i] = Math.min(low[i], Math.max(low[i] - room, first[i]));
-            high[i] = Math.max(high[i], Math.min(high[i] + room, last[i]));
+            low[i] = Math.min(low[i], Math.max(low[i] - scope.room, first[i]));
+            high[i] = Math.max(high[i], Math.min(high[i] + scope.room, last[i]));
             if (i != 1) {
                 low[i] = Math.max(low[i], Math.min(first[i], (int) Math.floor(Math.min(at[i], least[i]))));
                 high[i] = Math.min(high[i], Math.max(last[i], (int) Math.floor(Math.max(at[i], most[i]))));
@@ -126,8 +127,8 @@ final class StepBlocks {
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0, 1.0);
         columns = new Columns<StepWalls.Box>();
         BitSet changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
-        seen = last[1] + 1.0 - TALL;
-        int over = Math.min(last[1], high[1] + OVER);
+        seen = world.maxY() + 1.0 - TALL;
+        int over = Math.min(world.maxY(), high[1] + OVER);
         Slice[] slices = new Slice[high[0] - low[0] + 1];
         crew.each(slices.length, i -> slices[i] = slice(low[0] + i, over, changing, origin));
         List<Top> tops = new ArrayList<Top>();

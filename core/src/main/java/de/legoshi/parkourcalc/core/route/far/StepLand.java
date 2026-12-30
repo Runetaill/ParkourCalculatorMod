@@ -412,7 +412,7 @@ final class StepLand {
         this.cut = world.rules().speedCut;
         this.apex = StepFlight.apex(jump, cut);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
-        this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room, doors, crew);
+        this.blocks = new StepBlocks(world, timeline, origin, goal, scope, doors, crew);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         for (int i = 0; i < blocks.surfaces.size(); i++) {

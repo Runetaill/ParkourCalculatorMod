@@ -57,15 +57,17 @@ public final class RouteSteps implements RouteEngine {
 
     private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
-            if (isLong(wider.now())) {
-                StepBoard widest = wider.widest();
-                if (widest.steps.left(widest.map.start) < WHOLE_WAY) {
-                    widest.road = widest.workers < 2 ? null : new StepRoad(widest, ways, widest.workers / 2);
-                } else if (new StepRoad(widest, ways).run()) {
-                    return true;
-                }
-            }
+            boolean pieced = false;
             do {
+                if (!pieced && isLong(wider.now())) {
+                    pieced = true;
+                    StepBoard widest = wider.widest();
+                    if (widest.steps.left(widest.map.start) < WHOLE_WAY) {
+                        widest.road = widest.workers < 2 ? null : new StepRoad(widest, ways, widest.workers / 2);
+                    } else if (new StepRoad(widest, ways).run()) {
+                        return true;
+                    }
+                }
                 StepBoard board = wider.now();
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
@@ -106,14 +108,15 @@ public final class RouteSteps implements RouteEngine {
     }
 
     public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, RoutePresser.Found found) {
-        StepDoors doors = StepDoors.in(task.world, hints);
-        if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
+        StepDoors near = doors(task, hints, StepScope.FIRST);
+        StepDoors all = doors(task, hints, StepScope.EVERYTHING);
+        if (all.all.isEmpty() || WayOut.caught(task.origin())) {
             return null;
         }
         StepWider wider = new StepWider(task, (now, scope, than) -> {
-            StepLand map = land(now, scope, doors);
+            StepLand map = land(now, scope, scope.everything() ? all : near);
             for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
-                map = land(now, next, doors);
+                map = land(now, next, next.everything() ? all : near);
             }
             if (now.over() || than != null && !map.leadsFurtherThan(than)) {
                 return null;
@@ -149,8 +152,13 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
+    private static StepDoors doors(Task task, List<ButtonHint> hints, StepScope scope) {
+        int[][] area = scope.area(task.world, task.origin(), task.goal.region());
+        return StepDoors.in(task.world, hints, area[0], area[1]);
+    }
+
     public static void practises(Task task) {
-        StepLand map = landed(task, StepScope.FIRST.wider(), StepDoors.in(task.world, new ArrayList<ButtonHint>()));
+        StepLand map = landed(task, StepScope.FIRST.wider(), doors(task, new ArrayList<ButtonHint>(), StepScope.FIRST));
         if (!task.over()) {
             new StepMap(map, task.goal.region());
         }
