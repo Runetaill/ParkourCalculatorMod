@@ -57,7 +57,8 @@ final class RouteJob {
     private static final int WHOLE_TICKS = 60;
     private static final int EXPLORE_SHARE = 4;
     static final double LONG_TICKS = 250.0;
-    private static final long WIDEST_NANOS = 60_000_000_000L;
+    private static final long WIDEST_NANOS = 120_000_000_000L;
+    private static final long MOST_ALONE_NANOS = 30_000_000_000L;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
     private static final long TURN_NANOS = 1_000_000_000L;
@@ -438,7 +439,7 @@ final class RouteJob {
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         maps = true;
         Thread mapper = apart ? task(1, this::over).beside(() -> maps(near)) : null;
-        RouteSteps.Doors doors = apart ? mapped(mapper, near, WIDEST_NANOS / ask.threads) : null;
+        RouteSteps.Doors doors = apart ? mapped(mapper, near, Math.min(MOST_ALONE_NANOS, WIDEST_NANOS / ask.threads)) : null;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -480,7 +481,7 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        doors = doors == null ? mapped(mapper, near, apart ? 0L : WIDEST_NANOS / ask.threads) : doors;
+        doors = doors == null ? mapped(mapper, near, apart ? 0L : Math.min(MOST_ALONE_NANOS, WIDEST_NANOS / ask.threads)) : doors;
         if (mapper.isAlive() && (steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) {
             hands = 1;
             steps(() -> ends.getAsBoolean() || near.get() != null, () -> false);
