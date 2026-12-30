@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -18,6 +19,25 @@ final class StepRoadEnd {
     boolean lands(StepRoad.Place end) {
         StepArrival last = arrival(end);
         return StepWorlds.on(last.worlds.plays(board.start, last.allKeys(), last.allYaws()), board.task.goal) && board.closes(last);
+    }
+
+    StepRoad.Place broken(StepRoad.Place end) {
+        StepArrival last = arrival(end);
+        LinkedList<StepRoad.Place> chain = new LinkedList<StepRoad.Place>();
+        for (StepRoad.Place place = end; place != null; place = place.from.before) {
+            chain.addFirst(place);
+        }
+        for (StepRoad.Place place : chain) {
+            StepArrival at = arrival(place);
+            if (!StepRoad.near(last.worlds.plays(board.start, at.allKeys(), at.allYaws()), at.player)) {
+                return place;
+            }
+        }
+        return null;
+    }
+
+    int tick(StepRoad.Place place) {
+        return arrival(place).tick;
     }
 
     void tells(Collection<StepRoad.Place> places) {
