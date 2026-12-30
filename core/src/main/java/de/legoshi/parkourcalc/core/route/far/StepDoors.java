@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 
 public final class StepDoors {
 
+    private static final double BESIDE = 4.0;
     static final int NONE = -1;
     static final int ALL = -2;
     static final StepDoors NOTHING = new StepDoors(null, Collections.<PressedBlocks>emptyList());
@@ -106,6 +107,12 @@ public final class StepDoors {
 
     static double away(List<Door> doors, FastPlayer p) {
         return doors.stream().mapToDouble(door -> Far.of(door.at[0] + 0.5 - p.posX, door.at[2] + 0.5 - p.posZ)).min().orElse(0.0);
+    }
+
+    boolean isAt(StepLand.Node node, int id) {
+        int[] at = all.get(id).at;
+        return at[1] > node.height - BESIDE && at[1] < node.height + BESIDE && at[0] + 0.5 > node.region[0] - BESIDE && at[0] + 0.5 < node.region[1] + BESIDE
+                && at[2] + 0.5 > node.region[2] - BESIDE && at[2] + 0.5 < node.region[3] + BESIDE;
     }
 
     boolean near(StepLand.Node node) {

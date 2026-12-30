@@ -170,6 +170,9 @@ final class StepLand {
         final double bounce;
         private final Notes notes;
         private Set<Node> missed;
+        private double lowest = Double.NEGATIVE_INFINITY;
+        private double under;
+        private BitSet touched;
         private double weaker;
         private Flown now = new Flown();
         private final List<Seen> seen = now.seen;
@@ -205,10 +208,29 @@ final class StepLand {
                 now.seen.add(one);
                 return;
             }
-            missed.remove(one.to);
+            boolean any = missed.remove(one.to);
             if (dives(node, one.to)) {
-                missed.remove(one.to.dip);
+                any |= missed.remove(one.to.dip);
             }
+            lowest = any ? lowest() : lowest;
+        }
+
+        private void misses(Set<Node> all, double under) {
+            missed = all;
+            this.under = under;
+            lowest = lowest();
+        }
+
+        private double lowest() {
+            return missed.stream().mapToDouble(to -> to.stands() || to.hangs() ? to.height - under : Double.NEGATIVE_INFINITY).min().orElse(Double.POSITIVE_INFINITY);
+        }
+
+        BitSet touched() {
+            return touched;
+        }
+
+        boolean isUnder(double y) {
+            return y < lowest;
         }
 
         boolean isOver() {
@@ -371,6 +393,8 @@ final class StepLand {
 
     private static final double TILE = 3.0;
     private static final double WALKING = 0.3;
+    private static final double BLIPS = 1.5;
+    private static final int FEW_DOORS = 2;
     private static final double HIGHER = 0.05;
     private static final double OVER = 0.3;
     private static final double SAME = 1.0e-6;
@@ -578,7 +602,7 @@ final class StepLand {
                 shut.put(hop, between);
             }
         }
-        Set<Node> closed = missed(node, origin, StepDoors.ALL, shut.keySet());
+        Set<Node> closed = missed(node, origin, StepDoors.ALL, shut.keySet(), null);
         shut.keySet().removeIf(hop -> !closed.contains(hop.to));
         Map<Integer, List<Hop>> crossed = new HashMap<Integer, List<Hop>>();
         shut.forEach((hop, between) -> {
@@ -587,7 +611,8 @@ final class StepLand {
             }
         });
         Map<Integer, Set<Node>> alone = new HashMap<Integer, Set<Node>>();
-        crossed.forEach((door, hops) -> alone.put(door, missed(node, origin, door, hops)));
+        BitSet touched = crossed.size() > FEW_DOORS ? touched(node, origin, crossed) : null;
+        crossed.forEach((door, hops) -> alone.put(door, touched != null && !touched.get(door) ? Collections.<Node>emptySet() : missed(node, origin, door, hops, null)));
         shut.forEach((hop, between) -> {
             List<StepDoors.Door> needed = between.stream().filter(door -> between.size() > 1 && alone.get(door.id).contains(hop.to)).collect(Collectors.toList());
             needed = needed.isEmpty() ? new ArrayList<StepDoors.Door>(between) : needed;
@@ -596,13 +621,23 @@ final class StepLand {
         });
     }
 
-    private Set<Node> missed(Node node, FastPlayer origin, int shut, Collection<Hop> hops) {
+    private BitSet touched(Node node, FastPlayer origin, Map<Integer, List<Hop>> crossed) {
+        BitSet out = new BitSet();
+        Set<Hop> hops = new HashSet<Hop>();
+        crossed.values().forEach(hops::addAll);
+        missed(node, origin, StepDoors.NONE, hops, out);
+        crossed.keySet().stream().filter(door -> doors.isAt(node, door)).forEach(out::set);
+        return out;
+    }
+
+    private Set<Node> missed(Node node, FastPlayer origin, int shut, Collection<Hop> hops, BitSet touched) {
         Set<Node> out = new HashSet<Node>();
         hops.forEach(hop -> out.add(hop.to));
         if (!out.isEmpty()) {
             Notes known = notes();
             Launch launch = new Launch(node, node.bounce, shut, known);
-            launch.missed = out;
+            launch.misses(out, apex + BLIPS);
+            launch.touched = touched;
             if (node == start) {
                 begun(origin, shut, launch);
             } else {
@@ -639,6 +674,10 @@ final class StepLand {
 
     private double way() {
         return ends.stream().mapToDouble(node -> node.there).min().orElse(Double.POSITIVE_INFINITY);
+    }
+
+    boolean goesFarther(FastWorld world, FastPlayer origin, StepScope wider) {
+        return leads() || !blocks.isAll(world, origin, goal, wider.room);
     }
 
     boolean leads() {
@@ -1096,7 +1135,7 @@ final class StepLand {
     }
 
     private Flown flown(Launch out, double key, Runnable flight) {
-        if (out.shut != StepDoors.NONE) {
+        if (out.shut != StepDoors.NONE || out.touched != null) {
             return out.flies(flight);
         }
         Node node = out.node;

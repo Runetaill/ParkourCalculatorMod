@@ -17,6 +17,7 @@ final class StepFlight {
     static final double DROP = falling(0.0);
     private static final double RUN = 0.36;
     private static final double HOPS = 0.29;
+    private static final double WITHIN = 0.5;
     private static final double EASY = 0.5;
     private static final double QUICKER = 0.11;
     private static final double RUN_PUSH = 0.13;
@@ -278,7 +279,7 @@ final class StepFlight {
         due.add(first);
         while (!due.isEmpty() && !launch.isOver()) {
             Leg leg = due.poll();
-            while (!launch.isOver() && !leg.cells.empty() && leg.tick <= LONGEST && (leg.vy > 0.0 || leg.y >= leg.least && leg.y >= stop(leg))) {
+            while (!launch.isOver() && !leg.cells.empty() && leg.tick <= LONGEST && (leg.vy > 0.0 || !launch.isUnder(leg.y) && leg.y >= leg.least && leg.y >= stop(leg))) {
                 drifts(leg);
                 climbs(leg);
             }
@@ -286,6 +287,9 @@ final class StepFlight {
     }
 
     private void looks(Leg leg, double low, double high) {
+        if (launch.touched() != null) {
+            blocks.touches(leg.cells, low - EDGE, high + Math.max(0.0, -leg.vy) + WITHIN, launch.touched());
+        }
         if (shut == StepDoors.NONE && !launch.passes() && blocks.isShut(leg.cells, low, high)) {
             launch.meetsDoor();
         }

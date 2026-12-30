@@ -105,8 +105,9 @@ final class StepBlocks {
     private final Map<Integer, StepPatch> deep = new ConcurrentHashMap<Integer, StepPatch>();
     private final Map<List<Integer>, Integer> bodies = new HashMap<List<Integer>, Integer>();
 
-    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors, StepCrew crew) {
-        this.doors = doors;
+    private static int[][] area(FastWorld world, FastPlayer origin, AABB open, int room) {
+        int[] low = new int[3];
+        int[] high = new int[3];
         AABB goal = GoalArea.closed(open, origin);
         double[] from = {Math.min(origin.posX, goal.min.x) - SIDE, Math.min(origin.posY, goal.min.y) - (origin.onGround ? BELOW : FALLS), Math.min(origin.posZ, goal.min.z) - SIDE};
         double[] to = {Math.max(origin.posX, goal.max.x) + SIDE, Math.max(origin.posY, goal.max.y) + ABOVE, Math.max(origin.posZ, goal.max.z) + SIDE};
@@ -125,11 +126,23 @@ final class StepBlocks {
                 high[i] = Math.min(high[i], Math.max(last[i], (int) Math.floor(Math.max(at[i], most[i]))));
             }
         }
+        return new int[][]{low, high};
+    }
+
+    boolean isAll(FastWorld world, FastPlayer origin, AABB open, int room) {
+        return Arrays.deepEquals(new int[][]{low, high}, area(world, origin, open, room));
+    }
+
+    StepBlocks(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB open, int room, StepDoors doors, StepCrew crew) {
+        this.doors = doors;
+        int[][] area = area(world, origin, open, room);
+        System.arraycopy(area[0], 0, low, 0, 3);
+        System.arraycopy(area[1], 0, high, 0, 3);
         grid = new StepPatch.Grid(low[0] - 1.0, high[0] + 2.0, low[2] - 1.0, high[2] + 2.0, 1.0);
         columns = new Columns<StepWalls.Box>();
         BitSet changing = versions(world, doors.all.isEmpty() ? timeline : new FastWorld[]{world, doors.moved});
-        seen = last[1] + 1.0 - TALL;
-        int over = Math.min(last[1], high[1] + OVER);
+        seen = world.maxY() + 1.0 - TALL;
+        int over = Math.min(world.maxY(), high[1] + OVER);
         Slice[] slices = new Slice[high[0] - low[0] + 1];
         crew.each(slices.length, i -> slices[i] = slice(low[0] + i, over, changing, origin));
         List<Top> tops = new ArrayList<Top>();
@@ -473,6 +486,10 @@ final class StepBlocks {
 
     boolean isShut(StepPatch cells, double from, double to) {
         return cells.meetsAny(doorsAt, from + EDGE, to - EDGE);
+    }
+
+    void touches(StepPatch cells, double from, double to, BitSet touched) {
+        cells.touches(doorsAt, from, to, touched);
     }
 
     private StepWalls.Box[][] byWord(List<StepWalls.Box> all) {

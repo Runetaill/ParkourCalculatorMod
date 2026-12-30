@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
@@ -124,9 +125,12 @@ public final class RouteSteps implements RouteEngine {
             return null;
         }
         StepWider wider = new StepWider(task, (now, scope, than) -> {
+            if (than != null && !than.goesFarther(now.world, now.origin(), scope)) {
+                return null;
+            }
             StepLand map = land(now, scope, doors);
             for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
-                map = land(now, next, doors);
+                map = map.goesFarther(now.world, now.origin(), next) ? land(now, next, doors) : map;
             }
             if (now.over() || than != null && !map.leadsFurtherThan(than)) {
                 return null;
@@ -158,7 +162,9 @@ public final class RouteSteps implements RouteEngine {
 
     private static StepLand land(Task task, StepScope scope, StepDoors doors) {
         try (RouteTimes.Span span = RouteTimes.span("builds the map with doors")) {
-            return landed(task, scope, doors);
+            StepLand out = landed(task, scope, doors);
+            RouteWhy.says("MAP with doors, room %d, %d places, leads %b", scope.room, out.nodes.size(), out.leads());
+            return out;
         }
     }
 

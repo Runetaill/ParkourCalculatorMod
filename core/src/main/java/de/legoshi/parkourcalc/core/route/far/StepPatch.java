@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import java.util.Arrays;
+import java.util.BitSet;
 
 final class StepPatch {
 
@@ -204,6 +205,16 @@ final class StepPatch {
             }
         }
         return false;
+    }
+
+    void touches(StepWalls.Box[][] boxes, double from, double to, BitSet doors) {
+        for (int word = Math.max(0, left); word <= Math.min(boxes.length - 1, right) && top <= bottom; word++) {
+            for (StepWalls.Box box : boxes[word]) {
+                if (box.seen[2] <= bottom && box.seen[3] >= top && !doors.get(box.door) && box.stands(from, to) && meets(box.seen)) {
+                    doors.set(box.door);
+                }
+            }
+        }
     }
 
     void lowers(StepLows lows, double height) {
