@@ -20,7 +20,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 2000.0;
+    private static final double WHOLE_WAY = 1800.0;
     private static final double FAR_TICKS = 300.0;
 
     private final BooleanSupplier onlyAhead;
@@ -57,15 +57,17 @@ public final class RouteSteps implements RouteEngine {
 
     private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
-            if (isLong(wider.now())) {
-                StepBoard widest = wider.widest();
-                if (widest.steps.left(widest.map.start) < WHOLE_WAY) {
-                    widest.road = widest.workers < 2 ? null : new StepRoad(widest, ways, widest.workers / 2);
-                } else if (new StepRoad(widest, ways).run()) {
-                    return true;
-                }
-            }
+            boolean pieced = false;
             do {
+                if (!pieced && isLong(wider.now())) {
+                    pieced = true;
+                    StepBoard widest = wider.widest();
+                    if (widest.steps.left(widest.map.start) < WHOLE_WAY) {
+                        widest.road = widest.workers < 2 ? null : new StepRoad(widest, ways, widest.workers / 2);
+                    } else if (new StepRoad(widest, ways).run()) {
+                        return true;
+                    }
+                }
                 StepBoard board = wider.now();
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
