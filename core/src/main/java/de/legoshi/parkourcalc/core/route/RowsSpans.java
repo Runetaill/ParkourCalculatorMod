@@ -143,7 +143,7 @@ final class RowsSpans {
         }
     }
 
-    private static double guess(FastPlayer from, FastPlayer to) {
+    static double guess(FastPlayer from, FastPlayer to) {
         return Math.max(Far.of(from.posX - to.posX, from.posZ - to.posZ) / SPRINT_SPEED, (to.posY - from.posY) / CLIMB_SPEED);
     }
 

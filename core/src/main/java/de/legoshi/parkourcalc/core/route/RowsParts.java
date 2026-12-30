@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.route.far.StepWays;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.hop.HopRest;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -42,9 +44,13 @@ final class RowsParts {
     private static final double SAME = 2.0e-3;
     private static final double NEAR = 2.0e-2;
     private static final double FIRST_NANOS = 3.0e7;
-    private static final double ON = 1.0e-5;
+    private static final double[] ON = {1.0e-5, 3.0e-6, 1.0e-6, 3.0e-5, 1.0e-4};
     private static final int STEERS = 60;
-    private static final int LOST = 10;
+    private static final int LOST = 50;
+    private static final int PATIENT = 5;
+    private static final double ASTRAY = 1.0e-2;
+    private static final int PATCHES = 6;
+    private static final long PATCH_NANOS = 1_000_000_000L;
     private static final int AGAIN = 4;
     private static final long STEER_NANOS = 50_000_000L;
     private static final int ROUNDS = 10;
@@ -61,6 +67,9 @@ final class RowsParts {
     private static final long LOOK_MILLIS = 100L;
     private static final int[] AROUND = {15, 30, 60};
     private static final int BEHIND = 60;
+    private static final int CORNER_TIMES = 2;
+    private static final int BEHIND_CORNER = 100;
+    private static final double DRY = 0.2;
     private static final int WEB_TRIES = 2;
     private static final long PRESS_MILLIS = 6000L;
     private static final int LOOP_PASSES = 8;
@@ -85,7 +94,7 @@ final class RowsParts {
             played = RouteRows.play(rows, from, worlds);
         }
 
-        private Whole with(Taker taker, int from, int to, Piece piece) {
+        private Whole with(Taker taker, int from, int to, Piece piece, boolean patient) {
             Played part = piece.way;
             int n = rows.size();
             int now = from + part.keys.length;
@@ -109,7 +118,12 @@ final class RowsParts {
             if (whole != null) return whole;
             float[] beside = beside(part.end(), now, keys, plain, states, seen);
             whole = beside == null ? null : taker.take(keys.clone(), beside, pressed);
-            return whole != null ? whole : follows(keys, yaws, states, seen, from) ? taker.take(keys, yaws, pressed) : null;
+            for (int i = 0; i < (patient ? ON.length : 1) && whole == null; i++) {
+                int[] some = keys.clone();
+                float[] turned = yaws.clone();
+                whole = follows(some, turned, states, seen, from, ON[i], patient ? LOST : LOST / PATIENT) ? taker.take(some, turned, pressed) : null;
+            }
+            return whole;
         }
 
         int lands(int at, int least) {
@@ -138,19 +152,30 @@ final class RowsParts {
             return IntStream.concat(IntStream.concat(before, Arrays.stream(between).map(click -> click + from)), after).toArray();
         }
 
-        private boolean follows(int[] keys, float[] yaws, FastPlayer[] states, FastWorld[] seen, int from) {
+        private boolean follows(int[] keys, float[] yaws, FastPlayer[] states, FastWorld[] seen, int from, double on, int most) {
             FastPlayer p = played.states[from].copy();
             Movement189 movement = Movement189.on(seen[0]);
             int next = from;
             int lost = 0;
+            int patches = 0;
+            FastPlayer[] trail = new FastPlayer[keys.length + 1];
             for (int i = from; i < keys.length; i++) {
-                if (i >= next && !Part.isBeside(p, states[i], ON)) {
+                trail[i] = p.copy();
+                if (i >= next && !Part.isBeside(p, states[i], on)) {
                     int end = Math.min(keys.length, i + STEERS);
                     long until = System.nanoTime() + STEER_NANOS;
                     RowsReturn.Result back = RowsReturn.after(Arrays.copyOfRange(seen, i, end + 1), p.copy(), Arrays.copyOf(keys, end), Arrays.copyOf(yaws, end), Arrays.copyOf(states, end + 1), i, () -> System.nanoTime() > until);
                     lost = back.keys == null ? lost + 1 : 0;
-                    if (lost > LOST) return false;
-                    next = i + (back.keys == null ? 1 : back.keys.length);
+                    if (lost > most || lost > 0 && !Part.isNear(p, states[i], ASTRAY)) {
+                        int[] patch = patches++ < PATCHES ? patches(keys, yaws, trail, states, seen, from, i) : null;
+                        if (patch == null) return false;
+                        p = trail[patch[0]].copy();
+                        i = patch[0] - 1;
+                        next = patch[1];
+                        lost = 0;
+                        continue;
+                    }
+                    next = i + (back.keys == null ? 1 + lost / PATIENT : back.keys.length);
                     if (back.keys != null) {
                         System.arraycopy(back.keys, 0, keys, i, back.keys.length);
                         System.arraycopy(back.yaws, 0, yaws, i, back.yaws.length);
@@ -162,6 +187,33 @@ final class RowsParts {
                 movement.tick(p, keys[i]);
             }
             return true;
+        }
+
+        private static int[] patches(int[] keys, float[] yaws, FastPlayer[] trail, FastPlayer[] states, FastWorld[] seen, int from, int astray) {
+            int[] out = {-1, -1};
+            int joint = landing(states, astray, from);
+            long until = System.nanoTime() + PATCH_NANOS;
+            for (int tries = 0; tries < 2 && joint > from && out[0] < 0; tries++) {
+                int start = landing(states, joint, from);
+                int land = joint;
+                FastWorld world = ModelReplay.steady(seen, start, Math.min(keys.length, joint + HopRest.LONGEST + 1));
+                if (world != null) new HopRest(new HopScenes(), world, states, joint, null).joins(Arrays.copyOfRange(trail, start, joint + 1), () -> System.nanoTime() > until, (newKeys, newYaws, rejoined) -> {
+                    if (newKeys.length != land + rejoined - start) return false;
+                    System.arraycopy(newKeys, 0, keys, start, newKeys.length);
+                    System.arraycopy(newYaws, 0, yaws, start, newYaws.length);
+                    out[0] = start;
+                    out[1] = land + rejoined;
+                    return true;
+                });
+                joint = start;
+            }
+            return out[0] < 0 ? null : out;
+        }
+
+        private static int landing(FastPlayer[] states, int before, int least) {
+            int at = before - 1;
+            while (at > least && !(states[at].onGround && !states[at - 1].onGround)) at--;
+            return Math.max(at, least);
         }
     }
 
@@ -201,6 +253,9 @@ final class RowsParts {
         private boolean busy;
         private boolean apart;
         private boolean steers;
+        private RowsCorner.Span corner;
+        private FastPlayer land;
+        private volatile Part heir;
 
         Part(Whole whole, int from, int to, RouteGoal goal) {
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
@@ -242,9 +297,23 @@ final class RowsParts {
             return now.way.states[0];
         }
 
+        Played played() {
+            return now.way;
+        }
+
         StepWays.Way way() {
             Played way = now.way;
             return new StepWays.Way(way.keys, way.yaws, way.states);
+        }
+
+        boolean isCorner() {
+            return corner != null;
+        }
+
+        Part newest() {
+            Part out = this;
+            while (out.heir != null) out = out.heir;
+            return out;
         }
 
         boolean isLost() {
@@ -366,7 +435,8 @@ final class RowsParts {
         }
 
         void webs(RouteEngine.Task task) {
-            new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
+            if (isCorner()) new RowsCorner(worlds[0], () -> newest().now.way, () -> task.over() || newest().isLost(), (keys, yaws) -> newest().takes(keys, yaws)).turns(corner);
+            else new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
         }
 
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
@@ -409,11 +479,13 @@ final class RowsParts {
     private RowsDetours detours;
     private volatile boolean isOver;
     private volatile int lane;
+    private boolean isDry;
     private int least;
     private int threads;
     private volatile int working;
     private long shared;
     private final Map<List<Object>, Integer> webbed = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> cornered = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> looped = new HashMap<List<Object>, Integer>();
     private final double[] saved = new double[2];
     private final double[] spent = new double[2];
@@ -464,6 +536,7 @@ final class RowsParts {
         spent[0] += seconds * working;
         spent[1] += seconds * (threads - working);
         double[] rate = {saved[0] / spent[0], lane == 0 ? BEGINS : saved[1] / spent[1]};
+        isDry = Math.max(rate[0], lane == 0 ? 0.0 : rate[1]) < DRY;
         lane = rate[1] > rate[0] ? Math.min(threads - least, lane + least) : lane == 0 ? 0 : Math.max(rate[1] < FAINT * rate[0] ? 0 : least, lane - least);
         for (int i = 0; i < saved.length; i++) {
             saved[i] *= FADES;
@@ -559,6 +632,44 @@ final class RowsParts {
         return out.keySet().stream().sorted(Comparator.comparingInt(out::get)).collect(Collectors.toList());
     }
 
+    private List<Part> corners() {
+        List<Part> out = new ArrayList<Part>();
+        TreeSet<Integer> events = events();
+        List<RowsCorner.Span> spans = RowsCorner.spans(whole.played, whole.worlds);
+        for (int time = 0; time < CORNER_TIMES && out.isEmpty(); time++) {
+            for (RowsCorner.Span span : spans) {
+                Part part = corner(time == 0 ? span : span.longer(), events);
+                List<Object> key = part == null ? null : Arrays.<Object>asList(web(part.start(), part.land), span.still);
+                if (key == null || cornered.getOrDefault(key, 0) != time) continue;
+                cornered.put(key, time + 1);
+                out.add(part);
+            }
+        }
+        return out;
+    }
+
+    private Part corner(RowsCorner.Span span, TreeSet<Integer> events) {
+        Integer before = events.floor(span.to);
+        Integer after = events.higher(span.to);
+        if (before != null && before > span.from) return null;
+        int most = after == null ? whole.rows.size() : after;
+        int to = Math.min(most, span.to + BEHIND_CORNER);
+        while (to < most && !lands(to)) to++;
+        Part part = part(span.from, to);
+        part.corner = span;
+        part.steers = true;
+        part.land = whole.played.states[span.to];
+        return part;
+    }
+
+    private Part heir(Part lost) {
+        int from = whole.at(lost.start(), 0);
+        int to = from < 0 ? -1 : RowsCorner.land(whole.played.states, from, lost.land);
+        Part out = to < 0 ? null : corner(lost.corner.at(from, to), events());
+        lost.heir = out;
+        return out;
+    }
+
     private static List<Object> web(FastPlayer in, FastPlayer out) {
         return Arrays.<Object>asList(Math.round(in.posX), Math.round(in.posY), Math.round(in.posZ), Math.round(out.posX), Math.round(out.posY), Math.round(out.posZ));
     }
@@ -569,7 +680,10 @@ final class RowsParts {
         if (hops) loops(task, true);
         if (detours == null) webs(task);
         looks();
-        if (detours != null && !detours.hasWebs()) detours.webs(webs());
+        if (detours != null && !detours.hasWebs()) {
+            detours.webs(webs());
+            if (isDry) detours.webs(corners());
+        }
     }
 
     private void round(RouteEngine.Task task, int round, boolean isLong) {
@@ -674,7 +788,7 @@ final class RowsParts {
         Whole old = whole;
         whole = newer;
         parts.stream().filter(part -> part != by && part.refused < REFUSALS).forEach(part -> part.moves(old, newer));
-        if (detours != null) detours.moves(old, newer);
+        if (detours != null) detours.moves(old, newer, this::heir);
     }
 
     private void wanders() {
@@ -682,7 +796,7 @@ final class RowsParts {
         for (Part part : detours.parts()) {
             Piece now = part.now;
             if (part.isLost() || !part.isAhead()) continue;
-            Whole joined = whole.with(taker, part.from, part.from + part.size, now);
+            Whole joined = whole.with(taker, part.from, part.from + part.size, now, isDry);
             if (joined == null) {
                 part.loses(now);
                 continue;
@@ -702,7 +816,7 @@ final class RowsParts {
             Piece now = part.now;
             if (now == part.taken || part.refused >= REFUSALS || now.way.keys.length >= part.size) continue;
             int to = part.from + part.size;
-            Whole joined = whole.with(taker, part.from, to, now);
+            Whole joined = whole.with(taker, part.from, to, now, isDry);
             if (joined == null) {
                 part.loses(now);
                 continue;
@@ -711,7 +825,7 @@ final class RowsParts {
             this.saved[0] += part.steers ? 0 : saved;
             Whole before = whole;
             whole = joined;
-            if (detours != null) detours.moves(before, joined);
+            if (detours != null) detours.moves(before, joined, this::heir);
             part.taken = now;
             part.size = now.way.keys.length;
             parts.stream().filter(other -> other.from > part.from).forEach(other -> other.from -= saved);

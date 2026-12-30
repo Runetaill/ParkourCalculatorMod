@@ -103,7 +103,7 @@ public class RowsDetoursTest {
         for (int ticks = LONG - 2 * JUMP; ticks > 0; ticks -= 2 * JUMP) {
             List<InputRow> shorter = new ArrayList<InputRow>(thereAndBack(LONG).subList(0, ticks));
             RowsParts.Whole after = new RowsParts.Whole(shorter, standing(world), new int[0], worlds);
-            detours.moves(before, after);
+            detours.moves(before, after, part -> null);
             before = after;
         }
         assertTrue(detours.windows().get(detours.windows().size() - 1).part().isLost());
