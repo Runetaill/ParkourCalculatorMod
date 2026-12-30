@@ -85,7 +85,7 @@ final class StepBoard {
     private static final long GUESS_NANOS = 2_000_000_000L;
     private static final int GUESSES = 12;
     private static final int MOST_GUESSES = 120;
-    private static final int GUESS_RESTS = 20;
+    private static final int GUESS_RESTS = 8;
     private static final long STANDS_NANOS = 20_000_000_000L;
     private static final double LOST_SHARE = 1.5;
     static final double ALIKE = 0.005;
@@ -517,12 +517,12 @@ final class StepBoard {
         int most = guessed == 0L ? GUESSES : (int) Math.min(MOST_GUESSES, GUESSES * (now - guessed) / GUESS_NANOS);
         boolean more = map.guesses(at.keySet(), most, node -> steps.left(node) - steps.plain(node) > DOUBTED / 2.0 ? StepMap.NEVER : steps.left(node));
         guessed = now;
+        long opened = more ? rebuilds() : 0L;
         if (more) {
-            rebuilds();
             ready.clear();
         }
         long ended = System.nanoTime();
-        quietUntil = ended + GUESS_RESTS * (ended - began);
+        quietUntil = ended + GUESS_RESTS * (ended - began - opened);
     }
 
     synchronized void done(Job job) {
@@ -1524,14 +1524,17 @@ final class StepBoard {
         map.joins(from, to, ticks);
     }
 
-    private void rebuilds() {
+    private long rebuilds() {
+        long began = System.nanoTime();
         map.joined(task::over);
+        long opened = System.nanoTime() - began;
         steps = new StepMap(map, task.goal.region(), steps);
         bounces = new StepBounces(steps, map.pace);
         ground = new StepGround(map, false);
         if (scout != null) {
             scout.takesOver(scout);
         }
+        return opened;
     }
 
     synchronized void shows(StepSight sight) {
