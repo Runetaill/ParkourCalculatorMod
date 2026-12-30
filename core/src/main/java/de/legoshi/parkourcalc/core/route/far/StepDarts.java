@@ -103,7 +103,8 @@ final class StepDarts implements HeapFloor.Eased {
                     sources = sources == null ? new ConcurrentHashMap<Place, Source>() : sources;
                 }
             }
-            return sources.computeIfAbsent(from.source(), key -> new Source());
+            Source known = sources.get(from.source());
+            return known == null ? sources.computeIfAbsent(from.source(), key -> new Source()) : known;
         }
 
         private boolean waits() {
@@ -264,6 +265,7 @@ final class StepDarts implements HeapFloor.Eased {
         final StepDart.Throw how;
         int slots;
         int listed;
+        int listedAlike;
         int picks;
         private int tries;
         private boolean dropped;
