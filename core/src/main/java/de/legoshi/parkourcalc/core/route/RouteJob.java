@@ -569,8 +569,12 @@ final class RouteJob {
         return roams && !late && ticks == 0;
     }
 
+    private boolean sharesWithWidest() {
+        return nowhere || maps && lostAt != 0L && !isApart();
+    }
+
     private boolean waitsForMap() {
-        return maps && !nowhere && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+        return maps && !sharesWithWidest() && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
     }
 
     private boolean pressesNow() {
@@ -604,7 +608,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads - Math.max(1, ask.threads / EXPLORE_SHARE)) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> sharesWithWidest() ? Math.max(1, ask.threads - Math.max(1, ask.threads / EXPLORE_SHARE)) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> lostAt = System.nanoTime(), found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
@@ -794,7 +798,15 @@ final class RouteJob {
         RouteEngine.Task task = new RouteEngine.Task(seen[0], seen, origin, goal, 1, () -> 0, this::stopped, Thread::new);
         Path way = new Path(found.keys, found.yaws, turnBefore, 0, null);
         List<InputRow> rows = rows(found, seen);
-        if (played(rows, way, seen, task.origin()) == null) return false;
+        if (played(rows, way, seen, task.origin()) == null) {
+            FastPlayer[] states = RouteRows.play(rows, task.origin(), seen).states;
+            FastPlayer[] planned = ModelReplay.states(seen, 0, task.origin(), found.keys, found.yaws);
+            int parted = 0;
+            while (parted < size && Math.abs(states[parted].posX - planned[parted].posX) + Math.abs(states[parted].posZ - planned[parted].posZ) < 1.0e-3) parted++;
+            RouteWhy.says("ROWS of a way with %d ticks end beside the goal at %s %s %s, on ground %b, part from the way at tick %d, %s %s %s and %s %s %s", size, states[size].posX, states[size].posY, states[size].posZ, states[size].onGround, parted,
+                    states[parted].posX, states[parted].posY, states[parted].posZ, planned[parted].posX, planned[parted].posY, planned[parted].posZ);
+            return false;
+        }
         Offer offer = offer(rows, seen, after -> found.worlds.on(after, size));
         if (offer == null) return false;
         offer.route.clicks = found.clicks;

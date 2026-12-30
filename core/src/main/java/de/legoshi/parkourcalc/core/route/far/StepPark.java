@@ -48,6 +48,7 @@ final class StepPark {
     private static final double CLOSE = 1.0e-5;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double FALLS = 100.0;
+    private static final double WIDER = 1.0 + 1.0e-9;
     private static final int[][] TURNS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
 
     static final class Stop {
@@ -364,10 +365,14 @@ final class StepPark {
         }
         float[] out = {0.0F, 0.0F};
         double least = Double.POSITIVE_INFINITY;
+        double most = Double.POSITIVE_INFINITY;
         for (int i = 0; i < TAP_HEADINGS; i++) {
             for (int k = i; k < TAP_HEADINGS; k++) {
-                double off = Math.hypot(east[i] + east[k] - x + p.posX, south[i] + south[k] - z + p.posZ);
+                double offX = east[i] + east[k] - x + p.posX;
+                double offZ = south[i] + south[k] - z + p.posZ;
+                double off = offX * offX + offZ * offZ > most ? least : Math.hypot(offX, offZ);
                 if (off < least) {
+                    most = off * off * WIDER;
                     least = off;
                     out = new float[]{FULL_TURN * i / TAP_HEADINGS, FULL_TURN * k / TAP_HEADINGS};
                 }
