@@ -270,6 +270,9 @@ final class StepRoad {
     private final Deque<Join> joins = new ArrayDeque<Join>();
     private final Set<Long> vainParks = ConcurrentHashMap.newKeySet();
     private volatile Plan known;
+    private volatile Plan lineKnown;
+    private Place lineFrom;
+    private List<StepMap.Step> nextLine;
     private Plan plan;
     private boolean stale = true;
     private int plans;
@@ -597,9 +600,18 @@ final class StepRoad {
         return out;
     }
 
+    private List<StepMap.Step> nextLine(Place front) {
+        if (lineFrom != front || lineKnown != known) {
+            nextLine = line(front, null);
+            lineFrom = front;
+            lineKnown = known;
+        }
+        return nextLine;
+    }
+
     private synchronized StepMap.Step soon() {
         Place front = known == null || hands > FEW && real.busy == 0 ? null : front(real, true);
-        StepMap.Step out = front == null ? null : line(front, null).stream().limit(SOON).filter(step -> !isLanded(key(step)) && !fromRest.contains(key(step))).findFirst().orElse(null);
+        StepMap.Step out = front == null ? null : nextLine(front).stream().limit(SOON).filter(step -> !isLanded(key(step)) && !fromRest.contains(key(step))).findFirst().orElse(null);
         if (out != null) {
             fromRest.add(key(out));
         }
@@ -960,12 +972,13 @@ final class StepRoad {
 
     private synchronized List<StepMap.Step> asked() {
         opened = opened == 0L ? System.nanoTime() : opened;
-        if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
+        if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2)) {
             return null;
         }
         Place front = front(real, true);
-        List<StepMap.Step> out = front == null ? null : asks.next(line(front, null));
-        out = out == null ? exit() : out;
+        boolean spent = checked > ASKS + (System.nanoTime() - opened) / ASKED * hands;
+        List<StepMap.Step> out = front == null ? null : spent ? asks.soon(nextLine(front)) : asks.next(nextLine(front));
+        out = out == null && !spent ? exit() : out;
         asking += out == null ? 0 : 1;
         return out;
     }

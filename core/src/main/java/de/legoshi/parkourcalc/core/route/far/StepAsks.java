@@ -79,6 +79,11 @@ final class StepAsks {
     }
 
     List<StepMap.Step> next(List<StepMap.Step> plan) {
+        List<StepMap.Step> soon = soon(plan);
+        return soon != null ? soon : first(plan);
+    }
+
+    List<StepMap.Step> soon(List<StepMap.Step> plan) {
         for (int to = 1; to <= Math.min(SOON, plan.size()); to++) {
             List<StepMap.Step> first = first(plan.subList(0, to));
             if (first != null) {
@@ -86,7 +91,7 @@ final class StepAsks {
                 return first;
             }
         }
-        return first(plan);
+        return null;
     }
 
     private List<StepMap.Step> first(List<StepMap.Step> plan) {
