@@ -992,6 +992,10 @@ final class StepMap {
         return out;
     }
 
+    List<StepLand.Node> nodes() {
+        return map.nodes;
+    }
+
     double left(StepLand.Node node) {
         return left[node.id];
     }
