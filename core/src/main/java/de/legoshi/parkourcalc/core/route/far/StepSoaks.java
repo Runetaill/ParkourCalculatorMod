@@ -20,17 +20,37 @@ final class StepSoaks {
     private static final double FAST = 0.28;
     private static final int MOST_NODES = 1000;
 
-    private final JumpProof proof;
+    private static final class Proof {
+        private final FastPlayer origin;
+        private final List<FastWorld> worlds;
+        private JumpProof made;
+
+        private Proof(FastPlayer origin, List<FastWorld> worlds) {
+            this.origin = origin.copy();
+            this.worlds = worlds;
+        }
+
+        private synchronized JumpProof get() {
+            made = made == null ? new JumpProof(origin, worlds.toArray(new FastWorld[0])) : made;
+            return made;
+        }
+
+        private synchronized void rests() {
+            made = null;
+        }
+    }
+
+    private final Proof proof;
     private final double apex;
     private final double pace;
     private final Map<Object, Double> known = new ConcurrentHashMap<Object, Double>();
     private final Map<Object, Boolean> carried;
 
     StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex, double pace) {
-        this(new JumpProof(origin, worlds.toArray(new FastWorld[0])), apex, pace, new ConcurrentHashMap<Object, Boolean>());
+        this(new Proof(origin, worlds), apex, pace, new ConcurrentHashMap<Object, Boolean>());
     }
 
-    private StepSoaks(JumpProof proof, double apex, double pace, Map<Object, Boolean> carried) {
+    private StepSoaks(Proof proof, double apex, double pace, Map<Object, Boolean> carried) {
         this.proof = proof;
         this.apex = apex;
         this.pace = pace;
@@ -47,7 +67,11 @@ final class StepSoaks {
         if (!from.stands() || from.slime || !to.stands() || to.aim || step.swims || !step.doors.isEmpty() || !step.springs.isEmpty()) {
             return false;
         }
-        return carried.computeIfAbsent(StepProbe.key(step), k -> isSmall(from, nodes) && proof.leastTicks(from.rects, from.height, to.rects, to.height, false, FAST * pace, MOST_NODES) == JumpProof.NEVER);
+        return carried.computeIfAbsent(StepProbe.key(step), k -> isSmall(from, nodes) && proof.get().leastTicks(from.rects, from.height, to.rects, to.height, false, FAST * pace, MOST_NODES) == JumpProof.NEVER);
+    }
+
+    void rests() {
+        proof.rests();
     }
 
     double price(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes) {
@@ -68,7 +92,7 @@ final class StepSoaks {
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
         double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return proof.leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        return proof.get().leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
@@ -92,10 +116,10 @@ final class StepSoaks {
     }
 
     private double judges(StepLand.Node from, StepLand.Node pool, double low, List<StepLand.Node> nodes) {
-        if (proof.leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
+        if (proof.get().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
             return OUT_OF_REACH;
         }
-        return isSmall(from, nodes) && proof.leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return isSmall(from, nodes) && proof.get().leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {
