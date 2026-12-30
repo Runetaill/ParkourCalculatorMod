@@ -629,7 +629,7 @@ final class StepBoard {
         if (map.isOpen()) {
             explores();
             steps.respread();
-        } else if (map.isDoubted() || best == Integer.MAX_VALUE && steps.failed() > DOUBTED && (worked - newest > STANDS_NANOS || scout != null && scout.plan().stream().anyMatch(StepMap.Step::never))) {
+        } else if (map.isDoubted() || best == Integer.MAX_VALUE && steps.failed() > DOUBTED && worked - newest > STANDS_NANOS) {
             map.doubts();
             explores();
         }
