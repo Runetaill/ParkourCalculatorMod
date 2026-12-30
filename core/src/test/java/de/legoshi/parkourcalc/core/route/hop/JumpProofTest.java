@@ -17,6 +17,7 @@ import java.util.stream.IntStream;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 public class JumpProofTest {
@@ -186,6 +187,25 @@ public class JumpProofTest {
         assertTrue("never " + never, never > 5 && never < 35);
     }
 
+    @Test
+    public void aStoppedProofEndsAtOnceAndNeverSaysNever() {
+        FastWorld world = new FastWorld(-2, -10, -2, 30, 20, 30);
+        world.set(0, 0, 0, STONE);
+        JumpProof proof = new JumpProof(new FastPlayer(), world);
+        double[][] floor = top(0, 0, 0);
+        double[][] goal = top(4, 0, 4);
+        int[] asked = new int[1];
+        assertEquals(JumpProof.NEVER, proof.until(() -> asked[0]++ < 0).leastTicks(floor, 1.0, 0.0, goal, 2.0, false, NODES));
+        int all = asked[0];
+        assertTrue("asked " + all, all > 20);
+        for (int stop = 0; stop < all; stop += Math.max(1, all / 20)) {
+            int at = stop;
+            asked[0] = 0;
+            assertNotEquals("stopped after " + stop, JumpProof.NEVER, proof.until(() -> asked[0]++ >= at).leastTicks(floor, 1.0, 0.0, goal, 2.0, false, NODES));
+            assertTrue("asked " + asked[0] + " times, stopped after " + stop, asked[0] <= stop + 4);
+        }
+    }
+
     private static FastPlayer bounced(double x) {
         FastPlayer out = new FastPlayer();
         out.posX = 0.5;
@@ -238,6 +258,34 @@ public class JumpProofTest {
 
     private JumpProof proof() {
         return new JumpProof(new FastPlayer(), world);
+    }
+
+    @Test(timeout = 20000)
+    public void aHugeFloorIsLookedAtInNoTimeAndTheLookEndsWhenAsked() {
+        int wide = 120;
+        FastWorld world = new FastWorld(-10, -10, -10, wide + 10, 20, wide + 10);
+        double[][] goal = new double[wide * wide][];
+        for (int x = 0; x < wide; x++) {
+            for (int z = 0; z < wide; z++) {
+                for (int y = 0; y < 4; y++) {
+                    world.set(x, y, z, STONE);
+                }
+                goal[x * wide + z] = STONE.grown(0, x, z);
+            }
+        }
+        world.set(-6, 3, 5, STONE);
+        JumpProof proof = new JumpProof(new FastPlayer(), world);
+        proof.leastTicks(top(-6, 3, 5), 4.0, 0.0, top(0, 3, 5), 4.0, false, NODES);
+        long began = System.nanoTime();
+        proof.leastTicks(top(-6, 3, 5), 4.0, 0.0, goal, 4.0, false, NODES);
+        long took = System.nanoTime() - began;
+        assertTrue("took " + took / 1_000_000L + " ms", took < 5_000_000_000L);
+        for (long wait : new long[]{1_000_000L, 5_000_000L, 20_000_000L}) {
+            long end = System.nanoTime() + wait;
+            assertEquals(1, proof.until(() -> System.nanoTime() > end).leastTicks(top(-6, 3, 5), 4.0, 0.0, goal, 4.0, false, NODES));
+            long late = System.nanoTime() - end;
+            assertTrue("late by " + late / 1_000_000L + " ms", late < 300_000_000L);
+        }
     }
 
     private boolean touches(double[][] goal, List<double[]> known) {

@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 
 public final class JumpProof {
@@ -28,6 +29,7 @@ public final class JumpProof {
 
     private final ReachPace pace;
     private final int depth;
+    private final BooleanSupplier over;
 
     public JumpProof(FastPlayer start, FastWorld... worlds) {
         this(QUICK, start, worlds);
@@ -40,36 +42,55 @@ public final class JumpProof {
     public JumpProof(int depth, int speed, int slowness, int boost, double[] begin, FastWorld... worlds) {
         this.depth = depth;
         pace = worlds[0].rules() != MovementRules.V1_8_9 ? null : new ReachPace(worlds, speed, slowness, boost, begin, depth);
+        over = () -> false;
+    }
+
+    private JumpProof(JumpProof like, BooleanSupplier over) {
+        this.depth = like.depth;
+        this.pace = like.pace;
+        this.over = over;
+    }
+
+    public JumpProof until(BooleanSupplier over) {
+        return new JumpProof(this, over);
+    }
+
+    private <T> T asks(Supplier<T> question, T open) {
+        try {
+            return pace == null ? open : question.get();
+        } catch (ReachStop stopped) {
+            return open;
+        }
     }
 
     public int leastTicks(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {
-        if (pace == null) {
-            return 1;
-        }
-        double[][] close = near(floor, goal, CLOSE);
-        int out = (int) least(close, height, bounce, goal, goalHeight, hangs, most, JumpReach::soonest);
-        return close.length == floor.length || out != NEVER ? out : (int) least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::soonest);
+        return asks(() -> {
+            double[][] close = near(floor, goal, CLOSE);
+            int out = (int) least(close, height, bounce, goal, goalHeight, hangs, most, JumpReach::soonest);
+            return close.length == floor.length || out != NEVER ? out : (int) least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::soonest);
+        }, 1);
     }
 
     public int leastTicks(int x, int y, int z, double[][] goal, double goalHeight, boolean hangs, int most) {
-        return pace == null ? 1 : new JumpReach(pace, JumpReach.Place.ladder(x, y, z), new JumpReach.Place(goal, goalHeight, hangs), 0.0, most).soonest();
+        return asks(() -> new JumpReach(pace, JumpReach.Place.ladder(x, y, z), new JumpReach.Place(goal, goalHeight, hangs), 0.0, most).until(over).soonest(), 1);
     }
 
     public int leastTicks(double[][] floor, double height, double[][] goal, double goalHeight, boolean hangs, double carry, int most) {
-        return pace == null ? 1 : new JumpReach(pace, new JumpReach.Place(floor, height, false), new JumpReach.Place(goal, goalHeight, hangs), carry, most).soonest();
+        return asks(() -> new JumpReach(pace, new JumpReach.Place(floor, height, false), new JumpReach.Place(goal, goalHeight, hangs), carry, most).until(over).soonest(), 1);
     }
 
     public int leastTicksFrom(FastPlayer at, double[][] goal, double goalHeight, boolean hangs, int most) {
-        return pace == null ? 1 : JumpReach.arrival(pace, new double[]{at.posX, at.posY, at.posZ}, new double[]{at.motionX, at.motionY, at.motionZ}, new JumpReach.Place(goal, goalHeight, hangs), most).soonest();
+        return asks(() -> JumpReach.arrival(pace, new double[]{at.posX, at.posY, at.posZ}, new double[]{at.motionX, at.motionY, at.motionZ}, new JumpReach.Place(goal, goalHeight, hangs), most).until(over).soonest(), 1);
     }
 
     public boolean mayTouch(double[][] floor, double height, int[] ladder, double[][] goal, double goalHeight, boolean hangs, JumpTouch.Places places, int extra, int most, BooleanSupplier over) {
-        if (pace == null) {
-            return true;
-        }
+        return asks(() -> until(over).touches(floor, height, ladder, goal, goalHeight, hangs, places, extra, most), true);
+    }
+
+    private boolean touches(double[][] floor, double height, int[] ladder, double[][] goal, double goalHeight, boolean hangs, JumpTouch.Places places, int extra, int most) {
         double[][] near = ladder == null ? near(floor, goal, (pace.fastest + PUSHED) * (JumpTouch.falls(height, goalHeight) + extra)) : null;
         double[][] from = ladder == null ? near : new double[][]{{ladder[0], ladder[0] + 1.0, ladder[2], ladder[2] + 1.0}};
-        return new JumpTouch(this, places, pace.worlds, pace.motion(from, height, 0)[0] + PUSHED, pace.jump * RISES + MovementRules.STEP_HEIGHT, most).lands(near, height, ladder, goal, goalHeight, hangs, extra, over);
+        return new JumpTouch(this, places, pace.worlds, pace.motion(from, height, 0, over)[0] + PUSHED, pace.jump * RISES + MovementRules.STEP_HEIGHT, most).lands(near, height, ladder, goal, goalHeight, hangs, extra, over);
     }
 
     double[][] near(double[][] floor, double height, double bounce, double[][] goal, double goalHeight) {
@@ -115,17 +136,17 @@ public final class JumpProof {
     }
 
     public double leastBounce(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {
-        return pace == null ? 0.0 : least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::weakest);
+        return asks(() -> least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::weakest), 0.0);
     }
 
     private double least(double[][] whole, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most, ToDoubleFunction<JumpReach> asks) {
         double[][] floor = near(whole, height, bounce, goal, goalHeight);
         JumpReach.Place from = JumpReach.Place.slime(floor, height, 0.0, bounce);
         JumpReach.Place to = new JumpReach.Place(goal, goalHeight, hangs);
-        double out = asks.applyAsDouble(new JumpReach(pace, from, to, pace.motion(floor, height, 0), most));
-        double still = out == NEVER || out == NO_BOUNCE ? out : asks.applyAsDouble(new JumpReach(pace, from, to, STILL, most));
+        double out = asks.applyAsDouble(new JumpReach(pace, from, to, pace.motion(floor, height, 0, over), most).until(over));
+        double still = out == NEVER || out == NO_BOUNCE ? out : asks.applyAsDouble(new JumpReach(pace, from, to, STILL, most).until(over));
         for (int deep = QUICK; deep <= depth && out < still; deep += 2) {
-            out = Math.max(out, asks.applyAsDouble(new JumpReach(pace, from, to, pace.motion(floor, height, deep), most)));
+            out = Math.max(out, asks.applyAsDouble(new JumpReach(pace, from, to, pace.motion(floor, height, deep, over), most).until(over)));
         }
         return out;
     }

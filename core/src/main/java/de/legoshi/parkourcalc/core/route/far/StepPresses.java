@@ -6,11 +6,14 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -209,6 +212,30 @@ final class StepPresses {
         }
         clicks = Collections.unmodifiableList(clicks);
         RoutePresser.Pressed route = presser.joined(board.task.origin(), board.worlds.from(0), last.allKeys(), last.allYaws(), clicks, pitch, goesOn);
-        return route != null && found.take(route);
+        boolean taken = route != null && found.take(route);
+        if (!taken && RouteWhy.on()) {
+            RouteWhy.says("CLICKS of a way with %d ticks are refused, %d clicks, joined %b%s", last.tick, clicks.size(), route != null, route == null ? "" : parted(route, last, clicks));
+        }
+        return taken;
+    }
+
+    private String parted(RoutePresser.Pressed route, StepArrival last, List<StepPresser.Click> clicks) {
+        FastPlayer from = board.task.origin();
+        int[] keys = last.allKeys();
+        float[] yaws = last.allYaws();
+        FastWorld[] before = new FastWorld[keys.length + 1];
+        Arrays.setAll(before, last.worlds::at);
+        FastPlayer[] planned = ModelReplay.states(before, 0, from, keys, yaws);
+        FastWorld[] plain = new FastWorld[route.keys.length + 1];
+        Arrays.fill(plain, board.worlds.from(0)[0]);
+        FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
+        StringBuilder out = new StringBuilder(", clicks at");
+        for (int i = 0; i < clicks.size(); i++) out.append(' ').append(clicks.get(i).tick).append(' ').append(Arrays.toString(clicks.get(i).blocks.button)).append(' ').append(route.pitches[route.clicks[i]]);
+        for (int t = 0; t < Math.min(planned.length, played.length); t++) {
+            if (Math.abs(planned[t].posX - played[t].posX) + Math.abs(planned[t].posY - played[t].posY) + Math.abs(planned[t].posZ - played[t].posZ) > 1.0e-6) {
+                return out.append(String.format(", parts at tick %d, planned %s %s %s, played %s %s %s", t, planned[t].posX, planned[t].posY, planned[t].posZ, played[t].posX, played[t].posY, played[t].posZ)).toString();
+            }
+        }
+        return out.append(", same to the end").toString();
     }
 }
