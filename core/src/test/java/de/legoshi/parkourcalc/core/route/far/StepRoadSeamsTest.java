@@ -126,6 +126,32 @@ public class StepRoadSeamsTest {
         assertEquals(11, breaks.at.keys.length);
     }
 
+    @Test
+    public void aWayThatJustMissesTheEdgeFromTheNewStartIsBentBackOntoIt() {
+        new Movement189(world).setPosition(before.at.player, 1.5, 1.0, 0.5 + OFF);
+        before.at.player.motionZ = OFF;
+        StepWorlds worlds = new StepWorlds(task);
+        StepRoad.Place edge = null;
+        for (float yaw = EAST; edge == null; yaw += 0.01F) {
+            int[] keys = new int[LONG / 3];
+            float[] yaws = new float[keys.length];
+            Arrays.fill(keys, FastMovement.W);
+            Arrays.fill(yaws, yaw);
+            StepArrival from = new StepArrival(node, root.player);
+            FastPlayer end = worlds.plays(from, keys, yaws);
+            assertTrue(end.onGround);
+            edge = worlds.plays(before.at, keys, yaws).onGround ? null : new StepRoad.Place(root, new StepArrival(from, node, end, keys, yaws), 0.0);
+        }
+        all.add(edge);
+        StepRoadSeams seams = renewed();
+        assertEquals(1, seams.bent);
+        assertTrue(seams.held.contains(edge));
+        assertTrue(seams.fits(all, starts));
+        seams.applies();
+        assertTrue(edge.at.player.onGround);
+        assertEquals(1.0, edge.at.player.posY, 0.0);
+    }
+
     private StepRoadSeams renewed() {
         StepRoadSeams out = new StepRoadSeams(task, all, starts, null);
         out.joins(root, before, null, Collections.<StepPresser.Click>emptyList());

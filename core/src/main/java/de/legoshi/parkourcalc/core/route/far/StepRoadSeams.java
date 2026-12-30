@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -25,6 +26,11 @@ final class StepRoadSeams {
     private static final double TOLD = 5.0;
     private static final double ALIKE = 0.03;
     private static final int MOST_MENDED = 2;
+    private static final long BENDING = 60_000_000L;
+    private static final long ALL_BENDING = 400_000_000L;
+    private static final int BENDS = 3;
+    private static final int BENDS_BACK = 40;
+    private static final double[] BY = {0.003, 0.03, 0.3, 2.0};
 
     interface Mender {
         StepArrival mends(StepLand.Node from, FastPlayer planned, FastPlayer real, StepArrival at);
@@ -63,7 +69,9 @@ final class StepRoadSeams {
     Mender mender;
     int anew;
     int mended;
+    int bent;
     long took;
+    private long bending;
 
     StepRoadSeams(RouteEngine.Task task, Collection<StepRoad.Place> all, List<StepRoad.Start> starts, StepRoad.Place end) {
         this.task = task;
@@ -140,6 +148,9 @@ final class StepRoadSeams {
             if (best == null || !begun.add(start)) {
                 continue;
             }
+            if (best.lost > 0.0) {
+                bends(start, best, wrong);
+            }
             if (RouteWhy.on() && best.lost > 0.0) {
                 tells(start, best);
             }
@@ -212,6 +223,82 @@ final class StepRoadSeams {
             }
         }
         return out;
+    }
+
+    private void bends(StepRoad.Start start, Trial best, StepRoad.Place wrong) {
+        for (StepRoad.Place place : places.getOrDefault(start, new ArrayList<StepRoad.Place>())) {
+            if (place == wrong || best.holds.containsKey(place) || bending > ALL_BENDING) {
+                continue;
+            }
+            long since = StepClock.nanos();
+            StepArrival at = bent(place, now.get(start), best);
+            bending += StepClock.nanos() - since;
+            if (at != null) {
+                best.holds.put(place, at);
+                best.lost -= worth(place);
+                bent++;
+            }
+        }
+    }
+
+    private StepArrival bent(StepRoad.Place place, Trial old, Trial next) {
+        StepArrival at = ats.get(place);
+        StepWorlds before = worlds(at, old.running);
+        StepWorlds worlds = worlds(at, next.running);
+        FastPlayer[] planned = new FastPlayer[at.keys.length];
+        FastPlayer p = old.player.copy();
+        Movement189 moves = Movement189.on(before.at(0));
+        for (int i = 0; i < planned.length; i++) {
+            before.tick(moves, p, i, at.keys[i], at.yaws[i]);
+            planned[i] = p.copy();
+        }
+        if (!StepRoad.near(p, at.player, ALIKE)) {
+            return null;
+        }
+        Set<Integer> clicked = at.clicks.stream().map(click -> click.tick).collect(Collectors.toSet());
+        Random random = new Random(planned.length);
+        StepClock clock = StepClock.after(BENDING);
+        float[] best = at.yaws;
+        FastPlayer[] mine = new FastPlayer[planned.length + 1];
+        mine[0] = next.player.copy();
+        int most = alike(worlds, mine, 0, at.keys, best, planned);
+        while (most < planned.length && !clock.over()) {
+            float[] yaws = best.clone();
+            int first = Math.max(0, most - BENDS_BACK);
+            double by = BY[random.nextInt(BY.length)];
+            for (int i = random.nextInt(BENDS); i >= 0; i--) {
+                int tick = first + random.nextInt(most + 1 - first);
+                if (!clicked.contains(tick)) {
+                    yaws[tick] += (float) (by * random.nextGaussian());
+                }
+            }
+            FastPlayer[] other = mine.clone();
+            int alike = alike(worlds, other, first, at.keys, yaws, planned);
+            if (alike >= most) {
+                most = alike;
+                best = yaws;
+                mine = other;
+            }
+        }
+        if (most < planned.length) {
+            return null;
+        }
+        StepArrival bent = new StepArrival(at.before, at.node, planned.length == 0 ? at.player : planned[planned.length - 1], at.keys, best);
+        bent.clicks = at.clicks;
+        return plays(task, place, bent, next.player, next.running);
+    }
+
+    private static int alike(StepWorlds worlds, FastPlayer[] states, int from, int[] keys, float[] yaws, FastPlayer[] planned) {
+        FastPlayer p = states[from].copy();
+        Movement189 moves = Movement189.on(worlds.at(from));
+        for (int i = from; i < planned.length; i++) {
+            worlds.tick(moves, p, i, keys[i], yaws[i]);
+            if (!StepRoad.near(p, planned[i], ALIKE)) {
+                return i;
+            }
+            states[i + 1] = p.copy();
+        }
+        return planned.length;
     }
 
     private void tells(StepRoad.Start start, Trial best) {

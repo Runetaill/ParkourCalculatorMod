@@ -2711,7 +2711,7 @@ final class StepRoad {
             }
         }
         isle.places.values().stream().filter(place -> lost.contains(place.start)).forEach(place -> place.start = null);
-        says("ROAD behind %s %d of %d places hold, %d clicks still run, %d seams stopped anew, %d starts lost, end kept %b of %b, %.2f s", at(root.node), isle.places.size(), before, root.running.size(), seams.anew, lost.stream().filter(start -> start.lost).count(), isle.end != null, end != null, seams.took / 1.0e9);
+        says("ROAD behind %s %d of %d places hold, %d clicks still run, %d seams stopped anew, %d landings bent, %d starts lost, end kept %b of %b, %.2f s", at(root.node), isle.places.size(), before, root.running.size(), seams.anew, seams.bent, lost.stream().filter(start -> start.lost).count(), isle.end != null, end != null, seams.took / 1.0e9);
     }
 
     private void splits(Start root, List<Start> starts, List<Place> places, Place end) {
