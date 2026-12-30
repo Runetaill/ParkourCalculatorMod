@@ -329,9 +329,9 @@ public class StepRoadTest {
         road.renews();
         StepMap.Step hop = board.steps.from(stone(board, 3)).get(0);
         StepMap.Step other = board.steps.from(stone(board, 5)).get(0);
-        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, System.nanoTime());
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, 0.0, System.nanoTime());
         road.closes(hop, 600.0);
-        road.answers(Collections.singletonList(hop), StepAsks.Answer.UNKNOWN, System.nanoTime());
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.UNKNOWN, 0.0, System.nanoTime());
         assertTrue(road.prices().isEmpty());
         road.closes(other, 600.0);
         assertEquals(Collections.singleton(StepRoad.key(other)), road.prices().keySet());
@@ -385,6 +385,19 @@ public class StepRoadTest {
         assertEquals(before, road.price(hop), 0.0);
         road.leaves(from, stone(board, 6), false);
         assertEquals(before, road.price(hop), 0.0);
+    }
+
+    @Test
+    public void aDoubtfulJumpThatNeedsAFastRunCostsMoreThanAnotherDoubtfulJump() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step running = board.steps.from(stone(board, 3)).get(0);
+        StepMap.Step standing = board.steps.from(stone(board, 5)).get(0);
+        road.answers(Collections.singletonList(running), StepAsks.Answer.MAYBE, 600.0, System.nanoTime());
+        road.answers(Collections.singletonList(standing), StepAsks.Answer.MAYBE, 0.0, System.nanoTime());
+        assertEquals(600.0, road.prices().get(StepRoad.key(running)), 0.0);
+        assertEquals(100.0, road.prices().get(StepRoad.key(standing)), 0.0);
     }
 
     private StepArrival waits(StepBoard board, int stone, int ticks) {

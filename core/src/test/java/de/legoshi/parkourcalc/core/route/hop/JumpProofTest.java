@@ -374,6 +374,35 @@ public class JumpProofTest {
     }
 
     @Test
+    public void aFallOutOfACobwebDriftsNoFurtherThanThePlayerCanSteer() {
+        world.set(0, 0, 0, STONE);
+        world.set(2, 1, 0, WEB);
+        world.set(5, -5, 0, STONE);
+        world.set(9, -5, 0, STONE);
+        assertTrue(ticks(top(0, 0, 0), top(5, -5, 0), -4.0) < JumpProof.NEVER);
+        assertEquals(JumpProof.NEVER, ticks(top(0, 0, 0), top(9, -5, 0), -4.0));
+    }
+
+    @Test
+    public void aPlayerWhoWasCaughtInACobwebLeavesItWithoutSpeed() {
+        world.set(0, 0, 0, STONE);
+        world.set(3, 1, 0, WEB);
+        world.set(6, -1, 0, STONE);
+        world.set(7, 0, 0, STONE);
+        assertTrue(ticks(top(0, 0, 0), top(6, -1, 0), 0.0) < JumpProof.NEVER);
+        assertEquals(JumpProof.NEVER, ticks(top(0, 0, 0), top(7, 0, 0), 1.0));
+    }
+
+    @Test
+    public void aSecondCobwebIsOnlyEnteredAsHighAsTheFallReachesIt() {
+        world.set(0, 0, 0, STONE);
+        world.set(2, 1, 0, WEB);
+        world.set(8, -5, 0, WEB);
+        world.set(9, -5, 0, STONE);
+        assertEquals(JumpProof.NEVER, ticks(top(0, 0, 0), top(9, -5, 0), -4.0));
+    }
+
+    @Test
     public void aJumpThatIsCutShortByAStepIsNotCountedTooLong() {
         world.set(0, 0, 0, STONE);
         world.set(1, 1, 0, SLAB);
