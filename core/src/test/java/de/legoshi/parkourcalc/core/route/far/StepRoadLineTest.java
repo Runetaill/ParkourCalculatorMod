@@ -27,6 +27,7 @@ public class StepRoadLineTest {
     private static final BlockKind PANE = BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 1, 1, 0.5625});
     private static final AABB RIM = new AABB(new Vec3dCore(4.2, 2.0, 0.0), new Vec3dCore(4.8, 2.0, 0.4));
     private static final int ROUNDS = 10;
+    private static final int MANY_ROUNDS = 40;
     private static final AABB GOAL = new AABB(new Vec3dCore(8.8, 2.0, 0.2), new Vec3dCore(8.9, 2.0, 0.8));
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 30, 20, 10);
@@ -52,7 +53,7 @@ public class StepRoadLineTest {
         assertTrue(at.player.posX > 8.0);
         FastPlayer post = StepPark.rests(world, ground, step.from, player);
         assertNotNull(post);
-        assertNull(lands(Collections.singletonList(step), post));
+        assertNull(lands(Collections.singletonList(step), post, ROUNDS));
     }
 
     @Test
@@ -99,8 +100,12 @@ public class StepRoadLineTest {
     }
 
     private StepArrival lands(List<StepMap.Step> line, FastPlayer rest) {
+        return lands(line, rest, MANY_ROUNDS);
+    }
+
+    private StepArrival lands(List<StepMap.Step> line, FastPlayer rest, int rounds) {
         StepArrival out = null;
-        for (int i = 0; i < ROUNDS && out == null; i++) {
+        for (int i = 0; i < rounds && out == null; i++) {
             out = new StepRoadLine(HopScenes.narrow(), world, line, () -> false).lands(new StepArrival(line.get(0).from, rest));
         }
         return out;

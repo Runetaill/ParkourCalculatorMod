@@ -30,6 +30,8 @@ public class HopChainTest {
     private static final BlockKind PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625});
     private static final BlockKind HALF_PANE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625});
     private static final BlockKind OPEN_TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.1875, 1, 1});
+    private static final BlockKind EAST_TRAPDOOR = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1});
+    private static final BlockKind SOUL_SAND = BlockKind.of("minecraft:soul_sand", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind VINE = BlockKind.of("minecraft:vine", 4, 0.6F, new double[0]);
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind UPPER_SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
@@ -408,6 +410,29 @@ public class HopChainTest {
         from.motionX = 0.1479;
         from.motionZ = -0.1196;
         assertTrue(lands(1, from, top(2, 0, 5), HopGoal.stand(4.0 - OVER, 5.0 + OVER, 3.875 - OVER, 4.0 + OVER, 2.0), HopGoal.ladder(8, 1, 2)));
+    }
+
+    @Test
+    public void theVeryEdgeOfSoulSandKeepsTheSpeedForTheNextJump() {
+        block(2, 1, 3, SOUL_SAND);
+        block(2, 2, 3, WEB);
+        for (int y = 1; y < 4; y++) {
+            block(2, y, 4, STONE);
+            block(2, y, 5, STONE);
+        }
+        block(1, 1, 7, STONE);
+        block(1, 2, 7, STONE);
+        block(0, 1, 7, HALF_PANE);
+        block(0, 2, 7, EAST_TRAPDOOR);
+        FastPlayer from = new FastPlayer();
+        Movement189.on(world).setPosition(from, 1.70003, 1.875, 3.64721);
+        from.onGround = true;
+        from.sprinting = true;
+        from.motionY = REST;
+        from.motionX = -5.9e-5;
+        from.motionZ = 0.28151;
+        HopGoal pane = HopGoal.stand(0.5 - OVER, 0.8125 - OVER, 7.4375 - OVER, 7.5625 + OVER, 2.0);
+        assertTrue(lands(1, from, HopGoal.stand(2.0 - OVER, 3.0 + OVER, 3.0 - OVER, 4.0 - OVER, 1.875), pane));
     }
 
     private void floor(int y, String... rows) {

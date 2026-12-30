@@ -92,7 +92,13 @@ public final class StepDoors {
     }
 
     boolean blocks(int over, int under, boolean opens) {
-        return together(over, under) ? !opens : goesBack(all.get(over));
+        return together(over, under) ? !opens : goesBack(all.get(over)) && all.get(over).switches.stream().noneMatch(press -> isInArm(press, all.get(under)));
+    }
+
+    private static boolean isInArm(PressedBlocks press, Door place) {
+        int[] to = press.button;
+        int[] at = place.at;
+        return Far.of(Far.of(to[0] - at[0], to[2] - at[2]), to[1] - at[1] - EYE) <= REACH;
     }
 
     List<Door> between(StepLand.Node from, StepLand.Node to) {
