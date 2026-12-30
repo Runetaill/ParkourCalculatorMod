@@ -12,10 +12,13 @@ final class StepReachNeed {
     }
 
     static double of(StepMap.Step step) {
-        StepLand.Node from = step.edge;
-        double x = apart(from.region[0], from.region[1], step.to.region[0], step.to.region[1]);
-        double z = apart(from.region[2], from.region[3], step.to.region[2], step.to.region[3]);
-        return Math.hypot(x, z) / ticks(step.to.height - from.height);
+        return of(step.edge, step.to);
+    }
+
+    static double of(StepLand.Node from, StepLand.Node to) {
+        double x = apart(from.region[0], from.region[1], to.region[0], to.region[1]);
+        double z = apart(from.region[2], from.region[3], to.region[2], to.region[3]);
+        return Math.hypot(x, z) / ticks(to.height - from.height);
     }
 
     static boolean alongside(StepMap.Step one, StepMap.Step other) {

@@ -518,13 +518,17 @@ final class StepRoad {
         Set<Integer> from = new HashSet<Integer>();
         boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
             from.add(node.part);
+            if (node.part != leap.from.part && leaps.passes(rest, at, leap.from.part)) {
+                needsSpeed.add(key(leap));
+            }
             leapt(node, rest, at);
         });
         if (!lands) {
             closes(leap, NO);
         } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
-            needsSpeed.add(key(leap));
-            dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
+            if (needsSpeed.contains(key(leap))) {
+                dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
+            }
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
         }
@@ -706,7 +710,7 @@ final class StepRoad {
             if (answer == StepAsks.Answer.NO) {
                 denied.add(key);
             }
-            if (answer == StepAsks.Answer.MAYBE && asked.size() == 1) {
+            if (answer != StepAsks.Answer.NO && asked.size() == 1) {
                 doubts(last);
             }
             priced++;

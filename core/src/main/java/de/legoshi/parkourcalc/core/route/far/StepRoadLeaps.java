@@ -49,7 +49,7 @@ final class StepRoadLeaps {
     private static final double SIDE_NEAR = 4.5;
     private static final double SIDE_PER_TICK = 1.5;
     private static final long PER_SIDE = 80_000_000L;
-    private static final long MOST_ASIDE = 3_000_000_000L;
+    private static final long MOST_ASIDE = 5_000_000_000L;
     private static final long FIRST = 15_000_000_000L;
     private static final int SHARE = 8;
     private static final long MOST_NANOS = 10_000_000_000L;
@@ -385,7 +385,7 @@ final class StepRoadLeaps {
                 best.merge(from.part, from, (x, y) -> steps.left(x) <= steps.left(y) ? x : y);
             }
         }
-        return best.values().stream().sorted(Comparator.comparingDouble(steps::left)).limit(MOST_SIDES).collect(Collectors.toList());
+        return best.values().stream().sorted(Comparator.comparingDouble(steps::left)).limit(MOST_SIDES).sorted(Comparator.comparingDouble(from -> StepReachNeed.of(from, to))).collect(Collectors.toList());
     }
 
     private synchronized long took(StepMap.Step step) {
@@ -393,8 +393,8 @@ final class StepRoadLeaps {
     }
 
     private synchronized void waits(StepMap.Step step) {
-        if (!open.contains(step)) {
-            open.addFirst(step);
+        if (!open.contains(step) && !later.contains(step)) {
+            later.addFirst(step);
         }
     }
 
@@ -628,6 +628,22 @@ final class StepRoadLeaps {
         StepLand.Node under = ground.under(player, world);
         boolean slips = to.hangs() && !StepWorlds.holds(new FastWorld[]{world}, player);
         return slips || under == null || under.part != to.part ? null : new StepArrival(new StepArrival(from, rest), to, player, keys, yaws);
+    }
+
+    boolean passes(FastPlayer rest, StepArrival at, int part) {
+        FastPlayer player = rest.copy();
+        Movement189 movement = Movement189.on(world);
+        int[] keys = at.allKeys();
+        float[] yaws = at.allYaws();
+        for (int i = 0; i < keys.length; i++) {
+            player.yaw = yaws[i];
+            movement.tick(player, keys[i]);
+            StepLand.Node under = player.onGround ? ground.under(player, world) : null;
+            if (under != null && under.part == part) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<StepLand.Node> starts(StepMap steps, StepMap.Step step) {
