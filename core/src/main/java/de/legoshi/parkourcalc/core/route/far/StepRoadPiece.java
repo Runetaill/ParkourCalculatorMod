@@ -93,7 +93,7 @@ final class StepRoadPiece {
         new StepFlyer(next, this::over).flies();
         flown = System.nanoTime() - gained;
         gained = Math.max(gained, System.nanoTime());
-        RouteSteps.run(next);
+        RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && System.nanoTime() - gained < patience;
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
