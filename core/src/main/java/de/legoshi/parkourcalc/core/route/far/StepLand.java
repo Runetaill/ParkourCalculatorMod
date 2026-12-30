@@ -364,6 +364,8 @@ final class StepLand {
     static final double JUMP = 0.42;
     private static final double IN = 0.001;
     private static final double WEAKER = 0.05;
+    private static final double FINE = 0.001;
+    private static final double MOST_BOUNCE = 4.0;
     private static final double HIGHER_BOUNCE = 1.0;
 
     private static final Node[] NOBODY = {};
@@ -394,6 +396,7 @@ final class StepLand {
     final double pace;
     final double apex;
     final double cut;
+    private final Map<Double, double[]> strongest = new ConcurrentHashMap<Double, double[]>();
 
     StepLand(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, BooleanSupplier stopped) {
         this(world, timeline, origin, goal, StepScope.FIRST, stopped);
@@ -865,11 +868,25 @@ final class StepLand {
         if (from.bounce > JUMP && !swims) {
             hop.ticks = Math.min(hop.ticks, soonest(hop));
         }
-        hop.bounce = Math.max(hop.bounce, bounce);
-        if (bounce > to.bounce) {
-            to.bounce = bounce;
+        double lands = bounce > 0.0 && from.slime && !swims ? Math.max(bounce, strongest(from.bounce, to.height - from.height)) : bounce;
+        hop.bounce = Math.max(hop.bounce, lands);
+        if (lands > to.bounce) {
+            to.bounce = lands;
             offer(to, Math.min(to.there, from.there + hop.ticks));
         }
+    }
+
+    private double strongest(double most, double rise) {
+        double[] all = strongest.computeIfAbsent(rise, k -> {
+            double[] out = new double[1 + (int) ((MOST_BOUNCE - JUMP) / FINE)];
+            for (int i = 0; i < out.length; i++) {
+                double up = JUMP + i * FINE;
+                double lands = StepFlight.apex(up, cut) < rise ? 0.0 : StepBounces.strength(up, rise);
+                out[i] = i == 0 ? lands : Math.max(out[i - 1], lands);
+            }
+            return out;
+        });
+        return all[(int) Math.max(0.0, Math.min(all.length - 1, (most - JUMP) / FINE))];
     }
 
     private void offer(Node node, double there) {
