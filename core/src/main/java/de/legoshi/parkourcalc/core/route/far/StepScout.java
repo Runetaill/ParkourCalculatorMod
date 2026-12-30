@@ -78,6 +78,7 @@ final class StepScout {
     private static final double DETOUR = 20.0;
     private static final double WEAKER = 0.03;
     private static final long BACK_NANOS = 300_000_000L;
+    private static final long CLIMBS_NANOS = 1_500_000_000L;
     private static final int MOST_REAL = 3;
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
@@ -1322,6 +1323,9 @@ final class StepScout {
         if (rung != null) {
             catches(rung, step);
             return;
+        }
+        if (landings.isEmpty() && step.from.hangs() && step.to.hangs() && step.to.height > step.from.height) {
+            steps.together(from, step, CLIMBS_NANOS, landings);
         }
         if (!landings.isEmpty() || step.to.boosts() && ahead.level <= STRONGER || ahead.level <= (StepLeaps.asks(step) ? REAL : STANDING) && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
             ahead.brief = landings.isEmpty() && !step.from.stands() && !step.from.boosts();
