@@ -45,6 +45,7 @@ final class StepRoadPiece {
     private final StepRoad.Start start;
     private final long patience;
     private final long flight;
+    private StepFlyer flyer;
     private final Map<Long, double[]> told = new HashMap<Long, double[]>();
     private final Set<StepArrival> seen = new HashSet<StepArrival>();
     final Set<Integer> reached = new HashSet<Integer>();
@@ -110,7 +111,7 @@ final class StepRoadPiece {
         if (rung != null && rung.hangs()) {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
-        StepFlyer flyer = new StepFlyer(next, this::over);
+        flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips();
@@ -300,6 +301,10 @@ final class StepRoadPiece {
 
     String ending() {
         return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean tried(StepMap.Step step) {
+        return told.containsKey(StepRoad.key(step)) || flyer != null && flyer.tried(step);
     }
 
     boolean isLetGo() {

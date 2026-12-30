@@ -73,6 +73,7 @@ final class StepFlyer {
     private final Set<Long> landed = new HashSet<Long>();
     private final Set<List<Long>> lined = new HashSet<List<Long>>();
     private final Set<StepArrival> taken = new HashSet<StepArrival>();
+    private final Set<Integer> reached = new HashSet<Integer>();
     private StepSpread.Reach reach;
     private boolean throwsOn;
     private boolean throwsHome;
@@ -154,12 +155,14 @@ final class StepFlyer {
 
     void flies() {
         landings.add(new Landing(board.start));
+        reached.add(board.start.node.part);
         double nearest = StepMap.NEVER;
         long gained = StepClock.nanos();
         while (!over.getAsBoolean() && StepClock.nanos() - gained < QUIET) {
             reach = reach == null ? board.steps.reach(this::price, null, 0.0) : reach;
+            int known = reached.size();
             if (StepClock.nanos() - gained > SOON && lines()) {
-                gained = StepClock.nanos();
+                gained = reached.size() > known ? StepClock.nanos() : gained;
                 continue;
             }
             reach = reach == null ? board.steps.reach(this::price, null, 0.0) : reach;
@@ -356,6 +359,7 @@ final class StepFlyer {
 
     private void takes(StepArrival at) {
         board.takes(at);
+        reached.add(at.node.part);
         FastPlayer p = at.player;
         for (Landing known : landings) {
             FastPlayer q = known.at.player;
@@ -443,7 +447,7 @@ final class StepFlyer {
 
     private Stream<StepMap.Step> steps(StepLand.Node at, double speed) {
         Collection<StepMap.Step> all = board.steps.from(at);
-        return all.stream().filter(step -> !step.beside && step.to != at && (!StepBounces.springs(at) || step.carried(speed)));
+        return all.stream().filter(step -> !step.beside && step.to != at && (!springs(at) || step.carried(speed)));
     }
 
     private double after(StepMap.Step step, double speed) {
@@ -459,8 +463,16 @@ final class StepFlyer {
         return step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs());
     }
 
-    private static double speed(StepArrival at) {
-        return StepBounces.springs(at.node) ? at.player.motionY : StepLand.JUMP;
+    private double speed(StepArrival at) {
+        return springs(at.node) ? at.player.motionY : StepLand.JUMP;
+    }
+
+    private boolean springs(StepLand.Node node) {
+        return StepBounces.springs(node) || node == board.start.node && board.start.springs();
+    }
+
+    boolean tried(StepMap.Step step) {
+        return misses.containsKey(StepRoad.key(step));
     }
 
     private static double lands(StepMap.Step step, double speed) {

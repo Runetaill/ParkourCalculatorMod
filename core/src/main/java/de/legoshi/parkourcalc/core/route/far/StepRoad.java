@@ -2238,7 +2238,7 @@ final class StepRoad {
         if (from.from.isle == real && !stuck.from.slime && !stuck.from.aim && exited.add(stuck.from.part)) {
             exits.add(stuck.from);
         }
-        if (bouncesTooWeakly(from.at, stuck)) {
+        if (piece.tried(stuck) && bouncesTooWeakly(from.at, stuck)) {
             asksAgain(from, stuck);
             return;
         }

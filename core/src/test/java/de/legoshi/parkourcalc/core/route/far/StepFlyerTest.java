@@ -20,6 +20,8 @@ public class StepFlyerTest {
     private static final long LONG = 20_000_000_000L;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+
     private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
 
     @Test(timeout = 60000)
@@ -39,6 +41,22 @@ public class StepFlyerTest {
         assertTrue(board.arrivals().stream().anyMatch(at -> at.player.posX > 7.7));
     }
 
+    @Test(timeout = 60000)
+    public void aWeakBounceAtTheStartOnlyTriesWhatItCanReach() {
+        int[][] turn = {{3, 0}, {5, 0}, {5, 2}, {3, 2}};
+        world.set(0, 0, 0, SLIME);
+        for (int i = 0; i < 13; i++) {
+            world.set(turn[i % 4][0], i, turn[i % 4][1], STONE);
+        }
+        world.set(-3, 6, 0, STONE);
+        StepBoard board = board(-3, 7.0, 0.5);
+        StepMap.Step high = board.map.nodes.stream().filter(StepBounces::springs).flatMap(node -> board.steps.from(node).stream()).filter(step -> step.to.height == 7.0 && step.to.x < 0.0).findFirst().get();
+        assertFalse(high.carried(0.5));
+        StepFlyer flyer = new StepFlyer(board, () -> false);
+        flyer.flies();
+        assertFalse(flyer.tried(high));
+    }
+
     private StepLand.Node seen(double x) {
         return place(board(-3), x);
     }
@@ -51,11 +69,15 @@ public class StepFlyerTest {
         for (int x : new int[]{-3, -1, 0, 5, 8}) {
             world.set(x, 0, 0, STONE);
         }
+        return board(goal, 1.0, -0.0784000015258789);
+    }
+
+    private StepBoard board(int goal, double height, double up) {
         FastPlayer player = new FastPlayer();
-        Movement189.on(world).reset(player, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        Movement189.on(world).reset(player, 0.5, 1.0, 0.5, 0.0, up, 0.0, -90.0F);
         player.onGround = true;
         RouteGoal there = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, goal - 0.3, goal + 1.3, true, true),
-                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
         return RouteSteps.board(new RouteEngine.Task(world, null, player, there, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
     }
 }
