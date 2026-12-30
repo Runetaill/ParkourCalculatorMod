@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -217,5 +218,14 @@ public class RowsCutTest {
         cut.ways(way::get, task.until(() -> true), found);
         cut.ways(way::get, task, found);
         assertTrue(first.keys.length + " ticks, now " + way.get().keys.length, way.get().keys.length < first.keys.length - 15);
+    }
+
+    @Test
+    public void longRoutesGiveWholeLinesMoreThreads() {
+        assertEquals(0, RowsCut.liners(2, 5000));
+        assertEquals(1, RowsCut.liners(4, 802));
+        assertEquals(2, RowsCut.liners(4, 2007));
+        assertEquals(4, RowsCut.liners(16, 802));
+        assertEquals(8, RowsCut.liners(16, 5000));
     }
 }

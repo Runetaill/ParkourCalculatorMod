@@ -41,7 +41,9 @@ final class RowsCut {
 
     private static final int OTHERS = 8;
     private static final int LONG_OTHERS = 2;
-    private static final int LINES = 4;
+    private static final double LINES = 0.25;
+    private static final double MOST_LINES = 0.5;
+    private static final double LINED_TICKS = 4000.0;
     private static final long OTHERS_NANOS = 400_000_000L;
     private static final double WEAKER = 1.0e-3;
     private static final double NEAR = 0.1;
@@ -208,10 +210,11 @@ final class RowsCut {
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
+        int lining = liners(task.threads, size);
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads >= MANY && i == 1;
             boolean others = still && i >= task.threads - Math.max(1, task.threads / (size > RowsStretches.LONG ? LONG_OTHERS : OTHERS));
-            boolean lined = lines != null && i <= Math.max(1, task.threads / LINES) && task.threads > FEW;
+            boolean lined = lines != null && i <= lining;
             crew.add(task.beside(() -> {
                 if (lined) {
                     lines(now, task, found);
@@ -235,6 +238,11 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    static int liners(int threads, int ticks) {
+        double share = Math.max(LINES, Math.min(MOST_LINES, ticks / LINED_TICKS));
+        return threads <= FEW ? 0 : Math.max(1, (int) (threads * share));
     }
 
     private boolean isOlder(Supplier<Played> now, long nanos) {
