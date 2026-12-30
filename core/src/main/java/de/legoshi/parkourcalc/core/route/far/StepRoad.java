@@ -188,6 +188,7 @@ final class StepRoad {
         int chained;
         boolean refused;
         boolean clicks;
+        boolean runsUp;
         private StepMap.Step again;
 
         private Job(Place from) {
@@ -1663,11 +1664,16 @@ final class StepRoad {
         return out;
     }
 
+    private boolean runsUp(StepLand.Node from, StepLand.Node to) {
+        return first.presses != null && from.stands() && from.part != to.part && !first.map.doors.runUps(from, task.world).isEmpty();
+    }
+
     Job target(Place from) {
         Job out = new Job(from);
         for (StepMap.Step step : towards(from)) {
             out.line.add(step.to);
             out.clicks |= !step.doors.isEmpty();
+            out.runsUp |= runsUp(step.from, step.to);
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
                 out.refused |= denies(step);

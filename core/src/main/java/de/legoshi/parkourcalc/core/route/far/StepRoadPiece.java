@@ -25,6 +25,7 @@ final class StepRoadPiece {
     private static final long LONGEST = 4_000_000_000L;
     private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
+    private static final long RUNNING_UP = 3_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
     private static final long MOST_CHAIN = 6_000_000_000L;
     private static final long FIRST_CHAIN = 700_000_000L;
@@ -44,7 +45,7 @@ final class StepRoadPiece {
     private final StepRoad road;
     private final StepRoad.Job job;
     private final StepRoad.Start start;
-    private final long patience;
+    final long patience;
     private final long flight;
     private StepFlyer flyer;
     private final Map<Long, double[]> told = new HashMap<Long, double[]>();
@@ -76,7 +77,8 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(job.clicks ? CLICKING : SEARCHING, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        long least = job.runsUp ? RUNNING_UP : PATIENCE;
+        this.patience = (long) Math.min(job.clicks || job.runsUp ? CLICKING : SEARCHING, job.refused ? least : least * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
         this.flight = job.clicks ? LONGEST : Math.min(LONGEST, FLIGHT << Math.min(MOST_DOUBLED, job.from.fails));
     }
 

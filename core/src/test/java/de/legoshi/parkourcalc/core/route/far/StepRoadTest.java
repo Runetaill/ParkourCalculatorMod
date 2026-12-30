@@ -220,6 +220,19 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aJumpBesideATrapdoorThatAButtonOpensGetsTimeForItsClick() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        StepRoad.Job job = road.target(new StepRoad.Place(start, new StepArrival(board.map.start, board.task.origin()), 0.0));
+        assertFalse(job.runsUp);
+        assertTrue(new StepRoadPiece(road, job, start).patience < 1_000_000_000L);
+        job.runsUp = true;
+        assertTrue(new StepRoadPiece(road, job, start).patience >= 3_000_000_000L);
+    }
+
+    @Test
     public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);
