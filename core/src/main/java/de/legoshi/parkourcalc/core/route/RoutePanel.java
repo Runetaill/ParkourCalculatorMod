@@ -21,6 +21,7 @@ public final class RoutePanel {
     private static final String[] STAGES = {"Search", "Improve", "Smooth"};
     private static final int MOST_CLICKS = 3;
     private static final String NOTHING_TO_PRESS = "No button, lever or wooden trapdoor nearby can move anything.";
+    private static final String KEEPS_FAILING = "The way it knows needs a jump that keeps failing.";
     private static final String NO_WAY = "No known way over the blocks it reached leads to the goal.";
     private static final int LONG_TICKS = 150;
     private static final long MILLION = 1_000_000L;
@@ -208,7 +209,7 @@ public final class RoutePanel {
                 return runtime(panel.text(unchanged()));
             }
             panel.text("No route yet. Your rows are unchanged.");
-            return runtime(closest(search.sight() != null && search.sight().offMap ? panel.text(NO_WAY) : panel));
+            return runtime(closest(missing(panel)));
         }
         if (end == End.BROKEN) {
             return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure)));
@@ -222,8 +223,32 @@ public final class RoutePanel {
         Panel panel = new Panel(Tone.FAILED, "No route found");
         if (search.ask().startsInAir && Double.isNaN(search.closest())) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
         else if (search.nothingToPress()) panel.text(NOTHING_TO_PRESS);
-        else if (search.sight() != null && search.sight().offMap) panel.text(NO_WAY);
+        else missing(panel);
         return runtime(closest(panel));
+    }
+
+    private Panel missing(Panel panel) {
+        RouteSight sight = search.sight();
+        if (sight == null) return panel;
+        if (sight.offMap || sight.stuck != null) panel.text(sight.offMap ? NO_WAY : KEEPS_FAILING);
+        return sight.stuck == null ? panel : panel.row("Failing jump", jump(sight)).row("Tried", triedFor(sight));
+    }
+
+    static String jump(RouteSight sight) {
+        double[] to = sight.stuck;
+        double[] pad = sight.stuckPad;
+        String from = pad == null ? place(to[0], to[1], to[2]) : place((pad[0] + pad[1]) / 2.0, pad[4], (pad[2] + pad[3]) / 2.0);
+        return from + " to " + place(to[3], to[4], to[5]);
+    }
+
+    static String triedFor(RouteSight sight) {
+        String tries = sight.stuckTries == 1 ? "1 time" : sight.stuckTries + " times";
+        return Double.isNaN(sight.stuckShort) ? tries : String.format(Locale.ROOT, "%s · %.2fb short at best", tries, sight.stuckShort);
+    }
+
+    private static String place(double x, double y, double z) {
+        String height = y == Math.rint(y) ? String.valueOf((long) y) : String.format(Locale.ROOT, "%.2f", y);
+        return (long) Math.floor(x) + " " + height + " " + (long) Math.floor(z);
     }
 
     private static String reason(String failure) {

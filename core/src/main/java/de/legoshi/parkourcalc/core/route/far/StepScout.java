@@ -384,6 +384,10 @@ final class StepScout {
         return stuck == node;
     }
 
+    static double missesBy(StepMap.Step step) {
+        return step.look == null || step.look.closest >= OFF ? Double.NaN : step.look.closest;
+    }
+
     private static double seconds(int level) {
         return SECONDS[Math.min(level, SECONDS.length - 1)];
     }

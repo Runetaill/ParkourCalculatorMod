@@ -40,7 +40,7 @@ final class StepSight implements Consumer<RouteSight> {
     private final List<Reached> reached = new ArrayList<Reached>();
     private final List<double[]> tried = new ArrayList<double[]>();
     private StepArrival stuckAt;
-    private StepLand.Node stuckTo;
+    private StepMap.Step stuck;
     private double least;
 
     StepSight(StepBoard board) {
@@ -81,7 +81,9 @@ final class StepSight implements Consumer<RouteSight> {
         }
         sight.tried.addAll(tried);
         if (stuckAt != null) {
-            sight.stuck = between(stuckAt, stuckTo);
+            sight.stuck = between(stuckAt, stuck.to);
+            sight.stuckTries = stuck.failures();
+            sight.stuckShort = StepScout.missesBy(stuck);
             sight.stuckPad = stuckAt.node == board.map.start ? null : pad(stuckAt.node);
         }
     }
@@ -98,7 +100,7 @@ final class StepSight implements Consumer<RouteSight> {
         if (step.failures() >= KEEPS_FAILING && left < least) {
             least = left;
             stuckAt = from;
-            stuckTo = step.to;
+            stuck = step;
         }
     }
 

@@ -26,6 +26,8 @@ public final class RouteSight {
     public boolean offMap;
     public double[] stuck;
     public double[] stuckPad;
+    public int stuckTries;
+    public double stuckShort = Double.NaN;
     public double[] button;
     public List<double[]> opened = new ArrayList<double[]>();
     public double[] clicks = {};
@@ -48,6 +50,8 @@ public final class RouteSight {
         out.offMap = offMap;
         out.stuck = stuck;
         out.stuckPad = stuckPad;
+        out.stuckTries = stuckTries;
+        out.stuckShort = stuckShort;
         return out;
     }
 
