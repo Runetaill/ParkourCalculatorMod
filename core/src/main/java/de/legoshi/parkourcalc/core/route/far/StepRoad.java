@@ -1190,6 +1190,9 @@ final class StepRoad {
             from.fails++;
             Place there = isle.places.get(job.to.part);
             says("ROAD gains nothing at %s, known %b, %.0f left, worth %.0f, start lost %b, renewed %b, slime %b, part of its own %b", at(job.to), there != null, there == null ? 0.0 : there.left, worth(piece.end), from.start.lost, from.start.renewed, job.to.slime, isle(job.to.part) != null);
+            if (there != null) {
+                joinsAt(there, isle);
+            }
         }
         if (piece.end == null && !gains) {
             roots(job, piece);
