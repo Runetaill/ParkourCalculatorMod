@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -69,6 +70,7 @@ final class StepAsks {
     private final Set<Long> landed = new HashSet<Long>();
     private Predicate<StepMap.Step> never = step -> false;
     private Function<StepLand.Node, List<StepMap.Step>> into;
+    private BiPredicate<StepArrival, StepMap.Step> climbs = (from, step) -> false;
 
     StepAsks(FastWorld world, FastPlayer like, BooleanSupplier over) {
         this.world = world;
@@ -183,6 +185,11 @@ final class StepAsks {
             }
         }
         return false;
+    }
+
+    StepAsks climbing(BiPredicate<StepArrival, StepMap.Step> off) {
+        climbs = off;
+        return this;
     }
 
     Answer lands(List<StepMap.Step> run) {
@@ -334,7 +341,8 @@ final class StepAsks {
     private boolean isSpecial(List<StepMap.Step> run, double[] spot) {
         StepLand.Node edge = run.get(0).edge;
         boolean glides = run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null;
-        return glides || run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot);
+        boolean climbs = !glides && run.size() == 1 && edge.hangs() && this.climbs.test(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0));
+        return glides || climbs || run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot);
     }
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {

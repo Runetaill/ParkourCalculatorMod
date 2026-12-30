@@ -26,6 +26,7 @@ final class StepRoadPiece {
     private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long FIRST_CHAIN = 1_500_000_000L;
+    private static final long MOST_CHAINS = 6_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -109,8 +110,8 @@ final class StepRoadPiece {
         StepFlyer flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
             long asked = FIRST_CHAIN << job.chained;
-            rest = StepClock.after(StepFlyer.MOST_BESIDE * asked);
-            if (!flyer.chains(job.chain, asked)) {
+            rest = StepClock.after(Math.min(MOST_CHAINS, StepFlyer.MOST_BESIDE * asked));
+            if (!flyer.chains(job.chain, Math.min(MOST_CHAINS, asked))) {
                 return;
             }
             rest = StepClock.after(flight);

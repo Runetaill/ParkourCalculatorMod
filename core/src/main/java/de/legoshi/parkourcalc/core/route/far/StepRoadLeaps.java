@@ -61,6 +61,9 @@ final class StepRoadLeaps {
     private static final long LOOKS = 3_000_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
+    private static final long PER_SOLVED = 1_000_000_000L;
+    private static final double SAME_REST = 0.05;
+    private static final int MOST_SOLVED = 2;
     private static final long PER_LINE = 1_500_000_000L;
     private static final double FARTHEST_LINE = 80.0;
     private static final int MOST_LEGS = 6;
@@ -339,7 +342,7 @@ final class StepRoadLeaps {
                 lands.lands(step.from, still.before.player, still);
             }
             boolean begins = still == null && after.isEmpty() && since == now;
-            first = begins ? new Deep(steps, step, MOST_NANOS << 1) : takes(step);
+            first = begins && !quick ? new Deep(steps, step, MOST_NANOS << 1) : takes(step);
             boolean soon = still == null && first != null && !first.hadItsTurn() && first.lands(now, PER_TURN, lands);
             boolean goesOn = !soon && first != null && !first.hadItsTurn();
             long lined = since + looks(step, begins || still != null || soon || goesOn ? StepClock.nanos() - now : 0L);
@@ -405,7 +408,7 @@ final class StepRoadLeaps {
                 }
             }
         }
-        if (landed == 0 && !quick && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
+        if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
             waits(step, first);
             return true;
         }
@@ -725,6 +728,32 @@ final class StepRoadLeaps {
         return out[0];
     }
 
+    StepArrival chains(List<StepMap.Step> line, List<StepMap.Step> higher) {
+        HopScenes scenes = HopScenes.narrow();
+        StepLand.Node from = line.get(0).from;
+        if (!from.stands() || from.slime || from.moved()) {
+            return null;
+        }
+        List<FastPlayer> rests = new ArrayList<FastPlayer>();
+        for (double[] spot : StepAsks.spots(world, from, line.get(0).to)) {
+            FastPlayer rest = StepPark.rests(world, from, like, spot);
+            StepLand.Node under = rest == null ? null : ground.under(rest, world);
+            boolean fresh = under != null && under.part == from.part && rests.stream().allMatch(one -> Math.hypot(one.posX - rest.posX, one.posZ - rest.posZ) > SAME_REST);
+            if (fresh && rests.size() < MOST_SOLVED) {
+                rests.add(rest);
+            }
+        }
+        for (int i = higher == line ? 2 : 0; i < 4; i++) {
+            for (FastPlayer rest : rests) {
+                StepArrival at = over.getAsBoolean() ? null : chains(scenes, rest, i < 2 ? higher : line, i % 2 == 1, i == 0 ? PER_SOLVED * 3 : PER_SOLVED);
+                if (at != null) {
+                    return at;
+                }
+            }
+        }
+        return null;
+    }
+
     private StepArrival chains(HopScenes scenes, List<StepMap.Step> line) {
         StepLand.Node from = line.get(0).from;
         if (!from.stands() || from.slime || from.moved()) {
@@ -744,10 +773,17 @@ final class StepRoadLeaps {
     }
 
     private StepArrival chains(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line) {
-        StepClock clock = StepClock.after(PER_CHAIN);
+        return chains(scenes, rest, line, false, PER_CHAIN);
+    }
+
+    private StepArrival chains(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line, boolean hopsFirst, long nanos) {
+        StepClock clock = StepClock.after(nanos);
         StepArrival[] out = {null};
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(StepAsks.goal(line.get(0).from));
+        if (hopsFirst) {
+            places.add(StepAsks.goal(line.get(0).from));
+        }
         line.forEach(leg -> places.add(StepAsks.goal(leg.to)));
         HopChain.lands(scenes, world, rest.copy(), places, () -> over.getAsBoolean() || clock.over(), (keys, yaws, end) -> {
             out[0] = flown(line.get(0).from, rest, line.get(line.size() - 1).to, keys.clone(), yaws.clone());

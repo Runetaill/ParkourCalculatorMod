@@ -11,10 +11,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BooleanSupplier;
 
 final class StepCorners {
 
     private static final long NANOS = 250_000_000L;
+    private static final long CLIMB_NANOS = 1_000_000_000L;
     private static final int LONGER = 4;
     private static final int SPRUNG = 2;
     private static final int RESTING = 3;
@@ -42,6 +44,17 @@ final class StepCorners {
 
     private static boolean climbs(StepArrival via, StepMap.Step step) {
         return via.node.hangs() && !via.slips && step.to.stands();
+    }
+
+    boolean climbsOff(StepArrival from, StepMap.Step step, BooleanSupplier over) {
+        if (!asks(from, step)) {
+            return false;
+        }
+        StepClock end = StepClock.after(CLIMB_NANOS);
+        List<StepArrival> found = new ArrayList<StepArrival>();
+        double springs = StepBounces.springs(step.to) ? LEAST_BOUNCE * step.bounce : Double.NEGATIVE_INFINITY;
+        new StepCorner(board, from, Collections.<StepLand.Node>emptyList(), step.to, Collections.singleton(step.to), 0, springs, ThreadLocalRandom.current().nextLong()).lands(() -> end.over() || over.getAsBoolean(), 1, found);
+        return !found.isEmpty();
     }
 
     private static boolean rests(StepArrival at) {

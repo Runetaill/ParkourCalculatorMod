@@ -52,6 +52,9 @@ final class StepRoad {
     private static final double NO = 3000.0;
     private static final double MOST = 20000.0;
     private static final double UNKNOWN = 600.0;
+    private static final double LEAST_RISK = 4.0;
+    private static final double CHEERED = 0.3;
+    private static final int UNSURE = 8;
     private static final double MAYBE = 100.0;
     private static final double LIKE_MISSED = 500.0;
     private static final double BY_TAKEOFF = 150.0;
@@ -98,6 +101,7 @@ final class StepRoad {
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
+    private static final double WET = 300.0;
     private static final double SHORT = 60.0;
     private static final int MOST_IDLE = 4;
     private static final int MARKS = 16;
@@ -248,11 +252,15 @@ final class StepRoad {
     private final Set<Integer> shut = new HashSet<Integer>();
     private final Map<Long, int[]> missed = new ConcurrentHashMap<Long, int[]>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
+    private final Set<Long> cheered = ConcurrentHashMap.newKeySet();
+    private final Set<Long> unrested = new HashSet<Long>();
+    private final Queue<StepMap.Step> unsure = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Map<Integer, double[]> idles = new HashMap<Integer, double[]>();
     private final Map<Long, Double> sprang = new ConcurrentHashMap<Long, Double>();
+    private final Map<Integer, Integer> wet = new HashMap<Integer, Integer>();
     private final Map<Long, Double> falls = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
     private final Set<Long> doubtful = new HashSet<Long>();
@@ -315,7 +323,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).into(steps::into);
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).into(steps::into).climbing((from, step) -> first.corners.climbsOff(from, step, this::over));
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -567,15 +575,25 @@ final class StepRoad {
                 spends(0, since);
                 continue;
             }
+            StepMap.Step rested = unsure.poll();
+            if (rested != null) {
+                long since = System.nanoTime();
+                if (!isLanded(key(rested)) && asks.needsRunUp(rested) && !isLanded(key(rested))) {
+                    runsUp(rested);
+                }
+                spends(0, since);
+                continue;
+            }
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
                 StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
-                answers(never == null ? asked : Collections.singletonList(never), never == null ? checks(asked) : StepAsks.Answer.NEVER, since);
-                if (asked.size() == 1 && asks.needsRunUp(asked.get(0)) && !isLanded(key(asked.get(0)))) {
-                    runsUp(asked.get(0));
-                }
+                StepAsks.Answer answer = never == null ? checks(asked) : StepAsks.Answer.NEVER;
+                answers(never == null ? asked : Collections.singletonList(never), answer, since);
                 spends(0, since);
+                if (answer == StepAsks.Answer.YES && asked.size() > 1) {
+                    chains(asked);
+                }
                 continue;
             }
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)), ahead);
@@ -609,6 +627,27 @@ final class StepRoad {
                 spends(4, began);
             }
         }
+    }
+
+    private void chains(List<StepMap.Step> asked) {
+        long since = System.nanoTime();
+        StepArrival at = leaps.chains(asked, higher(asked));
+        spends(1, since);
+        says("ROAD solves %d jumps from standstill %s > %s, %s, %.2f s", asked.size(), at(asked.get(0).from), at(at == null ? asked.get(asked.size() - 1).to : at.node), at == null ? "misses" : "lands", (System.nanoTime() - since) / 1.0e9);
+        if (at != null) {
+            leapt(asked.get(0).from, at.before.player, at);
+        }
+    }
+
+    private List<StepMap.Step> higher(List<StepMap.Step> line) {
+        StepLand.Node top = line.get(line.size() - 1).to;
+        StepMap.Step up = !top.hangs() ? null : steps.from(top).stream().filter(step -> sharesColumn(step.to, top) && step.to.height > top.height).min(Comparator.comparingDouble(step -> step.to.height)).orElse(null);
+        if (up == null) {
+            return line;
+        }
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>(line);
+        out.add(up);
+        return out;
     }
 
     private StepAsks.Answer checks(List<StepMap.Step> asked) {
@@ -1024,6 +1063,7 @@ final class StepRoad {
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer == StepAsks.Answer.YES) {
             long key = key(asked.get(asked.size() - 1));
+            stale |= cheered.add(key);
             said.remove(key, MAYBE);
             stale |= clears(asked.get(asked.size() - 1)) || dear.remove(key, LIKE_MISSED);
         }
@@ -1159,6 +1199,7 @@ final class StepRoad {
             places(line(lead, null));
             List<StepMap.Step> line = line(lead, on).stream().filter(step -> !landed.contains(key(step))).collect(Collectors.toList());
             ahead = line.stream().map(StepRoad::key).collect(Collectors.toList());
+            line.stream().limit(UNSURE).filter(step -> cheered.contains(key(step)) && unrested.add(key(step))).forEach(unsure::add);
             line.stream().filter(step -> doubtful.remove(key(step))).forEach(step -> {
                 says("ROAD asks the doubtful %s > %s before a piece is there", at(step.from), at(step.to));
                 leaps.asks(step, line);
@@ -1623,12 +1664,17 @@ final class StepRoad {
 
     private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
-        double root = rooted.isEmpty() || step.from.part == step.to.part ? 0.0 : rooted.getOrDefault(step.to.part, 0.0);
+        double root = (rooted.isEmpty() || step.from.part == step.to.part ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
         if (!marked[mark(key)]) {
             return root;
         }
         double price = root + dear.getOrDefault(key, 0.0) + falls.getOrDefault(key, 0.0);
         return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= UNKNOWN && !landed.contains(key) ? WARY : 0.0);
+    }
+
+    private double risk(StepMap.Step step, long key) {
+        double risk = step.risk();
+        return risk < LEAST_RISK || landed.contains(key) ? 0.0 : cheered.contains(key) ? risk * CHEERED : risk;
     }
 
     private int[][] proven() {
@@ -1668,7 +1714,12 @@ final class StepRoad {
     }
 
     private boolean isWeak(StepMap.Step step, double speed) {
-        return !weak.isEmpty() && StepBounces.springs(step.from) && speed <= weak.getOrDefault(key(step), 0.0) + SAME_BOUNCE;
+        return !weak.isEmpty() && StepBounces.springs(step.from) && speed <= weak.getOrDefault(key(step), 0.0) + SAME_BOUNCE && !isStrongEnough(step, speed);
+    }
+
+    private boolean isStrongEnough(StepMap.Step step, double speed) {
+        long key = key(step);
+        return (cheered.contains(key) || landed.contains(key) || needsSpeed.contains(key)) && speed >= StepPrices.UNTRIED.weakest(step);
     }
 
     private double left(StepMap.Step step, double speed, Plan plan) {
@@ -2028,7 +2079,7 @@ final class StepRoad {
 
     boolean bouncesTooWeakly(StepArrival at, StepMap.Step stuck) {
         double up = at.player.motionY;
-        if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
+        if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up) || isStrongEnough(stuck, up)) {
             return false;
         }
         weak.put(key(stuck), up);
@@ -2098,6 +2149,7 @@ final class StepRoad {
         }
         costs(key(stuck), landed.contains(key(stuck)) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
+        pricesWet(stuck);
         misses(stuck);
         priced++;
         stale = true;
@@ -2109,6 +2161,25 @@ final class StepRoad {
                 costs(key(step), Math.min(UNKNOWN, dear.getOrDefault(key(step), 0.0) + more), Math::max);
             }
         }
+    }
+
+    private void pricesWet(StepMap.Step stuck) {
+        if (!isWet(stuck) || landed.contains(key(stuck))) {
+            return;
+        }
+        double price = Math.min(UNKNOWN, WET * wet.merge(stuck.to.part, 1, Integer::sum));
+        int count = 0;
+        for (StepMap.Step step : steps.into(stuck.to)) {
+            if (isWet(step) && !landed.contains(key(step))) {
+                costs(key(step), price, Math::max);
+                count++;
+            }
+        }
+        says("ROAD prices %d jumps out of water onto %s, %.0f ticks", count, at(stuck.to), price);
+    }
+
+    private static boolean isWet(StepMap.Step step) {
+        return (step.swims || step.from.swims()) && step.to.stands() && step.to.height > step.from.height;
     }
 
     private static boolean sharesColumn(StepLand.Node rung, StepLand.Node of) {
