@@ -52,6 +52,7 @@ final class StepRoad {
     private static final double DOUBLES = 0.75e9;
     private static final double NOTABLE = 1.3;
     private static final double DEAREST = 3000.0;
+    private static final double FAR_JUMP = 0.2;
     private static final int MOST_ISLES = 40;
     private static final int MOST_OTHERS = 6;
     private static final int MOST_REFUSED = 3;
@@ -505,8 +506,29 @@ final class StepRoad {
             return;
         }
         costs(key(leap), price, Math::max);
+        if (price >= NO) {
+            pricesHarder(leap);
+        }
         priced++;
         stale = true;
+    }
+
+    private void pricesHarder(StepMap.Step missed) {
+        double need = StepReachNeed.of(missed);
+        if (need < FAR_JUMP) {
+            return;
+        }
+        int count = 0;
+        for (StepMap.Step step : steps.from(missed.from)) {
+            boolean harder = !step.from.slime && step.from.part != step.to.part && step.doors.isEmpty() && StepReachNeed.of(step) >= need && StepReachNeed.alongside(missed, step);
+            if (harder && !landed.contains(key(step)) && dear.getOrDefault(key(step), 0.0) < UNKNOWN) {
+                costs(key(step), UNKNOWN, Math::max);
+                count++;
+            }
+        }
+        if (count > 0) {
+            says("ROAD prices %d harder jumps from %s, need %.2f", count, at(missed.from), need);
+        }
     }
 
     private synchronized boolean reaches(int part) {
