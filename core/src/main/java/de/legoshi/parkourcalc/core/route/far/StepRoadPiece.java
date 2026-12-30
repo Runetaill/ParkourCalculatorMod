@@ -154,7 +154,7 @@ final class StepRoadPiece {
             harvests();
             ends |= road.passes(job);
         }
-        return rest.over();
+        return rest.over() || board != null && board.isIdle();
     }
 
     private void harvests() {
