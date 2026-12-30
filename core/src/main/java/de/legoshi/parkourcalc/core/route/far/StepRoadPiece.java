@@ -283,7 +283,7 @@ final class StepRoadPiece {
             for (StepMap.Step step : next.steps.into(to)) {
                 Double price = step.beside ? null : dear.get(StepRoad.key(step));
                 if (price != null) {
-                    step.doubts(price, 0.0);
+                    step.doubts(road.charged(step, price), 0.0);
                     any = true;
                 }
             }
