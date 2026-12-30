@@ -21,6 +21,8 @@ final class StepRoadPiece {
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
+    private static final long CLICKING = 12_000_000_000L;
+    private static final long CHAINS = 12_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -64,7 +66,7 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(job.clicks ? CLICKING : LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
     }
 
     void run() {
@@ -86,6 +88,8 @@ final class StepRoadPiece {
         }
         if (worlds == null) {
             next.direct.shares(road.first.direct);
+            next.back.shares(road.first.back);
+            next.weigh.shares(road.first.weigh);
         }
         knows(next);
         if (road.deepens(next.map.nodes, next.steps)) {
@@ -96,10 +100,23 @@ final class StepRoadPiece {
         if (rung != null && rung.hangs()) {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
-        new StepFlyer(next, this::over).flies();
+        StepFlyer flyer = new StepFlyer(next, this::over);
+        if (!job.chain.isEmpty()) {
+            rest = StepClock.after(StepFlyer.MOST_BESIDE * CHAINS);
+            if (!flyer.chains(job.chain, CHAINS)) {
+                return;
+            }
+            rest = StepClock.after(LONGEST);
+            flying = System.nanoTime();
+        }
+        flyer.flies();
         flown = System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
+        harvests();
+        if (!over()) {
+            road.stands(job, this);
+        }
         RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && !rest.over();
         harvests();

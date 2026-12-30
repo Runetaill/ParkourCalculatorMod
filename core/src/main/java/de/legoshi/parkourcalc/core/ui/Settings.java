@@ -269,6 +269,7 @@ public final class Settings {
     public boolean routeButtons = false;
     public int routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
     public int routeMemoryMb = MAX_ROUTE_MEMORY_MB;
+    public boolean routeRemembers = false;
     public boolean senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
     public boolean viewOnejumpSetup = false;
     public boolean viewOnejumpKeys = false;
@@ -423,6 +424,7 @@ public final class Settings {
         routeButtons = false;
         routeBudgetMs = DEFAULT_ROUTE_BUDGET_MS;
         routeMemoryMb = MAX_ROUTE_MEMORY_MB;
+        routeRemembers = false;
         senseFinderCountView = DEFAULT_SENSE_FINDER_COUNT_VIEW;
         viewOnejumpSetup = false;
         viewOnejumpKeys = false;

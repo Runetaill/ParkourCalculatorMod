@@ -6,6 +6,12 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.junit.Test;
 
+import java.util.List;
+import java.util.Random;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -15,6 +21,7 @@ public class JumpProofTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind ICE = BlockKind.of("minecraft:ice", 0, 0.98F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 30, 30, 20);
@@ -76,6 +83,34 @@ public class JumpProofTest {
         double least = proof().leastBounce(slime, 1.0, 1.5, top(2, 3, 0), 4.0, false, NODES);
         assertTrue("least " + least, least > 0.65 && least < 0.75);
         assertEquals(JumpProof.NO_BOUNCE, proof().leastBounce(slime, 1.0, 0.6, top(2, 3, 0), 4.0, false, NODES), 0.0);
+    }
+
+    @Test
+    public void severalThreadsAskOneProofAndGetTheAnswersOfOne() {
+        Random dice = new Random(7L);
+        for (int i = 0; i < 260; i++) {
+            BlockKind kind = i % 9 == 0 ? SLIME : i % 4 == 0 ? SLAB : i % 13 == 0 ? ICE : STONE;
+            world.set(dice.nextInt(26) - 8, dice.nextInt(12) - 5, dice.nextInt(26) - 8, kind);
+        }
+        FastPlayer player = new FastPlayer();
+        for (int round = 0; round < 6; round++) {
+            ReachPace alone = pace(player);
+            ReachPace shared = pace(player);
+            List<double[]> asked = IntStream.range(0, 300).mapToObj(i -> new double[]{dice.nextInt(26) - 8, dice.nextInt(12) - 4, dice.nextInt(26) - 8, dice.nextInt(4)}).collect(Collectors.toList());
+            List<double[]> expected = asked.stream().map(at -> motion(alone, at)).collect(Collectors.toList());
+            List<double[]> got = asked.parallelStream().map(at -> motion(shared, at)).collect(Collectors.toList());
+            for (int i = 0; i < asked.size(); i++) {
+                assertArrayEquals(expected.get(i), got.get(i), 0.0);
+            }
+        }
+    }
+
+    private ReachPace pace(FastPlayer player) {
+        return new ReachPace(new FastWorld[]{world}, player.speed, player.slowness, player.jumpBoost, new double[]{0.5, 12.0, 0.5, 0.2}, JumpProof.EXACT);
+    }
+
+    private static double[] motion(ReachPace pace, double[] at) {
+        return pace.motion(new double[][]{{at[0] - 0.3, at[0] + 1.3, at[2] - 0.3, at[2] + 1.3}}, at[1], (int) at[3]);
     }
 
     @Test

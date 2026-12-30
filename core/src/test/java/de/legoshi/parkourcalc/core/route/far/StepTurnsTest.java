@@ -18,9 +18,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -326,6 +328,28 @@ public class StepTurnsTest {
         assertFalse(board.yields(from, rung));
         rung.spends(2_000L);
         assertFalse(board.yields(from, top));
+    }
+
+    @Test
+    public void aPlaceThatThreeJumpsMissedCostsMoreFromEverywhereUntilSomebodyLands() {
+        for (int[] at : new int[][]{{0, 0}, {5, 0}, {2, 3}, {2, -3}, {2, 0}}) {
+            world.set(at[0], 0, at[1], STONE);
+        }
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, stands(0.5), goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        List<StepMap.Step> into = board.map.nodes.stream().flatMap(node -> board.steps.from(node).stream())
+                .filter(step -> step.to.stands() && step.to.x == 2.5 && step.to.z == 0.5 && !step.beside).collect(Collectors.toList());
+        assertTrue(into.size() + " jumps", into.size() >= 4);
+        StepMap.Step last = into.get(3);
+        double before = last.cost();
+        into.get(0).seeks(9_000_000_000L, false);
+        into.get(1).seeks(9_000_000_000L, false);
+        assertEquals(before, last.cost(), 0.0);
+        into.get(2).seeks(2_000_000_000L, false);
+        assertTrue(last.cost() > before + 100.0);
+        into.get(0).seeks(1_000_000L, true);
+        assertEquals(before, last.cost(), 0.0);
     }
 
     private boolean waitsLess(StepBoard board) {
