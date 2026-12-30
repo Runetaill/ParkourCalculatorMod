@@ -547,6 +547,24 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aLandingTooSlowAfterADoubleJumpIsLandedAnewThoughItWasMissedBefore() {
+        StepBoard board = stairs();
+        StepLand.Node slime = at(board.map, 17.0);
+        StepMap.Step last = board.steps.from(slime).stream().filter(board::ends).findFirst().get();
+        StepArrival before = lands(lands(board.start, at(board.map, 24.0), 40, 1.07), at(board.map, 11.0), 40, 1.402);
+        StepArrival via = lands(before, slime, 50, 0.467);
+        Movement189.on(slimes()).setPosition(via.player, 32.122, 17.0, 0.168);
+        via.player.motionX = 0.255;
+        via.player.motionZ = 0.0;
+        via.player.onGround = true;
+        board.scout.next();
+        StepScout.Look look = board.scout.look(last);
+        via.notes().vain.add(last.to.id);
+        board.scout.search(new StepSearch(board), new StepScout.Ahead(last, via, look, 1, false));
+        assertTrue(board.back.strengths(via, last.to) > 0);
+    }
+
+    @Test
     public void aJumpOutOfReachDoesNotReplaceTheMissedOneThatCanBeReached() {
         StepBoard board = stairs();
         StepLand.Node slime = at(board.map, 24.0);
