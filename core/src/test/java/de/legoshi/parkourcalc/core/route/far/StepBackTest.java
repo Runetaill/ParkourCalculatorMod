@@ -251,6 +251,34 @@ public class StepBackTest {
         replays(board, last);
     }
     @Test(timeout = 60000)
+    public void lookingAheadAlsoTakesTheRunUpOverABlockBeside() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(1, 0, -3, STONE);
+        world.set(1, 0, -6, STONE);
+        world.set(6, 0, 0, STONE);
+        world.set(10, 0, 0, STONE);
+        StepBoard board = board(1.5, -5.5, 10);
+        StepLand.Node side = top(board, 1, -3);
+        StepLand.Node takeoff = top(board, 6, 0);
+        StepLand.Node far = top(board, 10, 0);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        StepArrival planned = StepScout.springs(board, side, -0.0784000015258789, 0);
+        StepArrival via = new StepArrival(planned, takeoff, stands(6.5, 0.5), new int[0], new float[0]);
+        assertTrue(via.guessed);
+        List<StepBack.Way> ways = StepBack.ways(board, top(board, 1, -6), takeoff, far, via);
+        StepBack.Way way = ways.stream().filter(one -> one.landsFirst && one.from == planned).findFirst().get();
+        assertEquals(Arrays.asList(top(board, 1, 0), takeoff), way.over);
+        StepBack.Answer got = board.back.along(board, way, step);
+        assertTrue(got.lands());
+        assertSame(planned, got.from);
+        assertSame(far, got.landings.get(2).node);
+        assertTrue(got.landings.get(2).guessed);
+    }
+
+    @Test(timeout = 60000)
     public void aBounceThatFallsShortIsLandedFromAnotherLandingOnTheSlime() {
         world.set(0, 3, 0, STONE);
         world.set(3, 0, 0, SLIME);

@@ -560,7 +560,7 @@ final class StepBack implements HeapFloor.Eased {
                 out.add(board.start);
             }
             for (StepArrival own = via == null ? null : via.before; own != null && out.isEmpty(); own = own.before) {
-                if (own.node == node && own.player.onGround && !own.guessed && own != board.start) {
+                if (own.node == node && own.player.onGround && (!own.guessed || via.guessed) && own != board.start) {
                     out.add(own);
                 }
             }
