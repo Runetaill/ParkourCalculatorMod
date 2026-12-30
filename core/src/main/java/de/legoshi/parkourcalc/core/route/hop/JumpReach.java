@@ -59,6 +59,8 @@ public final class JumpReach {
             this(rects, height, hangs, 0.0, 0.0, false);
         }
 
+        private boolean exact;
+
         private Place(double[][] rects, double height, boolean hangs, double weakest, double strongest, boolean climbs) {
             this.climbs = climbs;
             this.rects = rects;
@@ -66,6 +68,12 @@ public final class JumpReach {
             this.hangs = hangs;
             this.weakest = weakest;
             this.strongest = strongest;
+        }
+
+        static Place arrival(double x, double height, double z, double up) {
+            Place out = new Place(new double[][]{{x, x, z, z}}, height, false, up - TINY, up + TINY, false);
+            out.exact = true;
+            return out;
         }
 
         public static Place slime(double[][] rects, double height, double weakest, double strongest) {
@@ -180,7 +188,21 @@ public final class JumpReach {
         return out;
     }
 
+    static JumpReach arrival(ReachPace pace, double[] at, double[] motion, Place to, int most) {
+        double[] sides = {Math.hypot(motion[0], motion[2]) + SLACK, 0.0, 0.0, 0.0, 0.0};
+        for (int o = 0; o < 2; o++) {
+            double m = motion[2 * o];
+            boolean cuts = Math.abs(m) < pace.worlds[0].rules().speedCut;
+            sides[1 + 2 * o] = (cuts ? Math.max(0.0, m) : m) + SLACK;
+            sides[2 + 2 * o] = (cuts ? Math.max(0.0, -m) : -m) + SLACK;
+        }
+        return new JumpReach(pace, Place.arrival(at[0], at[1], at[2], motion[1]), to, sides, most);
+    }
+
     public int soonest() {
+        if (from.exact) {
+            return arrives();
+        }
         if (from.climbs && besideFloor()) {
             return 1;
         }
@@ -197,6 +219,37 @@ public final class JumpReach {
         }
         Track out = first(all);
         return wet ? 1 : out == null ? cropped ? LONGEST : NEVER : out.takes;
+    }
+
+    private int arrives() {
+        double rise = to.height - from.height;
+        if (!to.hangs && rise > TINY && rise <= MovementRules.STEP_HEIGHT + TINY) {
+            return 1;
+        }
+        List<double[]> grounds = grounds();
+        Track out = first(tracks(() -> {
+            for (double[] on : grounds) {
+                leaves("arrives", on[0], on[1], 0, from.weakest, from.strongest);
+                leaves("arrives-jump", on[2], on[1], 0, jump, jump);
+                if (steps()) {
+                    double falls = -MovementRules.GRAVITY * MovementRules.FALL_DRAG;
+                    leaves("arrives-cancel", on[2], on[1], 1, falls, falls);
+                }
+            }
+        }));
+        return wet ? 1 : out == null ? cropped ? LONGEST : NEVER : out.takes;
+    }
+
+    private void leaves(String how, double pushes, double drags, int k, double weak, double strong) {
+        double[] y = new double[LONGEST + 2];
+        double[] push = new double[LONGEST + 1];
+        double[] drag = new double[LONGEST + 1];
+        Arrays.fill(push, MovementRules.SPRINT_AIR_PUSH * TABLE);
+        Arrays.fill(drag, AIR);
+        Arrays.fill(y, 0, 2, from.height);
+        push[0] = pushes;
+        drag[0] = drags;
+        grows(how, y, y.clone(), push, drag, new double[LONGEST + 2][][], k, weak, strong);
     }
 
     private boolean besideFloor() {
@@ -299,7 +352,7 @@ public final class JumpReach {
         gather(region,
                 Math.min(from.height, to.height) - 1.0, from.top() + over + TALL);
         roofs();
-        lowStarts = from.climbs ? new double[0][] : lows(from.height, starts).values().stream().flatMap(Arrays::stream).toArray(double[][]::new);
+        lowStarts = from.climbs || from.exact ? new double[0][] : lows(from.height, starts).values().stream().flatMap(Arrays::stream).toArray(double[][]::new);
         lowEnds.clear();
         if (!to.hangs) {
             lowEnds.putAll(lows(to.height, ends));

@@ -24,6 +24,7 @@ final class StepProof {
     private static final int MOST_LEVELS = 12;
     private static final int MOST_WORLDS = 6;
     private static final int MOST_PARTS = 5000;
+    private static final int ARRIVAL_PARTS = 2000;
     private static final int FRONT = 3;
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
@@ -185,6 +186,18 @@ final class StepProof {
         double[][] slime = part(step.from).stream().filter(node -> node.slime && node.height == step.from.height).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
         double out = Math.min(step.from.bounce, shared.proof.leastBounce(slime, step.from.height, step.from.bounce, step.to.rects, step.to.height, step.to.hangs(), MOST_PARTS));
         tells(step, "not below " + out, began);
+        return out;
+    }
+
+    boolean misses(StepArrival via, StepMap.Step step) {
+        FastPlayer p = via.player;
+        if (!StepBounces.springs(via.node) || p.motionY <= StepLand.JUMP || !step.doors.isEmpty() || !step.to.stands() && !step.to.hangs() || StepBounces.strength(p.motionY, 0.0) >= step.weighed.least() || waits()) {
+            return false;
+        }
+        Shared shared = shared();
+        long began = StepClock.nanos();
+        boolean out = shared != null && shared.proof.leastTicksFrom(p, step.to.rects, step.to.height, step.to.hangs(), ARRIVAL_PARTS) == JumpProof.NEVER;
+        tells(step, out ? "not from this arrival" : "open from this arrival", began);
         return out;
     }
 

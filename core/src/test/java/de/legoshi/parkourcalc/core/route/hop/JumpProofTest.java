@@ -109,9 +109,30 @@ public class JumpProofTest {
             world.set(0, y, 1, STONE);
             world.set(0, y, -1, STONE);
         }
-        world.set(0, 3, 0, LADDER);
-        assertTrue(proof().leastBounce(top(0, 0, 0), 1.0, 1.6, top(1, 6, 0), 7.0, false, NODES) <= 1.6);
-        assertEquals(JumpProof.NO_BOUNCE, proof().leastBounce(top(0, 0, 0), 1.0, 0.8, top(1, 6, 0), 7.0, false, NODES), 0.0);
+        for (int y = 2; y <= 4; y++) {
+            world.set(0, y, 0, LADDER);
+        }
+        assertTrue(proof().leastBounce(top(0, 0, 0), 1.0, 1.6, top(1, 6, 0), 7.0, false, 3000) <= 1.6);
+        assertEquals(JumpProof.NO_BOUNCE, proof().leastBounce(top(0, 0, 0), 1.0, 0.8, top(1, 6, 0), 7.0, false, 3000), 0.0);
+    }
+
+    @Test
+    public void aBounceInTheWrongDirectionDoesNotReachWhatOneTowardsItDoes() {
+        world.set(0, 0, 0, SLIME);
+        world.set(5, 3, 0, STONE);
+        int towards = proof().leastTicksFrom(bounced(0.3), top(5, 3, 0), 4.0, false, NODES);
+        assertTrue("ticks " + towards, towards > 1 && towards < JumpProof.NEVER);
+        assertEquals(JumpProof.NEVER, proof().leastTicksFrom(bounced(-0.3), top(5, 3, 0), 4.0, false, NODES));
+    }
+
+    private static FastPlayer bounced(double x) {
+        FastPlayer out = new FastPlayer();
+        out.posX = 0.5;
+        out.posY = 1.0;
+        out.posZ = 0.5;
+        out.motionX = x;
+        out.motionY = 0.9;
+        return out;
     }
 
     @Test

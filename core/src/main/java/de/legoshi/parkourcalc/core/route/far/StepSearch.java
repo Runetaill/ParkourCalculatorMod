@@ -181,6 +181,7 @@ final class StepSearch implements HeapFloor.Eased {
     private int flies(StepArrival via, StepMap.Step step, int level) {
         boolean tooFar = StepGoals.outOfReach(step, via.player, board.map.pace);
         boolean closed = via.before != null && board.weigh.closes(step, via);
+        tooFar = tooFar || !closed && level == 0 && via.before != null && board.proof.misses(via, step);
         long began = StepClock.nanos();
         if (!closed && direct(via, step, level, began)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
