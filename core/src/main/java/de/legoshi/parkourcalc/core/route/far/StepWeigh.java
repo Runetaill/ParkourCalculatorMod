@@ -33,15 +33,25 @@ final class StepWeigh {
         static final Known NOTHING = new Known(new double[0][]);
 
         private final double[][] seen;
+        private final boolean proven;
 
         private Known(double[][] seen) {
+            this(seen, false);
+        }
+
+        private Known(double[][] seen, boolean proven) {
             this.seen = seen;
+            this.proven = proven;
+        }
+
+        Known proven(double least) {
+            return least <= 0.0 ? new Known(seen, true) : new Known(with(Double.NEGATIVE_INFINITY, Math.nextDown(least), StepMap.NEVER).seen, true);
         }
 
         Known with(double low, double high, double price) {
             double[][] out = Arrays.copyOf(seen, seen.length + 1);
             out[seen.length] = new double[]{low, high, price};
-            return new Known(out);
+            return new Known(out, proven);
         }
 
         private boolean has(double speed, int from) {
@@ -51,11 +61,11 @@ final class StepWeigh {
         private Known off(double speed, int from) {
             double[][] out = Arrays.copyOf(seen, seen.length + 1);
             out[seen.length] = new double[]{speed - GRADE, speed + GRADE / 2.0, UNSEEN, from};
-            return new Known(out);
+            return new Known(out, proven);
         }
 
         private Known lands(double speed) {
-            return new Known(Arrays.stream(seen).filter(one -> one.length < 4 || speed < one[0] || speed > one[1]).toArray(double[][]::new));
+            return new Known(Arrays.stream(seen).filter(one -> one.length < 4 || speed < one[0] || speed > one[1]).toArray(double[][]::new), proven);
         }
 
         boolean closes(double speed) {
@@ -174,6 +184,16 @@ final class StepWeigh {
 
     private void weighs(StepMap.Step step, double speed, StepArrival front, StepLand.Node before) {
         long began = System.nanoTime();
+        if (proves(step, speed)) {
+            synchronized (board) {
+                weighing.remove(step);
+                spent += System.nanoTime() - began;
+                if (board.scout != null) {
+                    board.scout.learns();
+                }
+            }
+            return;
+        }
         StepFall fall = StepFall.onto(before, step.from, board.map.pace);
         boolean off = false;
         int lands = FEW;
@@ -200,6 +220,17 @@ final class StepWeigh {
                     board.why.weighed(step, speed, lands, System.nanoTime() - began);
                 }
             }
+        }
+    }
+
+    private boolean proves(StepMap.Step step, double speed) {
+        if (step.weighed.proven || board.proof.waits()) {
+            return false;
+        }
+        double least = board.proof.weakest(step);
+        synchronized (board) {
+            step.weighed = step.weighed.proven(least);
+            return step.weighed.closes(speed);
         }
     }
 

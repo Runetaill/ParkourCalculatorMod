@@ -28,7 +28,7 @@ final class StepScout {
     private static final int DISTRUSTS = 3;
     private static final double SISTER = 0.6;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
-    private static final double LOST = 30000.0;
+    static final double LOST = 30000.0;
     private static final int NEAR = 40;
     private static final int SOON = 10;
     private static final int NEXT = 3;
@@ -313,6 +313,9 @@ final class StepScout {
         double tick = front.tick;
         for (int i = 0; i < plan.size() && later(i) <= turn; i++) {
             StepMap.Step step = plan.get(i);
+            if (step.never()) {
+                return null;
+            }
             Look look = look(step);
             Ahead out = look.level == turn - later(i) ? first(step, before, (int) tick) : null;
             if (out != null) {
@@ -395,6 +398,9 @@ final class StepScout {
     private Ahead more() {
         Look before = null;
         for (StepMap.Step step : plan) {
+            if (step.never()) {
+                return null;
+            }
             Look look = look(step);
             if (look.lands.isEmpty() && !step.landed()) {
                 StepArrival from = look.level == 0 || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick);
@@ -497,7 +503,7 @@ final class StepScout {
     }
 
     private boolean opens(StepMap.Step step, Look look) {
-        if (look.busy || look.level >= LEVELS) {
+        if (look.busy || look.level >= LEVELS || step.never()) {
             return false;
         }
         if (StepBounces.springs(step.to) && step.landed()) {
@@ -981,8 +987,14 @@ final class StepScout {
         }
     }
 
+    private List<StepArrival> there(StepLand.Node node) {
+        synchronized (board) {
+            return new ArrayList<StepArrival>(board.there(node));
+        }
+    }
+
     private void past(StepSearch steps, Ahead ahead, List<StepArrival> landings) {
-        List<StepArrival> real = ahead.from.before != null ? Collections.singletonList(ahead.from) : board.there(ahead.step.from);
+        List<StepArrival> real = ahead.from.before != null ? Collections.singletonList(ahead.from) : there(ahead.step.from);
         real.stream().filter(at -> at.before != null).limit(MOST_REAL).forEach(at -> {
             StepArrival past = landings.isEmpty() ? steps.soaks(at, ahead.step, ahead.level) : null;
             past = landings.isEmpty() && past == null ? steps.past(at, ahead.step, ahead.level) : past;
@@ -1010,7 +1022,7 @@ final class StepScout {
     private void presses(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         int rounds = ahead.level == 0 ? 1 : board.presses.rounds(from, ahead.step);
         int spots = Math.min(SPOTS, ahead.level * SPOTS_EACH);
-        List<StepArrival> near = new ArrayList<StepArrival>(spots == 0 ? Collections.<StepArrival>emptyList() : board.there(ahead.step.from));
+        List<StepArrival> near = spots == 0 ? new ArrayList<StepArrival>() : there(ahead.step.from);
         near.remove(from);
         near.sort(Comparator.comparingDouble(at -> StepDoors.away(ahead.step.doors, at.player)));
         int real = rounds + Math.min(spots, near.size());
