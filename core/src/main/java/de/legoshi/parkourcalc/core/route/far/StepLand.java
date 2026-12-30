@@ -458,6 +458,8 @@ final class StepLand {
         this.apex = whole.apex;
         this.pace = whole.pace;
         this.blocks = whole.blocks;
+        this.lowest = 0;
+        this.rungs = new Rungs[0];
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         Node[] own = new Node[whole.nodes.size()];
