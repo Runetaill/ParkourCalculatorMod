@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import java.util.function.BooleanSupplier;
 import java.util.function.ToDoubleFunction;
 
 public final class JumpProof {
@@ -14,6 +15,8 @@ public final class JumpProof {
     public static final int EXACT = 3;
 
     private static final double[] STILL = new double[5];
+    private static final double PUSHED = 0.5;
+    private static final double RISES = 3.0;
 
     private final ReachPace pace;
     private final int depth;
@@ -45,6 +48,14 @@ public final class JumpProof {
 
     public int leastTicksFrom(FastPlayer at, double[][] goal, double goalHeight, boolean hangs, int most) {
         return pace == null ? 1 : JumpReach.arrival(pace, new double[]{at.posX, at.posY, at.posZ}, new double[]{at.motionX, at.motionY, at.motionZ}, new JumpReach.Place(goal, goalHeight, hangs), most).soonest();
+    }
+
+    public boolean mayTouch(double[][] floor, double height, int[] ladder, double[][] goal, double goalHeight, boolean hangs, JumpTouch.Places places, int extra, int most, BooleanSupplier over) {
+        if (pace == null) {
+            return true;
+        }
+        double[][] from = ladder == null ? floor : new double[][]{{ladder[0], ladder[0] + 1.0, ladder[2], ladder[2] + 1.0}};
+        return new JumpTouch(this, places, pace.worlds, pace.motion(from, height, 0)[0] + PUSHED, pace.jump * RISES + MovementRules.STEP_HEIGHT, most).lands(floor, height, ladder, goal, goalHeight, hangs, extra, over);
     }
 
     public double leastBounce(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {
