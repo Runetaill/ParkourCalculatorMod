@@ -85,7 +85,10 @@ final class StepRoadLeaps {
     private static final int MOST_RUN_LEGS = 4;
     private static final double RUN_ROOM = 1.5;
     private static final double RUN_ASIDE = 0.9;
-    private static final int RUN_SPOTS = 7;
+    private static final double[] RUN_ASIDES = {0.0, 0.3, -0.3, 0.7, -0.7};
+    private static final double RUN_REACH = 14.0;
+    private static final double RUN_STEP = 0.2;
+    private static final double RUN_UP = 3.2;
 
     interface Lands {
         void lands(StepLand.Node from, FastPlayer rest, StepArrival at);
@@ -299,7 +302,7 @@ final class StepRoadLeaps {
             return deeper(steps, step, reached, lands);
         }
         long before = StepClock.nanos();
-        if (!quick && took(step) == 0L && after(step).isEmpty() && throwsOnto(steps, step, lands)) {
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || runsIn(steps, step, lands, RUNNING_IN / SHARE))) {
             ends(before);
             return true;
         }
@@ -329,7 +332,7 @@ final class StepRoadLeaps {
                 tries++;
                 return true;
             }
-            if (still == null && !quick && after.isEmpty() && since == now && runsIn(steps, step, lands)) {
+            if (still == null && !quick && after.isEmpty() && since == now && runsIn(steps, step, lands, step.from.slime ? BOUNCING_IN : RUNNING_IN)) {
                 landed++;
                 tries++;
                 return true;
@@ -483,7 +486,7 @@ final class StepRoadLeaps {
         return false;
     }
 
-    private boolean runsIn(StepMap steps, StepMap.Step step, Lands lands) {
+    private boolean runsIn(StepMap steps, StepMap.Step step, Lands lands, long nanos) {
         Set<Integer> begun = new HashSet<Integer>();
         for (List<StepMap.Step> line : lines(steps, step, new ArrayList<StepMap.Step>())) {
             StepLand.Node from = line.get(0).from;
@@ -499,8 +502,8 @@ final class StepRoadLeaps {
             }
             begun.add(from.part);
             long since = StepClock.nanos();
-            StepArrival at = chains(HopScenes.narrow(), rest, line, step.from.slime ? BOUNCING_IN : RUNNING_IN);
-            StepRoad.says("ROAD runs in from %s over %d jumps to %s, %s after %.1f s", StepRoad.at(from), line.size(), StepRoad.at(step.to), at == null ? "misses" : "lands", (StepClock.nanos() - since) / 1.0e9);
+            StepArrival at = chains(HopScenes.narrow(), rest, line, nanos);
+            StepRoad.says("ROAD runs in from %s at %.2f %.2f over %d jumps to %s, %s after %.1f s", StepRoad.at(from), rest.posX, rest.posZ, line.size(), StepRoad.at(step.to), at == null ? "misses" : "lands", (StepClock.nanos() - since) / 1.0e9);
             if (at != null) {
                 lands.lands(from, rest, at);
                 return true;
@@ -516,27 +519,33 @@ final class StepRoadLeaps {
         }
         double dx = (step.to.x - step.from.x) / far;
         double dz = (step.to.z - step.from.z) / far;
-        List<double[]> spots = new ArrayList<double[]>();
-        double nearest = -StepMap.NEVER;
-        for (double[] rect : from.rects) {
-            for (int i = 0; i < RUN_SPOTS * RUN_SPOTS; i++) {
-                double x = rect[0] + (rect[1] - rect[0]) * (i % RUN_SPOTS) / (RUN_SPOTS - 1);
-                double z = rect[2] + (rect[3] - rect[2]) * (i / RUN_SPOTS) / (RUN_SPOTS - 1);
-                double along = (x - step.from.x) * dx + (z - step.from.z) * dz;
-                double aside = Math.abs((x - step.from.x) * dz - (z - step.from.z) * dx);
-                spots.add(new double[]{x, z, along, 2.0 * aside + along});
-                nearest = Math.max(nearest, along);
+        for (double aside : RUN_ASIDES) {
+            double front = StepMap.NEVER;
+            double back = 0.0;
+            for (double along = 0.0; along < RUN_REACH; along += RUN_STEP) {
+                if (isOn(from, step.from.x - along * dx + aside * dz, step.from.z - along * dz - aside * dx)) {
+                    front = Math.min(front, along);
+                    back = along;
+                }
             }
-        }
-        spots.sort(Comparator.comparingDouble(spot -> spot[3]));
-        for (double[] spot : spots) {
-            FastPlayer rest = nearest - spot[2] < room ? null : StepPark.rests(world, from, like, new double[]{spot[0], spot[1]});
-            StepLand.Node under = rest == null ? null : ground.under(rest, world);
-            if (under != null && under.part == from.part) {
-                return rest;
+            for (double along = Math.min(back, front + RUN_UP); along >= front + room; along -= RUN_STEP) {
+                FastPlayer rest = StepPark.rests(world, from, like, new double[]{step.from.x - along * dx + aside * dz, step.from.z - along * dz - aside * dx});
+                StepLand.Node under = rest == null ? null : ground.under(rest, world);
+                if (under != null && under.part == from.part) {
+                    return rest;
+                }
             }
         }
         return null;
+    }
+
+    private static boolean isOn(StepLand.Node floor, double x, double z) {
+        for (double[] rect : floor.rects) {
+            if (x >= rect[0] && x <= rect[1] && z >= rect[2] && z <= rect[3]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean deeper(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {

@@ -883,18 +883,9 @@ final class StepRoad {
     }
 
     void forgets() {
-        Map<Long, Double> worn = new HashMap<Long, Double>();
-        dear.forEach((key, price) -> {
-            if (!forgiven.add(key) && price >= NO) {
-                worn.put(key, price);
-            }
-        });
-        dear.clear();
-        dear.putAll(said);
-        worn.forEach((key, price) -> dear.merge(key, price, Math::max));
+        dear.replaceAll((key, price) -> !forgiven.add(key) && price >= NO ? price : Math.max(said.getOrDefault(key, 0.0), price / 2.0));
         spent.clear();
-        vain.clear();
-        rooted.clear();
+        rooted.replaceAll((part, price) -> price / 2.0);
         shut.clear();
         agained.clear();
         chained.clear();
