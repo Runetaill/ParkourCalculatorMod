@@ -293,11 +293,12 @@ public final class RouteSteps implements RouteEngine {
     private static void work(Crew crew, int hands) {
         List<Thread> beside = new ArrayList<Thread>();
         StepRoad road = crew.board.road;
-        for (int i = 1; i < hands; i++) {
+        for (int j = 1; j < hands; j++) {
+            int i = j;
             boolean helps = i % 2 == 1;
             StepRoad own = i % STAYING == 0 ? staying(road) : road;
             beside.add(crew.board.task.beside(() -> {
-                if (helps && staying(road) != null) {
+                if ((helps || i <= Integer.getInteger("fly", 0)) && staying(road) != null) {
                     road.flies();
                 }
                 work(crew, own, helps);

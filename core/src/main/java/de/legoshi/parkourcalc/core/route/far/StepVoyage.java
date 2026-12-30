@@ -54,39 +54,52 @@ final class StepVoyage {
     private final StepVoyagePlan plan;
     private final BooleanSupplier over;
     private final Consumer<StepArrival> landed;
+    private final boolean first;
     private final List<Stand> stands = new ArrayList<Stand>();
     private final Map<StepArrival, Stand> known = new ConcurrentHashMap<StepArrival, Stand>();
     private final Set<Long> asking = ConcurrentHashMap.newKeySet();
 
     StepVoyage(StepBoard board, BooleanSupplier over, Consumer<StepArrival> landed) {
+        this(board, new StepVoyagePlan(board), board.start, over, landed);
+    }
+
+    StepVoyage(StepBoard board, StepVoyagePlan plan, StepArrival from, BooleanSupplier over, Consumer<StepArrival> landed) {
         this.board = board;
         this.over = over;
         this.landed = landed;
-        this.plan = new StepVoyagePlan(board);
-        adds(board.start);
+        this.plan = plan;
+        this.first = from == board.start;
+        adds(from);
     }
 
     void flies() {
         StepSearch steps = new StepSearch(board);
         StepVoyageAsks asks = new StepVoyageAsks(board, steps, over);
         while (!over.getAsBoolean()) {
-            Stand next = next();
-            if (next == null) {
+            if (!flies(steps, asks)) {
                 LockSupport.parkNanos(IDLE_NANOS);
-                continue;
-            }
-            try {
-                if (judges(asks, next.way)) {
-                    flies(steps, next);
-                    ranks(next);
-                }
-            } finally {
-                synchronized (stands) {
-                    next.busy = false;
-                }
             }
         }
     }
+
+    boolean flies(StepSearch steps, StepVoyageAsks asks) {
+        Stand next = next();
+        if (next == null) {
+            return false;
+        }
+        try {
+            if (judges(asks, next.way)) {
+                flies(steps, next);
+                ranks(next);
+            }
+        } finally {
+            synchronized (stands) {
+                next.busy = false;
+            }
+        }
+        return true;
+    }
+
 
     private boolean judges(StepVoyageAsks asks, List<StepMap.Step> way) {
         for (StepMap.Step step : way.subList(0, Math.min(AHEAD + 1, way.size()))) {
@@ -231,26 +244,42 @@ final class StepVoyage {
         return out;
     }
 
+    void meets(StepArrival at) {
+        if (!isKnown(at)) {
+            stands(at);
+        }
+    }
+
+    private boolean isKnown(StepArrival at) {
+        synchronized (stands) {
+            return stands.stream().anyMatch(stand -> covers(stand.at, at));
+        }
+    }
+
     private boolean adds(StepArrival at) {
         if (at.before != null) {
             plan.lands(at);
         }
-        synchronized (stands) {
-            if (stands.stream().anyMatch(stand -> covers(stand.at, at))) {
-                return false;
-            }
+        if (isKnown(at)) {
+            return false;
         }
         if (at.before != null) {
-            board.takes(at);
+            if (first) {
+                board.takes(at);
+            }
             landed.accept(at);
         }
+        stands(at);
+        return true;
+    }
+
+    private void stands(StepArrival at) {
         Stand stand = new Stand(at);
         known.put(at, stand);
         ranks(stand);
         synchronized (stands) {
             stands.add(stand);
         }
-        return true;
     }
 
     private static boolean covers(StepArrival one, StepArrival other) {

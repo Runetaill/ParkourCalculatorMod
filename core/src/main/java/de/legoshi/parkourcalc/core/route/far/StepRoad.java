@@ -75,6 +75,7 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final int MARKS = 16;
+    private static final double REAL_FLIGHT = 0.33;
 
     static final class Start {
         FastPlayer player;
@@ -86,6 +87,8 @@ final class StepRoad {
         List<StepPresser.Click> running = Collections.emptyList();
         boolean renewed;
         private boolean lost;
+        private StepVoyage voyage;
+        private FastPlayer flies;
 
         Start(FastPlayer player, StepLand.Node node, boolean moves) {
             this.player = player;
@@ -119,6 +122,7 @@ final class StepRoad {
         private int refused;
         private int busy;
         private long spent;
+        private double flown;
 
         private double least() {
             return places.values().stream().mapToDouble(place -> place.left).min().orElse(StepMap.NEVER);
@@ -251,7 +255,8 @@ final class StepRoad {
     private volatile boolean begun;
     private int unbroken;
     private final Object flight = new Object();
-    private StepVoyage voyage;
+    private StepVoyagePlan flights;
+    private long aloft;
     private double flownTo = StepMap.NEVER;
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
@@ -289,25 +294,96 @@ final class StepRoad {
     }
 
     void flies() {
-        StepVoyage own;
-        synchronized (flight) {
-            if (voyage == null) {
-                voyage = new StepVoyage(first, this::over, this::flown);
+        StepSearch search = new StepSearch(first);
+        StepVoyageAsks judge = new StepVoyageAsks(first, search, this::over);
+        while (!over()) {
+            Start start = airs();
+            long since = StepClock.nanos();
+            if (start == null || !voyage(start).flies(search, judge)) {
+                LockSupport.parkNanos(WAIT_NANOS);
             }
-            own = voyage;
+            if (start != null) {
+                flew(start, Math.max(WAIT_NANOS, StepClock.nanos() - since));
+            }
         }
-        own.flies();
     }
 
-    private void flown(StepArrival at) {
+    private synchronized void flew(Start start, long nanos) {
+        start.isle.flown += nanos;
+        aloft += start.isle == real ? 0L : nanos;
+    }
+
+    private StepVoyage voyage(Start start) {
+        synchronized (flight) {
+            if (flights == null) {
+                flights = new StepVoyagePlan(first);
+            }
+            FastPlayer player = start.player;
+            if (start.voyage == null || start.flies != player) {
+                boolean origin = start == real.starts.get(0);
+                start.flies = player;
+                start.voyage = new StepVoyage(first, flights, origin ? first.start : new StepArrival(start.node, player), this::over, at -> flown(start, at));
+            }
+            flying(start).forEach(start.voyage::meets);
+            return start.voyage;
+        }
+    }
+
+    private synchronized List<StepArrival> flying(Start start) {
+        return start.isle.places.values().stream().filter(place -> place.from == start && place.at.before != null && place.left < StepMap.NEVER)
+                .sorted(Comparator.comparingDouble(place -> place.left)).limit(MOST_LEADS).map(place -> place.at).collect(Collectors.toList());
+    }
+
+    private void airlines() {
+        List<Isle> on = new ArrayList<Isle>(Collections.singletonList(real));
+        Place lead = plan == null ? null : front(real, true);
+        if (lead != null) {
+            line(lead, on);
+        }
+        StringBuilder out = new StringBuilder();
+        for (Isle isle : on) {
+            Start start = isle.starts.get(0);
+            out.append(String.format(java.util.Locale.ROOT, " | %s %.0f > %.0f in %.0f s%s", at(start.node), left(start.node, start.player), isle.least(), isle.flown / 1.0e9, isle.end != null ? " ends" : handsOver(isle) ? " hands over" : ""));
+        }
+        says("ROAD flights%s", out);
+    }
+
+    private synchronized Start airs() {
+        List<Isle> on = new ArrayList<Isle>(Collections.singletonList(real));
+        Place lead = plan == null ? null : front(real, true);
+        if (lead != null) {
+            line(lead, on);
+        }
+        Start out = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Isle isle : on) {
+            Place front = isle.end != null || isle != real && handsOver(isle) ? null : front(isle, true);
+            Start start = front == null ? isle == real ? real.starts.get(0) : null : front.from;
+            if (start == null || !start.running.isEmpty()) {
+                continue;
+            }
+            double spent = isle.flown * (isle == real ? REAL_FLIGHT : 1.0);
+            if (spent < least) {
+                least = spent;
+                out = start;
+            }
+        }
+        return out;
+    }
+
+    private void flown(Start start, StepArrival at) {
         double left = worth(at);
         if (left >= StepMap.NEVER) {
             return;
         }
-        Start start = real.starts.get(0);
         synchronized (this) {
-            lands(start, StepRoadPiece.whole(start, at, at.node));
-            if (left < flownTo - BETTER) {
+            StepArrival whole = StepRoadPiece.whole(start, at, at.node);
+            if (at.node.aim) {
+                ends(start, whole);
+                return;
+            }
+            lands(start, whole);
+            if (start.isle == real && left < flownTo - BETTER) {
                 flownTo = left;
                 gained = System.nanoTime();
             }
@@ -607,7 +683,8 @@ final class StepRoad {
         times[kind] += System.nanoTime() - since;
         if (System.nanoTime() - timed > TIMES) {
             timed = System.nanoTime();
-            says("ROAD time %.0f s checks, %.0f s leaps, %.0f s plans, %.0f s idle, %.0f s pieces", times[0] / 1.0e9, times[1] / 1.0e9, times[2] / 1.0e9, times[3] / 1.0e9, times[4] / 1.0e9);
+            airlines();
+            says("ROAD time %.0f s checks, %.0f s leaps, %.0f s plans, %.0f s idle, %.0f s pieces, flights %.0f s from the start, %.0f s from other parts", times[0] / 1.0e9, times[1] / 1.0e9, times[2] / 1.0e9, times[3] / 1.0e9, times[4] / 1.0e9, real.flown / 1.0e9, aloft / 1.0e9);
         }
     }
 
@@ -1355,6 +1432,16 @@ final class StepRoad {
             }
         }
         return out;
+    }
+
+    private void ends(Start start, StepArrival at) {
+        Place end = new Place(start, at, 0.0);
+        Isle isle = start.isle.now();
+        if (!start.lost && isle.end == null && (!start.renewed || replays(end))) {
+            isle.end = end;
+            stale = true;
+            finishes();
+        }
     }
 
     private synchronized void takes(Job job, Start start, StepRoadPiece piece) {
