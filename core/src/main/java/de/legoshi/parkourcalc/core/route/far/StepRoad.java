@@ -415,7 +415,8 @@ final class StepRoad {
         asking--;
         says("ROAD says %s to %s > %s", lands ? "yes" : "no", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (!lands) {
-            dear.merge(key(asked.get(asked.size() - 1)), NO, Math::max);
+            StepMap.Step last = asked.get(asked.size() - 1);
+            dear.merge(key(landed.contains(key(last)) ? asked.get(0) : last), NO, Math::max);
             priced++;
             stale = true;
         }
