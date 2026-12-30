@@ -33,18 +33,21 @@ public class RowsWebTest {
     }
 
     @Test
-    public void aCobwebThatIsLeftBySinkingIsCaughtLower() {
+    public void aCobwebThatTheWaySinksThroughIsPassed() {
         FastWorld world = ArrayWorldAccess.floor(60);
         ArrayWorldAccess.fill(world, -10, 0, -10, 4, 4, 10);
         for (int z = -2; z <= 6; z++) for (int x = 6; x < 8; x++) for (int y = 3; y < 6; y++) world.set(x, y, z, WEB);
-        shortens(world, 4.0, 8.15);
+        Played way = shortens(world, 4.0, 8.15);
+        long caught = Arrays.stream(way.states).filter(state -> state.inWeb).count();
+        assertTrue(caught + " ticks inside", caught < RowsWeb.LEAST);
     }
 
-    private static void shortens(FastWorld world, double height, double outX) {
+    private static Played shortens(FastWorld world, double height, double outX) {
         FastWorld[] worlds = {world};
         FastPlayer start = standing(world, height);
         Played way = slanted(world, start, outX);
         int[] size = {way.keys.length};
+        Played[] last = {way};
         new RowsWeb(worlds, () -> false, (keys, yaws) -> {
             assertTrue(keys.length < size[0]);
             Played next = new Played(keys, yaws, start, worlds);
@@ -52,9 +55,11 @@ public class RowsWebTest {
             assertEquals(way.end().posZ, next.end().posZ, SAME);
             assertEquals(way.end().onGround, next.end().onGround);
             size[0] = keys.length;
+            last[0] = next;
             return true;
         }).enters(way);
         assertTrue(way.keys.length + " ticks are now " + size[0], way.keys.length < ROOM && size[0] <= way.keys.length - LEAST);
+        return last[0];
     }
 
     private static Played slanted(FastWorld world, FastPlayer start, double outX) {

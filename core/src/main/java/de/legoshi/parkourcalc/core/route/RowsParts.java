@@ -54,7 +54,7 @@ final class RowsParts {
     private static final double FAINT = 0.25;
     private static final long SHORTCUT_MILLIS = 3000L;
     private static final long LOOK_MILLIS = 100L;
-    private static final int AROUND = 60;
+    private static final int[] AROUND = {15, 30, 60};
     private static final int BEHIND = 60;
     private static final long PRESS_MILLIS = 6000L;
 
@@ -265,7 +265,7 @@ final class RowsParts {
         }
 
         private synchronized boolean takes(RoutePresser.Pressed pressed, FastWorld[] plain) {
-            if (!isWanted(pressed.keys.length) || pressed.clicks.length != now.clicks.length) return false;
+            if (!isWanted(pressed.keys.length) || pressed.clicks.length > now.clicks.length) return false;
             FastWorld[] seen = pressed.worlds.on(plain, 0);
             Played next = new Played(pressed.keys, turned(pressed.yaws), now.way.states[0], seen);
             if (!last && !isNear(next.end(), now.way.end(), SAME)) return false;
@@ -348,7 +348,7 @@ final class RowsParts {
             }
         }
 
-        private void webs(RouteEngine.Task task) {
+        void webs(RouteEngine.Task task) {
             new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
         }
 
@@ -435,6 +435,10 @@ final class RowsParts {
         detours.looks(whole, steady(), (from, to) -> part(from, to));
     }
 
+    private int aside() {
+        return Math.max(lane, detours != null && detours.hasWebs() ? least : 0);
+    }
+
     private void shares() {
         double seconds = (System.nanoTime() - shared) / 1.0e9;
         if (detours == null || seconds * threads < SHARED_SECONDS) return;
@@ -456,7 +460,7 @@ final class RowsParts {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
         });
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
-            working = threads - lane;
+            working = threads - aside();
             round(task.on(working), round, isLong);
         }
     }
@@ -469,21 +473,24 @@ final class RowsParts {
         });
     }
 
-    private List<Part> webs() {
+    List<Part> webs() {
         List<Part> out = new ArrayList<Part>();
         FastPlayer[] states = whole.played.states;
         int n = whole.rows.size();
         int at = 0;
+        TreeSet<Integer> events = events();
         for (int in = 1; in < n; in++) {
             if (!states[in].inWeb) continue;
             int last = in;
             while (last < n && states[last].inWeb) last++;
-            int from = whole.lands(Math.max(at, whole.lands(in, at) - 1), at);
-            int to = Math.min(n, last + BEHIND);
-            while (to < n && !lands(to)) to++;
-            int first = from;
-            int end = to;
-            boolean isFree = last - in >= RowsWeb.LEAST && ModelReplay.steady(whole.worlds, from, to) != null && Arrays.stream(whole.clicks).noneMatch(click -> click >= first && click <= end);
+            Integer before = events.floor(in);
+            Integer after = events.higher(in);
+            int least = Math.max(at, before == null ? 0 : before + 1);
+            int most = after == null ? n : after;
+            int from = whole.lands(Math.max(least, whole.lands(in, least) - 1), least);
+            int to = Math.min(most, last + BEHIND);
+            while (to < most && !lands(to)) to++;
+            boolean isFree = last - in >= RowsWeb.LEAST && least <= in && (after == null || after > last);
             in = isFree ? to : last;
             if (!isFree || !webbed.add(Arrays.<Object>asList(states[from].posX, states[from].posZ, states[to].posX, states[to].posZ, to - from))) continue;
             out.add(part(from, to));
@@ -495,8 +502,9 @@ final class RowsParts {
     private void round(RouteEngine.Task task, int round, boolean isLong) {
         Whole other = newest.get();
         follows(other);
-        webs(task);
+        if (detours == null) webs(task);
         looks();
+        if (detours != null) detours.webs(webs());
         double nanos = FIRST_NANOS * Math.pow(LONGER, round);
         long millis = PRESS_MILLIS << round / 2;
         begins(cuts(round, isLong));
@@ -507,7 +515,7 @@ final class RowsParts {
 
     private List<Part> cuts(int round, boolean isLong) {
         if (whole.clicks.length == 0) return parts(SIZE * (SHIFTS - round % SHIFTS) / SHIFTS, false);
-        if (isLong && round % 3 == 2) return around();
+        if (isLong && round % 3 == 2) return around(AROUND[round / 3 % AROUND.length]);
         return parts((isLong ? round % 3 : round % 2) == 0 ? SIZE : SIZE / 2, round % 2 == 0);
     }
 
@@ -556,13 +564,13 @@ final class RowsParts {
     }
 
     private synchronized boolean retires() {
-        boolean out = working > threads - lane;
+        boolean out = working > threads - aside();
         working -= out ? 1 : 0;
         return out;
     }
 
     private synchronized boolean returns() {
-        boolean in = open > 0 && working < threads - lane;
+        boolean in = open > 0 && working < threads - aside();
         working += in ? 1 : 0;
         return in;
     }
@@ -603,8 +611,7 @@ final class RowsParts {
 
     private void wanders() {
         if (detours == null) return;
-        for (RowsDetours.Window window : detours.windows()) {
-            Part part = window.part();
+        for (Part part : detours.parts()) {
             Piece now = part.now;
             if (part.isLost() || !part.isAhead()) continue;
             Whole joined = whole.with(taker, part.from, part.from + part.size, now);
@@ -643,14 +650,14 @@ final class RowsParts {
         }
     }
 
-    private List<Part> around() {
+    private List<Part> around(int ticks) {
         List<Part> out = new ArrayList<Part>();
         List<Part> between = new ArrayList<Part>();
         int n = whole.rows.size();
         int at = 0;
-        for (int[] span : spans()) {
-            int from = Math.max(at, span[0] - AROUND);
-            int to = Math.min(n, span[1] + AROUND);
+        for (int[] span : spans(ticks)) {
+            int from = Math.max(at, span[0] - ticks);
+            int to = Math.min(n, span[1] + ticks);
             while (from > at && !lands(from)) from--;
             while (to < n && !lands(to)) to++;
             parts(at, from, SIZE / 2, between);
@@ -663,11 +670,11 @@ final class RowsParts {
         return out;
     }
 
-    private List<int[]> spans() {
+    private List<int[]> spans(int ticks) {
         List<int[]> out = new ArrayList<int[]>();
         for (int event : events()) {
             int[] last = out.isEmpty() ? null : out.get(out.size() - 1);
-            if (last != null && event - last[1] <= 2 * AROUND) last[1] = event;
+            if (last != null && event - last[1] <= 2 * ticks) last[1] = event;
             else out.add(new int[]{event, event});
         }
         return out;
