@@ -25,7 +25,7 @@ public class StepSlowTest {
 
     @Test(timeout = 60000)
     public void aSlimeLandingTooSlowForTheNextBlockIsLandedAgainAtOnce() {
-        StepBoard board = overASlime(6);
+        StepBoard board = overASlimeAndOn();
         StepArrival slow = bounce(board, 2.8, -0.1, 0.9);
         StepMap.Step up = board.step(slow.node, top(board, 6, 4.0));
         new StepSearch(board).search(slow, up);
@@ -91,6 +91,18 @@ public class StepSlowTest {
 
     private static StepLand.Node top(StepBoard board, int x, double height) {
         return board.map.nodes.stream().filter(node -> node.stands() && node.height == height && node.region[0] <= x + 0.5 && node.region[1] >= x + 0.5).findFirst().get();
+    }
+
+    private static StepBoard overASlimeAndOn() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 9, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        world.set(9, 3, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, 0.5, 10.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        start.onGround = true;
+        return board(world, start, 9, 4.0);
     }
 
     private static StepBoard overASlime(int far) {
