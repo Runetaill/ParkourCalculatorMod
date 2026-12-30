@@ -36,6 +36,8 @@ final class StepRoad {
 
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
+    private static final int MOST_LEAVING = 12;
+    private static final int RULED_OUT = 20;
     private static final int MOST_BACK = 2;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 1;
@@ -953,7 +955,7 @@ final class StepRoad {
     }
 
     private StepMap.Step leaving() {
-        if (first.proof.rests()) {
+        if (first.proof.rests(RULED_OUT)) {
             return null;
         }
         StepMap.Step next = leaving.poll();
@@ -967,7 +969,7 @@ final class StepRoad {
             }
             first.map.nodes.stream().filter(node -> node.part == front.at.node.part).flatMap(node -> steps.known(node).stream())
                     .filter(step -> !isLanded(key(step)) && left(step, StepLand.JUMP, known) < StepMap.NEVER)
-                    .sorted(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known))).forEach(leaving::add);
+                    .sorted(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known))).limit(MOST_LEAVING).forEach(leaving::add);
         }
         return leaving.poll();
     }

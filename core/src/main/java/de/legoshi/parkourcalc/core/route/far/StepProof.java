@@ -156,7 +156,11 @@ final class StepProof {
     }
 
     boolean rests() {
-        return left.get() > free() + (board.worked() + beside.get()) / SHARE;
+        return rests(SHARE);
+    }
+
+    boolean rests(int share) {
+        return left.get() > free() + (board.worked() + beside.get()) / share;
     }
 
     void works(long nanos) {
