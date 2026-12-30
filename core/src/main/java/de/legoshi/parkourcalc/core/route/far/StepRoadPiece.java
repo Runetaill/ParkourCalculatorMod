@@ -85,6 +85,9 @@ final class StepRoadPiece {
             next.direct.shares(road.first.direct);
         }
         knows(next);
+        if (road.deepens(next.map.nodes, next.steps)) {
+            next.deepens();
+        }
         board = next;
         new StepFlyer(next, this::over).flies();
         flown = System.nanoTime() - gained;
@@ -96,6 +99,20 @@ final class StepRoadPiece {
             lands(end);
         }
         learns();
+        road.misses(misses());
+    }
+
+    private Map<Long, int[]> misses() {
+        Map<Long, int[]> out = new HashMap<Long, int[]>();
+        for (StepLand.Node to : board.map.nodes) {
+            for (StepMap.Step step : to.id < parts.length ? board.steps.into(to) : new ArrayList<StepMap.Step>()) {
+                int[] missed = step.beside || step.landed() || !step.doors.isEmpty() || step.from.part == to.part ? new int[0] : step.missed();
+                if (missed.length > 0) {
+                    out.merge(StepRoad.key(step), missed, StepRoad::adds);
+                }
+            }
+        }
+        return out;
     }
 
     private boolean over() {
@@ -195,6 +212,10 @@ final class StepRoadPiece {
             all[1] -= before == null ? 0.0 : before[1];
         });
         road.learns(costs, lands, start);
+    }
+
+    String ending() {
+        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : System.nanoTime() - gained > patience ? "out of patience" : road.over() ? "over" : "nothing left to try";
     }
 
     boolean searched() {

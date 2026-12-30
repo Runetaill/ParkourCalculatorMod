@@ -83,6 +83,7 @@ final class StepMap {
         private double cost;
         private boolean asked;
         private int[] missed;
+        private int deep;
         private int failures;
         private long spent;
         private int starts;
@@ -403,6 +404,20 @@ final class StepMap {
                 out++;
             }
             return out;
+        }
+
+        int[] missed() {
+            return missed == null ? new int[0] : missed.clone();
+        }
+
+        int deep() {
+            return deep;
+        }
+
+        void deepens(int[] before) {
+            while (deep + 1 < before.length && before[deep] >= ENOUGH) {
+                deep++;
+            }
         }
 
         void misses(int possible, int level, double speed) {

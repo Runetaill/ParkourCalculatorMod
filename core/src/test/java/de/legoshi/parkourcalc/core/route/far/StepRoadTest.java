@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -32,7 +33,7 @@ public class StepRoadTest {
     @Test
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
-        assertTrue(new StepRoad(board).run());
+        assertTrue(runs(new StepRoad(board, null, board.workers), board));
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -111,7 +112,7 @@ public class StepRoadTest {
     @Test
     public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
         StepBoard board = board(1);
-        StepRoad road = new StepRoad(board);
+        StepRoad road = new StepRoad(board, null, board.workers);
         road.renews();
         StepRoad.Start ahead = road.recalls(stands(APART + 0.5), stone(board, 1));
         road.recalls(ahead, new StepArrival(stone(board, 25), stands(25 * APART + 0.5)), false);
@@ -121,6 +122,21 @@ public class StepRoadTest {
         for (int i = 1; i < job.line.size(); i++) {
             assertTrue(job.line.get(i).x - job.line.get(i - 1).x < 3 * APART);
         }
+    }
+
+    static boolean runs(StepRoad road, StepBoard board) {
+        List<Thread> threads = new ArrayList<Thread>();
+        for (int i = 0; i < board.workers; i++) {
+            threads.add(board.task.beside(road::helps));
+        }
+        for (Thread thread : threads) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        }
+        return board.best() < Integer.MAX_VALUE;
     }
 
     private static StepLand.Node stone(StepBoard board, int stone) {

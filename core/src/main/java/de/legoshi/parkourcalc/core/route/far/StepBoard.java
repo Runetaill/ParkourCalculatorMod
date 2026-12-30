@@ -205,6 +205,7 @@ final class StepBoard {
     private final int levels;
     final int workers;
     StepRoad road;
+    private boolean deepened;
     private int hands;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new LinkedHashMap<StepLand.Node, List<StepArrival>>();
@@ -1340,6 +1341,19 @@ final class StepBoard {
         return Math.hypot(at.player.motionX, at.player.motionZ);
     }
 
+    synchronized void deepens() {
+        deepened = true;
+        arrivals.forEach(this::deepens);
+    }
+
+    private void deepens(StepArrival next) {
+        for (StepMap.Step step : deepened ? steps.from(next.node) : Collections.<StepMap.Step>emptyList()) {
+            if (step.deep() > 0) {
+                next.notes().levels.putIfAbsent(slot(step), step.deep());
+            }
+        }
+    }
+
     private void put(StepArrival next) {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
         for (StepArrival known : there) {
@@ -1355,6 +1369,7 @@ final class StepBoard {
         }
         there.add(next);
         arrivals.add(next);
+        deepens(next);
         map.sees(next.node);
         if (next.before != null && StepLand.guessed(next.before.node, next.node)) {
             quirks.put(next.node, next.before.node);

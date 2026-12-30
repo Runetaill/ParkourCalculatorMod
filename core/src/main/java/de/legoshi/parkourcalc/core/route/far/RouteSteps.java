@@ -20,7 +20,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 1800.0;
+    private static final double WHOLE_WAY = 2500.0;
     private static final double FAR_TICKS = 60.0;
     private static final double NEARER = 5.0;
     private static final long LOOK_NANOS = 500_000_000L;
@@ -66,11 +66,8 @@ public final class RouteSteps implements RouteEngine {
                 if (!pieced && isLong(wider.now())) {
                     pieced = true;
                     StepBoard widest = wider.widest();
-                    if (widest.steps.left(widest.map.start) < WHOLE_WAY) {
-                        widest.road = widest.workers < 2 ? null : new StepRoad(widest, ways, widest.workers / 2);
-                    } else if (new StepRoad(widest, ways).run()) {
-                        return true;
-                    }
+                    boolean whole = widest.steps.left(widest.map.start) >= WHOLE_WAY;
+                    widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole ? widest.workers : widest.workers / 2);
                 }
                 StepBoard board = wider.now();
                 if (shows) {
@@ -262,15 +259,21 @@ public final class RouteSteps implements RouteEngine {
     private static void work(Crew crew, int hands) {
         List<Thread> beside = new ArrayList<Thread>();
         StepRoad road = crew.board.road;
+        boolean whole = road != null && road.isWhole();
         for (int i = 1; i < hands; i++) {
-            boolean helps = road != null && i % 2 == 1;
+            boolean helps = !whole && road != null && i % 2 == 1;
             beside.add(crew.board.task.beside(() -> {
                 if (helps) {
                     crew.work(crew::stands);
+                }
+                if (whole || helps) {
                     road.helps();
                 }
                 crew.work();
             }));
+        }
+        if (whole) {
+            road.helps();
         }
         crew.work();
         for (Thread thread : beside) {
