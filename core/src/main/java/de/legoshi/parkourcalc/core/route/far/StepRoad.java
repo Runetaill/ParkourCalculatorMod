@@ -575,6 +575,17 @@ final class StepRoad {
             }
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
+        } else if (!from.isEmpty()) {
+            opens(leap);
+        }
+    }
+
+    private synchronized void opens(StepMap.Step leap) {
+        landed.add(key(leap));
+        if (dear.remove(key(leap)) != null) {
+            says("ROAD prices %s > %s no more", at(leap.from), at(leap.to));
+            priced++;
+            stale = true;
         }
     }
 
@@ -1062,16 +1073,27 @@ final class StepRoad {
 
     private boolean returns(Place from) {
         Isle own = from.from.isle;
+        double ticks = 0.0;
         for (StepMap.Step step : line(from, null)) {
-            Place known = own.places.get(step.to.part);
-            if (known == from || known != null && known.at.node.stands() && !known.at.node.slime) {
+            ticks += step.ticks;
+            if (knows(own, from, step.to)) {
                 return true;
             }
-            if (step.to.aim || isle(step.to.part) != null) {
+            if (step.to.aim || stops(own, step.to, ticks)) {
                 return false;
             }
         }
         return false;
+    }
+
+    private static boolean knows(Isle own, Place from, StepLand.Node node) {
+        Place known = own.places.get(node.part);
+        return known != null && (known == from || known.at.node.stands() && !known.at.node.slime);
+    }
+
+    private boolean stops(Isle own, StepLand.Node node, double ticks) {
+        Isle isle = isle(node.part);
+        return isle != null && isle != own && (ticks > AHEAD || goesOn(isle));
     }
 
     private Job again() {
@@ -1291,13 +1313,7 @@ final class StepRoad {
 
     Job target(Place from) {
         Job out = new Job(from);
-        Isle own = from.from.isle;
-        double ticks = 0.0;
-        for (StepMap.Step step : line(from, null)) {
-            if (out.to != null && step.from != out.to) {
-                break;
-            }
-            ticks += step.ticks;
+        for (StepMap.Step step : towards(from)) {
             out.line.add(step.to);
             out.clicks |= !step.doors.isEmpty();
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
@@ -1305,16 +1321,32 @@ final class StepRoad {
                 out.refused |= denies(step);
             }
             out.to = step.to;
-            Isle isle = isle(step.to.part);
-            if (step.to.aim || isle != null && isle != own && (ticks > AHEAD || goesOn(isle)) || ticks >= STRETCH && step.to.stands() && !step.to.slime && !own.places.containsKey(step.to.part)) {
-                break;
-            }
         }
         if (out.to == null) {
             out.to = from.at.node;
             from.fails++;
         }
         return out;
+    }
+
+    private List<StepMap.Step> towards(Place from) {
+        Isle own = from.from.isle;
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>();
+        double ticks = 0.0;
+        int gains = 0;
+        for (StepMap.Step step : line(from, null)) {
+            if (!out.isEmpty() && step.from != out.get(out.size() - 1).to) {
+                break;
+            }
+            ticks += step.ticks;
+            out.add(step);
+            boolean known = own.places.containsKey(step.to.part);
+            gains = known && !step.to.aim ? gains : out.size();
+            if (step.to.aim || stops(own, step.to, ticks) || ticks >= STRETCH && step.to.stands() && !step.to.slime && !known) {
+                return out;
+            }
+        }
+        return gains == 0 ? out : new ArrayList<StepMap.Step>(out.subList(0, gains));
     }
 
     private static boolean goesOn(Isle isle) {
@@ -1618,6 +1650,10 @@ final class StepRoad {
         gained = gains ? System.nanoTime() : gained;
         says("ROAD piece %s > %s %s, %s, %s plan, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), planned.contains(isle) ? "on" : aside.contains(isle) ? "beside" : "off", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
+        if (piece.isLetGo()) {
+            finishes();
+            return;
+        }
         isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
         if (piece.end != null && !gains) {
             from.fails++;

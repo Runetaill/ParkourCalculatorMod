@@ -68,6 +68,8 @@ final class StepRoadLeaps {
     private static final int MOST_ASKED = 4;
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
+    private static final long THROWING = 1_500_000_000L;
+    private static final long STARTING = 3_500_000_000L;
 
     interface Lands {
         void lands(StepLand.Node from, FastPlayer rest, StepArrival at);
@@ -246,17 +248,25 @@ final class StepRoadLeaps {
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
+        boolean quick = isLanded(step);
+        if (!quick && round(step) > 0 && after(step).isEmpty()) {
+            return deeper(steps, step, lands);
+        }
+        long before = StepClock.nanos();
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || startsQuickly(steps, step, lands))) {
+            ends(before);
+            return true;
+        }
         long now = StepClock.nanos();
+        synchronized (this) {
+            spent += now - before;
+        }
         long since = now - took(step);
         BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;
         int tries = 0;
         int landed = 0;
         boolean joined = false;
-        boolean quick = isLanded(step);
         Deep first = null;
-        if (!quick && round(step) > 0 && after(step).isEmpty()) {
-            return deeper(steps, step, lands);
-        }
         try {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
@@ -341,6 +351,52 @@ final class StepRoadLeaps {
             keeps(step, first);
         }
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
+    }
+
+    private boolean throwsOnto(StepMap steps, StepMap.Step step, Lands lands) {
+        long began = StepClock.nanos();
+        StepClock clock = StepClock.after(THROWING);
+        BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
+        List<List<StepLand.Node>> ways = new ArrayList<List<StepLand.Node>>();
+        ways.add(Arrays.asList(step.from, step.to));
+        for (List<StepMap.Step> line : lines(steps, step, new ArrayList<StepMap.Step>())) {
+            List<StepLand.Node> way = new ArrayList<StepLand.Node>(Collections.singletonList(line.get(0).from));
+            line.forEach(leg -> way.add(leg.to));
+            ways.add(way);
+        }
+        for (List<StepLand.Node> way : ways) {
+            StepLand.Node from = way.get(0);
+            FastPlayer rest = ends.getAsBoolean() || !StepBeam.asks(from, way.get(1)) ? null : StepPark.rests(world, ground, from, like);
+            if (rest == null) {
+                continue;
+            }
+            StepBeam beam = new StepBeam(world, ends);
+            beam.flies(new StepArrival(from, rest), way, StepBeam.THROWS);
+            for (StepArrival at : beam.levels.size() < way.size() - 1 ? new ArrayList<StepArrival>() : beam.levels.get(way.size() - 2)) {
+                StepArrival flown = flown(from, rest, step.to, at.allKeys(), at.allYaws());
+                if (flown != null) {
+                    StepRoad.says("ROAD throws from %s over %d jumps land on %s, %d ticks, %.2f s", StepRoad.at(from), way.size() - 1, StepRoad.at(step.to), flown.tick, (StepClock.nanos() - began) / 1.0e9);
+                    lands.lands(from, rest, flown);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean startsQuickly(StepMap steps, StepMap.Step step, Lands lands) {
+        StepClock clock = StepClock.after(STARTING);
+        HopScenes scenes = HopScenes.narrow();
+        for (StepLand.Node from : starts(steps, step)) {
+            FastPlayer rest = over.getAsBoolean() || clock.over() ? null : StepPark.rests(world, ground, from, like);
+            StepArrival at = rest == null ? null : leaps(scenes, from, rest, step.to);
+            if (at != null) {
+                StepRoad.says("ROAD first start from %s lands on %s, %d ticks", StepRoad.at(from), StepRoad.at(at.node), at.tick);
+                lands.lands(from, rest, at);
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean deeper(StepMap steps, StepMap.Step step, Lands lands) {

@@ -36,7 +36,7 @@ final class StepBeam {
     }
 
     static boolean asks(StepLand.Node from, StepLand.Node to) {
-        return (from.stands() || from.hangs()) && (to.stands() || to.hangs()) && !to.aim;
+        return (from.stands() || from.hangs()) && (to.stands() || to.hangs());
     }
 
     void flies(StepArrival start, List<StepLand.Node> way, int most) {

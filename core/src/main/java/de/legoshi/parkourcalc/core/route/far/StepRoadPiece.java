@@ -21,6 +21,7 @@ final class StepRoadPiece {
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
+    private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
     private static final long TRIED = 50_000_000L;
@@ -66,7 +67,7 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(job.clicks ? CLICKING : LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(job.clicks ? CLICKING : SEARCHING, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
     }
 
     void run() {
@@ -110,7 +111,13 @@ final class StepRoadPiece {
             rest = StepClock.after(LONGEST);
             flying = System.nanoTime();
         }
+        if (worlds == null) {
+            flyer.throwing(!job.to.aim);
+        }
         flyer.flies();
+        if (flyer.thrown > 0) {
+            StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
+        }
         flown = System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
@@ -243,6 +250,10 @@ final class StepRoadPiece {
 
     String ending() {
         return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean isLetGo() {
+        return ends && end == null;
     }
 
     boolean isVain() {
