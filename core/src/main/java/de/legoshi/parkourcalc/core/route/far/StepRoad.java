@@ -615,6 +615,9 @@ final class StepRoad {
     }
 
     private void finishes() {
+        if (taken) {
+            return;
+        }
         StepRoadEnd end = new StepRoadEnd(first);
         taken = end.lands(real.end);
         done = taken;
