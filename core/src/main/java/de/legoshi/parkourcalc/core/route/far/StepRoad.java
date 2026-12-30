@@ -773,7 +773,7 @@ final class StepRoad {
 
     private void drops(List<Isle> on) {
         int before = isles.size();
-        isles.removeIf(isle -> isle != real && isle.busy == 0 && isle.end == null && isle.places.size() == 1 && !on.contains(isle) && !aside.contains(isle) && joins.stream().noneMatch(join -> join.isle == isle));
+        isles.removeIf(isle -> isle != real && isle.busy == 0 && isle.end == null && isle.places.size() <= 1 && !on.contains(isle) && !aside.contains(isle) && joins.stream().noneMatch(join -> join.isle == isle));
         if (isles.size() < before) {
             stale = true;
             says("ROAD drops %d parts off the plan, %d parts", before - isles.size(), isles.size());
@@ -1031,7 +1031,7 @@ final class StepRoad {
     }
 
     private static boolean goesOn(Isle isle) {
-        return isle.end != null || isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node.part != isle.starts.get(0).node.part;
+        return isle.end != null || !isle.places.isEmpty() && isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node.part != isle.starts.get(0).node.part;
     }
 
     private synchronized void ends(Job job, long took) {
@@ -1075,7 +1075,7 @@ final class StepRoad {
 
     private Isle isle(int part) {
         for (Isle isle : isles) {
-            if (isle != real && isle.starts.get(0).node.part == part) {
+            if (isle != real && !isle.places.isEmpty() && isle.starts.get(0).node.part == part) {
                 return isle;
             }
         }
@@ -1552,7 +1552,9 @@ final class StepRoad {
             finishes();
             return;
         }
-        into.places.remove(join.place.at.node.part, join.place);
+        if (into.places.size() > 1) {
+            into.places.remove(join.place.at.node.part, join.place);
+        }
         says("ROAD refuses a join at %s, asked before %b", at(start.node), !join.fresh);
         if (++isle.refused >= MOST_REFUSED) {
             advances(isle);
