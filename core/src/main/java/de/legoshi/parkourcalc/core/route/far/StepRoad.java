@@ -91,6 +91,8 @@ final class StepRoad {
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
     private static final long TIMES = 20_000_000_000L;
+    private static final int MOST_WAYS_MISSED = 2;
+    private static final double STRANDED = 200.0;
     private static final int MOST_VAIN = 4;
     private static final int MOST_CORNERS = 6;
     private static final double[] SHUNNED = {60.0, 150.0, 300.0, 300.0, 600.0};
@@ -285,6 +287,9 @@ final class StepRoad {
     private volatile List<Long> ahead = new ArrayList<Long>();
     private final Map<Integer, Set<Integer>> takeoffs = new HashMap<Integer, Set<Integer>>();
     private final Map<Integer, Double> rooted = new ConcurrentHashMap<Integer, Double>();
+    private final Map<Integer, Double> stranded = new ConcurrentHashMap<Integer, Double>();
+    private final Map<Integer, Set<Integer>> vainly = new HashMap<Integer, Set<Integer>>();
+    private final Set<Integer> leading = new HashSet<Integer>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
     private final Map<Long, Again> alone = new LinkedHashMap<Long, Again>();
     private final Map<Long, Integer> agained = new HashMap<Long, Integer>();
@@ -908,6 +913,7 @@ final class StepRoad {
         dear.replaceAll((key, price) -> gaveUp.remove(key) || !forgiven.add(key) && price >= NO ? price : Math.max(said.getOrDefault(key, 0.0), price / 2.0));
         spent.clear();
         rooted.replaceAll((part, price) -> price / 2.0);
+        stranded.replaceAll((part, price) -> price / 2.0);
         shut.clear();
         agained.clear();
         chained.clear();
@@ -1780,9 +1786,14 @@ final class StepRoad {
         }
     }
 
+    double price(StepMap.Step step) {
+        return price(step, Costs.KNOWN);
+    }
+
     private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
         double root = (rooted.isEmpty() || step.from.part == step.to.part ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
+        root += stranded.isEmpty() || step.from.part == step.to.part || landed.contains(key) ? 0.0 : stranded.getOrDefault(step.from.part, 0.0);
         if (!marked[mark(key)]) {
             return root;
         }
@@ -2134,6 +2145,9 @@ final class StepRoad {
         if (piece.end == null && !gains && !job.to.aim && piece.searched() && !over()) {
             unreached(job.to);
         }
+        if (piece.end != null || !gains && piece.searched() && job.chain.isEmpty() && !over()) {
+            leaves(from.at.node, job.to, piece.end != null);
+        }
         if (piece.end == null && !gains && job.chain.isEmpty()) {
             if (!goesOn(start) || from.rests) {
                 roots(job, piece);
@@ -2146,6 +2160,22 @@ final class StepRoad {
             stale |= rooted.remove(job.to.part) != null;
         }
         finishes();
+    }
+
+    synchronized void leaves(StepLand.Node from, StepLand.Node to, boolean lands) {
+        if (lands) {
+            leading.add(from.part);
+            stale |= stranded.remove(from.part) != null;
+            return;
+        }
+        Set<Integer> missed = vainly.computeIfAbsent(from.part, k -> new HashSet<Integer>());
+        if (leading.contains(from.part) || !missed.add(to.part) || missed.size() < MOST_WAYS_MISSED) {
+            return;
+        }
+        stranded.put(from.part, Math.min(UNKNOWN, STRANDED * (missed.size() - MOST_WAYS_MISSED + 1)));
+        says("ROAD misses %d ways from %s, all ways from it %.0f ticks dearer", missed.size(), at(from), stranded.get(from.part));
+        priced++;
+        stale = true;
     }
 
     private void unreached(StepLand.Node node) {
