@@ -41,6 +41,7 @@ final class StepRoadLeaps {
     private static final long FIRST = 15_000_000_000L;
     private static final int SHARE = 8;
     private static final long MOST_NANOS = 10_000_000_000L;
+    private static final long PER_TURN = 4_000_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
     private static final long PER_LINE = 1_500_000_000L;
@@ -63,6 +64,7 @@ final class StepRoadLeaps {
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
     private final Map<Long, Integer> asked = new HashMap<Long, Integer>();
     private final Map<StepMap.Step, List<StepMap.Step>> onward = new HashMap<StepMap.Step, List<StepMap.Step>>();
+    private final Map<Long, Long> took = new HashMap<Long, Long>();
     private final Set<List<Number>> begun = new HashSet<List<Number>>();
     private final long began = System.nanoTime();
     private int busy;
@@ -117,7 +119,9 @@ final class StepRoadLeaps {
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
-        long since = StepClock.nanos();
+        long now = StepClock.nanos();
+        long since = now - took(step);
+        BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;
         int tries = 0;
         int landed = 0;
         boolean joined = false;
@@ -137,7 +141,7 @@ final class StepRoadLeaps {
             for (List<StepMap.Step> line : lines) {
                 StepLand.Node from = line.get(0).from;
                 boolean known = reached.test(from.part);
-                StepArrival at = joined || !known && landed >= MOST_LOOSE || StepClock.nanos() - since > MOST_CHAINS || over.getAsBoolean() || !begins(line, step, 0) ? null : chains(scenes, line);
+                StepArrival at = joined || !known && landed >= MOST_LOOSE || StepClock.nanos() - since > MOST_CHAINS || ends.getAsBoolean() || !begins(line, step, 0) ? null : chains(scenes, line);
                 if (at != null) {
                     landed++;
                     tries++;
@@ -151,7 +155,7 @@ final class StepRoadLeaps {
                 List<StepMap.Step> line = lines.get(i % lines.size());
                 StepLand.Node from = line.get(0).from;
                 boolean known = reached.test(from.part);
-                FastPlayer rest = joined || !known && landed >= MOST_LOOSE || StepClock.nanos() - since > (hasty ? MOST_HASTY : MOST_NANOS) || over.getAsBoolean() || !begins(line, step, hasty ? HASTE : 1) ? null : StepPark.rests(world, ground, from, like);
+                FastPlayer rest = joined || !known && landed >= MOST_LOOSE || StepClock.nanos() - since > (hasty ? MOST_HASTY : MOST_NANOS) || ends.getAsBoolean() || !begins(line, step, hasty ? HASTE : 1) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : lines(scenes, rest, line, line.size() - 2 - after.size(), hasty);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
@@ -162,7 +166,7 @@ final class StepRoadLeaps {
                 }
             }
             for (StepLand.Node from : landed > 0 ? new ArrayList<StepLand.Node>() : starts(steps, step)) {
-                FastPlayer rest = landed > 0 || StepClock.nanos() - since > MOST_NANOS || !after.isEmpty() || over.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
+                FastPlayer rest = landed > 0 || StepClock.nanos() - since > MOST_NANOS || !after.isEmpty() || ends.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : leaps(scenes, from, rest, step.to);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
@@ -173,11 +177,26 @@ final class StepRoadLeaps {
         } finally {
             synchronized (this) {
                 busy--;
-                spent += StepClock.nanos() - since;
+                spent += StepClock.nanos() - now;
+                took.put(StepRoad.key(step), StepClock.nanos() - since);
             }
+        }
+        if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS && !over.getAsBoolean()) {
+            waits(step);
+            return true;
         }
         StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
         return landed > 0 || tries == 0 || over.getAsBoolean();
+    }
+
+    private synchronized long took(StepMap.Step step) {
+        return took.getOrDefault(StepRoad.key(step), 0L) >= MOST_NANOS ? 0L : took.getOrDefault(StepRoad.key(step), 0L);
+    }
+
+    private synchronized void waits(StepMap.Step step) {
+        if (!open.contains(step)) {
+            open.addFirst(step);
+        }
     }
 
     private synchronized boolean begins(List<StepMap.Step> line, StepMap.Step step, int kind) {
