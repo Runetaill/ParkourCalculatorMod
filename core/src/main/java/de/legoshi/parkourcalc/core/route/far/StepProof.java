@@ -39,7 +39,7 @@ final class StepProof {
     private static final int ARRIVAL_PARTS = 2000;
     private static final int FINE_PARTS = 200000;
     private static final int FINE = 3;
-    private static final long FINE_NANOS = 4_000_000_000L;
+    private static final long FINE_NANOS = 1_500_000_000L;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
     private static final int LEAVING_SHARE = 20;
@@ -58,6 +58,11 @@ final class StepProof {
     private static final int DETOUR_TICKS = 12;
     private static final long DETOUR_NANOS = 1_000_000_000L;
     private static final int MOST_CELLS = 96;
+    private static final double AT_REST = 1.0e-4;
+    private static final double ORDINARY_RUN = 0.25;
+    private static final double NEEDS_RUN = 30.0;
+    private static final double NEEDS_FAST_RUN = 600.0;
+    private static final long RUN_NANOS = 250_000_000L;
 
     private static final Map<FastWorld, SoftReference<Map<List<Object>, Shared>>> ALL = new WeakHashMap<FastWorld, SoftReference<Map<List<Object>, Shared>>>();
 
@@ -65,6 +70,7 @@ final class StepProof {
         final JumpProof proof;
         final JumpProof fine;
         final Map<List<Object>, Integer> known = new ConcurrentHashMap<List<Object>, Integer>();
+        final Map<List<Object>, Double> runs = new ConcurrentHashMap<List<Object>, Double>();
 
         Shared(JumpProof proof, JumpProof fine) {
             this.proof = proof;
@@ -214,8 +220,7 @@ final class StepProof {
                 int parts = parts(step);
                 if (isNew(step, parts) && !board.task.over() && !waits() && StepClock.nanos() - began < TURN_NANOS) {
                     asked.put(step, parts);
-                    rules(step, parts);
-                    fewer |= step.never();
+                    fewer |= rules(step, parts);
                 }
             }
         }
@@ -226,18 +231,76 @@ final class StepProof {
         rules(step, parts(step));
     }
 
-    private void rules(StepMap.Step step, int parts) {
-        if (!step.never() && !step.landed() && neverLands(step, parts)) {
-            rulesOut(Collections.singletonList(step));
+    private boolean rules(StepMap.Step step, int parts) {
+        if (step.never() || step.landed()) {
+            return step.never();
         }
+        if (neverLands(step, parts)) {
+            rulesOut(Collections.singletonList(step));
+            return true;
+        }
+        if (!step.runs(run(step, true))) {
+            return false;
+        }
+        renews(() -> { });
+        return true;
+    }
+
+    double run(StepMap.Step step) {
+        return run(step, false);
+    }
+
+    private double run(StepMap.Step step, boolean plans) {
+        StepLand.Node from = board.direct.from(board.start, step);
+        Shared shared = from == null || !from.stands() || !asks(from, step) || runsUp(from) ? null : shared();
+        if (shared == null) {
+            return 0.0;
+        }
+        List<Object> key = key(from, step.to);
+        Double known = shared.runs.get(key);
+        if (known == null) {
+            if (plans && waits()) {
+                return 0.0;
+            }
+            long began = StepClock.nanos();
+            known = !needs(shared.proof, from, step.to, AT_REST) ? 0.0 : needs(shared.proof, from, step.to, ORDINARY_RUN) ? NEEDS_FAST_RUN : NEEDS_RUN;
+            if (board.task.over()) {
+                return 0.0;
+            }
+            shared.runs.put(key, known);
+            tells(step, "needs a run " + known, began, plans);
+        }
+        return known;
+    }
+
+    private boolean needs(JumpProof proof, StepLand.Node from, StepLand.Node to, double speed) {
+        double[][] goal = goal(from, to);
+        Map<Double, List<double[]>> levels = levels(from, true);
+        JumpProof quick = until(proof, RUN_NANOS);
+        return levels != null && goal.length > 0 && levels.entrySet().stream().allMatch(level -> quick.leastTicks(level.getValue().toArray(new double[0][]), level.getKey(), goal, to.height, to.hangs(), speed, MOST_PARTS) == JumpProof.NEVER);
+    }
+
+    private Map<Double, List<double[]>> levels(StepLand.Node from, boolean slimes) {
+        Map<Double, List<double[]>> out = new TreeMap<Double, List<double[]>>();
+        for (StepLand.Node node : ground(from, 0.0)) {
+            if (node.slime && !slimes) {
+                return null;
+            }
+            out.computeIfAbsent(node.height, height -> new ArrayList<double[]>()).addAll(Arrays.asList(node.rects));
+        }
+        return out.isEmpty() || out.size() > MOST_LEVELS ? null : out;
     }
 
     private void rulesOut(List<StepMap.Step> steps) {
         if (steps.isEmpty()) {
             return;
         }
+        renews(() -> steps.forEach(StepMap.Step::rulesOut));
+    }
+
+    private void renews(Runnable change) {
         synchronized (board) {
-            steps.forEach(StepMap.Step::rulesOut);
+            change.run();
             if (board.scout != null) {
                 board.scout.learns();
             }
@@ -331,14 +394,8 @@ final class StepProof {
             int[] ladder = {(int) Math.floor((cell[0] + cell[1]) / 2.0), (int) Math.floor(from.height), (int) Math.floor((cell[2] + cell[3]) / 2.0)};
             return proof.leastTicks(ladder[0], ladder[1], ladder[2], goal, to.height, to.hangs(), parts) == JumpProof.NEVER && !touches(proof, null, from.height, ladder, to, goal, parts);
         }
-        Map<Double, List<double[]>> levels = new TreeMap<Double, List<double[]>>();
-        for (StepLand.Node node : ground(from, 0.0)) {
-            if (node.slime) {
-                return false;
-            }
-            levels.computeIfAbsent(node.height, height -> new ArrayList<double[]>()).addAll(Arrays.asList(node.rects));
-        }
-        if (levels.isEmpty() || levels.size() > MOST_LEVELS) {
+        Map<Double, List<double[]>> levels = levels(from, false);
+        if (levels == null) {
             return false;
         }
         if (levels.keySet().stream().anyMatch(height -> board.map.soaks.blips(height, to.height)) || stepsUp(from, to)) {

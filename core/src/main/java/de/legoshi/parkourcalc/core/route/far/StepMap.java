@@ -94,6 +94,7 @@ final class StepMap {
         private double stronger;
         private double doubts;
         private double refused;
+        private double runs;
         private volatile StepArrival struck;
         private volatile StepArrival sure;
 
@@ -216,11 +217,13 @@ final class StepMap {
             double doubts = was.never && !same ? guess() : was.doubts();
             never = was.never && same;
             double soaked = tried.refused;
+            double run = same ? was.tried.runs : 0.0;
             tried = was.tried == Tried.NOTHING ? Tried.NOTHING : new Tried(was.tried);
-            if (tried != Tried.NOTHING || soaked > 0.0 || doubts != guess()) {
+            if (tried != Tried.NOTHING || soaked > 0.0 || run > 0.0 || doubts != guess()) {
                 Tried now = tried();
                 now.doubts = doubts;
                 now.refused = soaked;
+                now.runs = run;
             }
             look = was.look;
             weighed = was.weighed;
@@ -411,7 +414,7 @@ final class StepMap {
         }
 
         private double price() {
-            return price(Math.max(Math.max(doubts(), tried.refused), outOfReach() ? DEAREST : 0.0));
+            return price(Math.max(Math.max(doubts(), Math.max(tried.refused, tried.runs)), outOfReach() ? DEAREST : 0.0));
         }
 
         private boolean outOfReach() {
@@ -602,6 +605,14 @@ final class StepMap {
 
         void refuses(double ticks) {
             tried().refused = ticks;
+        }
+
+        boolean runs(double ticks) {
+            if (ticks <= tried.runs || landed()) {
+                return false;
+            }
+            tried().runs = ticks;
+            return true;
         }
 
         boolean needsSpeed() {

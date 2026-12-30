@@ -98,6 +98,20 @@ public class StepProofTest {
         assertTrue(round.never());
     }
 
+    @Test(timeout = 60000)
+    public void aJumpThatNeedsARunCostsMoreUntilItHasLanded() {
+        StepBoard board = board(() -> false, 0, 3, 8);
+        StepMap.Step ordinary = step(board, 0, 3);
+        StepMap.Step running = step(board, 3, 8);
+        double cost = ordinary.cost();
+        double plain = running.cost();
+        board.proof.rules(ordinary);
+        board.proof.rules(running);
+        assertFalse(running.never());
+        assertEquals(cost, ordinary.cost(), 0.0);
+        assertTrue(running.cost() >= plain + 30.0);
+    }
+
     private static StepLand.Node on(StepBoard board, double x, double z) {
         return board.map.nodes.stream().filter(node -> node.stands() && node != board.map.start && node.height == 2.0 && Arrays.stream(node.rects).anyMatch(rect -> x >= rect[0] && x <= rect[1] && z >= rect[2] && z <= rect[3])).findFirst().get();
     }
