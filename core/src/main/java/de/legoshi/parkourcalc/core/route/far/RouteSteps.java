@@ -21,7 +21,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
     private static final double WHOLE_WAY = 1800.0;
-    private static final double FAR_TICKS = 300.0;
+    private static final double FAR_TICKS = 60.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -99,6 +99,13 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
+    public static void practises(Task task) {
+        StepLand map = landed(task, StepScope.FIRST.wider(), StepDoors.in(task.world, new ArrayList<ButtonHint>()));
+        if (!task.over()) {
+            new StepMap(map, task.goal.region());
+        }
+    }
+
     private static boolean isLong(StepBoard board) {
         return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
     }
@@ -148,13 +155,6 @@ public final class RouteSteps implements RouteEngine {
     private static StepLand land(Task task, StepScope scope, StepDoors doors) {
         try (RouteTimes.Span span = RouteTimes.span("builds the map with doors")) {
             return landed(task, scope, doors);
-        }
-    }
-
-    public static void practises(Task task) {
-        StepLand map = landed(task, StepScope.FIRST.wider(), StepDoors.in(task.world, new ArrayList<ButtonHint>()));
-        if (!task.over()) {
-            new StepMap(map, task.goal.region());
         }
     }
 
@@ -323,7 +323,7 @@ public final class RouteSteps implements RouteEngine {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
                 }
-                while (checks(hand)) {
+                while (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand)) {
                 }
             }
         }
