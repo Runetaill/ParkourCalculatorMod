@@ -28,6 +28,7 @@ final class HopScene {
     private static final double UNDER = 0.2;
     private static final double BESIDE = 0.01;
     private static final int CUTS = 1 << 10;
+    private static final int FIRST_CUTS = 1 << 4;
     private static final int PICKS = 16;
 
     private static final class Box {
@@ -95,7 +96,8 @@ final class HopScene {
     private static final class Slab {
         private final double[][] boxes;
         private final double widest;
-        private final Cut[] cuts = new Cut[CUTS];
+        private volatile Cut[] cuts = new Cut[FIRST_CUTS];
+        private int held;
 
         private Slab(double[][] boxes) {
             this.boxes = boxes;
@@ -105,16 +107,46 @@ final class HopScene {
             }
             this.widest = wide;
         }
+
+        private static int slot(int hash, Cut[] in) {
+            return (hash ^ hash >>> 10) & in.length - 1;
+        }
+
+        private Cut cut(int[] picks, int count, int hash) {
+            Cut[] in = cuts;
+            Cut known = in[slot(hash, in)];
+            return known != null && known.is(picks, count) ? known : null;
+        }
+
+        private synchronized Cut keeps(Cut cut) {
+            Cut[] in = cuts;
+            held += in[slot(cut.hash, in)] == null ? 1 : 0;
+            if (2 * held > in.length && in.length < CUTS) {
+                in = new Cut[4 * in.length];
+                held = 1;
+                for (Cut old : cuts) {
+                    if (old != null) {
+                        held += in[slot(old.hash, in)] == null ? 1 : 0;
+                        in[slot(old.hash, in)] = old;
+                    }
+                }
+            }
+            in[slot(cut.hash, in)] = cut;
+            cuts = in;
+            return cut;
+        }
     }
 
     private static final class Cut {
         private final int[] picks;
         private final int count;
+        private final int hash;
         private final double[][] rects;
 
-        private Cut(int[] picks, int count, double[][] rects) {
-            this.picks = picks;
+        private Cut(int[] picks, int count, int hash, double[][] rects) {
+            this.picks = Arrays.copyOf(picks, count);
             this.count = count;
+            this.hash = hash;
             this.rects = rects;
         }
 
@@ -516,15 +548,13 @@ final class HopScene {
         if (count == 0) {
             return NOTHING;
         }
-        int slot = (hash ^ hash >>> 10) & CUTS - 1;
-        Cut known = layer.cuts[slot];
-        if (known == null || !known.is(picks, count)) {
+        Cut known = layer.cut(picks, count, hash);
+        if (known == null) {
             List<double[]> found = new ArrayList<double[]>(count);
             for (int i = 0; i < count; i++) {
                 found.add(all[picks[i]]);
             }
-            known = new Cut(picks, count, HopRects.joined(found));
-            layer.cuts[slot] = known;
+            known = layer.keeps(new Cut(picks, count, hash, HopRects.joined(found)));
         }
         return known.rects;
     }

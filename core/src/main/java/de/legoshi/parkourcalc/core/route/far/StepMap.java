@@ -70,6 +70,7 @@ final class StepMap {
         private double cost;
         private boolean asked;
         private int[] missed;
+        private int deep;
         private int failures;
         private long spent;
         private int starts;
@@ -88,6 +89,7 @@ final class StepMap {
             asked = was.asked;
             cost = was.cost;
             missed = was.missed == null ? null : was.missed.clone();
+            deep = was.deep;
             failures = was.failures;
             spent = was.spent;
             starts = was.starts;
@@ -154,6 +156,7 @@ final class StepMap {
             this.edge = way.edge == null ? from : way.edge;
             this.soaks = way.soaks;
             this.doubts = !way.guessed ? 0.0 : map.isOpen() ? GUESSED : DOUBTED;
+            this.refused = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
         }
 
         Step opened() {
@@ -500,6 +503,25 @@ final class StepMap {
                 out++;
             }
             return out;
+        }
+
+        int[] missed() {
+            int[] known = tried.missed;
+            return known == null ? new int[0] : known.clone();
+        }
+
+        int deep() {
+            return tried.deep;
+        }
+
+        void deepens(int[] before) {
+            int level = tried.deep;
+            while (level + 1 < before.length && before[level] >= ENOUGH) {
+                level++;
+            }
+            if (level > tried.deep) {
+                tried().deep = level;
+            }
         }
 
         void misses(int possible, int level, double speed) {

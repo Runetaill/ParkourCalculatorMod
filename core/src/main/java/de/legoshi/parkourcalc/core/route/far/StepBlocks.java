@@ -85,7 +85,7 @@ final class StepBlocks {
     final List<int[]> rungs = new ArrayList<int[]>();
     private final int[] low = new int[3];
     private final int[] high = new int[3];
-    private final List<FastWorld> worlds = new ArrayList<FastWorld>();
+    final List<FastWorld> worlds = new ArrayList<FastWorld>();
     private final List<Integer> since = new ArrayList<Integer>();
     private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
