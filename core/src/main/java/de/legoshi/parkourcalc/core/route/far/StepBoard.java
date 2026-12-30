@@ -673,6 +673,10 @@ final class StepBoard {
             proof.proves = doubt;
             return proof;
         }
+        StepScout.Ahead known = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() ? null : scout.known();
+        if (known != null) {
+            return new Job(known);
+        }
         Job real = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() ? null : owed();
         real = real != null || scout == null || !spreads || best < Integer.MAX_VALUE || running > 0 || !scout.leads() || !scout.waits() ? real : runs();
         if (real != null) {

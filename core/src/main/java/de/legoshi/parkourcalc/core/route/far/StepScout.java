@@ -301,6 +301,10 @@ final class StepScout {
         return null;
     }
 
+    Ahead known() {
+        return reach == null || idle || !waits() ? null : real(plan.get(0));
+    }
+
     Ahead soonest() {
         if (reach == null || idle || plan.isEmpty()) {
             return null;
