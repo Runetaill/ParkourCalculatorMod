@@ -36,6 +36,7 @@ public final class FastWorld {
     private int version;
     private boolean overhanging;
     private MovementRules rules = MovementRules.V1_8_9;
+    private SlimePush[] pushes = new SlimePush[0];
 
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
     public static final int NEAR_BOXED = 1 << 6;
@@ -106,6 +107,7 @@ public final class FastWorld {
         this.lookup = o.lookup;
         this.rules = o.rules;
         this.overhanging = o.overhanging;
+        this.pushes = o.pushes;
         this.rooms = o.rooms;
     }
 
@@ -167,6 +169,15 @@ public final class FastWorld {
         rooms = null;
         roomsShared = false;
         return this;
+    }
+
+    public SlimePush[] pushes() {
+        return pushes;
+    }
+
+    void pushes(SlimePush more) {
+        pushes = Arrays.copyOf(pushes, pushes.length + 1);
+        pushes[pushes.length - 1] = more;
     }
 
     public FastWorld changed(Object change, UnaryOperator<FastWorld> how) {

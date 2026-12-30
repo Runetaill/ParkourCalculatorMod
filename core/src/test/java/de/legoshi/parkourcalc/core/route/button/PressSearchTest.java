@@ -303,6 +303,41 @@ public class PressSearchTest {
     }
 
     @Test
+    public void twoSlimeCannonsThrowThePlayerOntoATower() {
+        for (int x = -4; x <= 9; x++) {
+            for (int z = -4; z <= 4; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        cannon(4, 0, 0, 5);
+        cannon(8, 4, 0, 7);
+        for (int z = -1; z <= 1; z++) {
+            world.set(4, 9, z, STONE);
+        }
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 3.71, 5.29, true, true), Constraint.range(Constraint.Field.Z, -1.29, 2.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 10.0)), 10.0);
+        FastPlayer from = start();
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch().search(task, 0.0F, false, null, seen::add));
+        RoutePresser.Pressed route = seen.get(0);
+        assertEquals(2, route.clicks.length);
+        FastWorld[] plain = new FastWorld[route.keys.length];
+        Arrays.fill(plain, world);
+        FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
+        assertTrue(GoalReach.of(goal).reached(played[played.length - 1]));
+        assertEquals(2L, Arrays.stream(played).filter(p -> p.motionY == 1.0).count());
+    }
+
+    private void cannon(int x, int y, int z, int beside) {
+        world.set(x, y, z, BlockKind.of("minecraft:sticky_piston", 1, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(x, y + 1, z, BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(beside, y, z, STONE);
+        world.set(beside, y + 1, z, BlockKind.of("minecraft:stone_button", 5, 0.6F, new double[0]));
+    }
+
+    @Test
     public void aHintSaysWhichButtonMovesTheStep() {
         for (int x = -3; x <= 4; x++) {
             for (int z = -5; z <= 5; z++) world.set(x, 0, z, STONE);

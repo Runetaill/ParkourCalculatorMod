@@ -347,6 +347,14 @@ public final class PressSearch implements RoutePresser {
         scenes.shares(old == null);
         PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way)).on(scenes).on(spots).tells(sight);
         List<Thread> crew = new ArrayList<Thread>();
+        PressCannons cannons = new PressCannons(start, task.goal, near, scenes, this::limit, way -> landed(end, way));
+        int shooters = old == null && cannons.helps() ? Math.max(1, task.threads / 2) : 0;
+        for (int i = 0; i < shooters; i++) {
+            crew.add(task.beside(() -> {
+                shoots(cannons);
+                work();
+            }));
+        }
         int shortens = old == null ? 0 : Math.max(1, task.threads * 3 / 4);
         for (int i = 0; i < shortens; i++) {
             boolean stays = i == 0;
@@ -404,7 +412,7 @@ public final class PressSearch implements RoutePresser {
         if (task.threads > 1) {
             crew.add(task.beside(this::smoothsBeside));
         }
-        for (int i = shortens + Math.max(1, beside); i < task.threads; i++) {
+        for (int i = shooters + shortens + Math.max(1, beside); i < task.threads; i++) {
             crew.add(task.beside(this::work));
         }
         if (old != null) {
@@ -459,6 +467,18 @@ public final class PressSearch implements RoutePresser {
             Thread.currentThread().interrupt();
         }
         work(this::goesOnward);
+    }
+
+    private void shoots(PressCannons cannons) {
+        try {
+            cannons.run(this::over);
+        } catch (HopScenes.Ended e) {
+            return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            fails(e);
+        }
     }
 
     private void dives() {

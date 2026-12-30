@@ -251,4 +251,83 @@ public class PressedBlocksTest {
                 "16 29 1 minecraft:piston_head[facing=east,short=false,type=normal] minecraft:wool[meta=5]", "30 0 1 minecraft:air minecraft:wool[meta=5]",
                 "16 0 2 minecraft:wool[meta=5] minecraft:air"), rows);
     }
+
+    private FastPlayer onTheSlime(FastWorld[] line, int ticks) {
+        FastPlayer p = new FastPlayer();
+        Movement189 movement = new Movement189(line[0]);
+        movement.setPosition(p, 0.5, 2.0, 0.5);
+        p.motionY = -0.0784000015258789;
+        p.onGround = true;
+        for (int t = 0; t < ticks; t++) {
+            movement.world(ModelReplay.at(line, t));
+            movement.tick(p, 0);
+        }
+        return p;
+    }
+
+    private PressedBlocks cannon(String piston, int side) {
+        set(0, 0, 0, piston, side);
+        int[] way = PressedBlocks.SIDES[side];
+        world.set(way[0], way[1], way[2], BlockKind.of("minecraft:slime", 0, 0.8F, CUBE));
+        int[] wall = side < 2 ? new int[]{-1, 0, 0} : new int[]{-way[0], 0, -way[2]};
+        set(wall[0], wall[1], wall[2], "stone", 0);
+        set(wall[0], 1, wall[2], "stone_button", 5);
+        return at(wall[0], 1, wall[2]);
+    }
+
+    @Test
+    public void slimeOnAPistonThrowsThePlayerUp() {
+        FastWorld[] still = forever();
+        Arrays.fill(still, world);
+        PressedBlocks press = cannon("sticky_piston", 1);
+        assertTrue(press.pistons.get(0).launches());
+        FastWorld[] line = press.timeline(still, 10);
+        assertEquals(2.0, onTheSlime(line, 11).posY, 0.0);
+        FastPlayer thrown = onTheSlime(line, 12);
+        assertEquals(1.0, thrown.motionY, 0.0);
+        assertEquals(2.0, thrown.posY, 0.0);
+        assertEquals(3.0, onTheSlime(line, 13).posY, 1.0E-9);
+        assertFalse(PistonMove.touches(line[12], thrown, onTheSlime(line, 13)));
+    }
+
+    @Test
+    public void slimeOnAPistonThrowsThePlayerSideways() {
+        PressedBlocks press = cannon("piston", 5);
+        FastWorld[] line = press.timeline(forever(), 10);
+        FastPlayer p = new FastPlayer();
+        new Movement189(world).setPosition(p, 2.35, 0.2, 0.5);
+        SlimePush push = line[11].pushes()[0];
+        assertTrue(push.touches(p));
+        push.push(p);
+        assertEquals(1.0, p.motionX, 0.0);
+        assertEquals(0.0, p.motionY, 0.0);
+        new Movement189(world).setPosition(p, 3.35, 0.2, 0.5);
+        assertFalse(push.touches(p));
+    }
+
+    @Test
+    public void slimeThatHoldsAnotherBlockIsLeftAlone() {
+        cannon("piston", 1);
+        set(1, 1, 0, "stone", 0);
+        assertEquals(0, PressedBlocks.findSwitches(world, new int[]{-1, 1, 0}, new int[]{-1, 1, 0}).size());
+    }
+
+    @Test
+    public void rowsOfACannonThrowThePlayerAsTheSearchSaw() {
+        PressedBlocks press = cannon("sticky_piston", 1);
+        FastWorld[] seen = press.timeline(forever(), 10);
+        FastWorld out = seen[16];
+        FastWorld[] rows = forever();
+        for (int t = 15; t < 29; t++) {
+            rows[t] = out;
+        }
+        FastWorld[] moving = PistonMove.moving(rows, press.pistons.get(0).rows(10, 20), 0);
+        for (int ticks = 1; ticks < 28; ticks++) {
+            FastPlayer a = onTheSlime(seen, ticks);
+            FastPlayer b = onTheSlime(moving, ticks);
+            assertEquals(a.posY, b.posY, 0.0);
+            assertEquals(a.motionY, b.motionY, 0.0);
+        }
+        assertTrue(onTheSlime(moving, 20).posY > 5.0);
+    }
 }

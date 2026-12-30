@@ -320,7 +320,7 @@ public final class RouteSearchController {
             simulator.restoreCheckpoint(start);
             seen[0] = RouteProbe.read(simulator);
             try {
-                for (int i = 0; i < a.old.size(); i++) tick(a.old.get(i), now.patchesAtRow(first + i));
+                for (int i = 0; i < a.old.size(); i++) tick(a.old.get(i), now, first + i);
             } finally {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
@@ -387,8 +387,8 @@ public final class RouteSearchController {
         return out;
     }
 
-    private void tick(InputRow row, List<BlockPatch> patches) {
-        simulator.setBlockPatches(patches);
+    private void tick(InputRow row, BlockOverrides blocks, int at) {
+        blocks.placeAtRow(simulator, at);
         simulator.applyInput(row);
         simulator.tick();
     }
@@ -534,7 +534,7 @@ public final class RouteSearchController {
                         ended = ended();
                         return true;
                     }
-                    tick(route.rows.get(tick), blocks.patchesAtRow(ask.first - route.lead + tick));
+                    tick(route.rows.get(tick), blocks, ask.first - route.lead + tick);
                     tick++;
                     if (tick < route.rows.size() && System.nanoTime() >= until) {
                         at = simulator.saveCheckpoint();

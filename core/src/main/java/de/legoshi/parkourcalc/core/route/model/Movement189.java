@@ -100,6 +100,9 @@ public class Movement189 implements FastMovement {
         if (!glide.plays(p, keys, world)) {
             walk(p, keys);
         }
+        for (SlimePush push : world.pushes()) {
+            push.push(p);
+        }
     }
 
     final void walk(FastPlayer p, int keys) {

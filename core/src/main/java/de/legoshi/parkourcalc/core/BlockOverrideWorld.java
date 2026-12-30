@@ -295,7 +295,7 @@ public final class BlockOverrideWorld {
         appliedRow = row;
         appliedModCount = overrides.modCount();
         List<BlockPatch> patches = replayRow >= 0 && !replayStepped
-                ? overrides.patchesBeforeClicksAtRow(row) : overrides.patchesAtRow(row, !replayStepped);
+                ? overrides.patchesBeforeClicksAtRow(row) : replayStepped ? overrides.replayedAtRow(row) : overrides.patchesAtRow(row);
         if (!apply(patches, overrides.basesByPosition())) appliedRow = Integer.MIN_VALUE;
     }
 

@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.MovingBlock;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxSelectController;
@@ -914,5 +915,45 @@ public class BlockOverridesTest {
         assertEquals(BlockOverride.AIR, blocks.patchesAtRow(24).get(0).block);
         blocks.set(0, blocks.get(0).withBlock(BlockOverride.AIR));
         assertEquals(wool, blocks.patchesAtRow(3).get(0).block);
+    }
+
+    private static List<BlockOverride> cannon(int start) {
+        return Arrays.asList(new BlockOverride(start, start + 13, 0, 64, 0, "minecraft:sticky_piston[facing=up,extended=true]", "minecraft:sticky_piston[facing=up,extended=false]"),
+                new BlockOverride(start, start + 13, 0, 65, 0, "minecraft:piston_head[facing=up,short=false,type=sticky]", "minecraft:slime[meta=0]"),
+                new BlockOverride(start, start + 13, 0, 66, 0, "minecraft:slime[meta=0]", BlockOverride.AIR));
+    }
+
+    @Test
+    public void slimeOnAPistonMovesInTheTicksBeforeItsRowsStart() {
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.replaceAll(cannon(20));
+        for (int row = 0; row < 40; row++) {
+            List<MovingBlock> moving = blocks.movingAtRow(row);
+            assertEquals(row >= 15 && row <= 17 ? 2 : 0, moving.size());
+            for (MovingBlock block : moving) assertEquals(row - 15, block.stage);
+            boolean out = row >= 15 && row < 33;
+            for (BlockPatch patch : blocks.simulatedAtRow(row)) assertEquals(cannon(20).get(patch.y - 64).block.equals(patch.block), out);
+            assertEquals(row >= 15 && row < 19 ? 0 : 3, blocks.replayedAtRow(row).size());
+        }
+        assertEquals(66, blocks.movingAtRow(15).get(0).y);
+    }
+
+    @Test
+    public void aPistonThatMovesNoSlimeKeepsItsRows() {
+        List<BlockOverride> rows = new ArrayList<BlockOverride>(cannon(20));
+        rows.set(1, new BlockOverride(20, 33, 0, 65, 0, rows.get(1).block, "minecraft:wool[meta=0]"));
+        rows.set(2, new BlockOverride(20, 33, 0, 66, 0, "minecraft:wool[meta=0]", BlockOverride.AIR));
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.replaceAll(rows);
+        for (int row = 0; row < 40; row++) {
+            assertTrue(blocks.movingAtRow(row).isEmpty());
+            assertEquals(blocks.patchesAtRow(row), blocks.simulatedAtRow(row));
+        }
+    }
+
+    @Test
+    public void aCannonThatMovesIsSimulatedAgainFromItsFirstMovingTick() {
+        assertEquals(15, BlockOverrides.firstChangedRow(cannon(20), cannon(24)));
+        assertEquals(-1, BlockOverrides.firstChangedRow(cannon(20), cannon(20)));
     }
 }
