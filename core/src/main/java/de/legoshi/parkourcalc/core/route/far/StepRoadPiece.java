@@ -18,7 +18,8 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 1_000_000_000L;
+    private static final long PATIENCE = 400_000_000L;
+    private static final long FLIGHT = 1_500_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
@@ -40,6 +41,7 @@ final class StepRoadPiece {
     private final StepRoad.Job job;
     private final StepRoad.Start start;
     private final long patience;
+    private final long flight;
     private final Map<Long, double[]> told = new HashMap<Long, double[]>();
     private final Set<StepArrival> seen = new HashSet<StepArrival>();
     final Set<Integer> reached = new HashSet<Integer>();
@@ -69,6 +71,7 @@ final class StepRoadPiece {
         this.best = road.best(start);
         this.nearest = job.from.left;
         this.patience = (long) Math.min(job.clicks ? CLICKING : SEARCHING, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.flight = job.clicks ? LONGEST : Math.min(LONGEST, FLIGHT << Math.min(MOST_DOUBLED, job.from.fails));
     }
 
     void run() {
@@ -81,7 +84,7 @@ final class StepRoadPiece {
         if (map == null || over()) {
             return;
         }
-        rest = StepClock.after(LONGEST);
+        rest = StepClock.after(flight);
         flying = System.nanoTime();
         parts = map.nodes.stream().mapToInt(node -> node.part).toArray();
         StepBoard next = new StepBoard(task, (keys, yaws) -> ends = true, map, null, StepSearch.MOST_LEVELS, 1);
@@ -109,7 +112,7 @@ final class StepRoadPiece {
             if (!flyer.chains(job.chain, CHAINS)) {
                 return;
             }
-            rest = StepClock.after(LONGEST);
+            rest = StepClock.after(flight);
             flying = System.nanoTime();
         }
         if (worlds == null) {
@@ -235,7 +238,7 @@ final class StepRoadPiece {
         road.lands(start, at);
         if (left < nearest - BETTER) {
             nearest = left;
-            rest = StepClock.after(flying > 0L ? LONGEST : patience);
+            rest = StepClock.after(flying > 0L ? flight : patience);
         }
     }
 
