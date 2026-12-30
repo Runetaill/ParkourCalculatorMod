@@ -96,6 +96,7 @@ final class StepRoad {
     private static final double[] SHUNNED = {60.0, 150.0, 300.0, 300.0, 600.0};
     private static final int ASKS_AROUND = 2;
     private static final int MOST_OTHER_SIDES = 6;
+    private static final int MOST_AROUND = 16;
     private static final double ROOT = 100.0;
     private static final double MEASURED = 4.0;
     private static final double LEAST_GAP = 20.0;
@@ -265,6 +266,8 @@ final class StepRoad {
     private final Queue<StepMap.Step> unsure = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
     private final Set<Long> sure = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> looked = new HashSet<Integer>();
+    private final Queue<StepMap.Step> around = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Map<Integer, double[]> idles = new HashMap<Integer, double[]>();
@@ -789,6 +792,7 @@ final class StepRoad {
             rooted.merge(step.to.part, price, Math::max);
             says("ROAD never lands on %s from %d places, %.0f ticks dearer", at(step.to), from.size(), price);
             stale = true;
+            looksAround(step.to);
         }
     }
 
@@ -1030,9 +1034,20 @@ final class StepRoad {
         Place front = front(real, true);
         boolean spent = checked > ASKS + (System.nanoTime() - opened) / ASKED * hands;
         List<StepMap.Step> out = front == null ? null : spent ? asks.soon(nextLine(front)) : asks.next(nextLine(front));
+        out = out == null ? sideOf() : out;
         out = out == null && !spent ? exit() : out;
         asking += out == null ? 0 : 1;
         return out;
+    }
+
+    private List<StepMap.Step> sideOf() {
+        for (StepMap.Step step = around.poll(); step != null; step = around.poll()) {
+            List<StepMap.Step> out = asks.one(step);
+            if (out != null) {
+                return out;
+            }
+        }
+        return null;
     }
 
     private List<StepMap.Step> exit() {
@@ -1749,7 +1764,7 @@ final class StepRoad {
 
     private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
-        double root = (rooted.isEmpty() || step.from.part == step.to.part ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
+        double root = (rooted.isEmpty() || step.from.part == step.to.part || sure.contains(key) && !dear.containsKey(key) ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
         if (!marked[mark(key)]) {
             return root;
         }
@@ -2190,6 +2205,9 @@ final class StepRoad {
             return;
         }
         int misses = vain.merge(job.to.part, 1, Integer::sum);
+        if (misses == ASKS_AROUND) {
+            looksAround(job.to);
+        }
         if (misses >= MOST_VAIN) {
             rooted.put(job.to.part, Math.min(DEAREST, ROOT * (1 << Math.min(8, misses - MOST_VAIN))));
             says("ROAD misses the place %s %d times, %.0f ticks dearer", at(job.to), misses, rooted.get(job.to.part));
@@ -2210,6 +2228,17 @@ final class StepRoad {
         if (misses == ASKS_AROUND) {
             asksOthers(to);
         }
+    }
+
+    private void looksAround(StepLand.Node to) {
+        if (!looked.add(to.part)) {
+            return;
+        }
+        Set<Integer> from = new HashSet<Integer>();
+        List<StepMap.Step> all = steps.into(to).stream().filter(step -> !step.beside && step.doors.isEmpty() && step.from.part != to.part && left(step.from, null) > left(to, null) && !sure.contains(key(step)) && !landed.contains(key(step)) && dear.getOrDefault(key(step), 0.0) < NO)
+                .sorted(Comparator.comparing((StepMap.Step step) -> !reaches(step.from.part)).thenComparingDouble(step -> step.ticks)).filter(step -> from.add(step.from.part)).limit(MOST_AROUND).collect(Collectors.toList());
+        around.addAll(all);
+        says("ROAD looks around %s, %d more sides", at(to), all.size());
     }
 
     private void asksOthers(StepLand.Node to) {
