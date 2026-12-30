@@ -1302,7 +1302,7 @@ final class StepBoard {
     }
 
     synchronized void tells(StepDarts darts) {
-        arrivals.forEach(darts::hears);
+        darts.hears(arrivals);
         hears = darts;
     }
 

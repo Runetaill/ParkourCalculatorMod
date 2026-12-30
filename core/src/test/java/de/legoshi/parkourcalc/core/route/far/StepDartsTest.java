@@ -72,6 +72,22 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void aimedJumpsGoOnFromLandingsTheyAreToldTogether() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        List<StepArrival> told = new ArrayList<StepArrival>();
+        for (StepArrival at = course.copies(other.last); at.before != null; at = at.before) {
+            told.add(0, at);
+        }
+        course.darts.hears(told);
+        assertTrue(told.stream().allMatch(at -> at.held != null));
+        course.darts.run(1L, () -> course.goesThrough(told.get(told.size() - 1)) || System.nanoTime() > until);
+        assertTrue(course.goesThrough(told.get(told.size() - 1)));
+    }
+
+    @Test(timeout = 60000)
     public void nearMissesAfterAClickAreRepairedInTheWorldTheClickLeft() {
         long until = System.nanoTime() + MOST_NANOS;
         Course open = new Course(-1, 0, false);

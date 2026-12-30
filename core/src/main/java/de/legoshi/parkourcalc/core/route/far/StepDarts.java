@@ -19,7 +19,6 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.SplittableRandom;
@@ -66,6 +65,8 @@ final class StepDarts implements HeapFloor.Eased {
         private volatile int lost;
         private double value = Double.POSITIVE_INFINITY;
         private BitSet onward;
+        private Place owner;
+        private int slot;
         private int[] crossed;
         private int crossings;
         private long thrown;
@@ -91,10 +92,6 @@ final class StepDarts implements HeapFloor.Eased {
 
         private int lost() {
             return landed ? 0 : Long.SIZE - Long.numberOfLeadingZeros(thrown / (least < WIDE_MISS ? NEAR_LOST : STUCK));
-        }
-
-        private double after() {
-            return step == null ? Double.POSITIVE_INFINITY : step.ticks + (onward == null || onward.isEmpty() ? place.now : place.least(onward, aim -> aim.value)) + PER_LOST * lost;
         }
 
         private Source source(Held from) {
@@ -354,7 +351,20 @@ final class StepDarts implements HeapFloor.Eased {
         }
     }
 
+    private static final class Wave {
+        private final double after;
+        private final Place place;
+        private final Aim through;
+
+        private Wave(double after, Place place, Aim through) {
+            this.after = after;
+            this.place = place;
+            this.through = through;
+        }
+    }
+
     static final class Place {
+        private static final Aim[] NOWHERE = {};
         private final StepLand.Node node;
         private final double left;
         private final Place base;
@@ -370,6 +380,8 @@ final class StepDarts implements HeapFloor.Eased {
         StepKept kept;
         private PriorityQueue<Held> open;
         private Aim[] aims;
+        private Aim[] into = NOWHERE;
+        private List<Aim> through;
         private double soonest = Double.POSITIVE_INFINITY;
         private volatile double worst = Double.POSITIVE_INFINITY;
         private volatile double cost = Double.POSITIVE_INFINITY;
@@ -592,12 +604,13 @@ final class StepDarts implements HeapFloor.Eased {
     private final Taker taker;
     private final GoalReach goal;
     private final Place[] places;
-    private final Place[] nearestFirst;
     private final ReentrantLock ranking = new ReentrantLock();
     private final LongAdder threw = new LongAdder();
     private volatile boolean outdated;
     private volatile long ranksAt;
     private final Map<Long, Place> beside = new ConcurrentHashMap<Long, Place>();
+    private volatile boolean gathers;
+    private boolean ranked;
     private final List<Place> begun = new CopyOnWriteArrayList<Place>();
     final Queue<Map<FastWorld, StepMend>> desks = new ConcurrentLinkedQueue<Map<FastWorld, StepMend>>();
     private final double lowest;
@@ -631,10 +644,12 @@ final class StepDarts implements HeapFloor.Eased {
                 place.aims = aims(place, map.known(node));
             }
         }
-        nearestFirst = Arrays.stream(places).filter(Objects::nonNull).sorted(Comparator.comparingDouble((Place place) -> place.left)).toArray(Place[]::new);
+        turnsRound();
         spreads();
-        for (Place place : nearestFirst) {
-            place.first = place.now;
+        for (Place place : places) {
+            if (place != null) {
+                place.first = place.now;
+            }
         }
         StepLand.Node under = ground.under(start, ModelReplay.at(worlds, 0));
         Place first = under == null ? null : places[under.id];
@@ -859,17 +874,30 @@ final class StepDarts implements HeapFloor.Eased {
     private void bounces(Held next) {
         synchronized (beside) {
             boolean more = next.place.carries(next.at.player, next.place.onward);
-            if (next.by != null && next.by.place == next.place) {
-                next.by.onward = next.by.onward == null ? new BitSet() : next.by.onward;
-                more |= next.place.carries(next.at.player, next.by.onward);
+            Aim by = next.by;
+            if (by != null && by.place == next.place) {
+                by.onward = by.onward == null ? new BitSet() : by.onward;
+                boolean first = by.onward.isEmpty();
+                more |= next.place.carries(next.at.player, by.onward);
+                if (first && !by.onward.isEmpty() && by.owner != null) {
+                    next.place.through = next.place.through == null ? new ArrayList<Aim>() : next.place.through;
+                    next.place.through.add(by);
+                }
             }
             outdated |= more;
         }
         ranksOnceDue();
     }
 
+    void hears(List<StepArrival> all) {
+        gathers = true;
+        all.forEach(this::hears);
+        gathers = false;
+        ranksOnceDue();
+    }
+
     private void ranksOnceDue() {
-        if (!outdated || threw.sum() < ranksAt || !ranking.tryLock()) {
+        if (!outdated || gathers || threw.sum() < ranksAt || !ranking.tryLock()) {
             return;
         }
         try {
@@ -885,15 +913,14 @@ final class StepDarts implements HeapFloor.Eased {
     }
 
     private long ranks() {
+        ranked = true;
         long looks = spreads();
-        for (Place place : nearestFirst) {
-            if (place.now < LOST) {
+        for (Place place : places) {
+            if (place != null && place.now < LOST) {
                 place.extra = place.now - place.first;
-                for (Aim one : place.aims) {
-                    one.weight = Aim.weight(place.now, one.value, place.aims.length);
-                }
             }
         }
+        begun.forEach(StepDarts::weighsAims);
         for (int i = 0; i < SPRUNG; i++) {
             for (Place place : begun) {
                 place.extra = place.extra();
@@ -907,27 +934,92 @@ final class StepDarts implements HeapFloor.Eased {
         return looks;
     }
 
-    private long spreads() {
-        for (Place place : nearestFirst) {
-            place.now = place.node.aim || place.aims.length == 0 ? place.left : Double.POSITIVE_INFINITY;
-            for (Aim aim : place.aims) {
-                aim.value = Double.POSITIVE_INFINITY;
+    private void begins(Place place) {
+        begun.add(place);
+        synchronized (beside) {
+            if (ranked) {
+                weighsAims(place);
             }
         }
+    }
+
+    private static void weighsAims(Place place) {
+        double now = place.base.now;
+        if (now < LOST) {
+            for (Aim one : place.aims) {
+                one.weight = Aim.weight(now, one.value, place.aims.length);
+            }
+        }
+    }
+
+    private void turnsRound() {
+        int[] all = new int[places.length];
+        for (Place place : places) {
+            for (int i = 0; place != null && i < place.aims.length; i++) {
+                all[place.aims[i].to.id]++;
+            }
+        }
+        for (Place place : places) {
+            if (place != null) {
+                place.into = new Aim[all[place.node.id]];
+            }
+        }
+        for (Place place : places) {
+            for (int i = 0; place != null && i < place.aims.length; i++) {
+                Aim aim = place.aims[i];
+                aim.owner = place;
+                aim.slot = i;
+                aim.place.into[--all[aim.to.id]] = aim;
+            }
+        }
+    }
+
+    private long spreads() {
         long looks = 0L;
-        for (boolean changed = true; changed; ) {
-            changed = false;
-            for (Place place : nearestFirst) {
+        PriorityQueue<Wave> waves = new PriorityQueue<Wave>(Comparator.comparingDouble((Wave wave) -> wave.after));
+        for (Place place : places) {
+            if (place != null) {
+                place.now = place.node.aim || place.aims.length == 0 ? place.left : Double.POSITIVE_INFINITY;
                 looks += place.aims.length;
                 for (Aim aim : place.aims) {
-                    double after = aim.after();
-                    changed |= after < aim.value;
-                    aim.value = Math.min(aim.value, after);
-                    place.now = Math.min(place.now, after);
+                    aim.value = Double.POSITIVE_INFINITY;
+                }
+                if (place.now < Double.POSITIVE_INFINITY) {
+                    waves.add(new Wave(place.now, place, null));
+                }
+            }
+        }
+        for (Wave next = waves.poll(); next != null; next = waves.poll()) {
+            if (next.through != null) {
+                spreads(next.through, next.after, waves);
+            } else if (next.after <= next.place.now) {
+                looks += next.place.into.length;
+                for (Aim aim : next.place.into) {
+                    if (aim.onward == null || aim.onward.isEmpty()) {
+                        spreads(aim, next.after, waves);
+                    }
                 }
             }
         }
         return looks;
+    }
+
+    private static void spreads(Aim aim, double left, PriorityQueue<Wave> waves) {
+        if (aim.value < Double.POSITIVE_INFINITY) {
+            return;
+        }
+        aim.value = aim.step.ticks + left + PER_LOST * aim.lost;
+        Place from = aim.owner;
+        if (aim.value < from.now) {
+            from.now = aim.value;
+            waves.add(new Wave(from.now, from, null));
+        }
+        for (int i = 0; from.through != null && i < from.through.size(); i++) {
+            Aim before = from.through.get(i);
+            if (before.value == Double.POSITIVE_INFINITY && before.onward.get(aim.slot)) {
+                waves.add(new Wave(aim.value, null, before));
+            }
+        }
     }
 
     private int picks(SplittableRandom random, Held[][] picked, Aim[][] aims) {
@@ -1196,7 +1288,7 @@ final class StepDarts implements HeapFloor.Eased {
             }
         }
         if (first) {
-            begun.add(place);
+            begins(place);
         }
         if (StepBounces.springs(place.node) && place == place.base) {
             bounces(next);
