@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayDeque;
@@ -16,6 +17,8 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -47,6 +50,7 @@ final class StepRoadLeaps {
     private static final long FIRST_SLICE = 100_000_000L;
     private static final int SPOTS = 3;
     private static final int DEEPEST = 2;
+    private static final long MOST_GROWN = Math.min(50_000L, Runtime.getRuntime().maxMemory() / 48_000L);
     private static final long FIRST = 15_000_000_000L;
     private static final int SHARE = 8;
     private static final long MOST_NANOS = 10_000_000_000L;
@@ -73,7 +77,7 @@ final class StepRoadLeaps {
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
     private final Deque<StepMap.Step> later = new ArrayDeque<StepMap.Step>();
     private final Map<Long, Integer> rounds = new HashMap<Long, Integer>();
-    private final Map<StepMap.Step, Deep> deep = new HashMap<StepMap.Step, Deep>();
+    private final Map<StepMap.Step, Deep> deep = new LinkedHashMap<StepMap.Step, Deep>();
     private final Map<Long, Integer> asked = new HashMap<Long, Integer>();
     private final Map<StepMap.Step, List<StepMap.Step>> onward = new HashMap<StepMap.Step, List<StepMap.Step>>();
     private final Map<Long, Long> took = new HashMap<Long, Long>();
@@ -186,6 +190,12 @@ final class StepRoadLeaps {
 
     private synchronized void rests(StepMap.Step step, Deep open) {
         deep.put(step, open);
+        long grown = deep.values().stream().mapToLong(Deep::grown).sum();
+        for (Iterator<Deep> oldest = deep.values().iterator(); oldest.hasNext() && grown > HeapFloor.room(MOST_GROWN); ) {
+            Deep one = oldest.next();
+            grown -= one.grown();
+            one.forgets();
+        }
         if (!later.contains(step)) {
             later.addFirst(step);
         }
@@ -328,6 +338,14 @@ final class StepRoadLeaps {
             }
         }
 
+        private long grown() {
+            return tries.stream().mapToLong(Try::grown).sum();
+        }
+
+        private void forgets() {
+            tries.forEach(one -> one.search = null);
+        }
+
         private boolean isThrough() {
             return tries.isEmpty() || spent > most;
         }
@@ -336,7 +354,7 @@ final class StepRoadLeaps {
             long before = spent;
             while (!isThrough() && !over.getAsBoolean() && StepClock.nanos() - since < PER_TURN) {
                 Try now = tries.pollFirst();
-                now.runs();
+                now.runs(HeapFloor.room(MOST_GROWN) - grown());
                 spent = before + StepClock.nanos() - since;
                 if (now.landing != null) {
                     lands.lands(now.from, now.rest, now.landing);
@@ -344,6 +362,9 @@ final class StepRoadLeaps {
                 }
                 if (!now.ended) {
                     tries.addLast(now);
+                }
+                if (now.isFull()) {
+                    tries.remove(Collections.max(tries, Comparator.comparingLong(Try::grown)));
                 }
             }
             return false;
@@ -359,6 +380,7 @@ final class StepRoadLeaps {
         private StepArrival landing;
         private StepClock clock = StepClock.after(0L);
         private long slice = FIRST_SLICE;
+        private long most;
         private boolean ended;
 
         private Try(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
@@ -378,10 +400,19 @@ final class StepRoadLeaps {
         }
 
         private boolean rests() {
-            return landing != null || over.getAsBoolean() || clock.over();
+            return landing != null || over.getAsBoolean() || clock.over() || isFull();
         }
 
-        private void runs() {
+        private long grown() {
+            return search == null ? 0L : search.grown;
+        }
+
+        private boolean isFull() {
+            return !ended && grown() > most;
+        }
+
+        private void runs(long mostGrown) {
+            most = mostGrown;
             clock = StepClock.after(slice);
             slice *= 2;
             search = search == null ? begins() : search;
