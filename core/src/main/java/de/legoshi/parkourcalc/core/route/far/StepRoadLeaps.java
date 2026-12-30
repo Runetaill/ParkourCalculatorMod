@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -118,7 +119,7 @@ final class StepRoadLeaps {
                 StepLand.Node from = line.get(0).from;
                 boolean known = reached.test(from.part);
                 FastPlayer rest = joined || !known && landed >= MOST_LOOSE || StepClock.nanos() - since > MOST_NANOS || over.getAsBoolean() || !begins(from, step) ? null : StepPark.rests(world, ground, from, like);
-                StepArrival at = rest == null ? null : lines(scenes, rest, line);
+                StepArrival at = rest == null ? null : lines(scenes, rest, from, line);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
@@ -129,7 +130,7 @@ final class StepRoadLeaps {
             }
             for (StepLand.Node from : landed > 0 ? new ArrayList<StepLand.Node>() : starts(steps, step)) {
                 FastPlayer rest = landed > 0 || StepClock.nanos() - since > MOST_NANOS || !after.isEmpty() || over.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
-                StepArrival at = rest == null ? null : leaps(scenes, from, rest, step.to);
+                StepArrival at = rest == null ? null : leaps(scenes, from, rest, step);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
@@ -154,7 +155,8 @@ final class StepRoadLeaps {
         return begun.add(Arrays.<Number>asList(from.part, to.part));
     }
 
-    private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
+    private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepMap.Step step) {
+        StepLand.Node to = step.to;
         StepArrival glided = StepAsks.glides(world, new StepArrival(from, rest), to);
         if (glided != null) {
             return flown(from, rest, to, glided.keys, glided.yaws);
@@ -168,13 +170,13 @@ final class StepRoadLeaps {
         });
         search.shorterThan(MOST_TICKS);
         search.run(ends);
-        return out[0];
+        return out[0] == null || StepRoadLine.stays(world, out[0]) ? out[0] : lines(scenes, rest, from, Collections.singletonList(step));
     }
 
-    private StepArrival lines(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line) {
+    private StepArrival lines(HopScenes scenes, FastPlayer rest, StepLand.Node from, List<StepMap.Step> line) {
         StepClock clock = StepClock.after(PER_LINE);
-        StepArrival at = new StepRoadLine(scenes, world, line, () -> over.getAsBoolean() || clock.over()).lands(new StepArrival(line.get(0).from, rest));
-        return at == null ? null : flown(line.get(0).from, rest, line.get(line.size() - 1).to, at.allKeys(), at.allYaws());
+        StepArrival at = new StepRoadLine(scenes, world, line, () -> over.getAsBoolean() || clock.over()).lands(new StepArrival(from, rest));
+        return at == null ? null : flown(from, rest, line.get(line.size() - 1).to, at.allKeys(), at.allYaws());
     }
 
     private synchronized List<StepMap.Step> after(StepMap.Step step) {

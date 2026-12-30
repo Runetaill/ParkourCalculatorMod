@@ -75,6 +75,29 @@ public class StepRoadLineTest {
         assertEquals(2.0, at.player.posY, 0.0);
     }
 
+    @Test
+    public void aLineOntoALadderEndsWhereThePlayerCanStay() {
+        world.set(4, 1, 0, LADDER);
+        world.set(4, 1, -1, STONE);
+        world.set(4, 2, -1, PANE);
+        for (int x = -6; x <= 1; x++) {
+            world.set(x, 0, -3, STONE);
+        }
+        FastPlayer player = stands();
+        Movement189.on(world).setPosition(player, 0.5, 1.0, -2.5);
+        StepLand land = new StepLand(world, null, player, RIM, StepScope.FIRST, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        StepMap steps = new StepMap(land, RIM);
+        StepMap.Step caught = land.nodes.stream().filter(StepLand.Node::hangs).flatMap(node -> steps.into(node).stream()).filter(one -> one.from.stands() && one.from.height == 1.0).findFirst().get();
+        int landed = 0;
+        for (double x = -4.5; x < 1.2; x += 0.45) {
+            Movement189.on(world).setPosition(player, x, 1.0, -2.2);
+            StepArrival at = lands(Collections.singletonList(caught), player);
+            landed += at == null ? 0 : 1;
+            assertTrue(at == null || StepWorlds.holds(new FastWorld[]{world}, at.player));
+        }
+        assertTrue(landed > 6);
+    }
+
     private StepArrival lands(List<StepMap.Step> line, FastPlayer rest) {
         StepArrival out = null;
         for (int i = 0; i < ROUNDS && out == null; i++) {
