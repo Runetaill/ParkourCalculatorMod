@@ -57,6 +57,8 @@ final class StepCorner {
     private static final int RENEW = 4000;
     private static final double SMALLER = 0.8;
     private static final long MEND_NANOS = 60_000_000L;
+    private static final long THROW_NANOS = 20_000L;
+    private static final long RUNWAY_NANOS = 160_000_000L;
 
     private static final class Flight {
         private final double[] headings = new double[LEGS];
@@ -150,6 +152,8 @@ final class StepCorner {
     private int closest;
     private double level;
     private int thrown;
+    private StepRunway runway;
+    private long ran;
 
     StepCorner(StepBoard board, StepArrival from, List<StepLand.Node> between, StepLand.Node to, Collection<StepLand.Node> targets, int skipped, double springs, long seed) {
         this.springs = springs;
@@ -194,6 +198,12 @@ final class StepCorner {
     void lands(BooleanSupplier over, int most, List<StepArrival> landings) {
         arrivals = arrivals == 0 ? starts.size() : arrivals;
         while (landings.size() < most && !over.getAsBoolean()) {
+            if (runway != null && ran < thrown * THROW_NANOS) {
+                long since = StepClock.nanos();
+                runs(over, landings);
+                ran += StepClock.nanos() - since;
+                continue;
+            }
             if (!seen.isEmpty() && wants.size() < MOST_WANTS && luck.nextInt(wants.isEmpty() ? 2 : 4) == 0) {
                 seeks();
                 continue;
@@ -211,7 +221,8 @@ final class StepCorner {
             }
             if (!to.hangs() && next.climb == null && !next.meets && next.miss < Math.min(CLOSE, SMALLER * start.mended)) {
                 start.mended = next.miss;
-                mends(start.at, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), over, landings);
+                mends(start.at, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), MEND_NANOS, over, landings);
+                plans(start.at, ticks, over);
             }
             start.nearest = Math.min(start.nearest, next.miss);
             start.tries++;
@@ -223,6 +234,22 @@ final class StepCorner {
                     start.best.set(start.best.indexOf(worst), next);
                 }
             }
+        }
+    }
+
+    private void plans(StepArrival from, int ticks, BooleanSupplier over) {
+        StepArrival first = starts.get(0).at;
+        if (runway == null && targets.size() == 1 && to.stands() && !to.slime && from.node.stands() && !from.node.slime && first.node.part == from.node.part && between.stream().allMatch(node -> node.part == from.node.part)) {
+            runway = StepRunway.of(board, first, from, to, Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), luck.split(), over);
+        }
+    }
+
+    private void runs(BooleanSupplier over, List<StepArrival> landings) {
+        StepRunway.Way way = runway.next(over);
+        if (way != null) {
+            mends(way.from, way.keys, way.yaws, RUNWAY_NANOS, over, landings);
+        } else if (runway.over()) {
+            runway = null;
         }
     }
 
@@ -473,7 +500,7 @@ final class StepCorner {
         return out;
     }
 
-    private void mends(StepArrival from, int[] pressed, float[] turned, BooleanSupplier over, List<StepArrival> landings) {
+    private void mends(StepArrival from, int[] pressed, float[] turned, long nanos, BooleanSupplier over, List<StepArrival> landings) {
         StepLand.Node near = targets.stream().min((a, b) -> Double.compare(off(a, p.posX, p.posZ), off(b, p.posX, p.posZ))).get();
         while (near.hangs() && near.below != null && near.height > level) {
             near = near.below;
@@ -482,7 +509,7 @@ final class StepCorner {
             near = near.above;
         }
         StepLand.Node wanted = near;
-        long end = System.nanoTime() + MEND_NANOS;
+        long end = System.nanoTime() + nanos;
         new StepMend(worlds.at(from.tick)).lands(from.player, pressed, turned, new int[0], wanted, wanted.hangs() ? StepTrial.holding(wanted).inside(0.05 + 0.1 * luck.nextInt(3)) : StepTrial.on(board.ground.goal(wanted), wanted), () -> System.nanoTime() > end || over.getAsBoolean(), (found, facing, cuts) -> {
             FastPlayer on = worlds.plays(from, found, facing);
             StepLand.Node node = board.ground.under(on, worlds.at(from.tick + found.length - 1));

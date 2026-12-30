@@ -125,7 +125,7 @@ final class StepMend {
         return false;
     }
 
-    private FastPlayer[] states(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to, HopGoal goal, boolean clear) {
+    FastPlayer[] states(FastPlayer from, int[] keys, float[] yaws, StepLand.Node to, HopGoal goal, boolean clear) {
         Movement189 movement = Movement189.on(world);
         int crossing = keys.length - 1;
         FastPlayer[] out = new FastPlayer[crossing + (to.hangs() ? 1 : 2)];

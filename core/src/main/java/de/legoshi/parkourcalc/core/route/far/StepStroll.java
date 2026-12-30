@@ -60,6 +60,17 @@ final class StepStroll {
     }
 
     static List<Map.Entry<StepLand.Node, double[]>> spots(StepLand.Node from, Collection<StepLand.Node> to) {
+        List<Map.Entry<StepLand.Node, double[]>> all = floor(from, to, REACH);
+        List<Map.Entry<StepLand.Node, double[]>> out = new ArrayList<Map.Entry<StepLand.Node, double[]>>();
+        Map.Entry<StepLand.Node, double[]> next = all.stream().min(Comparator.comparingDouble(one -> off(one.getValue()[0], one.getValue()[1], to))).orElse(null);
+        while (next != null && out.size() < MOST_SPOTS) {
+            out.add(next);
+            next = all.stream().filter(one -> apart(one, out) >= APART).max(Comparator.comparingDouble(one -> apart(one, out) - 0.5 * off(one.getValue()[0], one.getValue()[1], to))).orElse(null);
+        }
+        return out;
+    }
+
+    static List<Map.Entry<StepLand.Node, double[]>> floor(StepLand.Node from, Collection<StepLand.Node> to, double reach) {
         Set<StepLand.Node> floor = Collections.newSetFromMap(new IdentityHashMap<StepLand.Node, Boolean>());
         Deque<StepLand.Node> open = new ArrayDeque<StepLand.Node>();
         floor.add(from);
@@ -71,7 +82,7 @@ final class StepStroll {
                 for (int i = 0; i < 9; i++) {
                     double x = r[0] + 0.5 * (i % 3) * (r[1] - r[0]);
                     double z = r[2] + 0.5 * (i / 3) * (r[3] - r[2]);
-                    if (off(x, z, to) < REACH) {
+                    if (off(x, z, to) < reach) {
                         all.add(new AbstractMap.SimpleEntry<StepLand.Node, double[]>(at, new double[]{x, z}));
                     }
                 }
@@ -82,11 +93,15 @@ final class StepStroll {
                 }
             }
         }
+        return all;
+    }
+
+    static List<Map.Entry<StepLand.Node, double[]>> apart(List<Map.Entry<StepLand.Node, double[]>> all) {
         List<Map.Entry<StepLand.Node, double[]>> out = new ArrayList<Map.Entry<StepLand.Node, double[]>>();
-        Map.Entry<StepLand.Node, double[]> next = all.stream().min(Comparator.comparingDouble(one -> off(one.getValue()[0], one.getValue()[1], to))).orElse(null);
-        while (next != null && out.size() < MOST_SPOTS) {
-            out.add(next);
-            next = all.stream().filter(one -> apart(one, out) >= APART).max(Comparator.comparingDouble(one -> apart(one, out) - 0.5 * off(one.getValue()[0], one.getValue()[1], to))).orElse(null);
+        for (Map.Entry<StepLand.Node, double[]> one : all) {
+            if (apart(one, out) >= APART) {
+                out.add(one);
+            }
         }
         return out;
     }

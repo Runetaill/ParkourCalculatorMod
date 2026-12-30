@@ -144,6 +144,14 @@ public final class HopLine {
         return null;
     }
 
+    public boolean flies(FastPlayer start, HopGoal goal, int[] chosen, BooleanSupplier stopped, Landed landed) {
+        HopNode root = new HopTree(goal, start).root(line[0].scene);
+        root.home = root;
+        root.scene = line[0].scene;
+        miss = Double.POSITIVE_INFINITY;
+        return offers(root, start, goal, chosen, new PriorityQueue<Runs>(Comparator.comparingDouble((Runs one) -> one.miss)), new HashSet<List<Integer>>(), new int[]{1}, stopped, landed);
+    }
+
     private boolean offers(HopNode root, FastPlayer start, HopGoal goal, int[] next, PriorityQueue<Runs> open, Set<List<Integer>> seen, int[] left, BooleanSupplier stopped, Landed landed) {
         List<Integer> key = new ArrayList<Integer>();
         for (int one : next) {
