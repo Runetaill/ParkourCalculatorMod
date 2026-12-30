@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
@@ -99,12 +100,17 @@ public final class KnownWays {
     }
 
     public void says(FastWorld world, double[] from, double[] to, int doors, boolean never, double asked) {
-        int[] box = new int[6];
-        for (int i = 0; i < 3; i++) {
-            box[i] = (int) Math.floor(Math.min(from[i], to[i])) - AROUND;
-            box[i + 3] = (int) Math.floor(Math.max(from[i], to[i])) + AROUND;
+        says(world, from, to, doors, box(Arrays.asList(from, to)), never, asked);
+    }
+
+    public static int[] box(List<double[]> places) {
+        int[] out = new int[6];
+        for (int side = 0; side < 3; side++) {
+            int at = side;
+            out[side] = (int) Math.floor(places.stream().mapToDouble(place -> place[at]).min().orElse(0.0)) - AROUND;
+            out[side + 3] = (int) Math.floor(places.stream().mapToDouble(place -> place[at]).max().orElse(0.0)) + AROUND;
         }
-        says(world, from, to, doors, box, never, asked);
+        return out;
     }
 
     public void says(FastWorld world, double[] from, double[] to, int doors, int[] box, boolean never, double asked) {

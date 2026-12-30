@@ -433,7 +433,7 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                answers(asked, asks.lands(asked), since);
+                answers(asked, checks(asked), since);
                 spends(0, since);
                 continue;
             }
@@ -461,6 +461,18 @@ final class StepRoad {
                 spends(4, began);
             }
         }
+    }
+
+    private StepAsks.Answer checks(List<StepMap.Step> asked) {
+        StepAsks.Answer known = kept == null ? null : kept.checked(asked);
+        if (known != null) {
+            return known;
+        }
+        StepAsks.Answer out = asks.lands(asked);
+        if (kept != null && !over()) {
+            kept.checks(asked, out);
+        }
+        return out;
     }
 
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {

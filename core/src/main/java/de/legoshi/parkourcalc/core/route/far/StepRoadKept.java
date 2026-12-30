@@ -171,6 +171,26 @@ final class StepRoadKept {
         return out;
     }
 
+    StepAsks.Answer checked(List<StepMap.Step> run) {
+        KnownHop hop = ways.hop(board.worlds.at(0), StepKnown.at(run.get(0).edge), StepKnown.at(run.get(run.size() - 1).to), code(run));
+        return hop == null || hop.asked >= StepAsks.Answer.values().length ? null : StepAsks.Answer.values()[(int) hop.asked];
+    }
+
+    void checks(List<StepMap.Step> run, StepAsks.Answer answer) {
+        List<double[]> places = new ArrayList<double[]>();
+        places.add(StepKnown.at(run.get(0).edge));
+        run.forEach(step -> places.add(StepKnown.at(step.to)));
+        ways.says(board.worlds.at(0), places.get(0), places.get(run.size()), code(run), KnownWays.box(places), false, answer.ordinal());
+    }
+
+    private static int code(List<StepMap.Step> run) {
+        int out = run.size();
+        for (StepMap.Step step : run) {
+            out = 31 * out + Arrays.hashCode(StepKnown.at(step.to));
+        }
+        return out | Integer.MIN_VALUE;
+    }
+
     void keeps(List<StepRoad.Isle> isles, Map<Long, Double> dear) {
         for (KnownLeg leg : ways.all()) {
             if (!leg.isRoot()) {
