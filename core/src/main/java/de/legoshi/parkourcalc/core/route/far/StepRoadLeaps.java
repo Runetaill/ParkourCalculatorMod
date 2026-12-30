@@ -332,7 +332,7 @@ final class StepRoadLeaps {
 
     private static double needs(StepMap.Step into, double wanted) {
         boolean springs = StepBounces.springs(into.from);
-        double least = springs ? into.weakest() : 0.0;
+        double least = springs ? into.needs() : 0.0;
         if (wanted <= 0.0) {
             return least;
         }

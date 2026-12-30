@@ -77,12 +77,12 @@ final class StepFlyer {
         double nearest = StepMap.NEVER;
         long gained = StepClock.nanos();
         while (!over.getAsBoolean() && StepClock.nanos() - gained < QUIET) {
-            reach = reach == null ? board.steps.reach(this::price, null) : reach;
+            reach = reach == null ? board.steps.reach(this::price, null, 0.0) : reach;
             if (StepClock.nanos() - gained > SOON && lines()) {
                 gained = StepClock.nanos();
                 continue;
             }
-            reach = reach == null ? board.steps.reach(this::price, null) : reach;
+            reach = reach == null ? board.steps.reach(this::price, null, 0.0) : reach;
             Landing next = landings.stream().filter(one -> one.turn < TURNS.length && left(one.at) < StepMap.NEVER)
                     .min(Comparator.comparingDouble(one -> left(one.at) + PER_TURN * one.turn)).orElse(null);
             if (next == null) {
