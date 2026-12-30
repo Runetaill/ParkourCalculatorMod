@@ -1068,6 +1068,7 @@ final class StepLand {
                     start.group = node.group;
                     start.part = node.part;
                     start.floor = node.floor;
+                    start.slime |= node.slime && p.motionY > 0.0;
                     out.hop(node, 1, false, 0.0);
                 }
             }

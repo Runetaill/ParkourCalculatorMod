@@ -57,6 +57,14 @@ public class StepFlyerTest {
         assertFalse(flyer.tried(high));
     }
 
+    @Test
+    public void onlyAStartThatStillGoesUpCountsAsABounce() {
+        world.set(0, 0, 0, SLIME);
+        world.set(3, 0, 0, STONE);
+        assertTrue(StepBounces.springs(board(3, 1.0, 0.5).start.node));
+        assertFalse(StepBounces.springs(board(3, 1.0, -0.0784000015258789).start.node));
+    }
+
     private StepLand.Node seen(double x) {
         return place(board(-3), x);
     }
