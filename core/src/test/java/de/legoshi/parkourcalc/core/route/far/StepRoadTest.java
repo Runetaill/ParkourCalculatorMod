@@ -346,7 +346,7 @@ public class StepRoadTest {
         road.renews();
         StepMap.Step landed = board.steps.from(stone(board, 3)).get(0);
         StepMap.Step tried = board.steps.from(stone(board, 5)).get(0);
-        road.answers(Collections.singletonList(landed), StepAsks.Answer.YES, System.nanoTime());
+        road.answers(Collections.singletonList(landed), StepAsks.Answer.YES, 0.0, System.nanoTime());
         Map<Long, int[]> missed = new HashMap<>();
         Map<Long, Double> prices = new HashMap<>();
         for (StepMap.Step step : Arrays.asList(landed, tried)) {

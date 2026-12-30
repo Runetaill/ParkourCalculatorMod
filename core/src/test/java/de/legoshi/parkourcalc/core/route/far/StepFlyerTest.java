@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -20,6 +21,7 @@ public class StepFlyerTest {
     private static final long LONG = 20_000_000_000L;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
@@ -63,6 +65,31 @@ public class StepFlyerTest {
         world.set(3, 0, 0, STONE);
         assertTrue(StepBounces.springs(board(3, 1.0, 0.5).start.node));
         assertFalse(StepBounces.springs(board(3, 1.0, -0.0784000015258789).start.node));
+    }
+
+    @Test
+    public void aChainOverTwoSlimesIsThrownFirst() {
+        StepBoard board = slimes();
+        StepFlyer flyer = new StepFlyer(board, () -> false);
+        assertTrue(flyer.chains(slime(board), 1L));
+        assertTrue(flyer.weak().isEmpty());
+    }
+
+    private static List<StepLand.Node> slime(StepBoard board) {
+        return Arrays.asList(place(board, 0.5), board.map.nodes.stream().filter(node -> node.stands() && !node.aim && Math.abs(node.x - 2.5) < 0.1).findFirst().get());
+    }
+
+    private StepBoard slimes() {
+        world.set(5, 14, -3, SLAB);
+        world.set(0, 0, 0, SLIME);
+        world.set(2, -1, 9, SLIME);
+        world.set(2, -1, 15, STONE);
+        FastPlayer player = new FastPlayer();
+        Movement189.on(world).reset(player, 5.5, 14.5, -2.5, 0.0, -0.0784000015258789, 0.0, 0.0F);
+        player.onGround = true;
+        RouteGoal there = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 1.7, 3.3, true, true),
+                Constraint.range(Constraint.Field.Z, 14.7, 16.3, true, true)), 0.0);
+        return RouteSteps.board(new RouteEngine.Task(world, null, player, there, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
     }
 
     private StepLand.Node seen(double x) {

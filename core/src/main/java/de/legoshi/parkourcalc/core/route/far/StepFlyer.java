@@ -121,6 +121,12 @@ final class StepFlyer {
         for (StepMap.Step step : before.size() < size - 2 ? new ArrayList<StepMap.Step>() : beside) {
             List<StepLand.Node> places = new ArrayList<StepLand.Node>(before);
             places.add(step.from);
+            if (throwsOver(places, step)) {
+                return true;
+            }
+            if (weak.containsKey(step)) {
+                continue;
+            }
             long began = System.nanoTime();
             List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet || step == beside.get(0) ? nanos : nanos / DRY);
             StepRoad.says("ROAD chain of %d, %s > %s, %s after %.1f s", places.size() + 1, StepRoad.at(step.from), StepRoad.at(step.to), found.isEmpty() ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
@@ -210,13 +216,42 @@ final class StepFlyer {
         }
     }
 
+    private boolean throwsOver(List<StepLand.Node> places, StepMap.Step last) {
+        StepLand.Node floor = floor(board.start);
+        if (floor == null || !plain(last)) {
+            return false;
+        }
+        List<StepLand.Node> way = new ArrayList<StepLand.Node>(Collections.singletonList(floor));
+        places.stream().filter(node -> node.part != way.get(way.size() - 1).part).forEach(way::add);
+        way.add(last.to);
+        long began = StepClock.nanos();
+        StepBeam beam = new StepBeam(board.worlds(board.start).at(board.start.tick), over);
+        beam.flies(board.start, way, StepBeam.THROWS);
+        boolean lands = beam.levels.size() == way.size() - 1;
+        if (lands) {
+            beam.levels.get(way.size() - 2).stream().limit(KEPT).forEach(at -> takesAll(board.start, at));
+        } else if (beam.levels.size() == way.size() - 2 && beam.weak() > 0.0) {
+            weak.merge(last, beam.weak(), Math::max);
+        }
+        StepRoad.says("FLYER throws %d of %d jumps of a chain from %s to %s > %s, %.3f s", beam.levels.size(), way.size() - 1, StepRoad.at(board.start.node), StepRoad.at(last.from), StepRoad.at(last.to), (StepClock.nanos() - began) / 1.0e9);
+        return lands;
+    }
+
+    private StepLand.Node floor(StepArrival at) {
+        return at.node.kind != StepLand.Kind.START ? at.node : at.player.onGround ? board.ground.under(at.player, board.worlds(at).at(at.tick)) : null;
+    }
+
     private void throwsAlong(StepArrival from) {
-        List<StepLand.Node> way = new ArrayList<StepLand.Node>(Collections.singletonList(from.node));
+        StepLand.Node floor = floor(from);
+        if (floor == null) {
+            return;
+        }
+        List<StepLand.Node> way = new ArrayList<StepLand.Node>(Collections.singletonList(floor));
         List<StepMap.Step> steps = new ArrayList<StepMap.Step>();
         double speed = speed(from);
         while (way.size() < MOST_THROWN) {
-            StepMap.Step next = options(way.get(way.size() - 1), speed).stream().filter(step -> way.stream().noneMatch(node -> node.part == step.to.part)).findFirst().orElse(null);
-            if (next == null || !plain(next) || !StepBeam.asks(next.from, next.to) || next.to.aim && !throwsHome) {
+            StepMap.Step next = options(way.size() == 1 ? from.node : way.get(way.size() - 1), speed).stream().filter(step -> way.stream().noneMatch(node -> node.part == step.to.part)).findFirst().orElse(null);
+            if (next == null || !plain(next) || !StepBeam.asks(way.get(way.size() - 1), next.to) || next.to.aim && !throwsHome) {
                 break;
             }
             way.add(next.to);
