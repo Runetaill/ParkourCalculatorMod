@@ -377,6 +377,7 @@ final class StepLand {
     private static final int UP = 9;
     private static final int DOWN = 7;
     private static final int REST = 5;
+    private static final double UNDER = 0.01;
     private static final int STROKE = 10;
     private static final int STEPS_OFF = 3;
     private static final double OUT = 0.3;
@@ -1152,6 +1153,7 @@ final class StepLand {
             climb(out, x, y + 1, z, UP);
             climb(out, x, y - 1, z, DOWN);
             leaves(flight, out, new double[]{y + 1.0, y}, StepFlight.RISE);
+            ducks(flight, out);
             return;
         }
         for (int[] side : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}}) {
@@ -1213,6 +1215,19 @@ final class StepLand {
                     if (!node.hangs()) {
                         return;
                     }
+                }
+            }
+        }
+    }
+
+    private void ducks(StepFlight flight, Launch launch) {
+        Node node = launch.node;
+        for (double roof : blocks.roofs(node.height, node.height + 1.0)) {
+            double y = roof - StepBlocks.TALL;
+            for (double[] from : node.rects) {
+                StepPatch free = new StepPatch(blocks.grid).add(from, false).drop(blocks.walls(y, y + StepBlocks.TALL, launch.shut)).keep(blocks.walls(roof, roof + UNDER));
+                if (y > node.height && !free.empty()) {
+                    flight.leaps(free, y, StepFlight.RISE, BESIDE, false, REST);
                 }
             }
         }
