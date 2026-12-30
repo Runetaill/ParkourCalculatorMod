@@ -21,14 +21,16 @@ final class StepVoyagePlan {
     static final int NEVER = 1 << 28;
     private static final int REFUSED = 3000;
     private static final int[] DOUBTED = {0, 60, 300};
-    private static final int PER_MISS = 12;
-    private static final int PER_MISS_FROM = 15;
+    private static final int PER_MISS = 40;
+    private static final int PER_MISS_FROM = 40;
     private static final int MOST_MISSED = 300;
-    private static final int MISSED_LANDED = 4;
-    private static final int MISSED = 40;
+    private static final int MISSED_LANDED = 48;
+    private static final int MISSED = 480;
     private static final int PER_TIRED = 40;
     private static final int MOST_TIRED = 2000;
-    private static final int AWAKE = 3;
+    private static final double AWAKE = 3.0;
+    private static final double LEAST_MISS = 0.1;
+    private static final double SECOND = 1.0e9;
     private static final double GRADE = 0.05;
     private static final int GRADES = 60;
     private static final double INSIDE = 1.0e-6;
@@ -127,9 +129,9 @@ final class StepVoyagePlan {
     private final int[][] prices;
     private final List<Into>[] into;
     private final Map<Integer, Set<Integer>> edges = new HashMap<Integer, Set<Integer>>();
-    private final Map<Long, Integer> misses = new ConcurrentHashMap<Long, Integer>();
-    private final Map<Long, Integer> missesFrom = new ConcurrentHashMap<Long, Integer>();
-    private final Map<Long, Integer> tired = new ConcurrentHashMap<Long, Integer>();
+    private final Map<Long, Double> misses = new ConcurrentHashMap<Long, Double>();
+    private final Map<Long, Double> missesFrom = new ConcurrentHashMap<Long, Double>();
+    private final Map<Long, Double> tired = new ConcurrentHashMap<Long, Double>();
     private final Map<Long, Boolean> judged = new ConcurrentHashMap<Long, Boolean>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Set<Integer> marked = ConcurrentHashMap.newKeySet();
@@ -302,10 +304,11 @@ final class StepVoyagePlan {
         return dropped.get();
     }
 
-    void misses(int before, StepMap.Step step) {
+    void misses(int before, StepMap.Step step, long nanos) {
         long key = key(step.from.id, step.to.id);
-        int missed = misses.merge(key, 1, Integer::sum);
-        missesFrom.merge(key(before, step.from.id, step.to.id), 1, Integer::sum);
+        double seconds = Math.max(LEAST_MISS, nanos / SECOND);
+        double missed = misses.merge(key, seconds, Double::sum);
+        missesFrom.merge(key(before, step.from.id, step.to.id), seconds, Double::sum);
         marked.add(step.from.id);
         if (!landed.contains(key)) {
             tired.put(key, missed);
@@ -330,17 +333,18 @@ final class StepVoyagePlan {
 
     int own(StepMap.Step step) {
         long key = key(step.from.id, step.to.id);
-        int worn = tired.getOrDefault(key, 0) - AWAKE;
+        double worn = tired.getOrDefault(key, 0.0) - AWAKE;
         int refused = Boolean.FALSE.equals(judged(step)) ? REFUSED : DOUBTED[Math.min(DOUBTED.length - 1, doubts(step))];
-        return PER_MISS * Math.min(landed.contains(key) ? MISSED_LANDED : MISSED, misses.getOrDefault(key, 0)) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + refused;
+        double missed = Math.min(landed.contains(key) ? MISSED_LANDED : MISSED, PER_MISS * misses.getOrDefault(key, 0.0));
+        return (int) (missed + (worn > 0.0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0.0)) + refused;
     }
 
     private int after(int before, StepMap.Step step) {
         if (!marked.contains(step.from.id)) {
             return 0;
         }
-        int missed = missesFrom.getOrDefault(key(before, step.from.id, step.to.id), 0);
-        return Math.min(MOST_MISSED, PER_MISS_FROM * missed * missed);
+        double missed = missesFrom.getOrDefault(key(before, step.from.id, step.to.id), 0.0);
+        return (int) Math.min(MOST_MISSED, PER_MISS_FROM * missed * missed);
     }
 
     int version() {
@@ -361,9 +365,8 @@ final class StepVoyagePlan {
         StringBuilder out = new StringBuilder();
         int before = before(at);
         for (StepMap.Step step : way) {
-            int missed = marked.contains(step.from.id) ? missesFrom.getOrDefault(key(before, step.from.id, step.to.id), 0) : 0;
             if (price(step) + after(before, step) - step.ticks >= 100) {
-                out.append(String.format(java.util.Locale.ROOT, " | %s > %s +%d own %d beside %.0f from %d%s", StepRoad.at(step.from), StepRoad.at(step.to), price(step) - step.ticks, own(step), beside.applyAsDouble(step), PER_MISS_FROM * missed * missed, landed.contains(key(step.from.id, step.to.id)) ? " landed" : ""));
+                out.append(String.format(java.util.Locale.ROOT, " | %s > %s +%d own %d beside %.0f from %d%s", StepRoad.at(step.from), StepRoad.at(step.to), price(step) - step.ticks, own(step), beside.applyAsDouble(step), after(before, step), landed.contains(key(step.from.id, step.to.id)) ? " landed" : ""));
             }
             before = step.from.id;
         }

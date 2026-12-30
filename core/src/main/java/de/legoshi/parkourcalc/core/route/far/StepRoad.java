@@ -83,6 +83,7 @@ final class StepRoad {
     private static final int MARKS = 16;
     private static final double SAME_STRENGTH = 0.02;
     private static final long LEARNS = 1_000_000_000L;
+    private static final double FLYING = 0.75;
     private static final double REAL_FLIGHT = 0.33;
 
     static final class Start {
@@ -308,19 +309,27 @@ final class StepRoad {
         return (long) from << 32 ^ to & 0xFFFFFFFFL;
     }
 
-    void flies() {
-        StepSearch search = new StepSearch(first);
-        StepVoyageAsks judge = new StepVoyageAsks(first, search, this::over);
-        while (!over()) {
+    private final class Wings {
+        private final StepSearch search = new StepSearch(first);
+        private final StepVoyageAsks judge = new StepVoyageAsks(first, search, StepRoad.this::over);
+        private final long began = StepClock.nanos();
+        private long flown;
+
+        private boolean flies() {
+            if (flown > (StepClock.nanos() - began) * FLYING) {
+                return false;
+            }
             replans();
             Start start = airs();
+            if (start == null) {
+                return false;
+            }
             long since = StepClock.nanos();
-            if (start == null || !voyage(start).flies(search, judge)) {
-                LockSupport.parkNanos(WAIT_NANOS);
-            }
-            if (start != null) {
-                flew(start, Math.max(WAIT_NANOS, StepClock.nanos() - since));
-            }
+            boolean flew = voyage(start).flies(search, judge);
+            long spent = StepClock.nanos() - since;
+            flew(start, Math.max(WAIT_NANOS, spent));
+            flown += spent;
+            return flew;
         }
     }
 
@@ -650,6 +659,7 @@ final class StepRoad {
     }
 
     private void works(BooleanSupplier leaves) {
+        Wings wings = whole ? new Wings() : null;
         while (!over() && !leaves.getAsBoolean()) {
             Join join = joined();
             if (join != null) {
@@ -657,6 +667,9 @@ final class StepRoad {
                 parks(join);
                 parked(join);
                 spends(2, since);
+                continue;
+            }
+            if (wings != null && wings.flies()) {
                 continue;
             }
             List<StepMap.Step> asked = asked();

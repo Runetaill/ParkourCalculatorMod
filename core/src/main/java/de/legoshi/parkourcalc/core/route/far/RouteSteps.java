@@ -298,9 +298,6 @@ public final class RouteSteps implements RouteEngine {
             boolean helps = i % 2 == 1;
             StepRoad own = i % STAYING == 0 ? staying(road) : road;
             beside.add(crew.board.task.beside(() -> {
-                if ((helps || i <= Integer.getInteger("fly", 0)) && staying(road) != null) {
-                    road.flies();
-                }
                 work(crew, own, helps);
             }));
         }

@@ -36,8 +36,9 @@ final class StepVoyage {
     private static final double SAME_RISE = 0.02;
     private static final long IDLE_NANOS = 5_000_000L;
     private static final int DEEPEST = 4;
+    private static final int DEEPER = 6;
+    private static final int MOST_BACK = 3;
     private static final int ON_THE_WAY = 1;
-    private static final boolean BEAM = Boolean.getBoolean("beam");
     private static final double FALLS = 6.0;
     private static final double SECOND = 1.0e9;
 
@@ -45,6 +46,7 @@ final class StepVoyage {
         private final StepArrival at;
         private int fails;
         private int thrown;
+        private int threw;
         private int visited;
         private double rank;
         private List<StepMap.Step> way;
@@ -109,7 +111,7 @@ final class StepVoyage {
         boolean judged = false;
         long judging = 0L;
         try {
-            if (BEAM && next.fails == 0 && plain(next.way.get(0)) && throwsOn(next)) {
+            if (next.fails == 0 && plain(next.way.get(0)) && throwsOn(next, StepBeam.THROWS)) {
                 judged = true;
                 next.fails++;
                 ranks(next);
@@ -125,7 +127,7 @@ final class StepVoyage {
         } finally {
             StringBuilder line = new StringBuilder();
             way.stream().limit(4).forEach(step -> line.append(" > ").append(StepRoad.at(step.to)).append(plain(step) ? "" : "~"));
-            StepRoad.says("FLIGHT %s tick %d%s, %s, judged %.2f s, flown %.2f s, %d landings, %d fails, left %d%s", StepRoad.at(next.at.node), next.at.tick, line, judged ? "flown" : "NO", judging / 1.0e9, (StepClock.nanos() - began - judging) / 1.0e9, made - had, next.fails, next.cost, next.cost > 3500 ? plan.dear(next.at, way) : "");
+            StepRoad.says("FLIGHT %s tick %d%s%s, %s, judged %.2f s, flown %.2f s, %d landings, %d fails, left %d%s", StepRoad.at(next.at.node), next.at.tick, line, next.at.before == null ? "" : String.format(java.util.Locale.ROOT, " (from %s, v %.2f %.2f %.2f)", StepRoad.at(next.at.before.node), next.at.player.motionX, next.at.player.motionY, next.at.player.motionZ), judged ? "flown" : "NO", judging / 1.0e9, (StepClock.nanos() - began - judging) / 1.0e9, made - had, next.fails, next.cost, next.cost > 3500 ? plan.dear(next.at, way) : "");
             synchronized (stands) {
                 next.busy = false;
             }
@@ -136,21 +138,15 @@ final class StepVoyage {
 
     private boolean judges(StepVoyageAsks asks, List<StepMap.Step> way) {
         for (StepMap.Step step : way.subList(0, Math.min(AHEAD + 1, way.size()))) {
-            if (plan.judged(step) != null || !asking.add(StepVoyagePlan.asked(step))) {
+            if (plan.judged(step) != null || plan.doubts(step) > 0 || !asking.add(StepVoyagePlan.asked(step))) {
                 continue;
             }
             try {
-                int doubts = plan.doubts(step);
-                if (asks.lands(step, doubts)) {
+                if (asks.lands(step, 0)) {
                     plan.judges(step, true);
                     continue;
                 }
-                if (doubts < StepVoyageAsks.LAST) {
-                    plan.raises(step);
-                } else {
-                    plan.judges(step, false);
-                    refused.accept(step);
-                }
+                plan.raises(step);
                 return false;
             } finally {
                 asking.remove(StepVoyagePlan.asked(step));
@@ -160,15 +156,17 @@ final class StepVoyage {
     }
 
     private void flies(StepSearch steps, Stand stand) {
+        long since = StepClock.nanos();
         StepMap.Step first = stand.way.get(0);
         boolean lands = plain(first) ? jumps(steps, stand) : tries(steps, stand, first, 2.0 * PER_TRIAL + stand.fails);
         stand.fails++;
         if (!lands && !plain(first)) {
-            plan.misses(before(stand.at), first);
+            plan.misses(before(stand.at), first, StepClock.nanos() - since);
         }
     }
 
     private boolean jumps(StepSearch steps, Stand stand) {
+        long since = StepClock.nanos();
         StepMap.Step first = stand.way.get(0);
         boolean falls = first.edge.height - first.to.height > FALLS;
         if (falls && tries(steps, stand, first, PER_TRIAL * (1 + stand.fails))) {
@@ -176,6 +174,9 @@ final class StepVoyage {
         }
         List<StepLand.Node> nodes = nodes(stand);
         long nanos = (long) (SECOND * Math.min(LONGEST, FIRST * Math.pow(LONGER, stand.fails)));
+        if (rewinds(stand, nanos)) {
+            return true;
+        }
         int skips = Math.min(stand.fails, MOST_SKIPS);
         if (chains(stand.at, nodes, nanos, skips)) {
             return true;
@@ -187,39 +188,66 @@ final class StepVoyage {
         if (back(stand.at, nodes.subList(0, missed + 1), nanos, skips) || !falls && missed == 1 && tries(steps, stand, first, PER_TRIAL * (1 + stand.fails))) {
             return true;
         }
-        tires(stand, nodes.get(missed));
+        tires(stand, nodes.get(missed), StepClock.nanos() - since);
         return false;
     }
 
-    private boolean throwsOn(Stand stand) {
+    private boolean throwsOn(Stand stand, int most) {
         List<StepLand.Node> nodes = nodes(stand);
-        int got = beams(stand.at, nodes);
-        stand.thrown = got;
+        long since = StepClock.nanos();
+        int got = beams(stand.at, nodes, most, 0);
+        boolean further = got > stand.thrown;
+        stand.thrown = Math.max(stand.thrown, got);
         if (got > 0 && got < nodes.size() - 1) {
-            tires(stand, nodes.get(got + 1));
+            tires(stand, nodes.get(got + 1), StepClock.nanos() - since);
         }
-        return got > 0;
+        return further;
     }
 
-    private int beams(StepArrival from, List<StepLand.Node> nodes) {
+    private boolean rewinds(Stand stand, long nanos) {
+        List<StepArrival> starts = new ArrayList<StepArrival>(Collections.singletonList(stand.at));
+        for (StepArrival at = stand.at; starts.size() <= MOST_BACK && at.before != null && at.clicks.isEmpty() && at.worlds == at.before.worlds && StepBeam.asks(at.before.node, at.node); at = at.before) {
+            starts.add(at.before);
+        }
+        List<StepLand.Node> ahead = nodes(stand);
+        StepClock clock = StepClock.after(nanos);
+        for (int round = 0; !clock.over() && !over.getAsBoolean(); round++) {
+            int back = round % starts.size();
+            List<StepLand.Node> line = new ArrayList<StepLand.Node>(ahead);
+            for (int i = 1; i <= back; i++) {
+                line.add(0, starts.get(i).node);
+            }
+            int least = back + (back == 0 ? stand.thrown : 0);
+            if (beams(starts.get(back), line, StepBeam.THROWS * DEEPER + stand.threw++, least) > least) {
+                stand.thrown = Math.max(1, stand.thrown);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int beams(StepArrival from, List<StepLand.Node> nodes, int most, int least) {
         StepBeam beam = new StepBeam(board.worlds(from).at(from.tick), over);
-        beam.flies(from, nodes, StepBeam.THROWS);
+        beam.flies(from, nodes, most);
+        if (beam.levels.size() <= least) {
+            return beam.levels.size();
+        }
         for (int i = 0; i < beam.levels.size(); i++) {
             List<StepArrival> all = beam.levels.get(i);
-            int most = i == beam.levels.size() - 1 ? DEEPEST : ON_THE_WAY;
-            for (int j = 0; j < most && j < all.size(); j++) {
-                adds(all.get(j * all.size() / Math.min(most, all.size())));
+            int kept = i == beam.levels.size() - 1 ? DEEPEST : ON_THE_WAY;
+            for (int j = 0; j < kept && j < all.size(); j++) {
+                adds(all.get(j * all.size() / Math.min(kept, all.size())));
             }
         }
         return beam.levels.size();
     }
 
-    private void tires(Stand stand, StepLand.Node to) {
+    private void tires(Stand stand, StepLand.Node to, long nanos) {
         int at = 0;
         while (stand.way.get(at).to != to) {
             at++;
         }
-        plan.misses(at == 0 ? before(stand.at) : stand.way.get(at - 1).from.id, stand.way.get(at));
+        plan.misses(at == 0 ? before(stand.at) : stand.way.get(at - 1).from.id, stand.way.get(at), nanos);
     }
 
     private static int before(StepArrival at) {
