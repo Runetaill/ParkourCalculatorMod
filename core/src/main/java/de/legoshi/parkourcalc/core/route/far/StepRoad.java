@@ -187,6 +187,7 @@ final class StepRoad {
     private final Map<Long, int[]> missed = new ConcurrentHashMap<Long, int[]>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
+    private final Set<Long> denied = new HashSet<Long>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
     private final Map<Long, Integer> agained = new HashMap<Long, Integer>();
     private final Deque<Join> joins = new ArrayDeque<Join>();
@@ -484,7 +485,11 @@ final class StepRoad {
         says("ROAD says %s to %s > %s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
-            costs(key(landed.contains(key(last)) ? asked.get(0) : last), answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
+            long key = key(landed.contains(key(last)) ? asked.get(0) : last);
+            costs(key, answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
+            if (answer == StepAsks.Answer.NO) {
+                denied.add(key);
+            }
             priced++;
             stale = true;
         }
@@ -598,6 +603,10 @@ final class StepRoad {
 
     private boolean refuses(StepMap.Step step) {
         return dear.getOrDefault(key(step), 0.0) >= UNKNOWN && !landed.contains(key(step));
+    }
+
+    private boolean denies(StepMap.Step step) {
+        return denied.contains(key(step)) && !landed.contains(key(step));
     }
 
     private Place leads(Isle isle) {
@@ -742,7 +751,7 @@ final class StepRoad {
             out.line.add(step.to);
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
-                out.refused |= refuses(step);
+                out.refused |= denies(step);
             }
             out.to = step.to;
             Isle isle = isle(step.to.part);
@@ -1127,7 +1136,9 @@ final class StepRoad {
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
         says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
-        asksAgain(from, stuck);
+        if (!denies(stuck)) {
+            asksAgain(from, stuck);
+        }
         costs(key(stuck), Math.max(old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         priced++;
         stale = true;
