@@ -2,8 +2,12 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import org.junit.Test;
 
+import java.util.Random;
+
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class HopShadeTest {
@@ -52,5 +56,42 @@ public class HopShadeTest {
         assertEquals(2, HopRunup.low(0.0125, JUMP));
         assertEquals(3, HopRunup.low(0.2, JUMP));
         assertEquals(4, HopRunup.low(0.3, JUMP));
+    }
+
+    @Test
+    public void aMoveAndItsCutInOneGiveTheSameAsOneAfterTheOther() {
+        Random random = new Random(7);
+        int cut = 0;
+        int missed = 0;
+        for (int i = 0; i < 20_000; i++) {
+            HopShade shade = new HopShade(new double[]{0.0, random.nextDouble(), 0.0, random.nextDouble()}, 0.3 * random.nextDouble());
+            for (int tick = random.nextInt(4); tick > 0; tick--) {
+                shade = shade.moved(0.02, 0.91);
+                if (random.nextBoolean()) {
+                    shade.rests();
+                }
+            }
+            double push = 0.1 * random.nextDouble();
+            double x = 2.0 * random.nextDouble() - 1.0;
+            double z = 2.0 * random.nextDouble() - 1.0;
+            double[] rect = {x, x + 1.5 * random.nextDouble(), z, z + 1.5 * random.nextDouble()};
+            HopShade both = shade.movedWithin(push, 0.91, rect);
+            HopShade each = shade.moved(push, 0.91).within(rect);
+            if (each == null) {
+                missed++;
+                assertNull(both);
+                continue;
+            }
+            cut += each.corners().length == shade.moved(push, 0.91).corners().length ? 0 : 1;
+            assertArrayEquals(each.corners(), both.corners(), 0.0);
+            assertArrayEquals(each.box(), both.box(), 0.0);
+            both.rests();
+            assertArrayEquals(each.corners(), both.corners(), 0.0);
+            for (int way = 0; way < HopShade.WAYS; way++) {
+                assertEquals(each.end(way), both.end(way));
+            }
+        }
+        assertTrue(cut > 1000);
+        assertTrue(missed > 1000);
     }
 }

@@ -313,6 +313,21 @@ final class StepLand {
             out.doors = doors;
             return out;
         }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * (31 * (31 * ticks + needs) + Double.hashCode(bounce)) + Double.hashCode(soaked)) + Double.hashCode(weaker);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Leap)) {
+                return false;
+            }
+            Leap leap = (Leap) other;
+            return ticks == leap.ticks && needs == leap.needs && swims == leap.swims && rushed == leap.rushed && guessed == leap.guessed
+                    && Double.compare(bounce, leap.bounce) == 0 && Double.compare(weaker, leap.weaker) == 0 && Double.compare(soaked, leap.soaked) == 0 && doors.equals(leap.doors);
+        }
     }
 
     static final class Hop {
@@ -378,6 +393,7 @@ final class StepLand {
     private static final int UP = 9;
     private static final int DOWN = 7;
     private static final int REST = 5;
+    private static final double UNDER = 0.01;
     private static final int STROKE = 10;
     private static final int STEPS_OFF = 3;
     private static final double OUT = 0.3;
@@ -401,6 +417,8 @@ final class StepLand {
 
     final StepScope scope;
     final StepBlocks blocks;
+    private final StepDetour detour;
+    private final Map<Node, Map<Node, Boolean>> walled = new HashMap<Node, Map<Node, Boolean>>();
     final StepDoors doors;
     final StepCrew crew;
     final List<Node> nodes = new ArrayList<Node>();
@@ -411,6 +429,9 @@ final class StepLand {
     private static final int PLENTY = 20;
     private static final double FURTHEST = 16.0;
     private static final double MOST_LACKS = 2.0;
+    private static final double DETOURS = 8.0;
+    private static final long WALL_NANOS = 400_000_000L;
+    private static final double NARROWER = 0.25;
     private static final double LACKS = 8.0;
     private static final int PER_PLACE = 3;
     private static final double OFFERED = 20.0;
@@ -425,6 +446,7 @@ final class StepLand {
     private StepHeights heights;
     List<Floor> levels;
     StepLows lows;
+    final StepSoaks soaks;
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
     private final Map<Long, Node> wet = new ConcurrentHashMap<Long, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
@@ -459,6 +481,8 @@ final class StepLand {
         this.apex = StepFlight.apex(jump, cut);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
         this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room, doors, crew);
+        this.detour = new StepDetour(blocks.worlds);
+        this.soaks = new StepSoaks(origin, blocks.worlds, apex, pace);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         for (int i = 0; i < blocks.surfaces.size(); i++) {
@@ -493,6 +517,18 @@ final class StepLand {
         }
         blocks.forgetsWalls();
         notes.clear();
+        shares();
+    }
+
+    private void shares() {
+        Map<Leap, Leap> known = new HashMap<Leap, Leap>();
+        for (Node node : nodes) {
+            for (Hop hop : node.hops.values()) {
+                Leap same = known.putIfAbsent(hop.by, hop.by);
+                hop.by = same == null ? hop.by : same;
+                hop.by.shared = true;
+            }
+        }
     }
 
     StepLand(StepLand whole, FastPlayer origin, AABB goal, Predicate<Node> keeps, BooleanSupplier stopped) {
@@ -505,6 +541,7 @@ final class StepLand {
         this.apex = whole.apex;
         this.pace = whole.pace;
         this.blocks = whole.blocks;
+        this.soaks = whole.soaks.anew();
         this.lowest = 0;
         this.rungs = new Rungs[0];
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
@@ -544,6 +581,7 @@ final class StepLand {
             ends.add(air());
         }
         start.there = 0.0;
+        detour = whole.detour;
         lows = whole.lows;
         floor(start.height, true);
         begins(origin);
@@ -1162,6 +1200,7 @@ final class StepLand {
             climb(out, x, y + 1, z, UP);
             climb(out, x, y - 1, z, DOWN);
             leaves(flight, out, new double[]{y + 1.0, y}, StepFlight.RISE);
+            ducks(flight, out);
             return;
         }
         for (int[] side : new int[][]{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}}) {
@@ -1228,6 +1267,19 @@ final class StepLand {
         }
     }
 
+    private void ducks(StepFlight flight, Launch launch) {
+        Node node = launch.node;
+        for (double roof : blocks.roofs(node.height, node.height + 1.0)) {
+            double y = roof - StepBlocks.TALL;
+            for (double[] from : node.rects) {
+                StepPatch free = new StepPatch(blocks.grid).add(from, false).drop(blocks.walls(y, y + StepBlocks.TALL, launch.shut)).keep(blocks.walls(roof, roof + UNDER));
+                if (y > node.height && !free.empty()) {
+                    flight.leaps(free, y, StepFlight.RISE, BESIDE, false, REST);
+                }
+            }
+        }
+    }
+
     private List<Node> on(AABB at) {
         double[] region = {at.min.x, at.max.x, at.min.z, at.max.z};
         List<Node> out = new ArrayList<Node>();
@@ -1263,17 +1315,44 @@ final class StepLand {
     }
 
     private double lacks(Node from, Node to) {
+        int ticks = airs(from, to);
+        return ticks == 0 ? Double.POSITIVE_INFINITY : StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) - ticks;
+    }
+
+    private double off(Node from) {
+        return from.hangs() ? MovementRules.LADDER_CLIMB : from.swims() ? OUT : Math.max(jump, from.bounce);
+    }
+
+    private boolean leavesRoom(Node from, Node to, long until) {
+        Map<Node, Boolean> known = walled.computeIfAbsent(from, k -> new HashMap<Node, Boolean>());
+        if (!known.containsKey(to) && System.nanoTime() - until < 0L) {
+            known.put(to, isWalled(from, to));
+        }
+        return known.containsKey(to) && !known.get(to);
+    }
+
+    private boolean isWalled(Node from, Node to) {
+        int most = airs(from, to) + (int) MOST_LACKS;
+        double reach = HopRects.gap(from.rects, to.rects);
+        while (reach < FURTHEST + DETOURS && StepFlight.needs(reach + NARROWER, pace) <= most) {
+            reach += NARROWER;
+        }
+        double rests = from.stands() ? 0.0 : 1.0;
+        return !detour.reaches(from.rects, from.height, to.rects, to.height, from.height + rests + StepFlight.apex(off(from)), reach);
+    }
+
+    private int airs(Node from, Node to) {
         double rise = to.height - from.height - (from.stands() ? 0.0 : 1.0);
-        double vy = from.hangs() ? MovementRules.LADDER_CLIMB : from.swims() ? OUT : Math.max(jump, from.bounce);
+        double vy = off(from);
         if (rise > StepFlight.apex(vy) + SAME) {
-            return Double.POSITIVE_INFINITY;
+            return 0;
         }
         int ticks = 1;
         for (double y = vy, next = StepFlight.falling(vy); next > 0.0 || y + next >= rise; next = StepFlight.falling(next)) {
             y += next;
             ticks++;
         }
-        return StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) - ticks;
+        return ticks;
     }
 
     boolean guesses(Set<Node> reached, int most, ToDoubleFunction<Node> left) {
@@ -1314,6 +1393,7 @@ final class StepLand {
         }
         all.sort(Comparator.comparingDouble(one -> (Double) one[0]));
         Map<Node, Integer> given = new HashMap<Node, Integer>();
+        long until = System.nanoTime() + WALL_NANOS;
         int count = 0;
         for (Object[] one : all) {
             Node from = (Node) one[1];
@@ -1321,7 +1401,7 @@ final class StepLand {
             if (count == most) {
                 break;
             }
-            if (given.getOrDefault(from, 0) >= PER_PLACE || given.getOrDefault(to, 0) >= PER_PLACE) {
+            if (given.getOrDefault(from, 0) >= PER_PLACE || given.getOrDefault(to, 0) >= PER_PLACE || !leavesRoom(from, to, until)) {
                 continue;
             }
             given.merge(from, 1, Integer::sum);

@@ -20,6 +20,7 @@ final class StepCorners {
     private static final int MOST_RESTING = 60;
     private static final int ANEW = 8;
     private static final int ANY_BOUNCE = 3;
+    private static final double LEAST_BOUNCE = 0.5;
     private static final int[] BACKS = {0, 0, 1};
 
     private final StepBoard board;
@@ -58,9 +59,9 @@ final class StepCorners {
         StepCorner rested = resumed(key);
         ThreadLocalRandom luck = ThreadLocalRandom.current();
         StepCorner corner = rested != null ? rested : new StepCorner(board, from, between, step.to, Collections.singleton(step.to), luck.nextInt(StepStroll.MOST_SPOTS), springs, luck.nextLong());
-        long end = System.nanoTime() + (NANOS << Math.min(LONGER, level));
+        StepClock end = StepClock.after(NANOS << Math.min(LONGER, level));
         List<StepArrival> found = new ArrayList<StepArrival>();
-        corner.lands(() -> System.nanoTime() > end || board.task.over(), 1, found);
+        corner.lands(() -> end.over() || board.task.over(), 1, found);
         if (found.isEmpty()) {
             rests(key, corner);
             return null;
@@ -72,7 +73,8 @@ final class StepCorners {
     private double springs(StepArrival via, StepMap.Step step) {
         StepLand.Node then = !step.to.slime || ThreadLocalRandom.current().nextInt(ANY_BOUNCE) == 0 ? null : board.after(step.to, via.tick + step.ticks);
         StepMap.Step next = then == null ? null : board.step(step.to, then);
-        return next == null ? Double.NEGATIVE_INFINITY : next.weakest();
+        double least = StepBounces.springs(step.to) ? LEAST_BOUNCE * step.bounce : Double.NEGATIVE_INFINITY;
+        return next == null ? least : Math.max(least, next.weakest());
     }
 
     private StepCorner resumed(List<Object> key) {

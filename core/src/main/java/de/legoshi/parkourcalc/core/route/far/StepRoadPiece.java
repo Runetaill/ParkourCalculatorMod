@@ -17,10 +17,10 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 3_000_000_000L;
+    private static final long PATIENCE = 1_500_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
-    private static final long LONGEST = 60_000_000_000L;
+    private static final long LONGEST = 4_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -44,7 +44,8 @@ final class StepRoadPiece {
     final StepRoad.Place best;
     private double nearest;
     private final long began = System.nanoTime();
-    private long gained;
+    private StepClock rest;
+    private long flying;
     private long looked;
     private int looks;
     private int priced;
@@ -52,6 +53,7 @@ final class StepRoadPiece {
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
+    private boolean vain;
     StepArrival end;
 
     StepRoadPiece(StepRoad road, StepRoad.Job job, StepRoad.Start start) {
@@ -62,7 +64,7 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : Math.max(road.stood(job), PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
+        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
     }
 
     void run() {
@@ -70,12 +72,13 @@ final class StepRoadPiece {
         FastWorld world = around();
         FastWorld[] worlds = start.running.isEmpty() ? null : new StepWorlds(world, null, 0).clicked(0, RUNS, start.running).from(0);
         RouteEngine.Task task = new RouteEngine.Task(worlds == null ? world : worlds[0], worlds, start.player, goal, 1, () -> 0, this::over, road.task::made).with(() -> 1);
-        gained = System.nanoTime() + LONGEST;
+        rest = StepClock.after(2 * LONGEST);
         StepLand map = map(goal);
         if (map == null || over()) {
             return;
         }
-        gained = System.nanoTime();
+        rest = StepClock.after(LONGEST);
+        flying = System.nanoTime();
         parts = map.nodes.stream().mapToInt(node -> node.part).toArray();
         StepBoard next = new StepBoard(task, (keys, yaws) -> ends = true, map, null, StepSearch.MOST_LEVELS, 1);
         if (road.first.presses != null) {
@@ -85,17 +88,40 @@ final class StepRoadPiece {
             next.direct.shares(road.first.direct);
         }
         knows(next);
+        if (road.deepens(next.map.nodes, next.steps)) {
+            next.deepens();
+        }
         board = next;
+        StepLand.Node rung = start.moves && start.node.hangs() ? new StepGround(map, true).under(start.player, task.world) : null;
+        if (rung != null && rung.hangs()) {
+            next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
+        }
         new StepFlyer(next, this::over).flies();
-        flown = System.nanoTime() - gained;
-        gained = Math.max(gained, System.nanoTime());
-        RouteSteps.run(next);
+        flown = System.nanoTime() - flying;
+        rest = StepClock.after(patience);
+        flying = 0L;
+        RouteSteps.runs(next, this::over);
+        vain = !ends && !road.over() && !rest.over();
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
         if (end != null && !job.to.aim) {
             lands(end);
         }
         learns();
+        road.misses(misses());
+    }
+
+    private Map<Long, int[]> misses() {
+        Map<Long, int[]> out = new HashMap<Long, int[]>();
+        for (StepLand.Node to : board.map.nodes) {
+            for (StepMap.Step step : to.id < parts.length ? board.steps.into(to) : new ArrayList<StepMap.Step>()) {
+                int[] missed = step.beside || step.landed() || !step.doors.isEmpty() || step.from.part == to.part ? new int[0] : step.missed();
+                if (missed.length > 0) {
+                    out.merge(StepRoad.key(step), missed, StepRoad::adds);
+                }
+            }
+        }
+        return out;
     }
 
     private boolean over() {
@@ -111,7 +137,7 @@ final class StepRoadPiece {
             harvests();
             ends |= road.passes(job);
         }
-        return now - gained > patience;
+        return rest.over();
     }
 
     private void harvests() {
@@ -119,7 +145,7 @@ final class StepRoadPiece {
             knows(board);
         }
         for (StepArrival at : board.arrivals()) {
-            if (at.before == null || at.guessed || !seen.add(at)) {
+            if (at.before == null || at.tick == 0 || at.guessed || at.slips || !seen.add(at)) {
                 continue;
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
@@ -148,7 +174,7 @@ final class StepRoadPiece {
         road.lands(start, at);
         if (left < nearest - BETTER) {
             nearest = left;
-            gained = System.nanoTime();
+            rest = StepClock.after(flying > 0L ? LONGEST : patience);
         }
     }
 
@@ -195,6 +221,14 @@ final class StepRoadPiece {
             all[1] -= before == null ? 0.0 : before[1];
         });
         road.learns(costs, lands, start);
+    }
+
+    String ending() {
+        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean isVain() {
+        return vain && reached.isEmpty();
     }
 
     boolean searched() {

@@ -236,6 +236,37 @@ public class StepTurnsTest {
     }
 
     @Test
+    public void oneThreadStillSearchesTheRealJumpsWhileTheRoadmapHasTheOthers() {
+        assertTrue(realJumps(0) > 0);
+        assertTrue(realJumps(2) > 0);
+    }
+
+    private static int realJumps(int lent) {
+        FastWorld course = new FastWorld(-10, -10, -10, 90, 20, 10);
+        for (int x = 0; x <= 80; x += 4) {
+            course.set(x, 0, 0, STONE);
+        }
+        FastPlayer player = new FastPlayer();
+        Movement189.on(course).reset(player, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 79.7, 81.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(course, null, player.following(), goal, 4, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        board.lends(lent);
+        int real = 0;
+        for (int looks = 0, i = 0; i < 12 && looks < 4 - lent; i++) {
+            StepBoard.Job job = board.next();
+            if (job.ahead != null) {
+                looks++;
+            } else {
+                real++;
+                board.done(job);
+            }
+        }
+        return real;
+    }
+
+    @Test
     public void theExactSearchTriesAStuckJumpWhileTheLookAheadStillFails() throws InterruptedException {
         FastWorld course = new FastWorld(-10, -10, -10, 90, 20, 10);
         for (int x = 0; x <= 80; x += 4) {

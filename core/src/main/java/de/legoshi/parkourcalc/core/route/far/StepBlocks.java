@@ -85,7 +85,7 @@ final class StepBlocks {
     final List<int[]> rungs = new ArrayList<int[]>();
     private final int[] low = new int[3];
     private final int[] high = new int[3];
-    private final List<FastWorld> worlds = new ArrayList<FastWorld>();
+    final List<FastWorld> worlds = new ArrayList<FastWorld>();
     private final List<Integer> since = new ArrayList<Integer>();
     private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
@@ -179,6 +179,7 @@ final class StepBlocks {
     }
 
     private static final class Slice {
+        private StepWalls.Box last;
         private final List<Top> tops = new ArrayList<Top>();
         private final List<StepWalls.Box> boxes = new ArrayList<StepWalls.Box>();
         private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
@@ -278,21 +279,27 @@ final class StepBlocks {
             Top top = new Top(y + b[4], new double[]{x + b[0], x + b[3], z + b[2], z + b[5]}, x, y, z, flags, when, when == null ? StepDoors.NONE : doors.at(x, y, z));
             out.tops.add(top);
             if (top.door != StepDoors.NONE && when.get(0)) {
-                StepWalls.Box box = new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, top.door);
+                StepWalls.Box box = box(top, y + b[1], out);
                 out.shut.add(box);
                 if (PressedBlocks.isPassage(kind)) {
                     out.panels.add(box);
                 }
             }
             if (top.door != StepDoors.NONE && !when.get(0)) {
-                out.moved.add(new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, top.door));
+                out.moved.add(box(top, y + b[1], out));
             }
             if (when == null && !holds(top, y + b[1], origin)) {
-                StepWalls.Box box = new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, StepDoors.NONE);
+                StepWalls.Box box = box(top, y + b[1], out);
                 out.boxes.add(box);
                 columns.add(x, z, box);
             }
         }
+    }
+
+    private StepWalls.Box box(Top top, double low, Slice out) {
+        StepWalls.Box last = out.last;
+        out.last = last != null && Arrays.equals(last.rect, top.rect) ? new StepWalls.Box(top.y, low, top.height, last, top.door) : new StepWalls.Box(top.y, low, top.height, top.rect, grid, top.door);
+        return out.last;
     }
 
     private StepWalls.Box covers(Top top, List<double[]> open) {

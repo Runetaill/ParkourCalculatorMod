@@ -295,6 +295,10 @@ final class RowsCut {
         }
     }
 
+    void waysWithChains(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
+        ways(task, now, found).withChainsSoon().work(task::over);
+    }
+
     void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         StepWays all = ways(task, now, found);
         synchronized (waysLock) {

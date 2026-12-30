@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 final class WayChains {
 
     private static final double QUIET = 3.0;
+    private static final double SOON = 0.5;
     private static final double SHARE = 0.6;
     private static final double SECONDS = 0.25;
     private static final double MOVED_SECONDS = 0.4;
@@ -33,15 +34,14 @@ final class WayChains {
     private static final double SOONER = 0.3;
     private static final int MOST_LATER = 8;
     private static final int MOST_SOONER = 3;
-    private static final int BEHIND = 6;
     private static final int MOST_LANDED = 3;
 
     static final class Chain {
-        private final StepArrival root;
-        private final List<StepLand.Node> nodes;
+        final StepArrival root;
+        final List<StepLand.Node> nodes;
         private final int most;
         private final double worth;
-        private final int later;
+        final int later;
         private final int sooner;
 
         private Chain(StepArrival root, List<StepLand.Node> nodes, int most, double worth, int later, int sooner) {
@@ -114,12 +114,17 @@ final class WayChains {
     private double quiet;
     private double before;
     private double paused;
+    private boolean isSoon;
 
     WayChains(StepWays ways, HopScenes scenes, RouteEngine.Task task, RouteEngine.Found found) {
         this.ways = ways;
         this.scenes = scenes;
         this.task = task;
         this.found = found;
+    }
+
+    void soon() {
+        isSoon = true;
     }
 
     void asks(double seconds) {
@@ -131,7 +136,7 @@ final class WayChains {
         if (way != ways.way) {
             way = ways.way;
             waiting.clear();
-            quiet = now + QUIET;
+            quiet = now + (isSoon ? SOON : QUIET);
             before = solved;
             paused = 0.0;
         }
@@ -284,7 +289,7 @@ final class WayChains {
         }
         StepArrival root = last;
         nodes.add(0, root.node);
-        for (int i = 0; i < BEHIND && root.before != null && next - root.before.tick <= WayLines.LONGEST; i++) {
+        while (root != chain.root && root.before != null && next - root.before.tick <= WayLines.LONGEST) {
             root = root.before;
             nodes.add(0, root.node);
         }

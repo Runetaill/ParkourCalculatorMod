@@ -68,6 +68,28 @@ public class HopFlightsTest {
         assertEquals(HopFlights.Answer.LANDS, asks(flights, 1.25, FAST, 8, -5, 1));
     }
 
+    @Test
+    public void aListPutTogetherInManyShortTurnsIsTheSameAsOneMadeAtOnce() {
+        block(0, 0, 0);
+        block(4, 0, 1);
+        block(2, 1, 0);
+        HopFlights once = flights(4, 0, 1);
+        assertTrue(once.isListed(over));
+        HopFlights often = flights(4, 0, 1);
+        int turns = 0;
+        while (!often.isListed(turn(40)) && turns < 100_000) {
+            turns++;
+        }
+        assertTrue(turns + " turns", turns > 3);
+        assertEquals(once.kept(), often.kept());
+        assertEquals(once.isShut(over), often.isShut(over));
+    }
+
+    private BooleanSupplier turn(int asks) {
+        int[] left = {asks};
+        return () -> left[0]-- <= 0;
+    }
+
     private HopFlights flights(int x, int y, int z) {
         return new HopFlights(new HopScenes(), world, on(0.5, 0.0), new double[][]{{-0.3, 1.3, -0.3, 1.3}}, 1.0, top(x, y, z));
     }

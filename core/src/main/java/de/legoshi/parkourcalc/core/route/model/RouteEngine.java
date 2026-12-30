@@ -71,6 +71,7 @@ public interface RouteEngine {
         private final BooleanSupplier stopped;
         private final Function<Runnable, Thread> crew;
         private IntSupplier hands;
+        private BooleanSupplier rests = () -> false;
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int threads, IntSupplier best, BooleanSupplier stopped,
                     Function<Runnable, Thread> crew) {
@@ -100,6 +101,15 @@ public interface RouteEngine {
 
         public Task untilOnly(BooleanSupplier ends) {
             return new Task(world, worlds, origin, goal, threads, best, ends, crew, tries);
+        }
+
+        public Task resting(BooleanSupplier rests) {
+            this.rests = rests;
+            return this;
+        }
+
+        public IntSupplier awake(IntSupplier hands) {
+            return () -> rests.getAsBoolean() ? 0 : hands.getAsInt();
         }
 
         public Task with(IntSupplier hands) {

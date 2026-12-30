@@ -14,6 +14,8 @@ final class StepAhead implements StepDarts.Taker {
     private static final long SHORTEN_NANOS = 1_000_000_000L;
     private static final double SHARE = 1.0;
     private static final double OPEN_SHARE = 0.33;
+    private static final double STANDS_SHARE = 0.25;
+    private static final double STANDS_NANOS = 5_000_000_000.0;
     private static final int CREW_SHARE = 4;
     private static final int RENEWS = 20;
 
@@ -26,7 +28,9 @@ final class StepAhead implements StepDarts.Taker {
     private final int crew;
     private volatile boolean spent;
     private long thrown;
-    private long searched;
+    private double allowed = FIRST_NANOS;
+    private double nearest = Double.POSITIVE_INFINITY;
+    private long standing;
     private long slices;
 
     StepAhead(StepBoard board, BooleanSupplier over) {
@@ -34,7 +38,9 @@ final class StepAhead implements StepDarts.Taker {
         this.over = over;
         this.crew = Math.max(1, board.workers / CREW_SHARE);
         this.worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
-        renews();
+        if (board.road == null || !board.road.isWhole()) {
+            renews();
+        }
     }
 
     private void renews() {
@@ -94,8 +100,17 @@ final class StepAhead implements StepDarts.Taker {
         }
     }
 
-    synchronized void searched(long nanos) {
-        searched += nanos;
+    void searched(long nanos) {
+        double near = board.nearest();
+        synchronized (this) {
+            standing = near < nearest ? 0L : standing + nanos;
+            nearest = Math.min(nearest, near);
+            allowed += (board.map.isOpen() ? OPEN_SHARE : share(standing)) * nanos;
+        }
+    }
+
+    static double share(long standing) {
+        return SHARE * Math.max(STANDS_SHARE, Math.min(1.0, STANDS_NANOS / Math.max(1L, standing)));
     }
 
     private boolean isOver() {
@@ -103,7 +118,7 @@ final class StepAhead implements StepDarts.Taker {
     }
 
     private synchronized long begins(boolean alone) {
-        if (isOver() || !alone && thrown + SLICE_NANOS > FIRST_NANOS + (board.map.isOpen() ? OPEN_SHARE : SHARE) * searched) {
+        if (isOver() || !alone && thrown + SLICE_NANOS > allowed) {
             return 0L;
         }
         thrown += SLICE_NANOS;

@@ -36,6 +36,20 @@ public class StepWeighTest {
         assertTrue(up.weakest() > least + 0.02);
     }
 
+    @Test(timeout = 60000)
+    public void aBounceWithoutALandingInAFewTriesGetsDearerButStaysOpen() {
+        StepBoard board = overASlime(8, 6);
+        StepMap.Step up = board.step(top(board, 3, 1.0), top(board, 8, 7.0));
+        double speed = up.weakest() + 0.01;
+        double before = up.cost(speed);
+        StepArrival bouncing = bounces(board, up.from, speed);
+        assertFalse(board.weigh.unseen(up, bouncing));
+        assertFalse(board.weigh.closes(up, bouncing));
+        assertTrue(board.weigh.unseen(up, bouncing));
+        assertTrue(up.carried(speed));
+        assertTrue(up.cost(speed) > before);
+    }
+
     @Test
     public void aBounceThatIsOnlyTooStrongLeavesTheWeakerOnesOpen() {
         StepBoard board = overASlime(6, 3);
