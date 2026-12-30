@@ -154,6 +154,30 @@ final class StepPark {
         return park.ends(true);
     }
 
+    static Stop same(StepWorlds worlds, StepArrival at, FastPlayer spot, Stop before) {
+        StepPark park = new StepPark(worlds, at, spot.posX, spot.posY, spot.posZ);
+        for (int i = 0; i < before.keys.length; i++) {
+            park.tick(before.keys[i], before.yaws[i]);
+        }
+        return park.ends(true);
+    }
+
+    static Stop again(StepWorlds worlds, StepArrival at, FastPlayer spot, Stop before, int side) {
+        if (before.keys.length + 2 * SETTLES > TAPS) {
+            return null;
+        }
+        double turn = Math.PI / 4.0 + Math.PI * side * 0.75;
+        StepPark park = new StepPark(worlds, at, spot.posX + CLOSE * Math.cos(turn), spot.posY, spot.posZ + CLOSE * Math.sin(turn));
+        System.arraycopy(before.keys, 0, park.keys, 0, before.keys.length);
+        System.arraycopy(before.yaws, 0, park.yaws, 0, before.keys.length);
+        park.ticks = before.keys.length;
+        park.p = before.player.copy();
+        for (float yaw : park.pair()) {
+            park.taps(park.p, park.ticks, yaw, true);
+        }
+        return park.ends(true);
+    }
+
     private Stop ends(boolean exact) {
         FastWorld[] later = worlds.later(since + ticks);
         int changes = 0;
