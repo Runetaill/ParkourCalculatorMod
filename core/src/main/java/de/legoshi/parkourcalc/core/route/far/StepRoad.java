@@ -170,7 +170,7 @@ final class StepRoad {
     private final int hands;
     private StepMap steps;
     private final List<Isle> isles = new ArrayList<Isle>();
-    private final Isle real = new Isle();
+    final Isle real = new Isle();
     private final Map<Long, Double> dear = new ConcurrentHashMap<Long, Double>();
     private final Map<Long, double[]> spent = new HashMap<Long, double[]>();
     private final Map<Integer, Integer> targets = new HashMap<Integer, Integer>();
@@ -352,6 +352,7 @@ final class StepRoad {
             isle.end = isle.end == null || at.tick < isle.end.at.tick ? place : isle.end;
             return;
         }
+        stale = true;
         Place known = isle.places.get(at.node.part);
         if (known == null || known.start == null && known.at.tick > at.tick) {
             isle.places.put(at.node.part, place);
@@ -630,6 +631,9 @@ final class StepRoad {
             double ticks = next.stuck.ticks;
             Place beyond = new Place(from.from, new StepArrival(next.stuck.to, from.at.player), 0.0);
             for (StepMap.Step step : out.to.stands() && !out.to.slime || out.to.aim ? Collections.<StepMap.Step>emptyList() : line(beyond, null)) {
+                if (step.from != out.to) {
+                    break;
+                }
                 ticks += step.ticks;
                 out.line.add(step.to);
                 out.to = step.to;
@@ -715,11 +719,14 @@ final class StepRoad {
         return out;
     }
 
-    private Job target(Place from) {
+    Job target(Place from) {
         Job out = new Job(from);
         Isle own = from.from.isle;
         double ticks = 0.0;
         for (StepMap.Step step : line(from, null)) {
+            if (out.to != null && step.from != out.to) {
+                break;
+            }
             ticks += step.ticks;
             out.line.add(step.to);
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
@@ -786,7 +793,7 @@ final class StepRoad {
         return null;
     }
 
-    private void renews() {
+    void renews() {
         if (!stale) {
             return;
         }
