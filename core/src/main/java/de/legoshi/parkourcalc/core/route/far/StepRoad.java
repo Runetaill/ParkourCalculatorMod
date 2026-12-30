@@ -245,7 +245,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over);
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes));
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -693,13 +693,17 @@ final class StepRoad {
         if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
             return job(front, beside);
         }
+        Place later = null;
         for (Isle isle : open) {
             Place place = leads(isle);
-            if (place != null) {
+            if (place != null && targets.containsKey(target(place).to.part)) {
+                later = later == null ? place : later;
+            } else if (place != null) {
                 return job(place, beside);
             }
         }
-        return front == null ? null : job(front, beside);
+        later = later == null ? front : later;
+        return later == null ? null : job(later, beside);
     }
 
     private double effort(Isle isle, List<Isle> on) {
