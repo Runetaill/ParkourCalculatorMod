@@ -25,7 +25,7 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
-    private static final double NO = 300.0;
+    private static final double NO = 3000.0;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -40,6 +40,8 @@ final class StepRoad {
     private static final int FROM_REST = 3;
     private static final long WAIT_NANOS = 30_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
+    private static final int STOPS = 8;
+    private static final double FEW = 0.05;
     private static final double SAME = 1.0e-3;
 
     static final class Start {
@@ -277,6 +279,7 @@ final class StepRoad {
     private synchronized void answers(List<StepMap.Step> asked, boolean lands) {
         asking--;
         if (!lands) {
+            says("ROAD says no to %s > %s", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
             dear.merge(key(asked.get(asked.size() - 1)), NO, Math::max);
             priced++;
             stale = true;
@@ -612,6 +615,9 @@ final class StepRoad {
     }
 
     private void finishes() {
+        if (taken) {
+            return;
+        }
         StepRoadEnd end = new StepRoadEnd(first);
         taken = end.lands(real.end);
         done = taken;
@@ -674,10 +680,26 @@ final class StepRoad {
     }
 
     private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop) {
+        FastPlayer ideal = start.player;
         start.before = place;
-        start.stop = stop;
-        start.running = running(place, stop.keys.length);
-        start.player = stop.player;
+        Kept best = null;
+        for (int i = 0; i < STOPS && stop != null && (best == null || best.lost > isle.places.size() * FEW); i++) {
+            Kept kept = new Kept(isle);
+            start.stop = stop;
+            start.running = running(place, stop.keys.length);
+            start.player = stop.player;
+            start.renewed = true;
+            Map<Place, Boolean> known = new HashMap<Place, Boolean>();
+            kept.lost = (int) isle.places.values().stream().filter(one -> !holds(one, start, known)).count();
+            kept.stop = stop;
+            says("ROAD stop %d at %s off %.2e %.2e loses %d of %d", i, at(start.node), stop.player.posX - ideal.posX, stop.player.posZ - ideal.posZ, kept.lost, isle.places.size());
+            kept.returns();
+            best = best == null || kept.lost < best.lost ? kept : best;
+            stop = best.lost == 0 ? null : StepPark.again(new StepWorlds(task).clicked(0, place.at.tick + StepRoadPiece.LATER, clicks(place)), place.at, ideal, stop, i);
+        }
+        start.stop = best.stop;
+        start.running = running(place, start.stop.keys.length);
+        start.player = start.stop.player;
         start.renewed = true;
         keepsWhatHolds(isle, start, null);
         for (Start one : isle.starts) {
@@ -692,6 +714,46 @@ final class StepRoad {
         gained = System.nanoTime();
         says("ROAD joins at %s, %d clicks still run, %d parts left", at(start.node), start.running.size(), isles.size());
         stale = true;
+    }
+
+    private static final class Kept {
+        private final Map<Start, FastPlayer> players = new HashMap<Start, FastPlayer>();
+        private final Map<Start, List<StepPresser.Click>> running = new HashMap<Start, List<StepPresser.Click>>();
+        private final Set<Start> renewed = new HashSet<Start>();
+        private final Map<Place, StepArrival> places = new HashMap<Place, StepArrival>();
+        private final Map<Place, List<StepArrival>> others = new HashMap<Place, List<StepArrival>>();
+        private StepPark.Stop stop;
+        private int lost;
+
+        private Kept(Isle isle) {
+            for (Start start : isle.starts) {
+                players.put(start, start.player);
+                running.put(start, start.running);
+                if (start.renewed) {
+                    renewed.add(start);
+                }
+                keeps(start.before);
+            }
+            isle.places.values().forEach(this::keeps);
+        }
+
+        private void keeps(Place place) {
+            if (place != null) {
+                places.put(place, place.at);
+                others.put(place, new ArrayList<StepArrival>(place.others));
+            }
+        }
+
+        private void returns() {
+            players.forEach((start, player) -> start.player = player);
+            running.forEach((start, clicks) -> start.running = clicks);
+            players.keySet().forEach(start -> start.renewed = renewed.contains(start));
+            places.forEach((place, at) -> place.at = at);
+            others.forEach((place, all) -> {
+                place.others.clear();
+                place.others.addAll(all);
+            });
+        }
     }
 
     private void keepsWhatHolds(Isle isle, Start root, Place wrong) {
