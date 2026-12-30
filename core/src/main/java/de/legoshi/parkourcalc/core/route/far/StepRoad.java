@@ -537,6 +537,9 @@ final class StepRoad {
             from.add(node.part);
             leapt(node, rest, at);
         });
+        if (from.contains(leap.from.part)) {
+            learns(Collections.singleton(key(leap)));
+        }
         if (!lands) {
             closes(leap, NO);
             closesBeside(leap);
@@ -1356,6 +1359,10 @@ final class StepRoad {
                 priced += price > old * NOTABLE + PER_FAILURE ? 1 : 0;
             }
         });
+        learns(lands);
+    }
+
+    private synchronized void learns(Set<Long> lands) {
         landed.addAll(lands);
         lands.forEach(key -> {
             if (dear.getOrDefault(key, 0.0) > 100.0) {
