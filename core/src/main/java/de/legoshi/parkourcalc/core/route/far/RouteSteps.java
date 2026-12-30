@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -17,6 +18,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
+    private static final double LONG_WAY = 600.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -46,6 +48,9 @@ public final class RouteSteps implements RouteEngine {
 
     private static boolean search(Task task, StepWider wider, boolean shows, Predicate<StepBoard> runs) {
         try {
+            if (isLong(wider.now()) && new StepRoad(wider.widest()).run()) {
+                return true;
+            }
             do {
                 StepBoard board = wider.now();
                 if (shows) {
@@ -68,6 +73,14 @@ public final class RouteSteps implements RouteEngine {
         } finally {
             task.tries.blocks(null);
         }
+    }
+
+    private static boolean isLong(StepBoard board) {
+        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
+    }
+
+    private static boolean isStill(Task task) {
+        return task.worlds == null || Arrays.stream(task.worlds).allMatch(world -> world == task.world);
     }
 
     public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, RoutePresser.Found found) {

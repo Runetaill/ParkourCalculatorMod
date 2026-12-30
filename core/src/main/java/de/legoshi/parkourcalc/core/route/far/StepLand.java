@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 final class StepLand {
@@ -80,6 +81,23 @@ final class StepLand {
             this.floor = HopRects.hull(rects);
             this.x = (region[0] + region[1]) / 2.0;
             this.z = (region[2] + region[3]) / 2.0;
+        }
+
+        private Node(Node like) {
+            this(like.kind, like.height, like.rects, like.region);
+            this.floor = like.floor;
+            this.cells = like.cells;
+            this.when = like.when;
+            this.door = like.door;
+            this.passes = like.passes;
+            this.slime = like.slime;
+            this.bounce = like.bounce;
+            this.sides = like.sides;
+            this.kicks = like.kicks;
+            this.soak = like.soak;
+            this.deep = like.deep;
+            this.launched = like.launched;
+            this.box = like.box;
         }
 
         boolean same(Node other) {
@@ -277,6 +295,17 @@ final class StepLand {
         private double open = Double.NaN;
         List<StepDoors.Door> doors = Collections.emptyList();
 
+        private Hop(Node from, Node to, Hop like) {
+            this(from, to, like.needs);
+            this.ticks = like.ticks;
+            this.swims = like.swims;
+            this.bounce = like.bounce;
+            this.weaker = like.weaker;
+            this.soaked = like.soaked;
+            this.rushed = like.rushed;
+            this.doors = like.doors;
+        }
+
         private Hop(Node from, Node to, int needs) {
             this.from = from;
             this.to = to;
@@ -420,6 +449,67 @@ final class StepLand {
         }
         blocks.forgetsWalls();
         notes.clear();
+    }
+
+    StepLand(StepLand whole, FastPlayer origin, AABB goal, Predicate<Node> keeps, BooleanSupplier stopped) {
+        this.crew = StepCrew.ALONE;
+        this.doors = whole.doors;
+        this.scope = whole.scope;
+        this.goal = goal;
+        this.jump = whole.jump;
+        this.cut = whole.cut;
+        this.apex = whole.apex;
+        this.pace = whole.pace;
+        this.blocks = whole.blocks;
+        double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
+        this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
+        Node[] own = new Node[whole.nodes.size()];
+        for (Node node : whole.nodes) {
+            if (node != whole.start && keeps.test(node)) {
+                own[node.id] = known(new Node(node));
+                own[node.id].group = node.group;
+                own[node.id].part = node.part;
+            }
+        }
+        for (Node node : whole.nodes) {
+            Node out = own[node.id];
+            if (out == null) {
+                continue;
+            }
+            out.below = node.below == null ? null : own[node.below.id];
+            out.above = node.above == null ? null : own[node.above.id];
+            out.dip = node.dip == null || node.dip.id < 0 ? null : own[node.dip.id];
+            for (Hop hop : node.hops.values()) {
+                Node to = own[hop.to.id];
+                if (to != null) {
+                    Hop same = new Hop(out, to, hop);
+                    out.hops.put(to, same);
+                    to.back.add(same);
+                }
+            }
+        }
+        whole.floors.forEach((height, all) -> own(all, own).forEach(node -> floors.computeIfAbsent(height, k -> new ArrayList<Node>()).add(node)));
+        whole.ladders.forEach((y, all) -> own(all, own).forEach(node -> ladders.computeIfAbsent(y, k -> new ArrayList<Node>()).add(node)));
+        whole.cells.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> cells.put(place, one)));
+        whole.wet.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> wet.put(place, one)));
+        whole.dips.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> dips.put(place, one)));
+        this.ends = on(goal);
+        if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
+            ends.add(air());
+        }
+        start.there = 0.0;
+        lows = whole.lows;
+        floor(start.height, true);
+        begins(origin);
+        aims(stopped);
+        if (!doors.all.isEmpty()) {
+            marks(start, origin);
+        }
+        notes.clear();
+    }
+
+    private static List<Node> own(List<Node> all, Node[] own) {
+        return all.stream().filter(node -> node.id >= 0 && own[node.id] != null).map(node -> own[node.id]).collect(Collectors.toList());
     }
 
     private void marks(FastPlayer origin, BooleanSupplier stopped) {
