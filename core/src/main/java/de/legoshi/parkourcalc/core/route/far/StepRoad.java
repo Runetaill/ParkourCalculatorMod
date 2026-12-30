@@ -2443,6 +2443,7 @@ final class StepRoad {
             if (seams == null) {
                 return;
             }
+            seams.mender = leaps::mends;
             seams.renews(join.start, null);
             if (joins(join, seams)) {
                 return;

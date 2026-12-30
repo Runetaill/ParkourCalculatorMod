@@ -9,6 +9,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,6 +24,11 @@ final class StepRoadSeams {
     private static final double GOAL = 1000.0;
     private static final double TOLD = 5.0;
     private static final double ALIKE = 0.03;
+    private static final int MOST_MENDED = 2;
+
+    interface Mender {
+        StepArrival mends(StepLand.Node from, FastPlayer planned, FastPlayer real, StepArrival at);
+    }
 
     private static final class Trial {
         private final StepPark.Stop stop;
@@ -54,7 +60,9 @@ final class StepRoadSeams {
     private final Map<StepRoad.Place, Double> worth = new HashMap<StepRoad.Place, Double>();
     final Set<StepRoad.Place> held = new HashSet<StepRoad.Place>();
     final Set<StepRoad.Start> begun = new HashSet<StepRoad.Start>();
+    Mender mender;
     int anew;
+    int mended;
     long took;
 
     StepRoadSeams(RouteEngine.Task task, Collection<StepRoad.Place> all, List<StepRoad.Start> starts, StepRoad.Place end) {
@@ -135,6 +143,9 @@ final class StepRoadSeams {
             if (RouteWhy.on() && best.lost > 0.0) {
                 tells(start, best);
             }
+            if (mender != null && best.lost > 0.0) {
+                mends(start, best, wrong);
+            }
             now.put(start, best);
             best.holds.forEach((place, at) -> {
                 ats.put(place, at);
@@ -143,6 +154,22 @@ final class StepRoadSeams {
             });
         }
         took = System.nanoTime() - since;
+    }
+
+    private void mends(StepRoad.Start start, Trial best, StepRoad.Place wrong) {
+        Trial old = now.get(start);
+        if (!best.running.isEmpty() || !old.running.isEmpty() || !StepPark.rests(best.player) || !StepPark.rests(old.player)) {
+            return;
+        }
+        places.getOrDefault(start, new ArrayList<StepRoad.Place>()).stream().filter(place -> place != wrong && !best.holds.containsKey(place) && ats.get(place).clicks.isEmpty())
+                .sorted(Comparator.comparingDouble(place -> -worth(place))).limit(MOST_MENDED).forEach(place -> {
+            StepArrival anew = mender.mends(start.node, old.player, best.player, ats.get(place));
+            if (anew != null) {
+                best.holds.put(place, anew);
+                best.lost -= worth(place);
+                mended++;
+            }
+        });
     }
 
     private Trial best(StepRoad.Start start, StepRoad.Place wrong) {
