@@ -1,0 +1,52 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import org.junit.Test;
+
+import java.util.Collections;
+
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+
+public class StepAsksTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
+
+    private final FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
+
+    @Test
+    public void aJumpOntoTheTopOfALadderIsNotRuledOut() {
+        world.set(0, 0, 0, STONE);
+        world.set(4, 0, 0, STONE);
+        world.set(8, 0, 1, STONE);
+        world.set(8, 0, 0, LADDER);
+        AABB goal = new AABB(new Vec3dCore(8.0, 1.0, 0.0), new Vec3dCore(9.0, 1.0, 1.0));
+        StepLand land = new StepLand(world, null, start(), goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepAsks asks = new StepAsks(world, start(), () -> false);
+        StepLand.Node stone = at(land, 4.5);
+        assertNotNull(asks.next(Collections.singletonList(step(map, at(land, 0.5), stone))));
+        assertNull(asks.next(Collections.singletonList(step(map, stone, at(land, 8.5)))));
+    }
+
+    private static StepLand.Node at(StepLand land, double x) {
+        return land.nodes.stream().filter(node -> node != land.start && node.stands() && node.height == 1.0 && Math.abs(node.x - x) < 0.5).findFirst().orElseThrow(AssertionError::new);
+    }
+
+    private static StepMap.Step step(StepMap map, StepLand.Node from, StepLand.Node to) {
+        return map.from(from).stream().filter(step -> step.to == to).findFirst().orElseThrow(AssertionError::new);
+    }
+
+    private FastPlayer start() {
+        FastPlayer out = new FastPlayer();
+        new Movement189(world).setPosition(out, 0.5, 1.0, 0.5);
+        out.onGround = true;
+        return out;
+    }
+}

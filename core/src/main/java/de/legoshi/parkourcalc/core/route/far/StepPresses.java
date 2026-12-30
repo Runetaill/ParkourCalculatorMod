@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -70,17 +71,40 @@ final class StepPresses {
                 guide = new StepPresser.Guide(through.keys, through.yaws);
             }
         }
-        StepWorlds now = board.worlds(at);
-        StepArrival from = at;
-        long until = StepClock.nanos() + Math.min(most, level < asks.size() ? FIRST_NANOS : LONGER_NANOS);
+        boolean first = level < asks.size();
+        return pressed(at, step, doors, guide, first ? 1 : PATIENT, Math.min(most, first ? FIRST_NANOS : LONGER_NANOS));
+    }
+
+    StepArrival landsOnward(StepArrival via, StepMap.Step step) {
+        StepArrival from = via.before;
+        List<List<PressedBlocks>> doors = via.clicks.stream().map(click -> Collections.singletonList(click.blocks)).distinct().collect(Collectors.toList());
+        Opened opened = new Opened(from, doors);
+        StepArrival start = opened.copies(from, 0);
+        List<StepArrival> flown = board.back.chained(start, Collections.singletonList(via.node), step.to, board.back.goal(step.to), HopChain.ROUNDS, FIRST_NANOS);
+        if (flown.isEmpty()) {
+            return null;
+        }
+        StepArrival last = flown.get(flown.size() - 1);
+        int ticks = last.tick - start.tick;
+        int[] keys = new int[ticks];
+        float[] yaws = new float[ticks];
+        for (StepArrival leg = last; leg != start; leg = leg.before) {
+            System.arraycopy(leg.keys, 0, keys, leg.before.tick - start.tick, leg.keys.length);
+            System.arraycopy(leg.yaws, 0, yaws, leg.before.tick - start.tick, leg.yaws.length);
+        }
+        return pressed(from, step, doors, new StepPresser.Guide(keys, yaws), PATIENT, LONGER_NANOS);
+    }
+
+    private StepArrival pressed(StepArrival from, StepMap.Step step, List<List<PressedBlocks>> doors, StepPresser.Guide guide, int patience, long nanos) {
+        long until = StepClock.nanos() + nanos;
         StepPresser.Leg leg;
         try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
-            leg = presser.press(at.player, now.from(at.tick), doors, goal(step), MOST, guide, level < asks.size() ? 1 : PATIENT, () -> board.task.over() || StepClock.nanos() > until);
+            leg = presser.press(from.player, board.worlds(from).from(from.tick), doors, goal(step), MOST, guide, patience, () -> board.task.over() || StepClock.nanos() > until);
         }
         if (leg == null) {
             return null;
         }
-        StepArrival out = new StepArrival(at, step.to, leg.player, leg.keys, leg.yaws);
+        StepArrival out = new StepArrival(from, step.to, leg.player, leg.keys, leg.yaws);
         out.worlds = new StepWorlds(leg.worlds[0], leg.worlds, out.tick);
         out.clicks = leg.clicks.stream().map(click -> new StepPresser.Click(click.blocks, from.tick + click.tick)).collect(Collectors.toList());
         return out;

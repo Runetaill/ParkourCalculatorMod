@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
+import java.util.function.IntPredicate;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -88,6 +89,7 @@ final class StepBlocks {
     private final List<Integer> since = new ArrayList<Integer>();
     private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
     private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
+    private final List<StepWalls.Box> moved = new ArrayList<StepWalls.Box>();
     private final StepWalls.Box[][] doorsAt;
     private final Columns<StepWalls.Box> columns;
     private final double seen;
@@ -137,6 +139,7 @@ final class StepBlocks {
             all.addAll(slice.boxes);
             shut.addAll(slice.shut);
             panels.addAll(slice.panels);
+            moved.addAll(slice.moved);
             rungs.addAll(slice.rungs);
             slice.wet.forEach(this::floods);
         }
@@ -180,6 +183,7 @@ final class StepBlocks {
         private final List<StepWalls.Box> boxes = new ArrayList<StepWalls.Box>();
         private final List<StepWalls.Box> shut = new ArrayList<StepWalls.Box>();
         private final List<StepWalls.Box> panels = new ArrayList<StepWalls.Box>();
+        private final List<StepWalls.Box> moved = new ArrayList<StepWalls.Box>();
         private final List<int[]> rungs = new ArrayList<int[]>();
         private final List<int[]> wet = new ArrayList<int[]>();
     }
@@ -279,6 +283,9 @@ final class StepBlocks {
                 if (PressedBlocks.isPassage(kind)) {
                     out.panels.add(box);
                 }
+            }
+            if (top.door != StepDoors.NONE && !when.get(0)) {
+                out.moved.add(new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, top.door));
             }
             if (when == null && !holds(top, y + b[1], origin)) {
                 StepWalls.Box box = new StepWalls.Box(y, y + b[1], top.height, top.rect, grid, StepDoors.NONE);
@@ -396,13 +403,28 @@ final class StepBlocks {
                 out = HopRects.without(out, panel.rect);
             }
         }
-        StepWalls.Box over = top.when != null || out.isEmpty() ? null : covers(top, out);
+        if (top.when != null) {
+            boolean opens = !top.when.get(0);
+            out = free(top, out, shut, door -> door != top.door && doors.blocks(door, top.door, opens));
+            return (opens ? free(top, out, moved, door -> doors.together(door, top.door)) : out).toArray(new double[0][]);
+        }
+        StepWalls.Box over = out.isEmpty() ? null : covers(top, out);
         if (over != null) {
             top.door = over.door;
             top.when = new BitSet();
             top.when.set(1);
         }
         return out.toArray(new double[0][]);
+    }
+
+    private static List<double[]> free(Top top, List<double[]> open, List<StepWalls.Box> boxes, IntPredicate doors) {
+        List<double[]> out = open;
+        for (StepWalls.Box box : boxes) {
+            if (!out.isEmpty() && doors.test(box.door) && box.stands(top.height + EDGE, top.height + TALL - EDGE) && HopRects.touch(box.rect, top.rect)) {
+                out = HopRects.without(out, box.rect);
+            }
+        }
+        return out;
     }
 
     StepWalls walls(double from, double to) {
