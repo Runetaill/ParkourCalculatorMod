@@ -35,6 +35,7 @@ public class StepRoadTest {
     private static final long LONGEST = 40_000_000_000L;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, APART * STONES + 20, 30, 20);
+    private boolean opens;
     private int slime = -1;
     private double from = 0.5;
     private int[] keys;
@@ -540,8 +541,34 @@ public class StepRoadTest {
         assertEquals(StepOdds.missed(jump, 1), road.prices().getOrDefault(StepRoad.key(jump), 0.0), 1.0e-9);
     }
 
+    @Test
+    public void aJumpBesideATrapdoorThatAButtonOpensStaysCheapUntilItsClickWasTried() {
+        int beside = 4 * APART + 1;
+        world.set(beside, 0, 1, STONE);
+        world.set(beside, 1, 1, STONE);
+        world.set(beside, 1, 0, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        world.set(beside, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        opens = true;
+        StepBoard board = board(1);
+        board.presses = new StepPresses(board, null, 0.0F, false, null);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step jump = jump(board, stone(board, 4), stone(board, 5));
+        StepMap.Step other = jump(board, stone(board, 10), stone(board, 11));
+        double cheap = road.price(jump);
+        double plain = road.price(other);
+        road.closes(jump, 3000.0);
+        road.closes(other, 3000.0);
+        assertEquals(100.0, road.price(jump) - cheap, 1.0e-9);
+        assertEquals(3000.0, road.price(other) - plain, 1.0e-9);
+        road.missedClick(jump, false);
+        assertEquals(100.0, road.charged(jump, 3000.0), 0.0);
+        road.missedClick(jump, true);
+        assertEquals(3000.0, road.price(jump) - cheap, 1.0e-9);
+    }
+
     private static StepMap.Step jump(StepBoard board, StepLand.Node from, StepLand.Node to) {
-        return board.steps.from(from).stream().filter(step -> step.to.part == to.part).findFirst().get();
+        return board.steps.from(from).stream().filter(step -> step.to.part == to.part && step.doors.isEmpty()).findFirst().get();
     }
 
     private StepBoard board(int threads) {
@@ -556,7 +583,7 @@ public class StepRoadTest {
             this.keys = keys.clone();
             this.yaws = yaws.clone();
             return true;
-        }, new StepLand(world, null, start, goal.region(), task::over), null, StepSearch.MOST_LEVELS, threads);
+        }, new StepLand(world, null, start, goal.region(), StepScope.FIRST, opens ? StepDoors.in(world, new ArrayList<>()) : StepDoors.NOTHING, StepCrew.ALONE, task::over), null, StepSearch.MOST_LEVELS, threads);
     }
 
     private FastPlayer stands(double x) {

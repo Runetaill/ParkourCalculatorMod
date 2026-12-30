@@ -266,6 +266,8 @@ final class StepRoad {
     private final List<Isle> isles = new ArrayList<Isle>();
     final Isle real = new Isle();
     private final Map<Long, Double> dear = new ConcurrentHashMap<Long, Double>();
+    private final Map<Long, Integer> clicked = new ConcurrentHashMap<Long, Integer>();
+    private final Map<Integer, Boolean> besideButton = new ConcurrentHashMap<Integer, Boolean>();
     private final Map<Long, double[]> spent = new HashMap<Long, double[]>();
     private final Map<Integer, Integer> targets = new HashMap<Integer, Integer>();
     private final Map<Long, Integer> tried = new ConcurrentHashMap<Long, Integer>();
@@ -286,7 +288,7 @@ final class StepRoad {
     private final Map<Integer, double[]> idles = new HashMap<Integer, double[]>();
     private final Map<Long, Double> sprang = new ConcurrentHashMap<Long, Double>();
     private final Map<Long, Double> falls = new ConcurrentHashMap<Long, Double>();
-    private final Set<Long> denied = new HashSet<Long>();
+    private final Set<Long> denied = ConcurrentHashMap.newKeySet();
     private final Set<Integer> judged = new HashSet<Integer>();
     private final Queue<StepMap.Step> leaving = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Set<Long> doubtful = new HashSet<Long>();
@@ -1910,8 +1912,21 @@ final class StepRoad {
         if (!marked[mark(key)]) {
             return root;
         }
-        double price = root + dear.getOrDefault(key, 0.0) + falls.getOrDefault(key, 0.0);
+        double price = root + charged(step, dear.getOrDefault(key, 0.0)) + falls.getOrDefault(key, 0.0);
         return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= UNKNOWN && !landed.contains(key) ? WARY : 0.0);
+    }
+
+    double charged(StepMap.Step step, double price) {
+        return price > MAYBE && awaitsClick(step) ? MAYBE : price;
+    }
+
+    private boolean awaitsClick(StepMap.Step step) {
+        return step.doors.isEmpty() && !denies(step) && clicked.getOrDefault(key(step), 0) < MOST_VAIN && first.presses != null && step.from.stands() && step.from.part != step.to.part
+                && besideButton.computeIfAbsent(step.from.part, part -> runsUp(step.from, step.to));
+    }
+
+    void missedClick(StepMap.Step step, boolean fromTakeoff) {
+        clicked.merge(key(step), fromTakeoff ? MOST_VAIN : 1, Integer::sum);
     }
 
     private double risk(StepMap.Step step, long key) {
@@ -2461,6 +2476,7 @@ final class StepRoad {
         if (stuck == null) {
             return;
         }
+        missedClick(stuck, stuck.from.part == from.at.node.part);
         stood.merge(stuck.from.part, piece.took(), Long::sum);
         askers.put(key(stuck), root);
         leaps.asks(stuck, plan);
