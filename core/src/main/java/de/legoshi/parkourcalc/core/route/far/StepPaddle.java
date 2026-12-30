@@ -63,6 +63,7 @@ final class StepPaddle {
     private final double low;
     private final double high;
     private final double[][] rects;
+    private final boolean sinks;
     private final Movement189 movement;
     private final SplittableRandom random;
     private final FastPlayer player = new FastPlayer();
@@ -81,6 +82,7 @@ final class StepPaddle {
         this.low = wet ? goal.low() : to.height;
         this.high = wet ? to.height + 1.0 : to.height + ABOVE;
         this.rects = wet ? new double[][]{goal.box()} : to.rects;
+        this.sinks = to.dips();
         this.movement = Movement189.on(world);
         this.random = new SplittableRandom(seed);
     }
@@ -200,7 +202,7 @@ final class StepPaddle {
             if (player.posY < floor) {
                 return false;
             }
-            double off = Math.max(0.0, low - player.posY) + 0.3 * Math.max(0.0, player.posY - high);
+            double off = sinks && !goal.floats(player) ? NEVER : Math.max(0.0, low - player.posY) + 0.3 * Math.max(0.0, player.posY - high);
             if (off < miss) {
                 miss = Math.min(miss, off + aside());
             }
