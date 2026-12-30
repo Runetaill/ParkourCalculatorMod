@@ -204,6 +204,9 @@ final class LineWindow {
             if (start.turns >= OPENED.length) {
                 start.meet = null;
             }
+            if (isThrough()) {
+                back.at.clear();
+            }
         }
     }
 

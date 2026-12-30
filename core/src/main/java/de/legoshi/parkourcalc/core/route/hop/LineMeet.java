@@ -319,8 +319,9 @@ final class LineMeet {
             if (waits < 0 || waits > room) {
                 continue;
             }
-            int stays = to.rest() == null ? 0 : stays(at, to.rest(), to.first, waits, room);
-            HopTail tail = to.rest() == null ? null : then(at, to.rest(), to.first, stays);
+            HopTail rest = to.rest();
+            int stays = rest == null ? 0 : stays(at, rest, to.first, waits, room);
+            HopTail tail = rest == null ? null : then(at, rest, to.first, stays);
             tail = tail == null || tail.end().tick > LONGEST ? null : back.pinned(tail, to.to);
             if (tail == null) {
                 continue;

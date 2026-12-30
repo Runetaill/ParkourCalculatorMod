@@ -34,9 +34,9 @@ final class LineBack {
         final int to;
         final Label next;
         private final int waits;
-        private final HopTail near;
+        private final HopTail rest;
         private final boolean whole;
-        private HopTail rest;
+        private HopTail near;
         private LineDesk.Fit fit;
         private int[] more;
 
@@ -60,6 +60,7 @@ final class LineBack {
             this.first = first;
             this.waits = waits;
             this.next = next;
+            rest = null;
             left = next.left - first.ticks - waits;
             to = next.to;
             int ticks = 0;
@@ -124,12 +125,16 @@ final class LineBack {
             return a.next == null && b.next == null && a.to == b.to;
         }
 
-        synchronized HopTail rest() {
-            if (rest == null) {
-                HopTail after = next.rest();
-                rest = after == null ? null : first.own().then(after, waits);
+        private void forgets() {
+            for (Label label = this; label != null; label = label.next) {
+                label.near = null;
+                label.fit = null;
             }
-            return rest;
+        }
+
+        HopTail rest() {
+            HopTail after = next == null ? null : next.rest();
+            return next == null ? rest : after == null ? null : first.own().then(after, waits);
         }
     }
 
@@ -237,6 +242,10 @@ final class LineBack {
             }
         }
         lates(hoped, DEARER);
+        groups.clear();
+        into.clear();
+        before.clear();
+        at.values().forEach(all -> all.forEach(Label::forgets));
     }
 
     private Map<Object, Integer> before(Object pad) {
