@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -81,8 +82,11 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int MOST_SOAKS = 3;
     private static final long SOAK_NANOS = 500_000_000L;
     private static final int ALONG = -1;
+    private static final double INTO_FLOOR = 1.0e-3;
+    private static final long THROWN_NANOS = 2_500_000_000L;
     private static final int STRONGLY = ALONG - 1;
     private static final int ONWARD = -7;
+    private static final int THROWN = -11;
     private static final int CLIMB = -2;
     private static final int OVER = -8;
     private static final int PAST = -9;
@@ -362,6 +366,15 @@ final class StepSearch implements HeapFloor.Eased {
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;
         }
+        if (level > 0 && level < QUICK && slows(via.node) && unreached(step) && (step.to.stands() || step.to.hangs())) {
+            List<StepArrival> thrown = new ArrayList<StepArrival>();
+            throwsAnew(via, step, level, thrown);
+            if (keeps(step, thrown)) {
+                told(via, step, thrown.get(0).tick - via.tick, 0, level);
+                takes(thrown.get(0).before, step, thrown.get(0));
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
+        }
         StepArrival glided = glides(via, step);
         if (glided != null) {
             told(via, step, glided.keys.length, 0, level);
@@ -572,6 +585,36 @@ final class StepSearch implements HeapFloor.Eased {
         }
     }
 
+    private boolean slows(StepLand.Node node) {
+        return node.stands() && board.task.world.at((int) Math.floor(node.x), (int) Math.floor(node.height - INTO_FLOOR), (int) Math.floor(node.z)).has(BlockKind.SOUL_SAND);
+    }
+
+    private void throwsAnew(StepArrival from, StepMap.Step step, int round, List<StepArrival> landings) {
+        List<StepLand.Node> way = new ArrayList<StepLand.Node>(Arrays.asList(from.node, step.to));
+        StepArrival at = from.before;
+        for (int back = 0; back < ANEW && at != null && landings.isEmpty() && !board.task.over(); back++, at = at.before) {
+            StepLand.Node floor = floor(at);
+            if (floor == null || !StepBeam.asks(floor, way.get(0)) || way.get(0).part == floor.part) {
+                return;
+            }
+            way.add(0, floor);
+            if (at.notes().vainBefore.add(Arrays.asList(THROWN, back, step.to.id, from.node.id, round))) {
+                long began = StepClock.nanos();
+                StepClock ends = StepClock.after(THROWN_NANOS);
+                StepBeam beam = new StepBeam(board.worlds(at).at(at.tick), () -> ends.over() || board.task.over());
+                beam.flies(at, way, StepBeam.THROWS + round);
+                RouteWhy.says("THROWS over %d jumps from %s to %s reach %d in %.2f s", way.size() - 1, StepRoad.at(floor), StepRoad.at(step.to), beam.levels.size(), (StepClock.nanos() - began) / 1.0e9);
+                if (beam.levels.size() == way.size() - 1) {
+                    landings.addAll(beam.levels.get(way.size() - 2).subList(0, 1));
+                }
+            }
+        }
+    }
+
+    private StepLand.Node floor(StepArrival at) {
+        return at.node.kind != StepLand.Kind.START ? at.node : at.player.onGround ? board.ground.under(at.player, board.worlds(at).at(at.tick)) : null;
+    }
+
     private List<StepArrival> bouncesWhole(StepArrival from, StepMap.Step step) {
         List<StepLand.Node> over = new ArrayList<StepLand.Node>();
         List<Integer> places = new ArrayList<Integer>(Collections.singletonList(step.to.id));
@@ -618,6 +661,9 @@ final class StepSearch implements HeapFloor.Eased {
         }
         if (landings.isEmpty()) {
             earlier(from, step.to, board.back.goal(step.to), Arrays.asList(ALONG, step.to.id), landings);
+        }
+        if (landings.isEmpty() && slows(from.node)) {
+            throwsAnew(from, step, 0, landings);
         }
         springs &= !board.weigh.unseen(step, from);
         if (landings.isEmpty() && springs) {

@@ -194,7 +194,7 @@ public class StepCornerTest {
         }
         List<StepArrival> from = new ArrayList<StepArrival>();
         assertNotEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false), step));
-        assertEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false).turning((via, run, nanos) -> from.add(via)), step));
+        assertEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false).turning((via, run, nanos, ends) -> from.add(via)), step));
         assertTrue(from.get(0).node.hangs());
         assertTrue(StepCorners.asks(from.get(0), step));
     }
@@ -213,7 +213,7 @@ public class StepCornerTest {
             }
         }
         List<StepArrival> from = new ArrayList<StepArrival>();
-        StepAsks asks = new StepAsks(world, board.start.player, () -> false).turning((via, run, nanos) -> {
+        StepAsks asks = new StepAsks(world, board.start.player, () -> false).turning((via, run, nanos, ends) -> {
             if (from.size() < 1000) {
                 from.add(via);
             }

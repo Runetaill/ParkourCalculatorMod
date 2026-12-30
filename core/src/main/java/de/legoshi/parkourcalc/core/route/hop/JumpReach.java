@@ -40,6 +40,7 @@ public final class JumpReach {
     private static final double SINKS = 0.15;
     private static final double SINK_STEPS = 0.125;
     private static final double LEAVES = 1.5;
+    private static final double OUT_OF_WEB = 0.3;
     private static final double EDGE = 5.0e-5;
     private static final double FAR = 6.0;
     private static final double STANDS = 1.0e-7;
@@ -1041,8 +1042,17 @@ public final class JumpReach {
 
     private static double drift(double height, double low) {
         double drop = height + SINKS - low;
-        double ticks = 2.0 + Math.sqrt(2.0 * Math.max(0.0, drop) / MovementRules.GRAVITY / MovementRules.FALL_DRAG) * 1.2;
-        return drop < 0.0 ? -1.0 : LEAVES + drifted((int) Math.ceil(ticks));
+        return drop < 0.0 ? -1.0 : OUT_OF_WEB + drifted(1 + falls(drop));
+    }
+
+    private static int falls(double drop) {
+        int out = 0;
+        double by = 0.0;
+        for (double left = drop; left > 0.0; left -= by) {
+            by = (by + MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+            out++;
+        }
+        return out;
     }
 
     private static double drifted(int ticks) {

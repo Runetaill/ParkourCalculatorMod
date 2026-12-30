@@ -20,7 +20,7 @@ final class StepHops extends AbstractMap<StepLand.Node, StepLand.Hop> {
     private StepLand.Hop[] all = NONE;
     private int[] slots = FREE;
     private int count;
-    private int listed;
+    private volatile int listed;
 
     @Override
     public StepLand.Hop get(Object key) {
@@ -64,32 +64,36 @@ final class StepHops extends AbstractMap<StepLand.Node, StepLand.Hop> {
             }
             return -1;
         }
-        lists();
-        for (int slot = slot(to); slots[slot] != 0; slot = slot + 1 & slots.length - 1) {
-            if (all[slots[slot] - 1].to == to) {
-                return slots[slot] - 1;
+        if (listed != count) {
+            lists();
+        }
+        int[] in = slots;
+        for (int slot = slot(to, in); in[slot] != 0; slot = slot + 1 & in.length - 1) {
+            if (all[in[slot] - 1].to == to) {
+                return in[slot] - 1;
             }
         }
         return -1;
     }
 
-    private void lists() {
-        if (count * 4 > slots.length * 3) {
-            slots = new int[Integer.highestOneBit(2 * count) << 1];
-            listed = 0;
-        }
-        while (listed < count) {
-            int slot = slot(all[listed].to);
-            while (slots[slot] != 0) {
-                slot = slot + 1 & slots.length - 1;
+    private synchronized void lists() {
+        boolean grows = count * 4 > slots.length * 3;
+        int[] in = grows ? new int[Integer.highestOneBit(2 * count) << 1] : slots;
+        int next = grows ? 0 : listed;
+        while (next < count) {
+            int slot = slot(all[next].to, in);
+            while (in[slot] != 0) {
+                slot = slot + 1 & in.length - 1;
             }
-            slots[slot] = ++listed;
+            in[slot] = ++next;
         }
+        slots = in;
+        listed = next;
     }
 
-    private int slot(StepLand.Node to) {
+    private static int slot(StepLand.Node to, int[] in) {
         int mixed = to.id * MIXES;
-        return (mixed ^ mixed >>> 16) & slots.length - 1;
+        return (mixed ^ mixed >>> 16) & in.length - 1;
     }
 
     @Override

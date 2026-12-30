@@ -112,6 +112,33 @@ public class StepProofTest {
         assertTrue(running.cost() >= plain + 30.0);
     }
 
+    @Test(timeout = 60000)
+    public void theFasterTheRunAJumpNeedsTheMoreItCostsUnlessALowCeilingGivesTheSpeed() {
+        assertEquals(30.0, run(5.0, 9, false), 0.0);
+        assertEquals(600.0, run(5.875, 9, false), 0.0);
+        assertEquals(1500.0, run(5.0, 10, false), 0.0);
+        assertEquals(30.0, run(5.0, 10, true), 0.0);
+    }
+
+    private static double run(double x, int y, boolean low) {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        for (int k = -4; k <= 0; k++) {
+            world.set(k, 9, 0, STONE);
+        }
+        world.set((int) x, y, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{x - (int) x, 0, 0, 1, 1, 1}));
+        if (low) {
+            world.set(-1, 12, 0, STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, 0.5, 10.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), y + 1.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+        StepMap.Step step = board.steps.known(board.map.start).stream().filter(one -> one.to.stands() && one.to.height == y + 1.0 && one.to.rects[0][0] > 1.5).findFirst().get();
+        assertFalse(board.proof.neverLands(step));
+        return board.proof.run(step);
+    }
+
     private static StepLand.Node on(StepBoard board, double x, double z) {
         return board.map.nodes.stream().filter(node -> node.stands() && node != board.map.start && node.height == 2.0 && Arrays.stream(node.rects).anyMatch(rect -> x >= rect[0] && x <= rect[1] && z >= rect[2] && z <= rect[3])).findFirst().get();
     }

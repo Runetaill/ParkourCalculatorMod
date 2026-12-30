@@ -162,6 +162,12 @@ final class StepRoadLeaps {
         }
     }
 
+    synchronized void needsRun(StepMap.Step step) {
+        if (round(step) == 0 && isPlain(step) && !step.to.slime && !step.to.aim && !open.contains(step)) {
+            open.add(step);
+        }
+    }
+
     synchronized boolean waits(StepMap.Step step) {
         return round(step) == 0 && open.contains(step);
     }

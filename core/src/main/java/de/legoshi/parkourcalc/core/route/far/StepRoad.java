@@ -324,6 +324,7 @@ final class StepRoad {
     private int turns;
     private int warned = -1;
     private volatile boolean begun;
+    private final StepRoadWatch watch = new StepRoadWatch(this::over);
     private final AtomicBoolean hearing = new AtomicBoolean();
     private long listened;
     private int heard;
@@ -346,7 +347,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(this::neverLands).turning((from, run, nanos) -> first.corners.landsLine(from, run, nanos, this::over)).into(steps::into);
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(this::neverLands).turning(first.corners::landsLine).into(steps::into);
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over).with(this::isOwn);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -431,6 +432,7 @@ final class StepRoad {
     }
 
     private void begins() {
+        watch.begins();
         steps = first.steps;
         says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), steps.plain(first.map.start));
         if (kept != null) {
@@ -565,6 +567,7 @@ final class StepRoad {
     private void works(BooleanSupplier leaves) {
         while (!over() && !leaves.getAsBoolean()) {
             Join join = joined();
+            watch.turns();
             if (join != null) {
                 long since = System.nanoTime();
                 parks(join);
@@ -672,7 +675,7 @@ final class StepRoad {
 
     private synchronized void runsUp(StepMap.Step step) {
         if (doubtful.add(key(step))) {
-            leaps.lands(step);
+            leaps.needsRun(step);
             says("ROAD lands %s > %s only with a run-up", at(step.from), at(step.to));
         }
     }
@@ -2096,6 +2099,7 @@ final class StepRoad {
     }
 
     synchronized boolean passes(Job job) {
+        watch.turns();
         Isle isle = job.from.from.isle.now();
         Place there = isle.places.get(job.to.part);
         if (!job.chain.isEmpty() && there != null && there.from != job.from.start) {

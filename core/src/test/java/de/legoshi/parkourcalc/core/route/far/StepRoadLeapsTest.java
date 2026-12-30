@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -97,6 +98,22 @@ public class StepRoadLeapsTest {
         assertSame(low, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
         leaps.drops();
         assertSame(high, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
+    }
+
+    @Test
+    public void aJumpThatNeedsARunIsAskedLikeOneThatNeverLanded() {
+        world.set(4, 1, 1, STONE);
+        List<StepMap.Step> jumps = jumps();
+        StepMap.Step first = jumps.get(0);
+        StepMap.Step second = jumps.get(jumps.size() - 1);
+        StepRoadLeaps leaps = leaps(() -> true);
+        for (StepMap.Step jump : Arrays.asList(first, second)) {
+            leaps.needsRun(jump);
+            assertSame(jump, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(jump))));
+            leaps.leaps(steps, jump, part -> false, (from, rest, at) -> fail());
+            leaps.drops();
+        }
+        assertSame(first, leaps.next(HANDS, step -> false, NO_PLAN));
     }
 
     @Test
