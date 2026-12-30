@@ -146,6 +146,7 @@ final class RouteJob {
     private volatile boolean pressEnds;
     private volatile boolean roams;
     private volatile boolean maps;
+    private volatile boolean nowhere;
     private volatile long roamsAfter = Long.MAX_VALUE;
     private volatile boolean late;
     private volatile boolean mapped;
@@ -431,7 +432,10 @@ final class RouteJob {
             return;
         }
         boolean apart = isApart();
-        RouteSteps.Doors doors = apart ? doors() : null;
+        AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
+        maps = true;
+        Thread mapper = apart ? task(1, this::over).beside(() -> maps(near)) : null;
+        RouteSteps.Doors doors = apart ? mapped(mapper, near) : null;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -454,9 +458,7 @@ final class RouteJob {
             } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
         } else if (ask.presses && !ask.shortens) parts = task(1, this::over).beside(this::shortensPressed);
         int taken = parts == null ? 0 : partsThreads();
-        AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
-        maps = !apart;
-        Thread mapper = apart ? null : task(1, this::over).beside(() -> maps(near));
+        mapper = apart ? mapper : task(1, this::over).beside(() -> maps(near));
         Thread press = ask.presses ? task(1, this::over).beside(() -> press(taken)) : null;
         if (ask.known != null) {
             Played known = RouteRows.play(ask.known, origin, worlds);
@@ -475,10 +477,13 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        if (mapper != null) {
-            mapper.join();
-            doors = near.getAndSet(null);
+        doors = doors == null ? mapped(mapper, near) : doors;
+        if (mapper.isAlive() && (steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) {
+            hands = 1;
+            steps(() -> ends.getAsBoolean() || near.get() != null, () -> false);
         }
+        mapper.join();
+        doors = doors == null ? near.getAndSet(null) : doors;
         while (doors == null && alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
         if (steps != null && !ask.presses) steps.join();
@@ -528,6 +533,11 @@ final class RouteJob {
         return roams() && !(late && walked == null);
     }
 
+    private RouteSteps.Doors mapped(Thread mapper, AtomicReference<RouteSteps.Doors> near) throws InterruptedException {
+        while (mapper.isAlive() && !nowhere) mapper.join(LOOK_MILLIS);
+        return near.getAndSet(null);
+    }
+
     private void maps(AtomicReference<RouteSteps.Doors> near) {
         try {
             RouteSteps.Doors doors = doors();
@@ -535,6 +545,7 @@ final class RouteJob {
             near.set(doors);
         } finally {
             maps = false;
+            nowhere = false;
         }
     }
 
@@ -543,7 +554,7 @@ final class RouteJob {
     }
 
     private boolean waitsForMap() {
-        return maps && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+        return maps && !nowhere && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
     }
 
     private boolean pressesNow() {
@@ -577,8 +588,8 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
-        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, found -> {
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> nowhere = true, found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
             return taken;
@@ -676,7 +687,7 @@ final class RouteJob {
     }
 
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
-        RouteSteps blocks = new RouteSteps(alone, ends, ways);
+        RouteSteps blocks = new RouteSteps(alone, ends, ways).leavesWidest(() -> nowhere);
         lost = blocks::isLost;
         blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
@@ -828,11 +839,15 @@ final class RouteJob {
             if (searchedUntil != 0L || stops > 0) return;
             Played way = now(null);
             int[] size = {now.keys.length};
-            if (way != null) new RowsSwap(worlds, goal, known, () -> over() || searchedUntil != 0L || ticks < size[0], (keys, yaws) -> {
+            BooleanSupplier ends = () -> over() || searchedUntil != 0L || ticks < size[0];
+            RouteEngine.Found taker = (keys, yaws) -> {
                 boolean taken = swapped(keys, yaws);
                 if (taken) size[0] = keys.length;
                 return taken;
-            }).swap(way);
+            };
+            if (way != null) new RowsSwap(worlds, goal, known, ends, taker).swap(way);
+            way = now(null);
+            if (way != null && way.keys.length == size[0]) new RowsWeb(worlds, ends, taker).enters(way);
             tried = now;
         }
     }

@@ -30,7 +30,9 @@ final class RouteHelper {
 
     private static final int CORES = Runtime.getRuntime().availableProcessors();
     private static final boolean MANY_CORES = CORES >= 8;
-    private static final long MOST_MEMORY = MANY_CORES ? 2500L : 900L;
+    private static final long FULL_MEMORY = full(CORES);
+    private static final long MOST_MEMORY = 5000L;
+    private static final int WIDE_CORES = 16;
     private static final int MOST_THREADS = 16;
     private static final long LEAST_MEMORY = 512L;
     private static final long ENOUGH_MEMORY = 900L;
@@ -48,6 +50,7 @@ final class RouteHelper {
     private static int starts;
     private static volatile long wantedAt;
     private static volatile boolean starting;
+    private static volatile boolean careful;
 
     private final Process process;
     private final long memory;
@@ -94,7 +97,7 @@ final class RouteHelper {
 
     private static void start(String version) {
         try {
-            long memory = Math.min(MOST_MEMORY, Math.min(megabytes("getTotalPhysicalMemorySize") / 5L, megabytes("getFreePhysicalMemorySize") / 2L));
+            long memory = memory(CORES, megabytes("getTotalPhysicalMemorySize"), megabytes("getFreePhysicalMemorySize"), careful);
             if (!isWorthIt(memory, roomHere())) {
                 System.out.println("[PKC-ROUTE] own process not started, it would get " + memory + " MB");
                 starting = false;
@@ -122,7 +125,16 @@ final class RouteHelper {
     }
 
     static int threads(int least, int cores, long memory) {
-        return memory < MOST_MEMORY ? least : Math.max(least, Math.min(MOST_THREADS, cores / 2));
+        return memory < FULL_MEMORY ? least : Math.max(least, Math.min(MOST_THREADS, cores / 2));
+    }
+
+    private static long full(int cores) {
+        return cores >= 8 ? 2500L : 900L;
+    }
+
+    static long memory(int cores, long total, long free, boolean careful) {
+        long usual = Math.min(full(cores), Math.min(total / 5L, free / 2L));
+        return careful || cores < WIDE_CORES ? usual : Math.max(usual, Math.min(MOST_MEMORY, Math.min(total / 5L, free / 3L)));
     }
 
     static boolean isWorthIt(long memory, long roomHere) {
@@ -142,7 +154,7 @@ final class RouteHelper {
         all.add(java.exists() || !WINDOWS ? java.getPath() : new File(bin, "javaw.exe").getPath());
         Collections.addAll(all, "-Xmx" + memory + "m", "-Xms" + Math.min(256L, memory) + "m", "-XX:+UseG1GC",
                 "-XX:InitiatingHeapOccupancyPercent=30", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30",
-                "-XX:ParallelGCThreads=" + Math.max(1, Math.min(CORES >= 16 ? 12 : 4, CORES / 2)),
+                "-XX:ParallelGCThreads=" + Math.max(1, Math.min(CORES >= WIDE_CORES ? 12 : 4, CORES / 2)),
                 "-XX:+IgnoreUnrecognizedVMOptions", "-XX:PerMethodTrapLimit=" + (MANY_CORES ? 100 : 0), "-XX:+ExitOnOutOfMemoryError",
                 "-XX:CompilerThreadPriority=0");
         if (System.getProperty("java.specification.version", "").startsWith("1.")) Collections.addAll(all, "-XX:FreqInlineSize=120", "-XX:InlineSmallCode=1000");
@@ -159,7 +171,7 @@ final class RouteHelper {
             Class<?> own = Class.forName("com.sun.management.OperatingSystemMXBean");
             return (Long) own.getMethod(method).invoke(ManagementFactory.getOperatingSystemMXBean()) >> 20;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            return 5L * MOST_MEMORY;
+            return 5L * FULL_MEMORY;
         }
     }
 
@@ -235,6 +247,7 @@ final class RouteHelper {
                 }
             }
         } catch (IOException | RuntimeException gone) {
+            careful |= !over && !full && memory > FULL_MEMORY;
             close();
         }
     }

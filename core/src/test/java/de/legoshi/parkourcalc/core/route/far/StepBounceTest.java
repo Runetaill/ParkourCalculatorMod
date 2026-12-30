@@ -655,6 +655,27 @@ public class StepBounceTest {
         assertTrue(board.scout.ends(down, RESTS) + " ticks over the slime, " + board.scout.left(low) + " from it", board.scout.ends(down, RESTS) >= Math.min(HARD, board.scout.left(low)));
     }
 
+    @Test
+    public void aHardBounceWaitsWhileAnEasierOneBesideItHasNoTry() {
+        FastWorld world = new FastWorld(-60, -10, -20, 40, 50, 60);
+        for (int x = -36; x <= 0; x += 4) {
+            world.set(x, 8, 0, STONE);
+        }
+        world.set(5, 3, 0, SLIME);
+        world.set(9, 7, 0, STONE);
+        world.set(8, 5, 3, STONE);
+        world.set(11, 6, 3, STONE);
+        StepBoard board = overTheSlime(world, -35.5);
+        StepMap.Step hard = step(board.steps, top(board.map, 5, 0), top(board.map, 9, 0));
+        StepMap.Step easy = step(board.steps, top(board.map, 5, 0), top(board.map, 8, 3));
+        StepArrival before = lands(board.start, top(board.map, 0, 0), 12, RESTS);
+        board.takes(before);
+        StepArrival low = lands(before, top(board.map, 5, 0), 12, step(board.steps, top(board.map, 0, 0), top(board.map, 5, 0)).bounce);
+        assertTrue(board.scout.hasAnother(low, hard));
+        misses(board, easy, HARD);
+        assertFalse(board.scout.hasAnother(low, hard));
+    }
+
     private static StepArrival jumps(StepBoard board, StepArrival from, StepLand.Node to, double speed) {
         StepMap.Step step = step(board.steps, from.node, to);
         StepArrival out = lands(from, to, 12, speed);
@@ -701,8 +722,12 @@ public class StepBounceTest {
             world.set(13, 8, z, STONE);
         }
         world.set(9, 7, 0, STONE);
+        return overTheSlime(world, -35.5);
+    }
+
+    private static StepBoard overTheSlime(FastWorld world, double from) {
         FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, -35.5, 9.0, 0.5);
+        new Movement189(world).setPosition(start, from, 9.0, 0.5);
         start.onGround = true;
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 8.7, 10.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 8.0);
         return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);

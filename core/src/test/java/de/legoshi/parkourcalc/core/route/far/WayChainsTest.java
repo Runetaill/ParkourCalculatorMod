@@ -29,19 +29,27 @@ public class WayChainsTest {
     private static final long NANOS = 20_000_000_000L;
     private static final double LONG = 100.0;
 
-    private final FastWorld world = new FastWorld(-6, -10, -8, 26, 20, 20);
+    private final FastWorld world = new FastWorld(-18, -10, -8, 26, 20, 20);
 
     private static ConstraintGoal goal() {
+        return goal(15.7, 17.3, -0.3, 1.3);
+    }
+
+    private static ConstraintGoal goal(double fromX, double toX, double fromZ, double toZ) {
         List<Constraint> box = new ArrayList<Constraint>();
-        box.add(Constraint.range(Constraint.Field.X, 15.7, 17.3, true, true));
-        box.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        box.add(Constraint.range(Constraint.Field.X, fromX, toX, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, fromZ, toZ, true, true));
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, -4.0));
         return new ConstraintGoal(box, -4.0);
     }
 
     private FastPlayer origin() {
+        return origin(0.5);
+    }
+
+    private FastPlayer origin(double x) {
         FastSimulator sim = new FastSimulator(Movement189.on(world));
-        sim.setStartPosition(new Vec3dCore(0.5, 1.0, 0.5));
+        sim.setStartPosition(new Vec3dCore(x, 1.0, 0.5));
         sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
         sim.setStartYaw(0.0F);
         sim.resetToStart();
@@ -50,7 +58,11 @@ public class WayChainsTest {
     }
 
     private StepWays.Way way(int[] keys, float[] yaws) {
-        return new StepWays.Way(keys, yaws, ModelReplay.states(new FastWorld[]{world}, 0, origin(), keys, yaws));
+        return way(origin(), keys, yaws);
+    }
+
+    private StepWays.Way way(FastPlayer origin, int[] keys, float[] yaws) {
+        return new StepWays.Way(keys, yaws, ModelReplay.states(new FastWorld[]{world}, 0, origin, keys, yaws));
     }
 
     private void blocks(int[][] blocks) {
@@ -94,5 +106,44 @@ public class WayChainsTest {
             }
         }
         assertTrue("still " + known + " ticks", best.get().keys.length < known);
+    }
+
+    @Test
+    public void aChainThatLandsWithoutJoiningGoesOnFromTheSameJump() {
+        blocks(AROUND);
+        blocks(new int[][]{BLOCKS[0], BLOCKS[1], BLOCKS[3], {19, -5, 1}, {22, -5, 0}, {-4, 0, 0}, {-8, 0, 0}, {-12, 0, 0}, {-16, 0, 0}});
+        FastPlayer origin = origin(-15.5);
+        ConstraintGoal far = goal(21.7, 23.3, -0.3, 1.3);
+        AtomicReference<StepWays.Way> best = new AtomicReference<StepWays.Way>();
+        long end = System.nanoTime() + NANOS;
+        RouteEngine.Task around = new RouteEngine.Task(world, null, origin, far, 2, () -> best.get() == null ? 0 : best.get().keys.length, () -> best.get() != null || System.nanoTime() > end, Thread::new);
+        new RouteSteps().search(around, (keys, yaws) -> best.compareAndSet(null, way(origin, keys, yaws)));
+        assertNotNull("no way around", best.get());
+        blocks(BLOCKS);
+        best.set(way(origin, best.get().keys, best.get().yaws));
+        long until = System.nanoTime() + NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, origin, far, 1, () -> best.get().keys.length, () -> System.nanoTime() > until, Thread::new);
+        HopScenes scenes = new HopScenes();
+        scenes.covers(world, best.get().states);
+        RouteEngine.Found refuses = (keys, yaws) -> false;
+        StepWays ways = new StepWays(task, scenes, best::get, refuses, 1);
+        boolean[] planned = {false};
+        ways.work(() -> planned[0] || !(planned[0] = true));
+        WayChains chains = new WayChains(ways, scenes, task, refuses);
+        List<WayChains.Chain> solved = new ArrayList<WayChains.Chain>();
+        WayChains.Chain on = null;
+        while (on == null && !task.over()) {
+            chains.asks(LONG);
+            WayChains.Chain chain = chains.next();
+            if (chain != null && chain.later > 0) {
+                on = chain;
+            } else if (chain != null) {
+                chains.solves(chain);
+                solved.add(chain);
+            }
+        }
+        assertNotNull("no chain goes on", on);
+        WayChains.Chain next = on;
+        assertTrue("goes on from another jump", solved.stream().anyMatch(chain -> next.root == chain.root));
     }
 }
