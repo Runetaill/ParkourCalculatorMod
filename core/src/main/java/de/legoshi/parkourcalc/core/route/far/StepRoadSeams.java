@@ -21,6 +21,7 @@ final class StepRoadSeams {
     private static final int STOPS = 10;
     private static final double GOAL = 1000.0;
     private static final double TOLD = 5.0;
+    private static final double ALIKE = 0.03;
 
     private static final class Trial {
         private StepPark.Stop stop;
@@ -128,7 +129,7 @@ final class StepRoadSeams {
                 float[] yaws = Arrays.copyOf(at.yaws, i);
                 both[0] = replays(place, start.player, start.running, keys, yaws);
                 both[1] = replays(place, best.player, best.running, keys, yaws);
-                if (!StepRoad.near(both[0], both[1]) || i == at.keys.length) {
+                if (!StepRoad.near(both[0], both[1], ALIKE) || i == at.keys.length) {
                     RouteWhy.says("ROAD seam %.1f %.2f %.1f loses %.0f at tick %d of %d, %d and %d clicks run, planned %s, real %s", start.node.x, start.node.height, start.node.z, worth(place), i, at.keys.length, start.running.size(), best.running.size(), both[0].describe(), both[1].describe());
                     break;
                 }
@@ -163,7 +164,7 @@ final class StepRoadSeams {
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>(running);
         clicks.addAll(own);
         FastPlayer real = new StepWorlds(task).clicked(0, at.tick + 1, clicks).plays(from, at.keys, at.yaws);
-        if (!StepRoad.near(real, at.player)) {
+        if (!StepRoad.near(real, at.player, place.at.node.aim ? StepRoad.SAME : ALIKE)) {
             return null;
         }
         StepArrival out = at.keys.length == 0 ? from : new StepArrival(from, at.node, real, at.keys, at.yaws);

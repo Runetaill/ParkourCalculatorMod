@@ -150,6 +150,10 @@ final class LineDesk {
     private boolean refused;
     private long steps;
 
+    long steps() {
+        return steps;
+    }
+
     Fit fit(LineShape line, int[] shift, Fit from, double[][] spots, double slack, int most) {
         guide = spots;
         ticks = line.ticks(shift);

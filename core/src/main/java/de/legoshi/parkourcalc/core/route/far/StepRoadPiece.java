@@ -81,6 +81,9 @@ final class StepRoadPiece {
         if (road.first.presses != null) {
             next.presses = road.first.presses.on(next, route -> ends = true);
         }
+        if (worlds == null) {
+            next.direct.shares(road.first.direct);
+        }
         knows(next);
         board = next;
         new StepFlyer(next, this::over).flies();
@@ -192,6 +195,10 @@ final class StepRoadPiece {
             all[1] -= before == null ? 0.0 : before[1];
         });
         road.learns(costs, lands, start);
+    }
+
+    boolean searched() {
+        return board != null;
     }
 
     long took() {

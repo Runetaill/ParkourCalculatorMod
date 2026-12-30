@@ -405,7 +405,7 @@ final class StepBlocks {
         }
         if (top.when != null) {
             boolean opens = !top.when.get(0);
-            out = free(top, out, shut, door -> door != top.door && !(opens && doors.together(door, top.door)));
+            out = free(top, out, shut, door -> door != top.door && doors.blocks(door, top.door, opens));
             return (opens ? free(top, out, moved, door -> doors.together(door, top.door)) : out).toArray(new double[0][]);
         }
         StepWalls.Box over = out.isEmpty() ? null : covers(top, out);
@@ -413,7 +413,6 @@ final class StepBlocks {
             top.door = over.door;
             top.when = new BitSet();
             top.when.set(1);
-            out = free(top, out, moved, door -> doors.together(door, top.door));
         }
         return out.toArray(new double[0][]);
     }

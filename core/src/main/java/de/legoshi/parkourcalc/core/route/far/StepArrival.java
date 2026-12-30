@@ -45,6 +45,7 @@ final class StepArrival {
         final Set<Integer> vain = ConcurrentHashMap.newKeySet();
         final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
         final Set<List<Integer>> vainBefore = ConcurrentHashMap.newKeySet();
+        final Set<Integer> direct = new HashSet<Integer>();
         final Set<Long> dead = ConcurrentHashMap.newKeySet();
         final Set<Integer> given = ConcurrentHashMap.newKeySet();
         final Map<StepLand.Node, Missed> missed = new ConcurrentHashMap<StepLand.Node, Missed>();
