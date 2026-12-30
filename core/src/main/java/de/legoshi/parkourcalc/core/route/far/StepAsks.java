@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -22,6 +23,11 @@ final class StepAsks {
     private static final int[] TURNS = {0, 35, -35, 70, -70};
     private static final double EDGE = 0.25;
     private static final int SPOTS = 7;
+    private static final long[] ROUND_NANOS = {120_000_000L, 500_000_000L};
+    private static final int[] ROUNDS = {1, HopChain.ROUNDS};
+    private static final double[] SEARCHED = {0.2, 0.32};
+    private static final long SEARCH_NANOS = 700_000_000L;
+    private static final int MOST_TICKS = 60;
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
@@ -74,24 +80,49 @@ final class StepAsks {
 
     boolean lands(List<StepMap.Step> run) {
         long until = System.nanoTime() + LONGEST * (run.size() == 1 ? 1 : run.size() + 1);
-        BooleanSupplier ends = () -> over.getAsBoolean() || System.nanoTime() > until;
         StepLand.Node edge = run.get(0).edge;
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
         List<double[]> spots = spots(edge, run.get(0).to);
-        for (int turn : edge.hangs() ? new int[]{0} : TURNS) {
+        for (int round = 0; round < ROUND_NANOS.length; round++) {
             for (double speed : edge.hangs() ? new double[]{0.0} : SPEEDS) {
-                for (double[] spot : spots) {
-                    double heading = Math.atan2(run.get(0).to.z - spot[1], run.get(0).to.x - spot[0]);
-                    FastPlayer from = begins(edge, spot, heading + Math.toRadians(turn), speed);
-                    if (HopChain.lands(scenes, world, from, places, ends, (keys, yaws, line) -> true, 1)) {
-                        return true;
-                    }
-                    if (ends.getAsBoolean()) {
-                        return over.getAsBoolean();
+                for (int turn : edge.hangs() ? new int[]{0} : TURNS) {
+                    for (double[] spot : spots) {
+                        long now = System.nanoTime();
+                        if (now > until) {
+                            return over.getAsBoolean() || searches(run, spots.get(0));
+                        }
+                        long ends = Math.min(until, now + ROUND_NANOS[round]);
+                        FastPlayer from = begins(edge, spot, heading(run, spot) + Math.toRadians(turn), speed);
+                        if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || System.nanoTime() > ends, (keys, yaws, line) -> true, ROUNDS[round]) || over.getAsBoolean()) {
+                            return true;
+                        }
                     }
                 }
+            }
+        }
+        return searches(run, spots.get(0));
+    }
+
+    private static double heading(List<StepMap.Step> run, double[] spot) {
+        return Math.atan2(run.get(0).to.z - spot[1], run.get(0).to.x - spot[0]);
+    }
+
+    private boolean searches(List<StepMap.Step> run, double[] spot) {
+        StepLand.Node edge = run.get(0).edge;
+        if (run.size() > 1 || edge.hangs()) {
+            return false;
+        }
+        for (double speed : SEARCHED) {
+            long until = System.nanoTime() + SEARCH_NANOS;
+            boolean[] lands = {false};
+            BooleanSupplier ends = () -> lands[0] || over.getAsBoolean() || System.nanoTime() > until;
+            HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, begins(edge, spot, heading(run, spot), speed), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = true);
+            search.shorterThan(MOST_TICKS);
+            search.run(ends);
+            if (lands[0] || over.getAsBoolean()) {
+                return true;
             }
         }
         return false;
