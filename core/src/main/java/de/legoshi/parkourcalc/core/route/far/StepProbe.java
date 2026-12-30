@@ -39,6 +39,7 @@ final class StepProbe {
     private final StepBoard board;
     private final Map<Object, StepAsks.Answer> known;
     private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
+    private final Set<StepMap.Step> refused = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
@@ -60,6 +61,9 @@ final class StepProbe {
         StepAsks.Answer answer = StepAsks.Answer.UNKNOWN;
         try {
             answer = answer(step);
+            if (answer == StepAsks.Answer.UNKNOWN && !board.direct.isProven(step)) {
+                board.direct.proves(step);
+            }
         } finally {
             synchronized (board) {
                 checking.remove(step);
@@ -83,6 +87,10 @@ final class StepProbe {
                 StepAsks.Answer had = known.get(key(step));
                 if (!step.landed() && had != null && had != StepAsks.Answer.YES && closed.add(step)) {
                     step.doubts(price(had), step.from.bounce);
+                    shuts = true;
+                }
+                if (board.direct.isShut(step) && refused.add(step)) {
+                    board.direct.closes(step);
                     shuts = true;
                 }
             }
