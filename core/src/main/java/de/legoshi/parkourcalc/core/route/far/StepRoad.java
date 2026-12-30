@@ -456,6 +456,7 @@ final class StepRoad {
             long began = System.nanoTime();
             if (leap != null) {
                 if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
+                    leaps.drops();
                     closes(leap, NO);
                 } else {
                     leaps(leap);
