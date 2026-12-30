@@ -148,6 +148,7 @@ final class StepMap {
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
             this.doubts = !way.guessed ? 0.0 : map.isOpen() ? GUESSED : DOUBTED;
+            this.refused = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
         }
 
         Step opened() {
