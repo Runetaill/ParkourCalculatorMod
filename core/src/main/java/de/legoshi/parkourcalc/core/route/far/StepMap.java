@@ -29,7 +29,7 @@ final class StepMap {
     static final double STRONGER = 0.05;
     private static final double WIDEST = 70.0;
     private static final double GRADES = 0.02;
-    private static final double FINE = 0.004;
+    static final double FINE = 0.004;
     private static final double STROLL = 30.0;
     private static final double LONGEST_STROLL = 45.0;
     private static final double SHARED = 0.7;

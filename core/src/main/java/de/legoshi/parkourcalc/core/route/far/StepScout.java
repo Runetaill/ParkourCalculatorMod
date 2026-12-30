@@ -96,6 +96,7 @@ final class StepScout {
         private int won;
         private int more;
         private int lost;
+        private int weaker;
         private double doubted;
         private double circles;
         private long spent;
@@ -1326,6 +1327,9 @@ final class StepScout {
         if (ahead.more) {
             look.more--;
             if (landings.isEmpty()) {
+                if (staysWeak(ahead.step, look)) {
+                    return;
+                }
                 if (look.lands.isEmpty()) {
                     ahead.step.doubts(doubts(look, look.level), ahead.from.player.motionY);
                 } else if (onlyTrusts(ahead.step)) {
@@ -1337,6 +1341,7 @@ final class StepScout {
             }
             if (!look.lands.isEmpty()) {
                 landings.stream().filter(landing -> !landing.guessed).forEach(board::takes);
+                strengthens(ahead.step, look);
                 return;
             }
         } else {
@@ -1377,6 +1382,30 @@ final class StepScout {
                 sistersFrom.merge(StepRoad.key(ahead.step), ahead.step.from.height, Math::max);
             }
             look.level++;
+        }
+    }
+
+    private boolean staysWeak(StepMap.Step step, Look look) {
+        if (!StepBounces.springs(step.to) || !step.landed()) {
+            return false;
+        }
+        strongest(step, look);
+        if (look.lands.isEmpty() || look.strongest() >= step.bounce || !opensMore(step, look.strongest())) {
+            return false;
+        }
+        if (++look.weaker % DISTRUSTS == 0) {
+            step.springs(look.strongest(), doubts(look, look.weaker / DISTRUSTS - 1));
+        }
+        return true;
+    }
+
+    private void strengthens(StepMap.Step step, Look look) {
+        if (look.weaker < DISTRUSTS) {
+            return;
+        }
+        strongest(step, look);
+        if (look.strongest() > step.springs() + StepMap.FINE) {
+            step.springs(look.strongest(), step.stronger());
         }
     }
 
