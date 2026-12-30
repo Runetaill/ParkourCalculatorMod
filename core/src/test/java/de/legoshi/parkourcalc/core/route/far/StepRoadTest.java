@@ -4,9 +4,11 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
@@ -18,6 +20,7 @@ import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
@@ -182,6 +185,46 @@ public class StepRoadTest {
         assertNotNull(road.failure);
         assertTrue(road.over());
         road.ends();
+    }
+
+    @Test
+    public void aLandingThatDoesNotPlayInTheWholeWorldIsRefused() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        StepRoad.Start start = road.real.starts.get(0);
+        StepArrival from = new StepArrival(start.node, start.player);
+        int[] keys = new int[3];
+        float[] yaws = new float[3];
+        FastPlayer real = board.worlds.plays(from, keys, yaws);
+        assertNotNull(road.plays(start, new StepArrival(from, start.node, real, keys, yaws)));
+        FastPlayer wrong = real.copy();
+        wrong.posX += 1.0;
+        assertNull(road.plays(start, new StepArrival(from, start.node, wrong, keys, yaws)));
+    }
+
+    @Test
+    public void nobodyFallsPastTheBlocksThatAPieceDoesNotRead() {
+        FastWorld world = new FastWorld(0, 0, 0, 40, 40, 12).play(MovementRules.forVersion("1.12.2"));
+        for (int z = 0; z <= 12; z++) {
+            for (int x = 0; x <= 13; x++) {
+                world.set(x, 10, z, STONE);
+            }
+            for (int y = 0; y <= 40; y++) {
+                world.set(15, y, z, STONE);
+            }
+        }
+        double[] at = {4.5, 11.0, 6.5};
+        FastWorld cut = StepRoadPiece.cut(world, at, at, 10);
+        assertEquals(world.rules(), cut.rules());
+        assertEquals(world.at(0, 10, 6), cut.at(0, 10, 6));
+        FastPlayer player = new FastPlayer();
+        Movement189.on(cut).setPosition(player, at[0], at[1], at[2]);
+        int[] keys = new int[80];
+        float[] yaws = new float[80];
+        Arrays.fill(keys, FastMovement.W);
+        Arrays.fill(yaws, -90.0F);
+        FastPlayer out = new StepWorlds(cut, null, 0).plays(new StepArrival(null, player), keys, yaws);
+        assertTrue(out.posX < 14.0);
     }
 
     private StepArrival bounces(StepLand.Node slime, double up) {
