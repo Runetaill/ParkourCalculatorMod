@@ -140,6 +140,7 @@ final class HopPath {
     private int tries;
     private int forks;
     private boolean leans;
+    private boolean starts;
     private double room = KEPT[0];
     private HopSides kept;
     HopSides base;
@@ -745,7 +746,7 @@ final class HopPath {
         for (int round = 0; round < CLAMPS; round++) {
             boolean solved = solveOnce(almost);
             boolean flows = round < CLAMPS - 1 && flows();
-            boolean clamped = (solved || flows || desk.margin > -DEEP) && clamps();
+            boolean clamped = (solved || flows || desk.margin > -DEEP || starts && hangs()) && clamps();
             if (!solved && !flows) {
                 if (!clamped || round == CLAMPS - 1) {
                     return false;
@@ -953,6 +954,7 @@ final class HopPath {
     private boolean solveOnce(double least) {
         solves++;
         desk.refuted = false;
+        starts = false;
         for (int axis = 0; axis < 2; axis++) {
             if (desk.at[axis][0] < desk.low[axis][0] - TINY || desk.at[axis][0] > desk.high[axis][0] + TINY) {
                 desk.margin = -DEEP;
@@ -965,6 +967,7 @@ final class HopPath {
                 }
             }
         }
+        starts = true;
         desk.fair = leans || eased && !rough || cutting ? Double.NaN : nearly;
         boolean wide = desk.widest(MOST_ROOM, leans ? WIDE_ENOUGH : ENOUGH, least);
         desk.warm = wide ? ticks : 0;
