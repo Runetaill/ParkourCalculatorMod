@@ -43,6 +43,8 @@ final class StepRoadPiece {
     private final long began = System.nanoTime();
     private long gained;
     private long looked;
+    private int priced;
+    long flown;
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
@@ -75,6 +77,9 @@ final class StepRoadPiece {
         }
         knows(next);
         board = next;
+        new StepFlyer(next, this::over).flies();
+        flown = System.nanoTime() - gained;
+        gained = Math.max(gained, System.nanoTime());
         RouteSteps.run(next);
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
@@ -97,6 +102,9 @@ final class StepRoadPiece {
     }
 
     private void harvests() {
+        if (priced != road.priced()) {
+            knows(board);
+        }
         for (StepArrival at : board.arrivals()) {
             if (at.before == null || at.guessed || !seen.add(at)) {
                 continue;
@@ -132,6 +140,7 @@ final class StepRoadPiece {
     }
 
     private void knows(StepBoard next) {
+        priced = road.priced();
         Map<Long, Double> dear = road.prices();
         boolean any = false;
         for (StepLand.Node to : dear.isEmpty() ? new ArrayList<StepLand.Node>() : next.map.nodes) {
