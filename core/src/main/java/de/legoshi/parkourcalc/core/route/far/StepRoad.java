@@ -542,6 +542,12 @@ final class StepRoad {
         }
     }
 
+    synchronized boolean passes(Job job) {
+        Isle isle = job.from.from.isle.now();
+        Place there = isle.places.get(job.to.part);
+        return job.to.aim ? isle.end != null : there != null && there.from != job.from.start && there.left < job.from.left;
+    }
+
     int priced() {
         return priced;
     }
