@@ -639,7 +639,8 @@ final class HopTree {
         }
 
         private void pressed(HopNode like, double vy, HopShade pinned, int side, double wall, double[] over, double[][] into, double[] shore, boolean late, HopBrood out) {
-            if (pinned == null) {
+            double[][] both = pinned == null ? null : like.over == null ? new double[][]{over} : HopRects.meet(like.over, over);
+            if (both == null) {
                 return;
             }
             HopNode next = new HopNode(node, HopNode.Kind.PRESS, like.y, vy, like.ground, like.pad, rung, pinned);
@@ -660,12 +661,10 @@ final class HopTree {
             next.side = side;
             next.wall = wall;
             next.into = into;
-            next.over = like.over == null ? new double[][]{over} : HopRects.meet(like.over, over);
-            if (next.over != null) {
-                give(next, out);
-                if (pool == null) {
-                    grabs(next, out);
-                }
+            next.over = both;
+            give(next, out);
+            if (pool == null && !scene.rungs.isEmpty()) {
+                grabs(next, out);
             }
         }
 
