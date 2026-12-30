@@ -87,6 +87,47 @@ public class StepProofTest {
         assertFalse(soaks.blips(68.0, 71.5));
     }
 
+    @Test(timeout = 60000)
+    public void aJumpRoundARowOfPanesNeedsTheFineFormOfTheProof() {
+        StepBoard board = panes();
+        StepMap.Step round = board.step(on(board, 4.5, 4.5), on(board, 2.5, 2.2));
+        board.proof.rules(round);
+        assertFalse(round.never());
+        round.spends(2_000_000_000L);
+        board.proof.rules(round);
+        assertTrue(round.never());
+    }
+
+    private static StepLand.Node on(StepBoard board, double x, double z) {
+        return board.map.nodes.stream().filter(node -> node.stands() && node != board.map.start && node.height == 2.0 && Arrays.stream(node.rects).anyMatch(rect -> x >= rect[0] && x <= rect[1] && z >= rect[2] && z <= rect[3])).findFirst().get();
+    }
+
+    private static StepBoard panes() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 30);
+        int[][][] rows = {
+                {{0, 3, 4}, {1, 2, 5}, {2, 2, 5}, {3, 2, 5}, {4, 2, 5}, {5, 3, 4}, {6, 3, 4}, {7, 3, 4}, {8, 3, 4}, {9, 3, 4}, {10, 3, 4}},
+                {{0, 2, 5}, {1, 2, 5}, {2, 2, 5}, {3, 3, 4}, {4, 3, 4}},
+                {{0, 3, 4}, {1, 3, 4}, {2, 3, 4}}};
+        for (int y = 0; y < rows.length; y++) {
+            for (int[] row : rows[y]) {
+                for (int z = row[1]; z <= row[2]; z++) {
+                    world.set(row[0], y, z, STONE);
+                }
+            }
+        }
+        for (int z = 1; z <= 6; z++) {
+            world.set(3, 3, z, BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0.4375, 0, z == 1 ? 0.5 : 0, 0.5625, 1, z == 6 ? 0.5 : 1}));
+        }
+        for (int z = 3; z <= 4; z++) {
+            world.set(3, 2, z, BlockKind.of("minecraft:skull", 0, 0.6F, new double[]{0.25, 0, 0.25, 0.75, 0.5, 0.75}));
+        }
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, 9.5, 1.0, 4.0, 0.0, -0.0784000015258789, 0.0, 90.0F);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 0.0, 1.0, true, true), Constraint.range(Constraint.Field.Z, 3.0, 5.0, true, true)), 3.0);
+        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+    }
+
     private static StepMap.Step step(StepBoard board, int from, int to) {
         return board.step(top(board, from), top(board, to));
     }

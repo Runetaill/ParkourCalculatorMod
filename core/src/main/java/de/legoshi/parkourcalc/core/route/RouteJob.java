@@ -151,6 +151,7 @@ final class RouteJob {
     private volatile boolean pressEnds;
     private volatile boolean roams;
     private volatile boolean maps;
+    private volatile boolean mapsFirst;
     private volatile boolean nowhere;
     private volatile long lostAt;
     private volatile long roamsAfter = Long.MAX_VALUE;
@@ -441,8 +442,10 @@ final class RouteJob {
         boolean apart = isApart();
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         maps = true;
+        mapsFirst = apart;
         Thread mapper = apart ? task(1, this::over).beside(() -> maps(near)) : null;
         RouteSteps.Doors doors = apart ? mapped(mapper, near, mapsAlone()) : null;
+        mapsFirst = false;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -577,7 +580,7 @@ final class RouteJob {
     }
 
     private boolean waitsForMap() {
-        return maps && !sharesWithWidest() && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+        return maps && !sharesWithWidest() && ticks == 0 && (mapsFirst || System.nanoTime() - began > MAPS_NANOS);
     }
 
     private boolean pressesNow() {

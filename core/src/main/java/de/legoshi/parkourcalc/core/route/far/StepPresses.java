@@ -98,10 +98,18 @@ final class StepPresses {
         return pressed(at, step, doors, guide, first ? 1 : PATIENT, Math.min(most, first ? FIRST_NANOS : LONGER_NANOS));
     }
 
+    int runUps(StepArrival via, StepMap.Step step) {
+        return board.map.doors.runUps(step.from, board.worlds(via).at(via.tick)).size();
+    }
+
     StepArrival runsUp(StepArrival via, StepMap.Step step) {
+        return runsUp(via, step, LONGER_NANOS);
+    }
+
+    StepArrival runsUp(StepArrival via, StepMap.Step step, long nanos) {
         List<StepDoors.Door> doors = board.map.doors.runUps(step.from, board.worlds(via).at(via.tick));
         int turn = doors.isEmpty() ? 0 : runs.merge(StepRoad.key(step), 1, Integer::sum) - 1;
-        return turn >= RUNS * doors.size() ? null : pressed(via, step, Collections.singletonList(doors.get(turn % doors.size()).switches), null, RUN_PATIENCE, LONGER_NANOS);
+        return turn >= RUNS * doors.size() ? null : pressed(via, step, Collections.singletonList(doors.get(turn % doors.size()).switches), null, RUN_PATIENCE, nanos);
     }
 
     StepArrival landsOnward(StepArrival via, StepMap.Step step) {

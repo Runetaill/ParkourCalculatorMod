@@ -145,7 +145,7 @@ final class StepMap {
         final boolean beside;
         final double bounce;
         final List<StepLand.Hop> springs;
-        private Rise rise;
+        private volatile Rise rise;
         final boolean rushed;
         private final StepLand.Hop leaves;
         private final boolean guessed;
@@ -156,6 +156,7 @@ final class StepMap {
         List<Step> legs = Collections.emptyList();
         private final Step soaks;
         StepScout.Look look;
+        int freshed;
         private volatile Tried tried = Tried.NOTHING;
         private volatile boolean never;
         private boolean judged;
@@ -180,11 +181,7 @@ final class StepMap {
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
             this.soaks = way.soaks;
-            double soaks = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
-            this.rise = way.rises == 0.0 && way.weaker == 0.0 && soaks == 0.0 ? Rise.NONE : new Rise(way.rises, way.weaker, soaks);
-            if (soaks > 0.0) {
-                refuses(soaks);
-            }
+            this.rise = way.rises == 0.0 && way.weaker == 0.0 ? Rise.NONE : new Rise(way.rises, way.weaker, 0.0);
         }
 
         double risk() {
@@ -612,10 +609,19 @@ final class StepMap {
         }
 
         boolean needsSpeed() {
-            if (judged || !rushed || landed()) {
+            if (judged || !rushed && !swims || landed()) {
                 return false;
             }
             judged = true;
+            double soaks = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
+            if (soaks > tried.refused) {
+                rise = new Rise(rise.high, rise.weaker, Math.max(rise.doubts, soaks));
+                refuses(soaks);
+                return true;
+            }
+            if (!rushed) {
+                return false;
+            }
             if (tried.refused >= StepSoaks.NEEDS_SPEED || !map.soaks.needsSpeed(this, map.nodes)) {
                 return false;
             }

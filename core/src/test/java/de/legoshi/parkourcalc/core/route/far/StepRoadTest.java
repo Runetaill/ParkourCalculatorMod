@@ -220,6 +220,19 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aJumpBesideATrapdoorThatAButtonOpensGetsTimeForItsClick() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        StepRoad.Job job = road.target(new StepRoad.Place(start, new StepArrival(board.map.start, board.task.origin()), 0.0));
+        assertFalse(job.runsUp);
+        assertTrue(new StepRoadPiece(road, job, start).patience < 1_000_000_000L);
+        job.runsUp = true;
+        assertTrue(new StepRoadPiece(road, job, start).patience >= 3_000_000_000L);
+    }
+
+    @Test
     public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);
@@ -404,6 +417,25 @@ public class StepRoadTest {
         assertSame(two, two.isle.starts.get(0));
     }
 
+    @Test
+    public void aLandingThatCannotStopOnAPartsSpotIsKeptAndNotFlownAgainForThatPart() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        StepLand.Node far = stone(board, 5);
+        StepRoad.Start entry = road.recalls(stands(5 * APART + 0.5), far);
+        road.lands(start, waits(board, 5, 20));
+        StepRoad.Place landed = road.real.places.get(far.part);
+        road.refuses(entry.isle, landed, true);
+        assertSame(landed, road.real.places.get(far.part));
+        assertFalse(road.hasIsle(far));
+        StepRoad.Start next = road.recalls(stands(5 * APART + 0.5), far);
+        road.refuses(next.isle, landed, false);
+        assertNull(road.real.places.get(far.part));
+        assertTrue(road.hasIsle(far));
+    }
+
     private StepRoad.Start behind(StepBoard board, StepRoad road, StepRoad.Start from, int stone) {
         StepLand.Node node = stone(board, stone);
         road.recalls(from, new StepArrival(node, stands(stone * APART + 0.5)), false);
@@ -439,6 +471,36 @@ public class StepRoadTest {
 
     private static StepLand.Node stone(StepBoard board, int stone) {
         return board.map.nodes.stream().filter(node -> node != board.map.start && Math.abs(node.x - APART * stone - 0.5) < 0.5).findFirst().get();
+    }
+
+    @Test
+    public void eachMissMakesAJumpDearerAndAHardJumpMoreThanAnEasyOne() {
+        world.set(5 * APART + 2, 0, 2, STONE);
+        StepBoard board = board(1);
+        StepLand.Node onto = stone(board, 5);
+        StepLand.Node near = board.map.nodes.stream().filter(node -> node.z > 2.0).findFirst().get();
+        StepMap.Step hard = jump(board, stone(board, 4), onto);
+        StepMap.Step easy = jump(board, near, onto);
+        for (int times = 1; times < 6; times++) {
+            assertTrue(StepOdds.missed(hard, times) > StepOdds.missed(easy, times));
+            assertTrue(StepOdds.missed(hard, times) >= StepOdds.missed(hard, times - 1));
+        }
+    }
+
+    @Test
+    public void eightSecondsOfTriesFromStandstillWithoutALandingCountAsOneMiss() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step jump = jump(board, stone(board, 4), stone(board, 5));
+        road.strikes(jump, 4_100_000_000L);
+        assertEquals(0.0, road.prices().getOrDefault(StepRoad.key(jump), 0.0), 0.0);
+        road.strikes(jump, 4_100_000_000L);
+        assertEquals(StepOdds.missed(jump, 1), road.prices().getOrDefault(StepRoad.key(jump), 0.0), 1.0e-9);
+    }
+
+    private static StepMap.Step jump(StepBoard board, StepLand.Node from, StepLand.Node to) {
+        return board.steps.from(from).stream().filter(step -> step.to.part == to.part).findFirst().get();
     }
 
     private StepBoard board(int threads) {

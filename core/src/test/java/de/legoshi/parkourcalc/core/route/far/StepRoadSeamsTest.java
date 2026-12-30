@@ -107,6 +107,25 @@ public class StepRoadSeamsTest {
         assertFalse(seams.fits(all, Arrays.asList(root, later, new StepRoad.Start(stands(3.5), node, false))));
     }
 
+    @Test
+    public void aWayThatBreaksAtTheJointIsSolvedAgainFromWhereThePlayerReallyStands() {
+        StepRoad.Place breaks = walks(root, 1.8, 9);
+        all.add(breaks);
+        FastPlayer[] stood = {null};
+        StepRoadSeams seams = new StepRoadSeams(task, all, starts, null);
+        seams.joins(root, before, null, Collections.<StepPresser.Click>emptyList());
+        seams.mender = (from, planned, real, at) -> {
+            stood[0] = real;
+            return arrival(real, 11);
+        };
+        seams.renews(root, null);
+        assertTrue(seams.fits(all, starts));
+        seams.applies();
+        assertSame(root.player, stood[0]);
+        assertTrue(seams.held.contains(breaks));
+        assertEquals(11, breaks.at.keys.length);
+    }
+
     private StepRoadSeams renewed() {
         StepRoadSeams out = new StepRoadSeams(task, all, starts, null);
         out.joins(root, before, null, Collections.<StepPresser.Click>emptyList());

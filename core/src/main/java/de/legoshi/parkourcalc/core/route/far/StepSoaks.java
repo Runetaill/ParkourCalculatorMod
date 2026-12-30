@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 final class StepSoaks {
 
@@ -23,6 +24,8 @@ final class StepSoaks {
     private static final int MOST_NODES = 1000;
     private static final long MOST_NANOS = 1_000_000_000L;
     private static final long LOOK_NANOS = 200_000_000L;
+    private static final long WATER_NANOS = 50_000_000L;
+    private static final long POOLS_NANOS = 100_000_000L;
 
     private static final class Proof {
         private final FastPlayer origin;
@@ -47,14 +50,15 @@ final class StepSoaks {
     private final Proof proof;
     private final double apex;
     private final double pace;
-    private final Map<Object, Double> known = new ConcurrentHashMap<Object, Double>();
+    private final Map<Object, Double> known;
     private final Map<Object, Boolean> carried;
 
     StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex, double pace) {
-        this(new Proof(origin, worlds), apex, pace, new ConcurrentHashMap<Object, Boolean>());
+        this(new Proof(origin, worlds), apex, pace, new ConcurrentHashMap<Object, Boolean>(), new ConcurrentHashMap<Object, Double>());
     }
 
-    private StepSoaks(Proof proof, double apex, double pace, Map<Object, Boolean> carried) {
+    private StepSoaks(Proof proof, double apex, double pace, Map<Object, Boolean> carried, Map<Object, Double> known) {
+        this.known = known;
         this.proof = proof;
         this.apex = apex;
         this.pace = pace;
@@ -62,7 +66,7 @@ final class StepSoaks {
     }
 
     StepSoaks anew() {
-        return new StepSoaks(proof, apex, pace, carried);
+        return new StepSoaks(proof, apex, pace, carried, known);
     }
 
     boolean needsSpeed(StepMap.Step step, List<StepLand.Node> nodes) {
@@ -112,16 +116,35 @@ final class StepSoaks {
         }
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
-        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return !blips(high, low) && asks(over, LOOK_NANOS).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        if (wet) {
+            double deep = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height - node.deep).min().orElse(to.height - to.deep);
+            double top = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).max().orElse(to.height);
+            return !blips(high, deep) && asks(over, LOOK_NANOS).missesWater(rects(from.part, nodes), high, 0.0, cells(nodes.stream().filter(node -> node.part == to.part)), deep, top, MOST_NODES);
+        }
+        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height);
+        return !blips(high, low) && asks(over, LOOK_NANOS).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs(), MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
         return nodes.stream().filter(node -> node.part == part).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
     }
 
+    private static double[][] cells(Stream<StepLand.Node> pools) {
+        return pools.flatMap(pool -> Arrays.stream(pool.rects).map(rect -> pool.dips() ? new double[]{Math.rint(rect[0] + MovementRules.HALF_WIDTH), Math.rint(rect[1] - MovementRules.HALF_WIDTH), Math.rint(rect[2] + MovementRules.HALF_WIDTH), Math.rint(rect[3] - MovementRules.HALF_WIDTH)} : rect)).toArray(double[][]::new);
+    }
+
     private double enters(StepLand.Node from, List<StepLand.Node> nodes) {
-        return from.hops.keySet().stream().filter(StepSoaks::isWet).mapToDouble(pool -> enters(from, pool, nodes)).min().orElse(0.0);
+        long began = StepClock.nanos();
+        double out = Double.POSITIVE_INFINITY;
+        for (StepLand.Node pool : from.hops.keySet()) {
+            if (isWet(pool)) {
+                out = Math.min(out, enters(from, pool, nodes));
+                if (out <= 0.0 || StepClock.nanos() - began > POOLS_NANOS) {
+                    return 0.0;
+                }
+            }
+        }
+        return out < Double.POSITIVE_INFINITY ? out : 0.0;
     }
 
     private double enters(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
@@ -129,18 +152,19 @@ final class StepSoaks {
         if (from.height + apex >= low + 1.0 || HopRects.gap(from.rects, pool.rects) < NEAR) {
             return 0.0;
         }
-        return known.computeIfAbsent(Arrays.<Object>asList(from.id, pool.id), k -> judges(from, pool, low, nodes));
+        return known.computeIfAbsent(Arrays.<Object>asList(Arrays.deepHashCode(from.rects), from.height, Arrays.deepHashCode(pool.rects), pool.height), k -> judges(from, pool, nodes));
     }
 
     private static boolean isWet(StepLand.Node node) {
         return node.swims() || node.dips();
     }
 
-    private double judges(StepLand.Node from, StepLand.Node pool, double low, List<StepLand.Node> nodes) {
-        if (asks().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
+    private double judges(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
+        double[][] cells = cells(Stream.of(pool));
+        if (asks(() -> false, WATER_NANOS).missesWater(from.rects, from.height, 0.0, cells, pool.height - pool.deep, pool.height, MOST_NODES)) {
             return OUT_OF_REACH;
         }
-        return isSmall(from, nodes) && asks().leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return isSmall(from, nodes) && asks(() -> false, WATER_NANOS).missesWater(from.rects, from.height, SLOW * pace, cells, pool.height - pool.deep, pool.height, MOST_NODES) ? NEEDS_SPEED : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {

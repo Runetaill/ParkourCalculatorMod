@@ -379,6 +379,7 @@ public final class RouteSteps implements RouteEngine {
     private static final class Crew {
         private final StepBoard board;
         private final StepSearch steps;
+        private final StepFresh fresh;
         private final StepRuns runs;
         private final StepWebs webs;
         private final StepWalks walks;
@@ -398,6 +399,7 @@ public final class RouteSteps implements RouteEngine {
             this.runs = new StepRuns(board);
             this.webs = new StepWebs(board);
             this.walks = new StepWalks(board);
+            this.fresh = new StepFresh(board);
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
             this.probe = new StepProbe(board);
@@ -491,6 +493,10 @@ public final class RouteSteps implements RouteEngine {
             }
             if (job.first()) {
                 steps.first(job.from, job.step);
+                return;
+            }
+            if (job.fresh()) {
+                fresh.search(steps, job.from, job.step);
                 return;
             }
             if (!job.drifts()) {

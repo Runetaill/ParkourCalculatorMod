@@ -80,6 +80,7 @@ final class StepAsks {
     private final Set<List<Long>> open = ConcurrentHashMap.newKeySet();
     private final Set<List<Long>> near = ConcurrentHashMap.newKeySet();
     private final Set<List<Long>> closed = new HashSet<List<Long>>();
+    private final Set<Long> sped = ConcurrentHashMap.newKeySet();
     private final Set<Long> landed = new HashSet<Long>();
     private Predicate<StepMap.Step> never = step -> false;
     private Corners corners = (from, run, nanos) -> false;
@@ -261,11 +262,22 @@ final class StepAsks {
             StepClock ends = StepClock.after(longer ? LONGER_NANOS : SHORT_NANOS);
             FastPlayer from = begins(edge, spot, heading(run, spot) + Math.toRadians(one[1]), one[0]);
             if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || ends.over() || until.over(), (keys, yaws, line) -> true, longer ? HopChain.ROUNDS : 1)) {
+                sped(run, one[0]);
                 return Answer.YES;
             }
             whole &= !longer || !ends.over() && !until.over();
         }
         return glances ? Answer.MAYBE : searches(run, spots, carried, whole);
+    }
+
+    private void sped(List<StepMap.Step> run, double speed) {
+        if (run.size() == 1 && speed > 0.0) {
+            sped.add(StepRoad.key(run.get(0)));
+        }
+    }
+
+    boolean neededSpeed(StepMap.Step step) {
+        return sped.contains(StepRoad.key(step));
     }
 
     private static List<double[]> tries(StepLand.Node edge, int spots) {
@@ -336,6 +348,7 @@ final class StepAsks {
             search.within(MOST_TICKS);
             search.run(ends);
             if (lands[0]) {
+                sped(run, speed);
                 return Answer.YES;
             }
             whole &= !until.over();

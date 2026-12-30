@@ -59,11 +59,16 @@ final class StepFlyer {
 
     private static final double BESIDE = 3.0;
     static final int MOST_BESIDE = 3;
+    private static final long RUN_UP_NANOS = 1_500_000_000L;
     private static final int DRY = 4;
     private static final int MOST_ELSE = 4;
     private static final int MOST_THROWN = 14;
     private static final int KEPT = 4;
     private static final int HARD_LEVEL = 2;
+    private static final int RUN_TICKS = 24;
+    private static final int MOST_CLIMBED = 110;
+    private static final int FLIGHTS = 40_000;
+    private static final long CLIMBING = 600_000_000L;
 
     private final StepBoard board;
     private final BooleanSupplier over;
@@ -141,6 +146,24 @@ final class StepFlyer {
             if (found != null) {
                 takes(found);
                 return true;
+            }
+        }
+        return false;
+    }
+
+    boolean runsUp(StepLand.Node to) {
+        if (board.presses == null || !board.start.player.onGround) {
+            return false;
+        }
+        for (StepMap.Step step : board.steps.from(board.start.node).stream().filter(step -> !step.beside && step.doors.isEmpty() && step.from.part != step.to.part && like(step.to, to)).limit(MOST_BESIDE).collect(Collectors.toList())) {
+            for (int turn = board.presses.runUps(board.start, step); turn > 0; turn--) {
+                long began = System.nanoTime();
+                StepArrival found = board.presses.runsUp(board.start, step, RUN_UP_NANOS);
+                StepRoad.says("ROAD run-up behind a button, %s > %s, %s after %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), found == null ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
+                if (found != null) {
+                    takes(found);
+                    return true;
+                }
             }
         }
         return false;
@@ -241,7 +264,7 @@ final class StepFlyer {
             if (options.isEmpty() || !lined.add(Arrays.asList((long) System.identityHashCode(one), StepRoad.key(options.get(0))))) {
                 continue;
             }
-            if (corners(one.at, options.get(0)) || lines(one.at, options.get(0))) {
+            if (climbs(one.at, options.get(0)) || corners(one.at, options.get(0)) || lines(one.at, options.get(0))) {
                 return true;
             }
             misses.merge(StepRoad.key(options.get(0)), 1, Integer::sum);
@@ -249,6 +272,47 @@ final class StepFlyer {
             return false;
         }
         return false;
+    }
+
+    private boolean climbs(StepArrival front, StepMap.Step missed) {
+        List<StepLand.Node> way = new ArrayList<StepLand.Node>();
+        int ticks = RUN_TICKS;
+        double speed = speed(front);
+        for (StepMap.Step next = missed; next != null; next = StepBounces.springs(next.to) && way.size() <= MOST_SLIMES ? options(next.to, speed).stream().findFirst().orElse(null) : null) {
+            if (!plain(next)) {
+                return false;
+            }
+            way.add(next.to);
+            ticks += next.ticks;
+            speed = lands(next, speed);
+        }
+        StepLand.Node last = way.get(way.size() - 1);
+        if (last.slime || !last.stands() && !last.hangs() || front.node.swims() || front.node.dips()) {
+            return false;
+        }
+        long began = StepClock.nanos();
+        StepClock clock = StepClock.after(CLIMBING);
+        FastWorld world = board.worlds(front).at(front.tick);
+        StepArrival[] at = new StepArrival[1];
+        StepClimb climb = new StepClimb(world, front.player, way, Math.min(MOST_CLIMBED, ticks), StepRoad.key(missed) + front.tick);
+        double miss = climb.climbs(FLIGHTS, () -> over.getAsBoolean() || clock.over(), (keys, yaws) -> (at[0] = climbed(front, world, last, keys, yaws)) != null);
+        StepRoad.says("FLYER climbs %s > %s over %d jumps, %s, nearest %.2f, %.3f s", StepRoad.at(front.node), StepRoad.at(last), way.size(), at[0] == null ? "misses" : "lands", miss, (StepClock.nanos() - began) / 1.0e9);
+        if (at[0] != null) {
+            lands(at[0]);
+        }
+        return at[0] != null;
+    }
+
+    private StepArrival climbed(StepArrival front, FastWorld world, StepLand.Node to, int[] keys, float[] yaws) {
+        FastPlayer player = front.player.copy();
+        Movement189 movement = Movement189.on(world);
+        for (int i = 0; i < keys.length; i++) {
+            player.yaw = yaws[i];
+            movement.tick(player, keys[i]);
+        }
+        StepLand.Node under = ground.under(player, world);
+        StepArrival out = under == null || under.part != to.part ? null : new StepArrival(front, under, player, keys, yaws);
+        return out == null || to.hangs() && !board.worlds(out).holds(player, out.tick) ? null : out;
     }
 
     private boolean corners(StepArrival front, StepMap.Step missed) {

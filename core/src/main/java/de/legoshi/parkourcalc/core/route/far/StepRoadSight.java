@@ -33,14 +33,20 @@ final class StepRoadSight {
 
     private final StepBoard board;
     private final Map<StepRoad.Place, Seen> all = new HashMap<StepRoad.Place, Seen>();
+    private final List<StepRoad.Place> now = new ArrayList<StepRoad.Place>();
 
     StepRoadSight(StepRoad road) {
         this.board = road.first;
-        road.shows(place -> all.put(place, new Seen(place)));
+        road.shows(place -> {
+            now.add(place);
+            for (StepRoad.Place on = place; on != null && !all.containsKey(on); on = on.from.before) {
+                all.put(on, new Seen(on));
+            }
+        });
     }
 
     Collection<StepRoad.Place> places() {
-        return all.keySet();
+        return now;
     }
 
     Deque<double[]> way(StepRoad.Place end) {
