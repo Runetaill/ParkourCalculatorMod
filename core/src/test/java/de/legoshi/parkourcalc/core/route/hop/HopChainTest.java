@@ -21,6 +21,7 @@ public class HopChainTest {
     private static final double REST = -0.0784000015258789;
     private static final double OVER = 0.3;
     private static final int SOON = 2;
+    private static final int RUN = 65;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind CHEST = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
@@ -435,6 +436,24 @@ public class HopChainTest {
         assertTrue(lands(1, from, HopGoal.stand(2.0 - OVER, 3.0 + OVER, 3.0 - OVER, 4.0 - OVER, 1.875), pane));
     }
 
+    @Test
+    public void theCornerOfASlabIsSteppedOver() {
+        block(0, 0, 0, STONE);
+        block(1, 1, 0, SLAB);
+        FastPlayer from = on(0, 0, 0);
+        Movement189.on(world).setPosition(from, 0.6, 1.0, 1.27);
+        from.motionX = 0.15;
+        from.sprinting = true;
+        from.follows = false;
+        FastPlayer[] states = ModelReplay.states(new FastWorld[]{world}, 0, from, new int[]{RUN, RUN, RUN}, new float[]{-70.0F, -130.0F, -130.0F});
+        assertTrue("the corner is not cut", states[1].posX > 1.0 - OVER && states[1].posZ > 1.0 + OVER && states[1].posY == 1.0);
+        assertEquals(1.5, states[3].posY, 0.0);
+        HopGoal far = HopGoal.stand(states[3].posX - 0.02, 2.0 + OVER, -OVER, 1.0 + OVER, 1.5);
+        HopTail line = HopTail.of(new HopScenes(), world, states, far, over);
+        assertTrue("stuck at " + line.stuck(), line.works());
+        assertTrue(new HopPath(line.start, line.goal, over).opens(line.end(), (keys, yaws, end) -> { }));
+    }
+
     private void floor(int y, String... rows) {
         for (int z = 0; z < rows.length; z++) {
             for (int x = 0; x < rows[z].length(); x++) {
@@ -470,6 +489,10 @@ public class HopChainTest {
 
     private static HopGoal top(int x, int y, int z) {
         return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 1.0);
+    }
+
+    private static HopGoal half(int x, int y, int z) {
+        return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 0.5);
     }
 
     private int least(double speed, HopGoal... places) {
