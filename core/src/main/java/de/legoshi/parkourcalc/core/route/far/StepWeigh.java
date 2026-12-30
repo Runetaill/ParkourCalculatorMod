@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 final class StepWeigh {
 
@@ -21,6 +22,9 @@ final class StepWeigh {
     private static final int FEW = 3;
     private static final double HARD = 60.0;
     private static final double UNSEEN = 600.0;
+    private static final double DIM = 120.0;
+    private static final int GLANCE = -2;
+    private static final int SPRAYS = 300;
     private static final int QUICK_ASKS = 16;
     private static final int LONG_ASKS = 12;
     private static final long QUICK_NANOS = 25_000_000L;
@@ -59,8 +63,12 @@ final class StepWeigh {
         }
 
         private Known off(double speed, int from) {
+            return off(speed, from, UNSEEN);
+        }
+
+        private Known off(double speed, int from, double price) {
             double[][] out = Arrays.copyOf(seen, seen.length + 1);
-            out[seen.length] = new double[]{speed - GRADE, speed + GRADE / 2.0, UNSEEN, from};
+            out[seen.length] = new double[]{speed - GRADE, speed + GRADE / 2.0, price, from};
             return new Known(out, proven);
         }
 
@@ -98,6 +106,7 @@ final class StepWeigh {
     private long spent;
     private final Set<StepMap.Step> weighing = new HashSet<StepMap.Step>();
     private final Map<List<Object>, Known> known = new ConcurrentHashMap<List<Object>, Known>();
+    private final Set<List<Object>> sprayed = ConcurrentHashMap.newKeySet();
     private volatile StepWeigh like = this;
 
     StepWeigh(StepBoard board) {
@@ -142,10 +151,56 @@ final class StepWeigh {
             if (step == null) {
                 return false;
             }
-            weighing.add(step);
             front = board.front();
         }
+        if (sprays(step.from, speed, front)) {
+            return true;
+        }
+        synchronized (board) {
+            if (!asks(step, speed, from)) {
+                return true;
+            }
+            weighing.add(step);
+        }
         weighs(step, speed, front, from);
+        return true;
+    }
+
+    private boolean sprays(StepLand.Node slime, double speed, StepArrival front) {
+        if (!sprayed.add(Arrays.<Object>asList(slime.id, Math.round(speed / GRADE)))) {
+            return false;
+        }
+        long began = System.nanoTime();
+        List<StepMap.Step> steps = new ArrayList<StepMap.Step>();
+        synchronized (board) {
+            for (StepMap.Step step : board.steps.from(slime)) {
+                if (asks(step, speed, null) && step.weakest() <= speed) {
+                    steps.add(step);
+                }
+            }
+        }
+        List<StepLand.Node> exits = steps.stream().map(step -> step.to).distinct().collect(Collectors.toList());
+        StepArrival via = StepScout.springs(board, slime, speed, front.tick);
+        Set<StepLand.Node> hit = new StepSpray(board.worlds(front), front.tick, slime, speed).lands(via.player, exits, SPRAYS, board.task::over);
+        synchronized (board) {
+            spent += System.nanoTime() - began;
+            for (StepMap.Step step : steps) {
+                if (hit == null) {
+                    break;
+                }
+                boolean lands = hit.contains(step.to);
+                step.weighed = lands ? step.weighed.with(speed - GRADE, speed + GRADE, 0.0) : step.weighed.off(speed, GLANCE, DIM);
+                if (lands) {
+                    like.known.compute(key(step), (k, was) -> (was == null ? Known.NOTHING : was).with(speed - GRADE, speed + GRADE, 0.0));
+                }
+                if (board.why != null) {
+                    board.why.weighed(step, speed, lands ? 9 : -1, System.nanoTime() - began);
+                }
+            }
+            if (board.scout != null) {
+                board.scout.learns();
+            }
+        }
         return true;
     }
 
@@ -154,7 +209,13 @@ final class StepWeigh {
         StepLand.Node before = via.before == null ? null : via.before.node;
         boolean asks;
         synchronized (board) {
-            asks = asks(step, speed, before) && weighing.add(step);
+            asks = asks(step, speed, before);
+        }
+        if (asks) {
+            sprays(step.from, speed, via);
+        }
+        synchronized (board) {
+            asks = asks && asks(step, speed, before) && weighing.add(step);
         }
         if (asks) {
             weighs(step, speed, via, before);

@@ -1425,7 +1425,7 @@ final class StepBack implements HeapFloor.Eased {
         return low + INSIDE + (high - low - 2.0 * INSIDE) * share;
     }
 
-    private static FastPlayer fresh(FastPlayer p, double vx, double vz) {
+    static FastPlayer fresh(FastPlayer p, double vx, double vz) {
         p.motionX = vx;
         p.motionZ = vz;
         p.collidedHorizontally = false;
