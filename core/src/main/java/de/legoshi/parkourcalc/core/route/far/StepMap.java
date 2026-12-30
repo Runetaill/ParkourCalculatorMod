@@ -42,7 +42,7 @@ final class StepMap {
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
-    private static final double SHORT = 0.5;
+    private static final double SHORT = 1.0;
     private static final int SHORT_TRIES = 2;
     private static final double SAME_GAP = 1.0e-6;
     private static final int ENOUGH = 3;
@@ -145,6 +145,7 @@ final class StepMap {
         List<Step> legs = Collections.emptyList();
         StepScout.Look look;
         private volatile Tried tried = Tried.NOTHING;
+        private boolean judged;
         private volatile Step later;
         private int id = -1;
         StepWeigh.Known weighed = StepWeigh.Known.NOTHING;
@@ -487,6 +488,18 @@ final class StepMap {
 
         void refuses(double ticks) {
             tried().refused = ticks;
+        }
+
+        boolean needsSpeed() {
+            if (judged || !rushed || landed()) {
+                return false;
+            }
+            judged = true;
+            if (tried.refused >= StepSoaks.NEEDS_SPEED || !map.soaks.needsSpeed(this, map.nodes)) {
+                return false;
+            }
+            tried().refused = StepSoaks.NEEDS_SPEED;
+            return true;
         }
 
         void begins() {

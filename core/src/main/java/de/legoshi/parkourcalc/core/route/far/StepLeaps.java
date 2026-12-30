@@ -131,6 +131,10 @@ final class StepLeaps {
         allowed.set(StepClock.after(REACH_NANOS << level));
     }
 
+    void allows(int level, long parts) {
+        allowed.set(StepClock.after((REACH_NANOS << level) / parts));
+    }
+
     void allowsAny() {
         allowed.remove();
     }

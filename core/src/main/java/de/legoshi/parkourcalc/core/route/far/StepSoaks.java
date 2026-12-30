@@ -17,6 +17,7 @@ final class StepSoaks {
     private static final double NEAR = 2.5;
     private static final double SLOW = 0.2;
     private static final double SMALL = 3.1;
+    private static final double FAST = 0.28;
     private static final int MOST_NODES = 1000;
 
     private static final class Proof {
@@ -41,21 +42,32 @@ final class StepSoaks {
 
     private final Proof proof;
     private final double apex;
-    private final double slow;
+    private final double pace;
     private final Map<Object, Double> known = new ConcurrentHashMap<Object, Double>();
+    private final Map<Object, Boolean> carried;
 
     StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex, double pace) {
-        this(new Proof(origin, worlds), apex, SLOW * pace);
+        this(new Proof(origin, worlds), apex, pace, new ConcurrentHashMap<Object, Boolean>());
     }
 
-    private StepSoaks(Proof proof, double apex, double slow) {
+    private StepSoaks(Proof proof, double apex, double pace, Map<Object, Boolean> carried) {
         this.proof = proof;
         this.apex = apex;
-        this.slow = slow;
+        this.pace = pace;
+        this.carried = carried;
     }
 
     StepSoaks anew() {
-        return new StepSoaks(proof, apex, slow);
+        return new StepSoaks(proof, apex, pace, carried);
+    }
+
+    boolean needsSpeed(StepMap.Step step, List<StepLand.Node> nodes) {
+        StepLand.Node from = step.edge;
+        StepLand.Node to = step.to;
+        if (!from.stands() || from.slime || !to.stands() || to.aim || step.swims || !step.doors.isEmpty() || !step.springs.isEmpty()) {
+            return false;
+        }
+        return carried.computeIfAbsent(StepProbe.key(step), k -> isSmall(from, nodes) && proof.get().leastTicks(from.rects, from.height, to.rects, to.height, false, FAST * pace, MOST_NODES) == JumpProof.NEVER);
     }
 
     void rests() {
@@ -107,7 +119,11 @@ final class StepSoaks {
         if (proof.get().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
             return OUT_OF_REACH;
         }
+        return isSmall(from, nodes) && proof.get().leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+    }
+
+    private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {
         double[] hull = HopRects.hull(nodes.stream().filter(node -> node.part == from.part && node.stands()).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new));
-        return Math.hypot(hull[1] - hull[0], hull[3] - hull[2]) < SMALL && proof.get().leastTicks(from.rects, from.height, pool.rects, low, true, slow, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return Math.hypot(hull[1] - hull[0], hull[3] - hull[2]) < SMALL;
     }
 }
