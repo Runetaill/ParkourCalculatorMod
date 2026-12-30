@@ -1385,6 +1385,10 @@ final class StepBoard {
         return true;
     }
 
+    synchronized boolean closes(StepArrival last) {
+        return finishes(last);
+    }
+
     private void ends(StepArrival last) {
         best = last.tick;
         gained = strayed;
