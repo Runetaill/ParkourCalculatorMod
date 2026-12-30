@@ -86,6 +86,7 @@ final class StepRoadPiece {
         }
         if (worlds == null) {
             next.direct.shares(road.first.direct);
+            next.weigh.shares(road.first.weigh);
         }
         knows(next);
         if (road.deepens(next.map.nodes, next.steps)) {
