@@ -212,6 +212,9 @@ final class StepSearch implements HeapFloor.Eased {
             takes(via, step, glided);
             return StepBoard.FIRST_PART;
         }
+        if (level >= QUICK - 1 && StepCorners.asks(via, step) && unreached(step) && corners(via, step, level)) {
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         if (level >= QUICK && unreached(step) && backs(via, step, level)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
@@ -331,6 +334,21 @@ final class StepSearch implements HeapFloor.Eased {
         }
         landings.subList(0, landings.size() - 1).clear();
         return true;
+    }
+
+    private boolean corners(StepArrival via, StepMap.Step step, int level) {
+        StepArrival landing = board.corners.lands(via, step, level);
+        if (landing == null) {
+            return false;
+        }
+        for (StepArrival leg = landing; leg != null && !isBefore(leg, via); leg = leg.before) {
+            StepMap.Step into = leg == landing ? step : board.step(leg.before.node, leg.node);
+            leg.asks(leg.before, into == null ? step : into);
+            leg.further = leg != landing;
+        }
+        told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        between(via, landing);
+        return board.takes(landing);
     }
 
     private boolean unreached(StepMap.Step step) {

@@ -190,6 +190,7 @@ final class StepBoard {
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
     final StepBack back = StepBack.on(this);
+    final StepCorners corners = new StepCorners(this);
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;

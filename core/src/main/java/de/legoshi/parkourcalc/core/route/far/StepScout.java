@@ -686,6 +686,12 @@ final class StepScout {
             } else if (landings.isEmpty()) {
                 presses(steps, ahead, rest, landings);
             }
+            if (ahead.step.to.hangs()) {
+                landings.forEach(landing -> landing.slips = !board.worlds(landing).holds(landing.player, landing.tick));
+                if (landings.stream().anyMatch(landing -> !landing.slips) || ahead.step.to.height >= ahead.step.from.height) {
+                    landings.removeIf(landing -> landing.slips);
+                }
+            }
         } finally {
             board.leaps.allowsAny();
             if (board.why != null) {
@@ -830,6 +836,14 @@ final class StepScout {
         double chased = steps.bouncesQuick(running, step, null, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
         if (hopeless) {
             return;
+        }
+        if (landings.isEmpty() && (closest < OFF || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
+            StepArrival hard = board.corners.lands(from, step, ahead.level);
+            if (hard != null) {
+                hard.asks(hard.before, step);
+                landings.add(hard);
+                return;
+            }
         }
         if (landings.isEmpty() && ahead.level >= STANDING && steps.backs(from.before == null ? running : from, step, BACK_NANOS, landings)) {
             return;

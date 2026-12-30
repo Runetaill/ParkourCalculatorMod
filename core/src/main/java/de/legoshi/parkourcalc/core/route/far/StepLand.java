@@ -689,13 +689,14 @@ final class StepLand {
             StepBlocks.Top first = part.get(0);
             double[] blocks = HopRects.hull(part.stream().map(top -> top.block).toArray(double[][]::new));
             for (double[][] rects : apart(part.stream().flatMap(top -> Arrays.stream(top.open)).collect(Collectors.toList()))) {
-                Node node = add(Kind.STAND, first.height, rects, first.slime() ? blocks : wider(HopRects.hull(rects)));
+                boolean slime = first.slime() && Arrays.stream(rects).anyMatch(rect -> HopRects.meet(rect, blocks) != null);
+                Node node = add(Kind.STAND, first.height, rects, slime ? blocks : wider(HopRects.hull(rects)));
                 StepPatch cells = new StepPatch(this.blocks.grid);
                 for (double[] rect : rects) {
                     cells.add(rect, false);
                 }
                 node.cells = cells.packed();
-                node.slime = first.slime();
+                node.slime = slime;
                 node.when = first.when;
                 node.door = first.door;
                 node.group = surface;
