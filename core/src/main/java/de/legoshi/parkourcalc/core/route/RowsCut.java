@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.far.StepShortcuts;
-import de.legoshi.parkourcalc.core.route.far.StepSkips;
 import de.legoshi.parkourcalc.core.route.far.StepWays;
 import de.legoshi.parkourcalc.core.route.far.WayShapes;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
@@ -85,7 +84,6 @@ final class RowsCut {
     private volatile Through through;
     private volatile JoinedCut joined;
     private volatile LineWays lines;
-    private volatile StepSkips skips;
     private Played joinedOn;
     private long joinedFor;
     private int joining;
@@ -206,7 +204,7 @@ final class RowsCut {
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         goal = task.goal;
         joined = spans.keepsEnd || JoinedCut.fits(task.goal) ? new JoinedCut(scenes, before, task.goal, spans.keepsEnd) : null;
-        lines = LINES == 0 || spans.keepsEnd || !JoinedCut.fits(task.goal) ? null : new LineWays(scenes, JoinedCut.stand(task.goal), 0);
+        lines = spans.keepsEnd || !JoinedCut.fits(task.goal) ? null : new LineWays(scenes, JoinedCut.stand(task.goal), 0);
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
@@ -295,41 +293,6 @@ final class RowsCut {
                 LockSupport.parkNanos(IDLE_NANOS);
             }
         }
-    }
-
-    List<Thread> skips(Supplier<Played> now, RouteEngine.Task task, BooleanSupplier quiet, RouteEngine.Found found) {
-        List<Thread> crew = new ArrayList<Thread>();
-        StepSkips all = new StepSkips(before, new Supplier<StepWays.Way>() {
-            private StepWays.Way last;
-
-            @Override
-            public synchronized StepWays.Way get() {
-                Played way = now.get();
-                last = way == null || last != null && last.states == way.states ? last : new StepWays.Way(way.keys, way.yaws, way.states);
-                return last;
-            }
-        }, (route, from, to, keys, yaws) -> {
-            Played old = now.get();
-            Played known = old != null && old.states == route.states ? old : new Played(route.keys, route.yaws, route.states[0], before);
-            Piece piece = new Piece(known, from, to);
-            piece.lets = false;
-            return takes(piece, keys, yaws, now, found);
-        });
-        skips = all;
-        for (int i = 0; i < task.threads; i++) {
-            crew.add(task.beside(() -> {
-                while (!task.over()) {
-                    if (!quiet.getAsBoolean() || !all.work(task::over)) {
-                        LockSupport.parkNanos(IDLE_NANOS);
-                    }
-                }
-            }));
-        }
-        return crew;
-    }
-
-    boolean isSkipped() {
-        return skips == null || skips.isThrough();
     }
 
     void waysWithChains(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
