@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 final class StepLand {
@@ -70,6 +71,7 @@ final class StepLand {
         StepLaunches.Job jobs;
         private volatile Map<Double, Flown> flown;
         private volatile int[] beside;
+        private volatile double soaked = Double.NEGATIVE_INFINITY;
         volatile int[] box;
 
         private Node(Kind kind, double height, double[][] rects, double[] region) {
@@ -80,6 +82,23 @@ final class StepLand {
             this.floor = HopRects.hull(rects);
             this.x = (region[0] + region[1]) / 2.0;
             this.z = (region[2] + region[3]) / 2.0;
+        }
+
+        private Node(Node like) {
+            this(like.kind, like.height, like.rects, like.region);
+            this.floor = like.floor;
+            this.cells = like.cells;
+            this.when = like.when;
+            this.door = like.door;
+            this.passes = like.passes;
+            this.slime = like.slime;
+            this.bounce = like.bounce;
+            this.sides = like.sides;
+            this.kicks = like.kicks;
+            this.soak = like.soak;
+            this.deep = like.deep;
+            this.launched = like.launched;
+            this.box = like.box;
         }
 
         boolean same(Node other) {
@@ -116,6 +135,7 @@ final class StepLand {
         }
     }
 
+    private static final double LONG = 300.0;
     private static final class Flown {
         private final List<Seen> seen = new ArrayList<Seen>();
         private boolean passes;
@@ -161,16 +181,12 @@ final class StepLand {
         }
 
         void hop(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
-            sees(new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, false, null));
+            sees(new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, null));
         }
 
-        private void steps(Node up, int ticks) {
-            sees(new Seen(up, ticks, false, 0.0, Double.NEGATIVE_INFINITY, false, weaker, true, null));
-        }
-
-        void lands(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, boolean open) {
-            if (!known(to, ticks, swims, bounce, soaked, rushed, open)) {
-                Seen out = new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, open, notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null);
+        void lands(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
+            if (!known(to, ticks, swims, bounce, soaked, rushed)) {
+                Seen out = new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null);
                 notes.lastAt[to.id] = notes.flights;
                 notes.last[to.id] = out;
                 sees(out);
@@ -192,9 +208,9 @@ final class StepLand {
             return missed != null && missed.isEmpty();
         }
 
-        boolean known(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, boolean open) {
+        boolean known(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
             for (Seen one = notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null; one != null; one = one.before) {
-                if (one.ticks <= ticks && one.swims == swims && one.bounce >= bounce && (rushed || !one.rushed) && (!open || one.open) && (!swims || one.soaked <= soaked)) {
+                if (one.ticks <= ticks && one.swims == swims && one.bounce >= bounce && (rushed || !one.rushed) && (!swims || one.soaked <= soaked)) {
                     return true;
                 }
             }
@@ -248,11 +264,9 @@ final class StepLand {
         private final double soaked;
         private final boolean rushed;
         private final double weaker;
-        private final boolean open;
         private final Seen before;
 
-        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker, boolean open, Seen before) {
-            this.open = open;
+        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker, Seen before) {
             this.before = before;
             this.to = to;
             this.ticks = ticks;
@@ -274,8 +288,18 @@ final class StepLand {
         double weaker = Double.POSITIVE_INFINITY;
         double soaked = Double.POSITIVE_INFINITY;
         boolean rushed = true;
-        private double open = Double.NaN;
         List<StepDoors.Door> doors = Collections.emptyList();
+
+        private Hop(Node from, Node to, Hop like) {
+            this(from, to, like.needs);
+            this.ticks = like.ticks;
+            this.swims = like.swims;
+            this.bounce = like.bounce;
+            this.weaker = like.weaker;
+            this.soaked = like.soaked;
+            this.rushed = like.rushed;
+            this.doors = like.doors;
+        }
 
         private Hop(Node from, Node to, int needs) {
             this.from = from;
@@ -360,7 +384,8 @@ final class StepLand {
     private final Map<Long, Node> wet = new ConcurrentHashMap<Long, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
     private final Map<Integer, List<Node>> ladders = new HashMap<Integer, List<Node>>();
-    private final Map<Integer, Rungs> rungs = new HashMap<Integer, Rungs>();
+    private final int lowest;
+    private final Rungs[] rungs;
     private final Queue<Notes> notes = new ConcurrentLinkedQueue<Notes>();
     private StepLaunches launches;
     private final PriorityQueue<Object[]> open = new PriorityQueue<Object[]>((a, b) -> Double.compare((Double) a[0], (Double) b[0]));
@@ -405,7 +430,9 @@ final class StepLand {
             cells.put(Arrays.asList(rung[0], rung[1], rung[2]), node);
             ladders.computeIfAbsent(rung[1], k -> new ArrayList<Node>()).add(node);
         }
-        ladders.forEach((y, all) -> rungs.put(y, new Rungs(blocks.grid, all)));
+        this.lowest = ladders.keySet().stream().mapToInt(y -> y).min().orElse(0);
+        this.rungs = new Rungs[ladders.keySet().stream().mapToInt(y -> y - lowest + 1).max().orElse(0)];
+        ladders.forEach((y, all) -> rungs[y - lowest] = new Rungs(blocks.grid, all));
         this.ends = on(goal);
         if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
             ends.add(air());
@@ -420,6 +447,69 @@ final class StepLand {
         }
         blocks.forgetsWalls();
         notes.clear();
+    }
+
+    StepLand(StepLand whole, FastPlayer origin, AABB goal, Predicate<Node> keeps, BooleanSupplier stopped) {
+        this.crew = StepCrew.ALONE;
+        this.doors = whole.doors;
+        this.scope = whole.scope;
+        this.goal = goal;
+        this.jump = whole.jump;
+        this.cut = whole.cut;
+        this.apex = whole.apex;
+        this.pace = whole.pace;
+        this.blocks = whole.blocks;
+        this.lowest = 0;
+        this.rungs = new Rungs[0];
+        double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
+        this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
+        Node[] own = new Node[whole.nodes.size()];
+        for (Node node : whole.nodes) {
+            if (node != whole.start && keeps.test(node)) {
+                own[node.id] = known(new Node(node));
+                own[node.id].group = node.group;
+                own[node.id].part = node.part;
+            }
+        }
+        for (Node node : whole.nodes) {
+            Node out = own[node.id];
+            if (out == null) {
+                continue;
+            }
+            out.below = node.below == null ? null : own[node.below.id];
+            out.above = node.above == null ? null : own[node.above.id];
+            out.dip = node.dip == null || node.dip.id < 0 ? null : own[node.dip.id];
+            for (Hop hop : node.hops.values()) {
+                Node to = own[hop.to.id];
+                if (to != null) {
+                    Hop same = new Hop(out, to, hop);
+                    out.hops.put(to, same);
+                    to.back.add(same);
+                }
+            }
+        }
+        whole.floors.forEach((height, all) -> own(all, own).forEach(node -> floors.computeIfAbsent(height, k -> new ArrayList<Node>()).add(node)));
+        whole.ladders.forEach((y, all) -> own(all, own).forEach(node -> ladders.computeIfAbsent(y, k -> new ArrayList<Node>()).add(node)));
+        whole.cells.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> cells.put(place, one)));
+        whole.wet.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> wet.put(place, one)));
+        whole.dips.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> dips.put(place, one)));
+        this.ends = on(goal);
+        if (ends.isEmpty() && goal.max.y - goal.min.y < HIGHER && Double.isFinite(goal.max.x - goal.min.x + goal.max.z - goal.min.z)) {
+            ends.add(air());
+        }
+        start.there = 0.0;
+        lows = whole.lows;
+        floor(start.height, true);
+        begins(origin);
+        aims(stopped);
+        if (!doors.all.isEmpty()) {
+            marks(start, origin);
+        }
+        notes.clear();
+    }
+
+    private static List<Node> own(List<Node> all, Node[] own) {
+        return all.stream().filter(node -> node.id >= 0 && own[node.id] != null).map(node -> own[node.id]).collect(Collectors.toList());
     }
 
     private void marks(FastPlayer origin, BooleanSupplier stopped) {
@@ -437,7 +527,7 @@ final class StepLand {
             if (hop.to.when != null && (hop.to.moved() || hop.to.door == node.door && node.moved())) {
                 hop.doors = Collections.singletonList(doors.all.get(hop.to.door));
             }
-            List<StepDoors.Door> between = node.part == hop.to.part || hop.open == node.bounce ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
+            List<StepDoors.Door> between = node.part == hop.to.part ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
             if (!between.isEmpty()) {
                 shut.put(hop, between);
             }
@@ -661,7 +751,7 @@ final class StepLand {
     }
 
     Node[] hanging(int y, StepPatch cells) {
-        Rungs level = rungs.get(y);
+        Rungs level = y < lowest || y >= lowest + rungs.length ? null : rungs[y - lowest];
         return level == null || !cells.meets(level.box) ? NOBODY : level.nodes;
     }
 
@@ -676,11 +766,21 @@ final class StepLand {
     }
 
     boolean within(Node node, double low, double high) {
-        if (beside(node, low, floor(high, false)) || blocks.soaks(node.region, low, high, BLIP)) {
+        if (beside(node, low, floor(high, false)) || soaks(node, low, high)) {
             return true;
         }
         int y = (int) Math.floor(high);
         return y > Math.floor(low) && hanging(y).stream().anyMatch(rung -> HopRects.gap(node.region, rung.region) < BLIP);
+    }
+
+    private boolean soaks(Node node, double low, double high) {
+        double known = node.soaked;
+        if (known > high) {
+            return false;
+        }
+        boolean out = blocks.soaks(node.region, low, high, BLIP);
+        node.soaked = out ? known : Math.max(known, Math.nextUp(high));
+        return out;
     }
 
     private boolean beside(Node node, double low, int end) {
@@ -738,14 +838,14 @@ final class StepLand {
         hop(from, to, ticks, swims, bounce, Double.NEGATIVE_INFINITY, false, 0.0);
     }
 
-    private Hop hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker) {
+    private void hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker) {
         known(to);
         if (dives(from, to)) {
             known(to.dip);
             hop(from, to.dip, ticks, swims, bounce, soaked, rushed, weaker);
             hop(to.dip, to, 1, true, 0.0);
             if ((from != start || ticks > 1) && !to.boosts()) {
-                return null;
+                return;
             }
         }
         Hop hop = from.hops.get(to);
@@ -770,7 +870,6 @@ final class StepLand {
             to.bounce = bounce;
             offer(to, Math.min(to.there, from.there + hop.ticks));
         }
-        return hop;
     }
 
     private void offer(Node node, double there) {
@@ -882,7 +981,7 @@ final class StepLand {
                 continue;
             }
             if (ends.contains(node)) {
-                most = Math.min(most, node.there + scope.spare);
+                most = Math.min(most, node.there + (node.there < LONG ? scope.spare : Math.max(scope.spare, node.there)));
                 launches.upTo(most);
             }
             if (launches(node, node.bounce)) {
@@ -908,10 +1007,7 @@ final class StepLand {
     private void takes(Launch launch) {
         launch.node.passes |= launch.passes();
         for (Seen seen : launch.seen) {
-            Hop hop = hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked, seen.rushed, seen.weaker);
-            if (seen.open && launch.node != start && hop != null) {
-                hop.open = launch.bounce;
-            }
+            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked, seen.rushed, seen.weaker);
         }
     }
 
@@ -967,7 +1063,7 @@ final class StepLand {
                 beside.widen(true, null);
                 for (Node up : standing(node.height + SAME, node.height + MovementRules.STEP_HEIGHT)) {
                     if (beside.meets(up.cells)) {
-                        out.steps(up, walk(node, up));
+                        out.hop(up, walk(node, up), false, 0.0);
                     }
                 }
             }

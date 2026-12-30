@@ -918,6 +918,10 @@ final class StepMap {
         return spread.reach(null, more, wanted, around);
     }
 
+    StepSpread.Reach reach(ToDoubleFunction<Step> more, int[][] proven) {
+        return spread.reach(null, more, null, 0.0, proven);
+    }
+
     private float[][] timely(boolean surely) {
         int last = there.length - 1;
         int[] took = new int[lines.length];

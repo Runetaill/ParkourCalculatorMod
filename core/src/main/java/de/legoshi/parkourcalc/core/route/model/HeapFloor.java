@@ -15,6 +15,8 @@ public final class HeapFloor {
     private static final double TIGHT = 0.8;
     private static final int TIGHT_SHARE = 4;
     private static final double CHOKED = 0.5;
+    private static final double STRAINED = 0.2;
+    private static final long EASES_AFTER_NANOS = 10_000_000_000L;
     private static final int MOST_CHOKED = 2;
     private static final int MOST_EASED = 4;
     private static final double ROOMY = 0.5;
@@ -31,6 +33,8 @@ public final class HeapFloor {
     private long cleaned = cleaning();
     private int choked;
     private int eased;
+    private boolean strained;
+    private long easedAt = since;
     private double share;
 
     public synchronized double share() {
@@ -40,7 +44,9 @@ public final class HeapFloor {
         if (now - since >= WINDOW_NANOS) {
             long total = cleaning();
             share = (double) least / runtime.maxMemory();
-            choked = share > FULL && (total - cleaned) * 1.0e6 > CHOKED * (now - since) ? choked + 1 : 0;
+            double cleaning = (total - cleaned) * 1.0e6 / (now - since);
+            choked = share > FULL && cleaning > CHOKED ? choked + 1 : 0;
+            strained = share > TIGHT && cleaning > STRAINED && now - easedAt > EASES_AFTER_NANOS;
             eased = share < ROOMY ? 0 : eased;
             cleaned = total;
             least = Long.MAX_VALUE;
@@ -55,19 +61,28 @@ public final class HeapFloor {
 
     public synchronized boolean isFull() {
         tight = share() > TIGHT;
-        if (choked < MOST_CHOKED) {
-            return false;
-        }
-        if (++eased > MOST_EASED) {
+        boolean chokes = choked >= MOST_CHOKED;
+        if (chokes && ++eased > MOST_EASED) {
             return true;
         }
-        choked = 0;
-        eases();
+        if (chokes || strained) {
+            choked = 0;
+            strained = false;
+            easedAt = System.nanoTime();
+            RouteWhy.says("MEMORY %.2f of the heap in use, kept arrivals and paused jumps are thrown away", share);
+            eases();
+        }
         return false;
     }
 
     public static void eases(Eased one) {
         EASED.add(one);
+    }
+
+    public static long share(long most, Eased one) {
+        synchronized (EASED) {
+            return room(most) / Math.max(1L, EASED.stream().filter(other -> other.getClass() == one.getClass()).count());
+        }
     }
 
     private static void eases() {
