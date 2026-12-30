@@ -475,6 +475,7 @@ final class StepRoad {
             }
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
             long began = System.nanoTime();
+            long busy = StepClock.nanos();
             if (leap != null) {
                 if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
                     leaps.drops();
@@ -482,6 +483,7 @@ final class StepRoad {
                 } else {
                     leaps(leap);
                 }
+                first.proof.works(StepClock.nanos() - busy);
                 spends(1, began);
                 continue;
             }
@@ -497,6 +499,7 @@ final class StepRoad {
                 works(job);
             } finally {
                 ends(job, System.nanoTime() - began);
+                first.proof.works(StepClock.nanos() - busy);
                 spends(4, began);
             }
         }
@@ -624,7 +627,7 @@ final class StepRoad {
 
     private StepMap.Step leaving() {
         StepMap.Step next = leaving.poll();
-        if (next != null || first.proof.waits()) {
+        if (next != null || first.proof.rests()) {
             return next;
         }
         synchronized (this) {
@@ -640,7 +643,7 @@ final class StepRoad {
     }
 
     private void rulesOut(StepMap.Step step) {
-        if (isLanded(key(step)) || !first.proof.neverLands(step)) {
+        if (isLanded(key(step)) || !first.proof.leaves(step)) {
             return;
         }
         synchronized (this) {
