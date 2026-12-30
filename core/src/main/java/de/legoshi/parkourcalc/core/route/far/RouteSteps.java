@@ -37,6 +37,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
     private static final int STAYING = 4;
+    private static final int FLIERS = 4;
     private static final long ALL_NANOS = 15_000_000_000L;
     private static final long HALF_NANOS = 25_000_000_000L;
 
@@ -339,12 +340,13 @@ public final class RouteSteps implements RouteEngine {
         for (int j = 1; j < hands; j++) {
             int i = j;
             boolean helps = i % 2 == 1;
+            boolean whole = road != null && road.isWhole();
             StepRoad own = i % STAYING == 0 ? staying(road) : road;
             beside.add(crew.board.task.beside(() -> {
-                work(crew, own, helps);
+                work(crew, own, helps, !whole && own != null && i <= Math.max(1, hands / FLIERS) * 2 && helps);
             }));
         }
-        work(crew, staying(road), false);
+        work(crew, staying(road), false, false);
         for (Thread thread : beside) {
             try {
                 thread.join();
@@ -362,9 +364,13 @@ public final class RouteSteps implements RouteEngine {
         return road != null && road.isWhole() ? road : null;
     }
 
-    private static void work(Crew crew, StepRoad road, boolean helps) {
+    private static void work(Crew crew, StepRoad road, boolean helps, boolean flies) {
         boolean whole = road != null && road.isWhole();
-        for (boolean pieces = whole; road != null && !road.over(); pieces = true) {
+        if (flies) {
+            long since = System.nanoTime();
+            road.flies(() -> System.nanoTime() - since > HALF_NANOS && crew.stands(since, HALF_NANOS, StepRoad.scale(crew.board.task)));
+        }
+        for (boolean pieces = whole || flies; road != null && !road.over(); pieces = true) {
             if (pieces) {
                 road.helps(helps == whole);
             }

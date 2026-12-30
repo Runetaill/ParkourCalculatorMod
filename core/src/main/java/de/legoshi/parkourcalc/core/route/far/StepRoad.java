@@ -106,6 +106,7 @@ final class StepRoad {
     private static final int MOST_BESIDE = 4;
     private static final int ON_PLAN = 3;
     private static final int ALL = 4;
+    private static final long STILL = 15_000_000_000L;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     private static final int OTHER_PARTS = 4;
@@ -118,7 +119,8 @@ final class StepRoad {
     private static final int MARKS = 16;
     private static final double SAME_STRENGTH = 0.02;
     private static final long LEARNS = 1_000_000_000L;
-    private static final double FLYING = 0.75;
+    private static final double FLYING = Double.parseDouble(System.getProperty("fly", "0.25"));
+    private static final double FLYING_STILL = Double.parseDouble(System.getProperty("flystill", "0.5"));
     private static final double REAL_FLIGHT = 0.33;
     private static final double STANDS_STILL = 3.0e9;
     private static final double TURN = 2.0e9;
@@ -402,14 +404,19 @@ final class StepRoad {
     private final class Wings {
         private final StepSearch search = new StepSearch(first);
         private final StepVoyageAsks judge = new StepVoyageAsks(first, search, StepRoad.this::over);
-        private final long began = StepClock.nanos();
+        private long looked = StepClock.nanos();
+        private double allowed;
         private long flown;
         private Isle over;
 
         private boolean flies() {
-            if (flown > (StepClock.nanos() - began) * FLYING) {
-                return false;
-            }
+            long now = StepClock.nanos();
+            allowed += (now - looked) * (System.nanoTime() - gained > STILL ? FLYING_STILL : FLYING);
+            looked = now;
+            return flown <= allowed && fliesOn();
+        }
+
+        private boolean fliesOn() {
             replans();
             Start start = airs(this);
             if (start == null) {
@@ -595,6 +602,33 @@ final class StepRoad {
         guards(() -> worksOn(leaves));
     }
 
+    void flies(BooleanSupplier leaves) {
+        guards(() -> {
+            begun();
+            first.lends(1);
+            try {
+                Wings wings = new Wings();
+                while (!over() && !leaves.getAsBoolean()) {
+                    if (!wings.fliesOn()) {
+                        LockSupport.parkNanos(WAIT_NANOS);
+                    }
+                }
+            } finally {
+                first.lends(-1);
+            }
+        });
+    }
+
+    private synchronized void begun() {
+        if (!begun && (whole || !over())) {
+            gained = System.nanoTime();
+            begun = true;
+            begins();
+            stale = true;
+            renews();
+        }
+    }
+
     private void guards(Runnable work) {
         try {
             work.run();
@@ -609,11 +643,7 @@ final class StepRoad {
         long since = System.nanoTime();
         synchronized (this) {
             hands++;
-            if (!begun && (whole || !over())) {
-                gained = System.nanoTime();
-                begun = true;
-                begins();
-            }
+            begun();
         }
         first.lends(1);
         try {
@@ -777,7 +807,7 @@ final class StepRoad {
     }
 
     private void works(BooleanSupplier leaves) {
-        Wings wings = whole ? new Wings() : null;
+        Wings wings = new Wings();
         while (!over() && !leaves.getAsBoolean()) {
             Join join = joined();
             if (join != null) {
@@ -787,7 +817,7 @@ final class StepRoad {
                 spends(2, since);
                 continue;
             }
-            if (wings != null && wings.flies()) {
+            if (wings.flies()) {
                 continue;
             }
             StepMap.Step leaving = leaving();
