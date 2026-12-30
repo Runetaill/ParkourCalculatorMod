@@ -92,6 +92,8 @@ final class StepRoad {
     private static final int VAIN = 8;
     private static final long TIMES = 20_000_000_000L;
     private static final int MOST_VAIN = 4;
+    private static final int MOST_CORNERS = 6;
+    private static final double[] SHUNNED = {60.0, 150.0, 300.0, 300.0, 600.0};
     private static final double ROOT = 100.0;
     private static final double MEASURED = 4.0;
     private static final double LEAST_GAP = 20.0;
@@ -589,7 +591,8 @@ final class StepRoad {
                         answer = checks(judged);
                     }
                 }
-                answers(judged, answer, since);
+                StepMap.Step beside = judged.size() > 1 || answer == StepAsks.Answer.YES || answer == StepAsks.Answer.NEVER ? null : first.proof.besides(judged.get(0)).limit(MOST_CORNERS).filter(step -> !over() && asks.landsBeside(step)).findFirst().orElse(null);
+                answers(beside == null ? judged : Collections.singletonList(beside), beside == null ? answer : StepAsks.Answer.YES, since);
                 spends(0, since);
                 continue;
             }
@@ -650,6 +653,7 @@ final class StepRoad {
 
     private synchronized void runsUp(StepMap.Step step) {
         if (doubtful.add(key(step))) {
+            leaps.lands(step);
             says("ROAD lands %s > %s only with a run-up", at(step.from), at(step.to));
         }
     }
@@ -1401,7 +1405,7 @@ final class StepRoad {
     }
 
     private void asksAgain(Place from, StepMap.Step stuck) {
-        if (from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part) {
+        if (leaps.waits(stuck) || from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part) {
             return;
         }
         int asked = agained.getOrDefault(key(stuck), 0);
@@ -1962,7 +1966,9 @@ final class StepRoad {
             }
             isle.places.put(at.node.part, place);
             stale |= known == null && isle != real;
-            stale |= takeoffs.remove(at.node.part) != null && rooted.remove(at.node.part) != null;
+            takeoffs.remove(at.node.part);
+            vain.remove(at.node.part);
+            stale |= rooted.remove(at.node.part) != null;
         } else if (known.from == from && at.node.stands() && !at.node.slime && known.others.size() < MOST_OTHERS) {
             known.others.add(place.at);
         }
@@ -2197,10 +2203,14 @@ final class StepRoad {
     }
 
     private void roots(Job job, StepRoadPiece piece) {
-        if (job.to.aim || isle(job.to.part) == null || !piece.searched() || over()) {
+        if (job.to.aim || !piece.searched() || over()) {
             return;
         }
         StepMap.Step stuck = stuck(job.from, line(job.from, null), piece);
+        if (isle(job.to.part) == null) {
+            shuns(stuck == null ? job.to : stuck.to);
+            return;
+        }
         if (stuck == null || stuck.to.part != job.to.part) {
             return;
         }
@@ -2211,6 +2221,17 @@ final class StepRoad {
             priced++;
             stale = true;
         }
+    }
+
+    private void shuns(StepLand.Node to) {
+        if (to.aim || isles.stream().anyMatch(isle -> isle.places.containsKey(to.part))) {
+            return;
+        }
+        int misses = vain.merge(to.part, 1, Integer::sum);
+        rooted.merge(to.part, SHUNNED[Math.min(misses, SHUNNED.length) - 1], Math::max);
+        says("ROAD misses the new place %s %d times, %.0f ticks dearer", at(to), misses, rooted.get(to.part));
+        priced++;
+        stale = true;
     }
 
     private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {

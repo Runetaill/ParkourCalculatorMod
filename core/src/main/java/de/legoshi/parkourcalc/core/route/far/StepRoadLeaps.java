@@ -38,7 +38,7 @@ final class StepRoadLeaps {
     private static final int MOST_STARTS = 10;
     private static final int MOST_LINES = 40;
     private static final int NOWHERE = Integer.MIN_VALUE;
-    private static final int PER_LEAP = 3;
+    private static final int PER_LEAP = 2;
     private static final int FIRST_LOOKS = 2;
     private static final long PER_START = 700_000_000L;
     private static final long PER_SPOT = 500_000_000L;
@@ -139,6 +139,10 @@ final class StepRoadLeaps {
         if (round(step) == 0 && isPlain(step) && !step.to.slime && !step.to.aim && landed.add(StepRoad.key(step)) && !open.contains(step)) {
             open.add(step);
         }
+    }
+
+    synchronized boolean waits(StepMap.Step step) {
+        return round(step) == 0 && open.contains(step);
     }
 
     synchronized void forgets() {
@@ -328,7 +332,7 @@ final class StepRoadLeaps {
             return deeper(steps, step, reached, lands);
         }
         long before = StepClock.nanos();
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || runsIn(steps, step, lands, RUNNING_IN / SHARE))) {
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, reached, lands) || runsIn(steps, step, lands, RUNNING_IN / SHARE))) {
             ends(before);
             return true;
         }
@@ -445,7 +449,7 @@ final class StepRoadLeaps {
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
     }
 
-    private boolean throwsOnto(StepMap steps, StepMap.Step step, Lands lands) {
+    private boolean throwsOnto(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
         long began = StepClock.nanos();
         StepClock clock = StepClock.after(THROWING);
         BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
@@ -456,6 +460,7 @@ final class StepRoadLeaps {
             line.forEach(leg -> way.add(leg.to));
             ways.add(way);
         }
+        ways.sort(Comparator.comparing(way -> !reached.test(way.get(0).part)));
         for (List<StepLand.Node> way : ways) {
             StepLand.Node from = way.get(0);
             FastPlayer rest = ends.getAsBoolean() || !StepBeam.asks(from, way.get(1)) ? null : StepPark.rests(world, ground, from, like);
