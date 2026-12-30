@@ -389,7 +389,8 @@ final class StepRoadLeaps {
             movement.tick(player, keys[i]);
         }
         StepLand.Node under = ground.under(player, world);
-        return under == null || under.part != to.part ? null : new StepArrival(new StepArrival(from, rest), to, player, keys, yaws);
+        boolean slips = to.hangs() && !StepWorlds.holds(new FastWorld[]{world}, player);
+        return slips || under == null || under.part != to.part ? null : new StepArrival(new StepArrival(from, rest), to, player, keys, yaws);
     }
 
     private static List<StepLand.Node> starts(StepMap steps, StepMap.Step step) {

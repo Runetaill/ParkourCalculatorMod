@@ -253,7 +253,11 @@ final class StepFlyer {
         HopChain.lands(scenes, board.worlds(from).at(from.tick), from.player.copy(), places, () -> over.getAsBoolean() || clock.over(), (keys, yaws, way) -> {
             out.clear();
             out.addAll(landings(from, line, keys, yaws));
-            return true;
+            StepArrival last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && last.node.hangs() && !board.worlds(last).holds(last.player, last.tick)) {
+                out.clear();
+            }
+            return !out.isEmpty();
         }, rounds);
         return out;
     }
