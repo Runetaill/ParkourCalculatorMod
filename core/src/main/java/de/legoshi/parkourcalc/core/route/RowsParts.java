@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class RowsParts {
@@ -352,6 +353,18 @@ final class RowsParts {
             new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
         }
 
+        private void skips(RouteEngine.Task task) {
+            FastPlayer from = now.way.states[0];
+            RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), from, worlds, worlds);
+            if (!last) cut.keepsEnd();
+            RouteEngine.Task own = task.to(goal, worlds, from, () -> now.way.keys.length, () -> task.over() || refused >= REFUSALS || cut.isSkipped());
+            try (RouteTimes.Span span = RouteTimes.span("shortens: skips")) {
+                for (Thread t : cut.skips(() -> now.way, own, () -> true, this::takes)) t.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
             try (RouteTimes.Span span = RouteTimes.span("shortens: pieces")) {
                 cuts(task, hands, sharers, nanos);
@@ -461,8 +474,17 @@ final class RowsParts {
         });
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
             working = threads - aside();
+            int before = whole.rows.size();
             round(task.on(working), round, isLong);
+            if (whole.rows.size() == before) skips(task);
         }
+    }
+
+    private void skips(RouteEngine.Task task) {
+        begins(steady().stream().filter(span -> span[1] - span[0] > RowsStretches.LONG).map(span -> part(span[0], span[1])).collect(Collectors.toList()));
+        crew(task, 1, () -> false, () -> {
+            for (Part part = next(); part != null && !task.over(); part = next()) part.skips(task);
+        });
     }
 
     private void webs(RouteEngine.Task task) {

@@ -73,6 +73,7 @@ final class RouteJob {
     private static final long SHORTEN_ROW_NANOS = 1_000_000_000L;
     private static final long SHORTEN_QUIET_NANOS = 5_000_000_000L;
     private static final long SHORTEN_MOST_QUIET_NANOS = 8_000_000_000L;
+    private static final double SKIPS_FROM = 0.6;
     private static final long SHORTEN_ENDS_NANOS = 20_000_000_000L;
     private static final long LONG_QUIET_NANOS = 10_000_000_000L;
     private static final long LONG_MOST_QUIET_NANOS = 40_000_000_000L;
@@ -711,7 +712,7 @@ final class RouteJob {
         long patience = Math.max(SHORTEN_ENDS_NANOS, patience(rows.size()));
         BooleanSupplier quiet = () -> parts.isThrough() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
         BooleanSupplier over = () -> over() || quiet.getAsBoolean() && parts.isSkipped();
-        parts.skips(() -> now(old), task(ask.threads, over), quiet, this::lands);
+        if (rows.size() > RowsStretches.LONG) parts.skips(() -> now(old), task(ask.threads, over), () -> quiet.getAsBoolean() || System.nanoTime() - began > SKIPS_FROM * ask.budget, this::lands);
         Thread cuts = task(1, over).beside(() -> {
             for (Played way = old; way != null && cuts(way, over); way = now(old)) {
             }

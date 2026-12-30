@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -366,6 +367,7 @@ public final class StepSkips {
                 soonest = least;
                 now = kept(got, places.get(Math.min(at + 1, places.size() - 1)), least);
                 if (at >= joined && joins(now, known(at))) {
+                    RouteWhy.says("SKIP lands over %d places, rows %d to %d", skip.steps.size(), rows.get(skip.from), rows.get(skip.to));
                     part.gains();
                     return true;
                 }
@@ -523,7 +525,8 @@ public final class StepSkips {
     }
 
     public synchronized boolean isThrough() {
-        return seen != null && busy == 0 && parts.values().stream().allMatch(Part::isThrough);
+        StepWays.Way now = route.get();
+        return seen != null && (now == null || now.states == seen.states) && busy == 0 && parts.values().stream().allMatch(Part::isThrough);
     }
 
     private void looks(StepWays.Way next) {

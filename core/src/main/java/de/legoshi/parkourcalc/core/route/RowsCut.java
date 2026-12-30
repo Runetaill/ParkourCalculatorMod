@@ -299,9 +299,6 @@ final class RowsCut {
 
     List<Thread> skips(Supplier<Played> now, RouteEngine.Task task, BooleanSupplier quiet, RouteEngine.Found found) {
         List<Thread> crew = new ArrayList<Thread>();
-        if (size <= RowsStretches.LONG) {
-            return crew;
-        }
         StepSkips all = new StepSkips(before, new Supplier<StepWays.Way>() {
             private StepWays.Way last;
 
@@ -332,7 +329,7 @@ final class RowsCut {
     }
 
     boolean isSkipped() {
-        return size <= RowsStretches.LONG || skips != null && skips.isThrough();
+        return skips == null || skips.isThrough();
     }
 
     void waysWithChains(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {

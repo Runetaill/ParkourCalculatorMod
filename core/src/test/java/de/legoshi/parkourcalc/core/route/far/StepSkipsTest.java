@@ -101,4 +101,15 @@ public class StepSkipsTest {
         assertTrue(skips.isThrough());
         assertFalse(skips.work(() -> false));
     }
+
+    @Test
+    public void aNewRouteIsAskedAgain() {
+        course(0);
+        StepWays.Way[] way = {longWay(CORNERS)};
+        StepSkips skips = new StepSkips(worlds, () -> way[0], (route, from, to, keys, yaws) -> false, LOOK_NANOS);
+        works(skips);
+        way[0] = longWay(CORNERS);
+        assertFalse(skips.isThrough());
+        assertTrue(skips.work(() -> false));
+    }
 }
