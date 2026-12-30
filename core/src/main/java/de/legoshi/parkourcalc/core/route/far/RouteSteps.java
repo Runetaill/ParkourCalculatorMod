@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
@@ -11,11 +13,13 @@ import de.legoshi.parkourcalc.core.route.model.WayOut;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 public final class RouteSteps implements RouteEngine {
+    private static final double MAP_MEMORY = 0.7;
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
@@ -26,12 +30,14 @@ public final class RouteSteps implements RouteEngine {
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
     private static final long ALL_NANOS = 15_000_000_000L;
+    private static final long HALF_NANOS = 60_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
     private final KnownWays ways;
     private volatile boolean leads;
     private volatile boolean lost;
+    private BooleanSupplier elsewhere = () -> false;
 
     public RouteSteps() {
         this(() -> false, () -> true);
@@ -47,9 +53,15 @@ public final class RouteSteps implements RouteEngine {
         this.ways = ways;
     }
 
+    public RouteSteps leavesWidest(BooleanSupplier builds) {
+        elsewhere = builds;
+        return this;
+    }
+
     @Override
     public boolean search(Task task, Found found) {
         StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
+        wider.leavesWidest(elsewhere);
         return wider.begins() && search(task, wider, task.tries.least() > 0.0, ways, this::runs);
     }
 
@@ -116,17 +128,21 @@ public final class RouteSteps implements RouteEngine {
         return task.worlds == null || Arrays.stream(task.worlds).allMatch(world -> world == task.world);
     }
 
-    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, RoutePresser.Found found) {
+    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, Runnable nowhere, RoutePresser.Found found) {
         StepDoors doors = StepDoors.in(task.world, hints);
         if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
             return null;
         }
         StepWider wider = new StepWider(task, (now, scope, than) -> {
             StepLand map = land(now, scope, doors);
-            for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
-                map = land(now, next, doors);
+            for (StepScope next = scope.wider(false); than == null && next != null && !map.leads() && !now.over(); next = next.wider(false)) {
+                if (next.everywhere()) {
+                    nowhere.run();
+                }
+                StepLand more = land(now, next, doors);
+                map = more == null ? map : more;
             }
-            if (now.over() || than != null && !map.leadsFurtherThan(than)) {
+            if (now.over() || map == null || than != null && !map.leadsFurtherThan(than)) {
                 return null;
             }
             StepBoard board = new StepBoard(now, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(now));
@@ -161,7 +177,19 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static StepLand landed(Task task, StepScope scope, StepDoors doors) {
-        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, new StepCrew(task), task::over);
+        return landed(task, task.origin(), scope, doors);
+    }
+
+    private static StepLand landed(Task task, FastPlayer origin, StepScope scope, StepDoors doors) {
+        HeapFloor heap = scope.everywhere() ? new HeapFloor() : null;
+        AtomicBoolean full = new AtomicBoolean();
+        StepLand map = new StepLand(task.world, task.worlds, origin, task.goal.region(), scope, doors, new StepCrew(task), () -> {
+            if (heap != null && heap.share() > MAP_MEMORY) {
+                full.set(true);
+            }
+            return full.get() || task.over();
+        });
+        return full.get() ? null : map;
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {
@@ -204,8 +232,8 @@ public final class RouteSteps implements RouteEngine {
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, StepDoors.NOTHING, new StepCrew(task), task::over);
-        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
+        StepLand map = landed(task, out == null ? task.origin() : out.player, scope, StepDoors.NOTHING);
+        return map == null || task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
     }
 
     private static int workers(Task task) {
@@ -289,7 +317,7 @@ public final class RouteSteps implements RouteEngine {
                 road.helps(helps == whole);
             }
             long since = System.nanoTime();
-            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : ALL_NANOS, StepRoad.scale(crew.board.task)))) {
+            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : whole ? ALL_NANOS : HALF_NANOS, StepRoad.scale(crew.board.task)))) {
                 return;
             }
         }

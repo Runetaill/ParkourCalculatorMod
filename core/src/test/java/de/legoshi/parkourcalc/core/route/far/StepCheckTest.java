@@ -91,23 +91,8 @@ public class StepCheckTest {
 
     @Test(timeout = 60000)
     public void aJumpTheQuickCheckLandedCountsWhenTheLookAheadMissesIt() {
-        for (int x = 11; x <= 80; x += 4) {
-            world.set(x, 0, 0, STONE);
-        }
-        StepBoard board = gap(STONE, 7, 79);
-        StepSearch steps = new StepSearch(board);
-        StepMap.Step missed = null;
-        for (int i = 0; i < 20 && missed == null; i++) {
-            StepBoard.Job job = board.next();
-            if (job.ahead != null) {
-                missed = job.ahead.step;
-                assertTrue(new StepProbe(board).lands(missed));
-                over = true;
-                board.scout.search(steps, job.ahead);
-                over = false;
-            }
-            board.done(job);
-        }
+        StepBoard board = row();
+        StepMap.Step missed = missed(board, true);
         assertTrue(missed.landed());
         assertSame(missed.sure(), missed.look.lands.get(0));
         for (int i = 0; i < 3; i++) {
@@ -116,6 +101,53 @@ public class StepCheckTest {
         }
         assertFalse(missed.landed());
         assertTrue(missed.look.lands.isEmpty());
+    }
+
+    @Test(timeout = 60000)
+    public void aJumpTheLookAheadMissedCountsAsSoonAsTheQuickCheckLandsIt() {
+        StepBoard board = row();
+        StepMap.Step missed = missed(board, false);
+        assertFalse(missed.landed());
+        assertFalse(board.scout.trusts(missed));
+        assertTrue(new StepProbe(board).lands(missed));
+        assertTrue(board.scout.trusts(missed));
+        assertTrue(missed.landed());
+    }
+
+    @Test(timeout = 60000)
+    public void theQuickCheckIsNoLongerTrustedAfterThreeMissesOfTheLookAheadFromRealLandings() {
+        StepBoard board = row();
+        StepMap.Step missed = missed(board, true);
+        over = true;
+        for (int i = 0; i < 3; i++) {
+            assertTrue(missed.landed());
+            board.scout.search(new StepSearch(board), new StepScout.Ahead(missed, board.start, missed.look, 1, i == 1));
+        }
+        assertFalse(missed.landed());
+    }
+
+    private StepBoard row() {
+        for (int x = 11; x <= 80; x += 4) {
+            world.set(x, 0, 0, STONE);
+        }
+        return gap(STONE, 7, 79);
+    }
+
+    private StepMap.Step missed(StepBoard board, boolean checked) {
+        StepSearch steps = new StepSearch(board);
+        StepMap.Step missed = null;
+        for (int i = 0; i < 20 && missed == null; i++) {
+            StepBoard.Job job = board.next();
+            if (job.ahead != null) {
+                missed = job.ahead.step;
+                assertTrue(!checked || new StepProbe(board).lands(missed));
+                over = true;
+                board.scout.search(steps, job.ahead);
+                over = false;
+            }
+            board.done(job);
+        }
+        return missed;
     }
 
     @Test(timeout = 60000)
