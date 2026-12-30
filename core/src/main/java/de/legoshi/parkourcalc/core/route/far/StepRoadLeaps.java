@@ -270,6 +270,7 @@ final class StepRoadLeaps {
             boolean begins = still == null && after.isEmpty() && since == now;
             first = begins ? new Deep(steps, step, MOST_NANOS << 1) : takes(step);
             boolean soon = begins && first.lands(now, PER_TURN, lands);
+            since = begins ? StepClock.nanos() : since;
             landed += soon ? 1 : 0;
             tries += soon ? 1 : 0;
             boolean ready = still != null || soon;
