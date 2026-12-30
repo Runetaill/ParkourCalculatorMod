@@ -346,7 +346,7 @@ final class StepScout {
         }
         Ahead again = again(step, look);
         List<StepArrival> there = new ArrayList<StepArrival>(board.there(step.from));
-        there.removeIf(at -> StepBounces.springs(step.from) && Math.abs(at.player.motionY - front.player.motionY) > StepBoard.ALIKE);
+        there.removeIf(at -> slips(at, step) || StepBounces.springs(step.from) && Math.abs(at.player.motionY - front.player.motionY) > StepBoard.ALIKE);
         StepArrival from = again != null ? again.from : asks(look, there);
         if (from == null) {
             if (look.more == 0 && !there.isEmpty()) {
@@ -627,8 +627,12 @@ final class StepScout {
         if (before != null) {
             before.lands.stream().filter(landing -> landing.node == step.from).forEach(out::add);
         }
-        out.removeIf(at -> at.slips && step.to.height >= step.from.height);
+        out.removeIf(at -> slips(at, step));
         return out;
+    }
+
+    private static boolean slips(StepArrival at, StepMap.Step step) {
+        return at.slips && step.to.height >= step.from.height;
     }
 
     private double last(FastPlayer p, StepMap.Step step) {
