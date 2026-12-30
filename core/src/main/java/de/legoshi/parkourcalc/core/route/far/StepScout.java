@@ -775,6 +775,9 @@ final class StepScout {
 
     private void plans() {
         plansAhead();
+        for (int round = 0; round < MOST_CIRCLES && plan.stream().filter(StepMap.Step::needsSpeed).count() > 0; round++) {
+            plansAhead();
+        }
         strays = !strays && strays();
         stuck = plan.stream().filter(step -> !step.landed() && look(step).level > 0).map(step -> step.from).findFirst().orElse(null);
     }

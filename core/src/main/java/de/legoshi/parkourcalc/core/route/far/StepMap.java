@@ -42,7 +42,7 @@ final class StepMap {
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
-    private static final double SHORT = 0.5;
+    private static final double SHORT = 1.0;
     private static final int SHORT_TRIES = 2;
     private static final double SAME_GAP = 1.0e-6;
     private static final int ENOUGH = 3;
@@ -131,6 +131,7 @@ final class StepMap {
         private volatile double beyond;
         private double doubts;
         private double refused;
+        private boolean judged;
         volatile StepArrival sure;
         private int id = -1;
         private volatile Step later;
@@ -433,6 +434,18 @@ final class StepMap {
 
         void refuses(double ticks) {
             refused = ticks;
+        }
+
+        boolean needsSpeed() {
+            if (judged || !rushed || landed()) {
+                return false;
+            }
+            judged = true;
+            if (refused >= StepSoaks.NEEDS_SPEED || !map.soaks.needsSpeed(this, map.nodes)) {
+                return false;
+            }
+            refused = StepSoaks.NEEDS_SPEED;
+            return true;
         }
 
         void begins() {
