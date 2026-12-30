@@ -687,6 +687,10 @@ final class StepRoad {
             closesBeside(leap, from);
         } else if (!from.isEmpty()) {
             opens(leap);
+        } else if (!over() && leaps.soughtInVain(leap)) {
+            givesUp(leap);
+            distrusts(leap);
+            closes(leap, UNKNOWN);
         }
     }
 
@@ -744,6 +748,10 @@ final class StepRoad {
         if (count > 0) {
             says("ROAD prices %d jumps onto %s from beside %s", count, at(leap.to), at(leap.from));
         }
+    }
+
+    private synchronized void distrusts(StepMap.Step hop) {
+        sure.remove(key(hop));
     }
 
     private synchronized void trusts(StepMap.Step hop) {

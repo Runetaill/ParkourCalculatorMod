@@ -113,6 +113,7 @@ final class StepRoadLeaps {
     private final Set<Long> landed = new HashSet<Long>();
     private final Set<Long> solved = new HashSet<Long>();
     private final Map<Thread, Long> running = new HashMap<Thread, Long>();
+    private final Map<Long, Long> sought = new HashMap<Long, Long>();
     private final long began = System.nanoTime();
     private int busy;
     private int turns;
@@ -142,8 +143,9 @@ final class StepRoadLeaps {
 
     synchronized void forgets() {
         asked.clear();
-        begun.clear();
-        took.clear();
+        Set<Long> goesOn = took.keySet().stream().filter(this::isUnderWay).collect(Collectors.toSet());
+        begun.removeIf(look -> !goesOn.contains(look.get(0).longValue()));
+        took.keySet().retainAll(goesOn);
         rounds.values().removeIf(round -> round > DEEPEST);
     }
 
@@ -305,8 +307,11 @@ final class StepRoadLeaps {
 
     private synchronized void ends(long since) {
         busy--;
-        running.remove(Thread.currentThread());
+        Long key = running.remove(Thread.currentThread());
         spent += StepClock.nanos() - since;
+        if (key != null) {
+            sought.merge(key, StepClock.nanos() - since, Long::sum);
+        }
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
@@ -755,7 +760,15 @@ final class StepRoadLeaps {
     }
 
     private synchronized long took(StepMap.Step step) {
-        return took.getOrDefault(StepRoad.key(step), 0L) >= MOST_NANOS + looks(step, 0L) ? 0L : took.getOrDefault(StepRoad.key(step), 0L);
+        return isUnderWay(StepRoad.key(step)) ? took.get(StepRoad.key(step)) : 0L;
+    }
+
+    private boolean isUnderWay(long key) {
+        return took.containsKey(key) && took.get(key) < MOST_NANOS + looked.getOrDefault(key, 0L);
+    }
+
+    synchronized boolean soughtInVain(StepMap.Step step) {
+        return sought.getOrDefault(StepRoad.key(step), 0L) >= SOON && !solved.contains(StepRoad.key(step));
     }
 
     private synchronized void waits(StepMap.Step step, Deep begun) {
