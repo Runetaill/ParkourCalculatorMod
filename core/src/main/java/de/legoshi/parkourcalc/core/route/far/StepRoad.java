@@ -342,6 +342,7 @@ final class StepRoad {
     private long worked;
     private long forgives = FORGIVES;
     private final Set<Long> forgiven = new HashSet<Long>();
+    private final Set<Long> besides = new HashSet<Long>();
     private final Set<Long> gaveUp = new HashSet<Long>();
     private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
     private final Set<Long> shadowed = new HashSet<Long>();
@@ -769,6 +770,7 @@ final class StepRoad {
             if (needsSpeed.contains(key(leap))) {
                 dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
             }
+            landsOnlyFromBeside(leap);
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
         } else if (!from.isEmpty()) {
@@ -846,6 +848,12 @@ final class StepRoad {
         }
         if (count > 0) {
             says("ROAD prices %d jumps onto %s from beside %s", count, at(leap.to), at(leap.from));
+        }
+    }
+
+    synchronized void landsOnlyFromBeside(StepMap.Step hop) {
+        if (!besides.add(key(hop)) || asks != null && asks.neededSpeed(hop)) {
+            distrusts(hop);
         }
     }
 

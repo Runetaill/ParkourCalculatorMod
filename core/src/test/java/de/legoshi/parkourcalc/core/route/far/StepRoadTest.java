@@ -340,6 +340,35 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aJumpThatTwiceLandsOnlyFromOtherTakeoffsLosesItsQuickYes() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step hop = board.steps.from(stone(board, 3)).get(0);
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, System.nanoTime());
+        road.landsOnlyFromBeside(hop);
+        road.closes(hop, 600.0);
+        assertTrue(road.prices().isEmpty());
+        road.landsOnlyFromBeside(hop);
+        road.closes(hop, 600.0);
+        assertEquals(Collections.singleton(StepRoad.key(hop)), road.prices().keySet());
+    }
+
+    @Test
+    public void aWaterJumpThatDrownsGetsDearerWithEachMissUpToALimit() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        long hop = StepRoad.key(board.steps.from(stone(board, 3)).get(0));
+        road.drowns(Collections.singletonMap(hop, 1));
+        assertEquals(200.0, road.prices().get(hop), 0.0);
+        road.drowns(Collections.singletonMap(hop, 1));
+        assertEquals(400.0, road.prices().get(hop), 0.0);
+        road.drowns(Collections.singletonMap(hop, 5));
+        assertEquals(600.0, road.prices().get(hop), 0.0);
+    }
+
+    @Test
     public void aPlaceThatTwoWaysMissedFromIsLeftAloneUntilOneLands() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);
