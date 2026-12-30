@@ -210,7 +210,7 @@ final class StepPark {
             }
             return true;
         });
-        search.shorterThan(MOST_JUMPS);
+        search.within(MOST_JUMPS);
         search.run(ends);
         boolean near = there[0] && park.steers(NEAR, false);
         if (!near && RouteWhy.on()) {

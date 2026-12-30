@@ -51,6 +51,7 @@ final class StepRoad {
     private static final double LIKE_MISSED = 500.0;
     private static final double BY_TAKEOFF = 150.0;
     private static final double NEAR_BY = 1.6;
+    private static final double LOWEST_RUNG = 4.0;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
     private static final long ASKS = 4_000_000_000L;
@@ -242,6 +243,7 @@ final class StepRoad {
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
+    private final Set<Long> doubtful = new HashSet<Long>();
     private final Set<Isle> planned = new HashSet<Isle>();
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
@@ -293,7 +295,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes));
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes)).into(steps::into);
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -600,9 +602,14 @@ final class StepRoad {
             }
             leapt(node, rest, at);
         });
+        if (from.contains(leap.from.part)) {
+            learns(Collections.singleton(key(leap)));
+            leavesToSolved(leap);
+        }
         if (!lands) {
             closes(leap, NO);
             closesBeside(leap);
+            asksLowerRung(leap);
         } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
             if (needsSpeed.contains(key(leap))) {
                 dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
@@ -610,6 +617,31 @@ final class StepRoad {
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
         }
+    }
+
+    private synchronized void leavesToSolved(StepMap.Step leap) {
+        int count = 0;
+        for (StepMap.Step other : steps.into(leap.to)) {
+            boolean near = Math.hypot(other.from.x - leap.from.x, other.from.z - leap.from.z) <= NEAR_BY && Math.abs(other.from.height - leap.from.height) <= LOWEST_RUNG;
+            if (near && other.from.part != leap.from.part && !landed.contains(key(other)) && steps.from(other.from).stream().anyMatch(step -> step.to.part == leap.from.part)) {
+                costs(key(other), MAYBE, Math::max);
+                count++;
+            }
+        }
+        if (count > 0) {
+            says("ROAD leaves %d jumps onto %s to %s, solved from there", count, at(leap.to), at(leap.from));
+        }
+    }
+
+    private synchronized void asksLowerRung(StepMap.Step leap) {
+        if (!leap.to.hangs()) {
+            return;
+        }
+        steps.from(leap.from).stream().filter(step -> step.to.hangs() && step.to.x == leap.to.x && step.to.z == leap.to.z && step.to.height < leap.to.height && step.to.height > leap.to.height - LOWEST_RUNG && !landed.contains(key(step)))
+                .max(Comparator.comparingDouble(step -> step.to.height)).ifPresent(step -> {
+            says("ROAD asks the lower rung %s from %s", at(step.to), at(step.from));
+            leaps.asks(step, Collections.singletonList(step));
+        });
     }
 
     private synchronized void closesBeside(StepMap.Step leap, Set<Integer> lands) {
@@ -905,6 +937,9 @@ final class StepRoad {
             if (answer == StepAsks.Answer.NEVER && !landed.contains(twin(key))) {
                 costs(twin(key), NEVER, Math::max);
             }
+            if ((answer == StepAsks.Answer.MAYBE || answer == StepAsks.Answer.UNKNOWN) && asked.size() == 1) {
+                doubtful.add(key);
+            }
             if (answer != StepAsks.Answer.NO && asked.size() == 1) {
                 doubts(last);
             }
@@ -1013,7 +1048,12 @@ final class StepRoad {
         List<Isle> on = new ArrayList<Isle>();
         if (lead != null) {
             places(line(lead, null));
-            ahead = line(lead, on).stream().filter(step -> !landed.contains(key(step))).map(StepRoad::key).collect(Collectors.toList());
+            List<StepMap.Step> line = line(lead, on).stream().filter(step -> !landed.contains(key(step))).collect(Collectors.toList());
+            ahead = line.stream().map(StepRoad::key).collect(Collectors.toList());
+            line.stream().filter(step -> doubtful.remove(key(step))).forEach(step -> {
+                says("ROAD asks the doubtful %s > %s before a piece is there", at(step.from), at(step.to));
+                leaps.asks(step, line);
+            });
             if (wary != null) {
                 asides(wary);
             }
@@ -1584,7 +1624,11 @@ final class StepRoad {
         changes++;
         Isle isle = from.isle;
         Place known = isle.places.get(at.node.part);
-        if (known == null || at.node.slime && place.left < known.left - 1.0) {
+        boolean further = known != null && known.at.node.id != at.node.id && at.node.stands() && place.left < known.left + (known.fails > 0 ? 1.0 : -1.0);
+        if (known == null || at.node.slime && place.left < known.left - 1.0 || further) {
+            if (further) {
+                says("ROAD goes on from %s instead of %s on the same floor, %.0f instead of %.0f left", at(at.node), at(known.at.node), place.left, known.left);
+            }
             isle.places.put(at.node.part, place);
             stale |= known == null && isle != real;
             stale |= takeoffs.remove(at.node.part) != null && rooted.remove(at.node.part) != null;
@@ -1626,6 +1670,10 @@ final class StepRoad {
                 priced += price > old * NOTABLE + PER_FAILURE ? 1 : 0;
             }
         });
+        learns(lands);
+    }
+
+    private synchronized void learns(Set<Long> lands) {
         landed.addAll(lands);
         lands.forEach(key -> {
             landed.add(twin(key));
