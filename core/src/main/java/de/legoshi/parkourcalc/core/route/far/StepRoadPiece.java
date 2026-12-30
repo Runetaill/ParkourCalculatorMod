@@ -28,10 +28,10 @@ final class StepRoadPiece {
     private static final long WHOLE_SEARCH = 4_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long RUNNING_UP = 3_000_000_000L;
-    private static final long CHAINS = 12_000_000_000L;
-    private static final long MOST_CHAIN = 6_000_000_000L;
+    private static final long CHAINS = 6_000_000_000L;
+    private static final long MOST_CHAIN = 1_200_000_000L;
     private static final long FIRST_CHAIN = 700_000_000L;
-    private static final long FIRST_WET_CHAIN = 2_800_000_000L;
+    private static final long FIRST_CLICK_CHAIN = 2_800_000_000L;
     private static final long RUN_BEFORE = 1_000_000_000L;
     private static final long RUN_BEFORE_WATER = 2_000_000_000L;
     private static final long TRIED = 50_000_000L;
@@ -124,8 +124,7 @@ final class StepRoadPiece {
         if (!job.chain.isEmpty()) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
-            long most = MOST_CHAIN;
-            long asked = job.clicks ? Math.min(CHAINS, FIRST_WET_CHAIN << 2 * job.chained) : Math.min(most, (wet ? FIRST_WET_CHAIN : FIRST_CHAIN) << job.chained);
+            long asked = job.clicks ? Math.min(CHAINS, FIRST_CLICK_CHAIN << 2 * job.chained) : wet ? MOST_CHAIN : Math.min(MOST_CHAIN, FIRST_CHAIN << job.chained);
             boolean water = takeoff.swims() || takeoff.dips();
             if (!job.clicks && worlds == null && !start.node.swims() && !start.node.dips()) {
                 rest = StepClock.after(water ? RUN_BEFORE_WATER << Math.min(1, job.chained) : RUN_BEFORE);
@@ -134,7 +133,7 @@ final class StepRoadPiece {
                 flyer.flies();
                 harvests();
             }
-            rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * asked : Math.min(most, StepFlyer.MOST_BESIDE * asked));
+            rest = StepClock.after(StepFlyer.MOST_BESIDE * asked);
             chained = ends || (job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked));
             if (!chained && job.clicks) {
                 return;
