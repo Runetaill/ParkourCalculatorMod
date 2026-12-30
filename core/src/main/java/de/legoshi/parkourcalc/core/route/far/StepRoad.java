@@ -1839,6 +1839,20 @@ final class StepRoad {
         return left(at.node, at.player, known);
     }
 
+    StepArrival plays(Start from, StepArrival at) {
+        FastPlayer player;
+        List<StepPresser.Click> running;
+        synchronized (this) {
+            player = from.player;
+            running = from.running;
+        }
+        StepArrival real = StepRoadSeams.plays(task, new Place(from, at, 0.0), at, player, running);
+        if (real == null) {
+            says("ROAD refuses a landing on %s from %s, %d keys, %d clicks and %d that run, it does not play in the whole world", at(at.node), at(from.node), at.keys.length, at.clicks.size(), running.size());
+        }
+        return real;
+    }
+
     synchronized void lands(Start from, StepArrival at) {
         Place place = new Place(from, at, left(at.node, at.player));
         if (from.lost || from.renewed && !replays(place)) {

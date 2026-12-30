@@ -138,6 +138,7 @@ final class StepRoadPiece {
         harvests();
         StepArrival last = next.last() == null ? null : whole(next.last(), job.to);
         end = last == null ? null : really(last, next.last());
+        end = end == null ? null : road.plays(start, end);
         if (end != null && !job.to.aim) {
             lands(end);
         }
@@ -234,9 +235,10 @@ final class StepRoadPiece {
         }
     }
 
-    private void lands(StepArrival at) {
-        double left = road.worth(at);
-        if (left >= StepMap.NEVER) {
+    private void lands(StepArrival landed) {
+        double left = road.worth(landed);
+        StepArrival at = left >= StepMap.NEVER ? null : road.plays(start, landed);
+        if (at == null) {
             return;
         }
         reached.add(at.node.part);
