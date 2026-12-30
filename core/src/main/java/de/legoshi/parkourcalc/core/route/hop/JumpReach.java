@@ -407,9 +407,16 @@ public final class JumpReach {
         }
         if (kind.has(BlockKind.WATER)) {
             double in = WIDE - 0.002;
-            wet |= from.height > y - 1.5 && from.height < y + 1.0 && touches(new double[]{x - in - midX, x + 1.0 + in - midX, z - in - midZ, z + 1.0 + in - midZ}, HopRects.hull(starts), 0.0);
+            wet |= from.height > y - 1.5 && from.height < y + 1.0 && swimsNear(x, y, z) && touches(new double[]{x - in - midX, x + 1.0 + in - midX, z - in - midZ, z + 1.0 + in - midZ}, HopRects.hull(starts), 0.0);
             adds(new Block(new double[]{x - in - midX, x + 1.0 + in - midX, z - in - midZ, z + 1.0 + in - midZ}, y - 1.398, y + 0.598, true, loose));
         }
+    }
+
+    private boolean swimsNear(int x, int y, int z) {
+        double drop = Math.max(0.0, y + 1.0 + SWIMS - to.height);
+        double ticks = 2.0 + Math.sqrt(2.0 * drop / MovementRules.GRAVITY / MovementRules.FALL_DRAG) * 1.2 + SWIMS / jump * 4.0;
+        double far = LEAVES + carry / (1.0 - AIR) + ticks * (ticks + 1.0) * MovementRules.SPRINT_AIR_PUSH / 2.0;
+        return touches(new double[]{x - WIDE - midX, x + 1.0 + WIDE - midX, z - WIDE - midZ, z + 1.0 + WIDE - midZ}, HopRects.hull(ends), far);
     }
 
     private void adds(Block block) {
@@ -671,7 +678,8 @@ public final class JumpReach {
             for (double vy = Math.max(jump, from.strongest); vy > 0.0; vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG) {
                 top += vy;
             }
-            double[] wide = grown(region, FAR);
+            double[] near = HopRects.hull(to.rects);
+            double[] wide = met(grown(region, FAR), grown(near, 4 * FAR));
             webs = new ReachWebs(new double[]{wide[0] - midX, wide[1] - midX, wide[2] - midZ, wide[3] - midZ}, solid(wide, to.height - TALL, top), ends,
                     to.height - (to.hangs ? 1.0 : MovementRules.STEP_HEIGHT) - TINY, to.height + (to.hangs ? 1.0 : 0.0), top);
         }
