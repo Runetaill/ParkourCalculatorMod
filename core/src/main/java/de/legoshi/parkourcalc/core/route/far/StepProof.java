@@ -206,7 +206,7 @@ final class StepProof {
     }
 
     private static boolean asks(StepLand.Node from, StepMap.Step step) {
-        return (from.stands() && !from.slime || from.hangs()) && step.springs.isEmpty() && !step.swims && !step.beside && (step.to.stands() || step.to.hangs());
+        return from.stands() && !from.slime && step.springs.isEmpty() && !step.swims && !step.beside && step.to.stands();
     }
 
     boolean isKnown(StepMap.Step step) {
