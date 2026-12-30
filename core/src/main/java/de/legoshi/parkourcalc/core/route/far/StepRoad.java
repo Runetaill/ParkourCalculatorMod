@@ -96,6 +96,7 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final double SHORT = 60.0;
+    private static final int MOST_IDLE = 4;
     private static final int MARKS = 16;
     private static final long FORGIVES = Long.getLong("forgives", 200L) * 1_000_000_000L;
     private static final double HEADWAY = 20.0;
@@ -246,6 +247,7 @@ final class StepRoad {
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
+    private final Map<Integer, double[]> idles = new HashMap<Integer, double[]>();
     private final Map<Long, Double> sprang = new ConcurrentHashMap<Long, Double>();
     private final Map<Long, Double> falls = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
@@ -305,7 +307,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes));
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes)).into(steps::into);
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -606,6 +608,10 @@ final class StepRoad {
             }
             leapt(node, rest, at);
         });
+        if (from.contains(leap.from.part)) {
+            learns(Collections.singleton(key(leap)));
+            leavesToSolved(leap);
+        }
         if (!lands) {
             closes(leap, NO);
             closesBeside(leap);
@@ -627,6 +633,20 @@ final class StepRoad {
             says("ROAD prices %s > %s no more", at(leap.from), at(leap.to));
             priced++;
             stale = true;
+        }
+    }
+
+    private synchronized void leavesToSolved(StepMap.Step leap) {
+        int count = 0;
+        for (StepMap.Step other : steps.into(leap.to)) {
+            boolean near = Math.hypot(other.from.x - leap.from.x, other.from.z - leap.from.z) <= NEAR_BY && Math.abs(other.from.height - leap.from.height) <= LOWEST_RUNG;
+            if (near && other.from.part != leap.from.part && !landed.contains(key(other)) && steps.from(other.from).stream().anyMatch(step -> step.to.part == leap.from.part)) {
+                costs(key(other), MAYBE, Math::max);
+                count++;
+            }
+        }
+        if (count > 0) {
+            says("ROAD leaves %d jumps onto %s to %s, solved from there", count, at(leap.to), at(leap.from));
         }
     }
 
@@ -795,7 +815,7 @@ final class StepRoad {
     }
 
     private void works(Job job) {
-        if (job.line.isEmpty() && job.chain.isEmpty()) {
+        if (job.chain.isEmpty() && (job.line.isEmpty() || isIdle(job))) {
             LockSupport.parkNanos(WAIT_NANOS);
             return;
         }
@@ -803,6 +823,23 @@ final class StepRoad {
         StepRoadPiece piece = new StepRoadPiece(this, job, start);
         piece.run();
         takes(job, start, piece);
+    }
+
+    private synchronized boolean isIdle(Job job) {
+        double[] idle = idles.get(job.to.part);
+        boolean out = !job.to.aim && idle != null && idle[0] >= MOST_IDLE && Math.abs(idle[1] - job.isle.now().least()) < BETTER;
+        job.from.fails += out ? 1 : 0;
+        return out;
+    }
+
+    private synchronized void idles(Job job, Isle isle) {
+        double least = isle.least();
+        double[] idle = idles.computeIfAbsent(job.to.part, k -> new double[]{0.0, least});
+        idle[0] = Math.abs(idle[1] - least) < BETTER ? idle[0] + 1.0 : 1.0;
+        idle[1] = least;
+        if (idle[0] == MOST_IDLE) {
+            says("ROAD goes to %s no more, chain %d, line %s", at(job.to), job.chain.size(), job.line.stream().map(StepRoad::at).collect(Collectors.joining(" > ")));
+        }
     }
 
     private Start starts(Place place) {
@@ -1792,6 +1829,10 @@ final class StepRoad {
                 priced += price > old * NOTABLE + PER_FAILURE ? 1 : 0;
             }
         });
+        learns(lands);
+    }
+
+    private synchronized void learns(Set<Long> lands) {
         landed.addAll(lands);
         lands.forEach(key -> {
             landed.add(twin(key));
@@ -1851,6 +1892,7 @@ final class StepRoad {
         if (piece.end != null && !gains) {
             from.fails++;
             sprang(piece.end);
+            idles(job, isle);
             Place there = isle.places.get(job.to.part);
             says("ROAD gains nothing at %s, known %b, %.0f left, worth %.0f, start lost %b, renewed %b, slime %b, part of its own %b", at(job.to), there != null, there == null ? 0.0 : there.left, worth(piece.end), start.lost, start.renewed, job.to.slime, isle(job.to.part) != null);
             if (there != null) {
