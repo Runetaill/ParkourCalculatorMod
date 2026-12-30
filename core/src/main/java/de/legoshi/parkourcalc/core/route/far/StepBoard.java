@@ -58,6 +58,8 @@ final class StepBoard {
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
     private static final long CHECKING = 6L;
+    private static final long UNASKED_AFTER = 8_000_000_000L;
+    private static final double NEARER = 5.0;
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
@@ -226,6 +228,8 @@ final class StepBoard {
     private long worked;
     private long scouted;
     private long checked;
+    private double nearest = Double.POSITIVE_INFINITY;
+    private long nearedAt;
     private long proved;
     private long waded;
     private long webbed;
@@ -570,7 +574,31 @@ final class StepBoard {
             waded += nanos;
             wading--;
         }
+        neared();
         notifyAll();
+    }
+
+    private void neared() {
+        double left = nearest();
+        if (left < nearest - NEARER) {
+            nearest = left;
+            nearedAt = worked + scouted;
+        }
+    }
+
+    private Job unasked() {
+        if (worked + scouted - nearedAt < UNASKED_AFTER * hands || trying > 0 || triedNew > UNTRIED_SHARE * worked) {
+            return null;
+        }
+        StepArrival front = front();
+        Job out = null;
+        for (StepMap.Step step : front == null ? Collections.<StepMap.Step>emptyList() : steps.untried(front.node)) {
+            out = untried(out, there(front.node), step, ahead(front, step));
+        }
+        if (out != null) {
+            out.untried = true;
+        }
+        return out;
     }
 
     private Job chosen() {
@@ -591,6 +619,10 @@ final class StepBoard {
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
             return new Job(ahead);
+        }
+        Job anew = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() ? null : unasked();
+        if (anew != null) {
+            return anew;
         }
         Job run = scout == null || !spreads || best < Integer.MAX_VALUE || running * 2 >= Math.max(2, workers - scouting) || !scout.leads() ? null : runs();
         if (run != null) {
