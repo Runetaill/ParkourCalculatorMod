@@ -1,58 +1,51 @@
 package de.legoshi.parkourcalc.core.route.far;
 
-import java.util.ArrayList;
-import java.util.LinkedList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 final class StepRoadEnd {
 
     private final StepBoard board;
-    private final List<int[]> keys = new ArrayList<int[]>();
-    private final List<float[]> yaws = new ArrayList<float[]>();
-    private final List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>();
-    private int ticks;
+    private final Map<StepRoad.Place, StepArrival> known = new HashMap<StepRoad.Place, StepArrival>();
 
-    StepRoadEnd(StepBoard board, StepRoad.Place end) {
+    StepRoadEnd(StepBoard board) {
         this.board = board;
-        LinkedList<StepRoad.Place> all = new LinkedList<StepRoad.Place>();
-        for (StepRoad.Place at = end; at != null; at = at.from.before) {
-            all.addFirst(at);
-        }
-        for (StepRoad.Place place : all) {
-            if (place.from.stop != null) {
-                adds(place.from.stop.keys, place.from.stop.yaws);
-            }
-            for (StepPresser.Click click : place.at.clicks) {
-                clicks.add(new StepPresser.Click(click.blocks, click.tick + ticks));
-            }
-            adds(place.at.keys, place.at.yaws);
-        }
     }
 
-    private void adds(int[] some, float[] turns) {
-        keys.add(some);
-        yaws.add(turns);
-        ticks += some.length;
+    boolean lands(StepRoad.Place end) {
+        StepArrival last = arrival(end);
+        return StepWorlds.on(last.worlds.plays(board.start, last.allKeys(), last.allYaws()), board.task.goal) && board.closes(last);
     }
 
-    StepArrival last() {
-        int[] all = new int[ticks];
-        float[] turns = new float[ticks];
-        int at = 0;
-        for (int i = 0; i < keys.size(); i++) {
-            System.arraycopy(keys.get(i), 0, all, at, keys.get(i).length);
-            System.arraycopy(yaws.get(i), 0, turns, at, yaws.get(i).length);
-            at += keys.get(i).length;
+    void tells(Collection<StepRoad.Place> places) {
+        places.stream().filter(place -> !place.at.node.aim).map(this::arrival).filter(at -> at != board.start).forEach(board::takes);
+    }
+
+    private StepArrival arrival(StepRoad.Place place) {
+        StepArrival out = known.get(place);
+        if (out == null) {
+            StepArrival from = begins(place.from);
+            out = place.at.keys.length == 0 ? from : adds(from, place.at.node, place.at, place.at.clicks);
+            known.put(place, out);
         }
-        StepWorlds worlds = board.worlds.clicked(0, ticks, clicks);
-        StepArrival out = new StepArrival(board.start, board.map.aims.get(0), worlds.plays(board.start, all, turns), all, turns);
-        out.worlds = worlds;
-        out.clicks = clicks;
         return out;
     }
 
-    boolean takes() {
-        StepArrival last = last();
-        return StepWorlds.on(last.player, board.task.goal) && board.closes(last);
+    private StepArrival begins(StepRoad.Start start) {
+        if (start.before == null) {
+            return board.start;
+        }
+        StepArrival from = arrival(start.before);
+        return start.stop == null ? from : new StepArrival(from, start.node, start.player, start.stop.keys, start.stop.yaws);
+    }
+
+    private StepArrival adds(StepArrival from, StepLand.Node node, StepArrival like, List<StepPresser.Click> clicks) {
+        StepArrival out = new StepArrival(from, node, like.player, like.keys, like.yaws);
+        out.clicks = clicks.stream().map(click -> new StepPresser.Click(click.blocks, click.tick + from.tick)).collect(Collectors.toList());
+        out.worlds = (from.worlds == null ? board.worlds : from.worlds).clicked(0, out.tick + StepRoadPiece.LATER, out.clicks);
+        return out;
     }
 }

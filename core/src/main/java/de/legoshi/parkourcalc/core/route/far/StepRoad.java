@@ -182,7 +182,11 @@ final class StepRoad {
                 return false;
             }
         }
-        boolean lands = real.end != null && new StepRoadEnd(first, real.end).takes();
+        StepRoadEnd end = new StepRoadEnd(first);
+        boolean lands = real.end != null && end.lands(real.end);
+        if (!lands) {
+            end.tells(real.places.values());
+        }
         says("ROAD ends, reaches the goal %b, taken %b", real.end != null, lands);
         return lands;
     }
