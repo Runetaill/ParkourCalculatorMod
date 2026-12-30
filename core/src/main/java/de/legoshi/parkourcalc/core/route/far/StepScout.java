@@ -1038,8 +1038,8 @@ final class StepScout {
             } else if (landings.isEmpty()) {
                 presses(steps, ahead, rest, landings);
             }
-            if (ahead.step.to.hangs()) {
-                landings.forEach(landing -> landing.slips = !board.worlds(landing).holds(landing.player, landing.tick));
+            if (ahead.step.to.hangs() || ahead.step.to.dips() || ahead.step.to.swims()) {
+                landings.forEach(landing -> landing.slips = !board.worlds(landing).holds(landing.node, landing.player, landing.tick));
                 StepArrival held = landings.isEmpty() || landings.stream().anyMatch(landing -> !landing.slips) ? null : board.held(landings.get(0));
                 if (held != null) {
                     landings.add(0, held);
@@ -1408,7 +1408,7 @@ final class StepScout {
             StepMap.Step into = board.step(landing.before.node, landing.node);
             landing.asks(landing.before, into == null ? asked : into);
             landing.further = true;
-            landing.slips = !board.worlds(landing).holds(landing.player, landing.tick);
+            landing.slips = !board.worlds(landing).holds(landing.node, landing.player, landing.tick);
             if (into != null && !into.beside && !landing.slips && look(into).lands.isEmpty()) {
                 Look look = look(into);
                 look.won = look.level;

@@ -1285,7 +1285,7 @@ final class StepBoard {
     }
 
     private static List<StepArrival> held(List<StepArrival> there) {
-        if (!there.get(0).node.hangs() || there.stream().noneMatch(at -> at.slips)) {
+        if (there.stream().noneMatch(at -> at.slips)) {
             return there;
         }
         return there.stream().filter(at -> !at.slips).collect(Collectors.toList());
@@ -1370,6 +1370,14 @@ final class StepBoard {
         }
         out.sort(Comparator.comparingDouble(step -> steps.ends(step, from.tick + step.cost())));
         return out;
+    }
+
+    boolean rises(StepLand.Node pool) {
+        if (!pool.dips() && !pool.swims()) {
+            return false;
+        }
+        List<StepMap.Step> onward = leading(pool);
+        return !onward.isEmpty() && onward.get(0).to.height >= pool.height;
     }
 
     synchronized List<StepMap.Step> leading(StepLand.Node pool) {
@@ -1498,7 +1506,7 @@ final class StepBoard {
         if (!turns(next)) {
             return false;
         }
-        next.slips = next.node.hangs() && !worlds(next).holds(next.player, next.tick);
+        next.slips = !worlds(next).holds(next.node, next.player, next.tick);
         StepArrival held = next.slips && there(next.node).stream().allMatch(at -> at.slips) ? held(next) : null;
         if (held != null && takes(held)) {
             return true;

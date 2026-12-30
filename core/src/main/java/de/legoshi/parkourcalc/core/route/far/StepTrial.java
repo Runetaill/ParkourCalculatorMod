@@ -166,7 +166,7 @@ final class StepTrial {
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
         boolean enough = board.ends(step) || end.motionY >= least;
         enough &= board.leadsOn(step.to, end.motionY);
-        if (step.to.hangs() && !board.worlds(from).holds(end, from.tick + keys.length) || !enough && end.motionY < weak + StepMap.STRONGER) {
+        if ((step.to.hangs() || board.rises(step.to)) && !board.worlds(from).holds(step.to, end, from.tick + keys.length) || !enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }
         landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));
