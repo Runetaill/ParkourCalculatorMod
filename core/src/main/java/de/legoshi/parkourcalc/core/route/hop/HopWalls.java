@@ -41,12 +41,17 @@ final class HopWalls {
         if (node.y != next.y) {
             add(rects, kinds, scene.near(Math.min(node.y, next.y), Math.max(node.y, next.y) + HopScene.TALL, here, WIDE), here, HERE);
         }
-        double feet = isSteppedOver(node, next, across) ? next.y + MovementRules.STEP_HEIGHT : next.y;
+        boolean steps = isSteppedOver(node, next);
+        double feet = steps ? next.y + MovementRules.STEP_HEIGHT : next.y;
         if ((next.side < 0 || !scene.world.rules().longAxisFirst) && next.kind != HopNode.Kind.EDGE) {
             add(rects, kinds, scene.near(feet, next.y + HopScene.TALL, across, WIDE), across, ACROSS);
+            if (steps) {
+                add(rects, kinds, roofed(scene, next.y, across), across, ACROSS);
+            }
         }
         add(rects, kinds, scene.near(feet, next.y + HopScene.TALL, there, WIDE), there, AFTER);
-        if (feet > next.y) {
+        if (steps) {
+            add(rects, kinds, roofed(scene, next.y, there), there, AFTER);
             add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, there, WIDE), there, THERE);
         }
         if (!next.caught) {
@@ -62,9 +67,23 @@ final class HopWalls {
         return new HopWalls(rects.toArray(new double[0][]), of);
     }
 
-    private static boolean isSteppedOver(HopNode node, HopNode next, double[] across) {
-        double head = next.y + HopScene.TALL;
-        return node.steps(next) && !node.scene.world.rules().longAxisFirst && node.scene.near(head, head + MovementRules.STEP_HEIGHT, across, WIDE).length == 0;
+    private static boolean isSteppedOver(HopNode node, HopNode next) {
+        return node.ground && next.ground && next.y == node.y && !next.hits && (next.kind == HopNode.Kind.LAND || next.kind == HopNode.Kind.STEP) && !node.scene.world.rules().longAxisFirst;
+    }
+
+    private static double[][] roofed(HopScene scene, double y, double[] box) {
+        double head = y + HopScene.TALL;
+        double[][] roofs = scene.near(head, head + MovementRules.STEP_HEIGHT, box, WIDE);
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] low : roofs.length == 0 ? roofs : scene.near(y, y + MovementRules.STEP_HEIGHT, box, WIDE)) {
+            for (double[] roof : roofs) {
+                double[] both = {Math.max(low[0], roof[0]), Math.min(low[1], roof[1]), Math.max(low[2], roof[2]), Math.min(low[3], roof[3])};
+                if (both[0] < both[1] && both[2] < both[3]) {
+                    out.add(both);
+                }
+            }
+        }
+        return out.toArray(new double[0][]);
     }
 
     private static void add(List<double[]> rects, List<Integer> kinds, double[][] all, double[] box, int kind) {
