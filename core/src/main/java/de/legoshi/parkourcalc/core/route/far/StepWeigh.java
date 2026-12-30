@@ -115,6 +115,10 @@ final class StepWeigh {
         return step.weighed.closes(speed);
     }
 
+    boolean unseen(StepMap.Step step, StepArrival via) {
+        return step.weighed.price(via.player.motionY) >= UNSEEN;
+    }
+
     private void weighs(StepMap.Step step, double speed, StepArrival front) {
         long began = System.nanoTime();
         int lands = FEW;

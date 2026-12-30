@@ -38,7 +38,9 @@ final class StepAhead implements StepDarts.Taker {
         this.over = over;
         this.crew = Math.max(1, board.workers / CREW_SHARE);
         this.worlds = board.task.worlds == null ? new FastWorld[]{board.task.world} : board.task.worlds;
-        renews();
+        if (board.road == null || !board.road.isWhole()) {
+            renews();
+        }
     }
 
     private void renews() {

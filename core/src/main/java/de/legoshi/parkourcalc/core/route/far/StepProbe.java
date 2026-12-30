@@ -203,7 +203,7 @@ final class StepProbe {
     }
 
     private static boolean sure(StepMap.Step step, FastPlayer from, int[] keys, float[] yaws, FastPlayer end) {
-        step.sure = new StepArrival(StepArrival.guess(step.from, from.copy(), 0), step.to, end.copy(), keys, yaws);
+        step.sure(new StepArrival(StepArrival.guess(step.from, from.copy(), 0), step.to, end.copy(), keys, yaws));
         return true;
     }
 

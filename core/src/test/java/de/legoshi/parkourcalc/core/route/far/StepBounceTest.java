@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -250,6 +251,32 @@ public class StepBounceTest {
         StepSpread.Reach after = map.reach(step -> 0.0, null, 0.0);
         assertTrue(map.ends(into, after, weak) > before + 10.0);
         assertEquals(before, map.ends(into, after, into.from.bounce), 1.0);
+    }
+
+    @Test
+    public void aPlanWithoutThePricesOfTheTriesIsTheOneOfANewMap() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(4, 0, 0, SLIME);
+        world.set(7, 1, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 2.0, -0.3), new Vec3dCore(8.3, 2.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        for (StepLand.Node node : land.nodes) {
+            for (StepMap.Step step : map.known(node)) {
+                step.misses(0, 0, 1.0);
+                step.doubts(1000.0, 1.0);
+                step.spends(5_000_000_000L);
+            }
+        }
+        StepMap untouched = new StepMap(land, goal);
+        double[] left = untouched.reach(step -> 0.0, null, 0.0).left;
+        assertArrayEquals(left, map.untried(step -> 0.0, null).left, 0.0);
+        assertTrue(map.reach(step -> 0.0, null, 0.0).left[land.start.id] > left[land.start.id]);
     }
 
     @Test
