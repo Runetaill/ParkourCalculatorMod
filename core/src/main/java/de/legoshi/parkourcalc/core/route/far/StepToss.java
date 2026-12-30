@@ -369,6 +369,7 @@ final class StepToss {
                 holds[tick] = of.holds[Math.min(size - 1, was)];
             }
             line.left = of.left + by;
+            line.near = Math.max(0, of.near + by);
         }
         for (int bumps = 1 + random.nextInt(2); bumps > 0; bumps--) {
             double middle = random.nextDouble() * views.length;
@@ -392,9 +393,10 @@ final class StepToss {
     }
 
     private void fits(Line line, float[] was, float[] views, int[] holds) {
+        int end = Math.min(line.near, holds.length);
         double awayX = line.toX - line.nearX;
         double awayZ = line.toZ - line.nearZ;
-        for (int tick = line.left + 1; tick < line.near; tick++) {
+        for (int tick = line.left + 1; tick < end; tick++) {
             if ((holds[tick] & FastMovement.W) != 0) {
                 double turn = Math.toRadians(was[tick] - slant(holds[tick]));
                 double push = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
@@ -408,7 +410,7 @@ final class StepToss {
             double xx = 1.0e-9;
             double xz = 0.0;
             double zz = 1.0e-9;
-            for (int tick = line.left + 1; tick < line.near; tick++) {
+            for (int tick = line.left + 1; tick < end; tick++) {
                 if ((holds[tick] & FastMovement.W) != 0) {
                     double turn = Math.toRadians(views[tick] - slant(holds[tick]));
                     double push = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
@@ -427,7 +429,7 @@ final class StepToss {
             double size = xx * zz - xz * xz;
             double pullsX = (zz * offX - xz * offZ) / size;
             double pullsZ = (xx * offZ - xz * offX) / size;
-            for (int tick = line.left + 1; tick < line.near; tick++) {
+            for (int tick = line.left + 1; tick < end; tick++) {
                 if ((holds[tick] & FastMovement.W) != 0) {
                     double turn = Math.toRadians(views[tick] - slant(holds[tick]));
                     double push = MovementRules.SPRINT_AIR_PUSH * CARRY[Math.min(LONGEST_FALL, line.near - tick)];
