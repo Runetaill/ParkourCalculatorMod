@@ -631,7 +631,7 @@ final class StepScout {
         return out;
     }
 
-    private static boolean slips(StepArrival at, StepMap.Step step) {
+    static boolean slips(StepArrival at, StepMap.Step step) {
         return at.slips && step.to.height >= step.from.height;
     }
 
