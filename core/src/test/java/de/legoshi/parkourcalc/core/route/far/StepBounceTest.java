@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -250,6 +251,32 @@ public class StepBounceTest {
         StepSpread.Reach after = map.reach(step -> 0.0, null, 0.0);
         assertTrue(map.ends(into, after, weak) > before + 10.0);
         assertEquals(before, map.ends(into, after, into.from.bounce), 1.0);
+    }
+
+    @Test
+    public void aPlanWithoutThePricesOfTheTriesIsTheOneOfANewMap() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(4, 0, 0, SLIME);
+        world.set(7, 1, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 2.0, -0.3), new Vec3dCore(8.3, 2.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        for (StepLand.Node node : land.nodes) {
+            for (StepMap.Step step : map.known(node)) {
+                step.misses(0, 0, 1.0);
+                step.doubts(1000.0, 1.0);
+                step.spends(5_000_000_000L);
+            }
+        }
+        StepMap untouched = new StepMap(land, goal);
+        double[] left = untouched.reach(step -> 0.0, null, 0.0).left;
+        assertArrayEquals(left, map.untried(step -> 0.0, null).left, 0.0);
+        assertTrue(map.reach(step -> 0.0, null, 0.0).left[land.start.id] > left[land.start.id]);
     }
 
     @Test
@@ -655,6 +682,27 @@ public class StepBounceTest {
         assertTrue(board.scout.ends(down, RESTS) + " ticks over the slime, " + board.scout.left(low) + " from it", board.scout.ends(down, RESTS) >= Math.min(HARD, board.scout.left(low)));
     }
 
+    @Test
+    public void aHardBounceWaitsWhileAnEasierOneBesideItHasNoTry() {
+        FastWorld world = new FastWorld(-60, -10, -20, 40, 50, 60);
+        for (int x = -36; x <= 0; x += 4) {
+            world.set(x, 8, 0, STONE);
+        }
+        world.set(5, 3, 0, SLIME);
+        world.set(9, 7, 0, STONE);
+        world.set(8, 5, 3, STONE);
+        world.set(11, 6, 3, STONE);
+        StepBoard board = overTheSlime(world, -35.5);
+        StepMap.Step hard = step(board.steps, top(board.map, 5, 0), top(board.map, 9, 0));
+        StepMap.Step easy = step(board.steps, top(board.map, 5, 0), top(board.map, 8, 3));
+        StepArrival before = lands(board.start, top(board.map, 0, 0), 12, RESTS);
+        board.takes(before);
+        StepArrival low = lands(before, top(board.map, 5, 0), 12, step(board.steps, top(board.map, 0, 0), top(board.map, 5, 0)).bounce);
+        assertTrue(board.scout.hasAnother(low, hard));
+        misses(board, easy, HARD);
+        assertFalse(board.scout.hasAnother(low, hard));
+    }
+
     private static StepArrival jumps(StepBoard board, StepArrival from, StepLand.Node to, double speed) {
         StepMap.Step step = step(board.steps, from.node, to);
         StepArrival out = lands(from, to, 12, speed);
@@ -701,8 +749,12 @@ public class StepBounceTest {
             world.set(13, 8, z, STONE);
         }
         world.set(9, 7, 0, STONE);
+        return overTheSlime(world, -35.5);
+    }
+
+    private static StepBoard overTheSlime(FastWorld world, double from) {
         FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, -35.5, 9.0, 0.5);
+        new Movement189(world).setPosition(start, from, 9.0, 0.5);
         start.onGround = true;
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 8.7, 10.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 8.0);
         return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);

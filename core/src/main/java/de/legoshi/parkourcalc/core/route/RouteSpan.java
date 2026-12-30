@@ -84,6 +84,7 @@ public final class RouteSpan implements AngleSolverTable.RouteMarks, InputOverla
         this.game = game;
         search.setPressesButtons(() -> settings.routeButtons, game::pitchAt);
         search.setBudget(() -> settings.routeBudgetMs);
+        search.setMemory(() -> settings.routeMemoryMb);
         search.setOnWritten(this::written);
     }
 

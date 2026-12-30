@@ -47,7 +47,7 @@ public final class StepDoors {
     private final Map<List<Integer>, Door> cells = new HashMap<List<Integer>, Door>();
 
     private StepDoors(FastWorld world, List<PressedBlocks> switches) {
-        FastWorld out = world;
+        FastWorld out = switches.isEmpty() ? world : world.copy();
         for (PressedBlocks press : switches) {
             out = press.opened(out);
             for (int[] at : press.moved()) {

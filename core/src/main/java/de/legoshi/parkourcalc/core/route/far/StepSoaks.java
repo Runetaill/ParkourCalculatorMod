@@ -49,6 +49,20 @@ final class StepSoaks {
         return to.height > from.height + apex ? enters(from, nodes) : 0.0;
     }
 
+    boolean never(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes) {
+        if (!from.stands() || StepBounces.springs(from)) {
+            return false;
+        }
+        boolean wet = isWet(to);
+        double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
+        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
+        return proof.leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+    }
+
+    private static double[][] rects(int part, List<StepLand.Node> nodes) {
+        return nodes.stream().filter(node -> node.part == part).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
+    }
+
     private double enters(StepLand.Node from, List<StepLand.Node> nodes) {
         return from.hops.keySet().stream().filter(StepSoaks::isWet).mapToDouble(pool -> enters(from, pool, nodes)).min().orElse(0.0);
     }
