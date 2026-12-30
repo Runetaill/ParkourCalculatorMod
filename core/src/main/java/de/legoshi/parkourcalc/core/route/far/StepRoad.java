@@ -56,6 +56,7 @@ final class StepRoad {
     private static final int MOST_REFUSED = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
+    private static final long TIMES = 20_000_000_000L;
     private static final int MOST_VAIN = 4;
     private static final double ROOT = 100.0;
     private static final double MEASURED = 4.0;
@@ -178,6 +179,8 @@ final class StepRoad {
     final StepGround ground;
     private final StepAsks asks;
     private final StepRoadLeaps leaps;
+    private final long[] times = new long[5];
+    private long timed;
     private final boolean whole;
     private volatile int hands;
     private StepMap steps;
@@ -431,23 +434,31 @@ final class StepRoad {
             if (asked != null) {
                 long since = System.nanoTime();
                 answers(asked, asks.lands(asked), since);
+                spends(0, since);
                 continue;
             }
             StepMap.Step leap = steps == null ? null : leaps.next(hands);
+            long began = System.nanoTime();
             if (leap != null) {
-                leaps.leaps(steps, leap, this::leapt);
+                if (!leaps.leaps(steps, leap, this::leapt)) {
+                    rules(leap);
+                }
+                spends(1, began);
                 continue;
             }
             Job job = picks();
+            spends(2, began);
+            began = System.nanoTime();
             if (job == null) {
                 LockSupport.parkNanos(WAIT_NANOS);
+                spends(3, began);
                 continue;
             }
-            long began = System.nanoTime();
             try {
                 works(job);
             } finally {
                 ends(job, System.nanoTime() - began);
+                spends(4, began);
             }
         }
     }
@@ -468,6 +479,22 @@ final class StepRoad {
         }
         stale = true;
         return start;
+    }
+
+    private synchronized void rules(StepMap.Step step) {
+        if (refuses(step)) {
+            costs(key(step), NO, Math::max);
+            priced++;
+            stale = true;
+        }
+    }
+
+    private synchronized void spends(int kind, long since) {
+        times[kind] += System.nanoTime() - since;
+        if (System.nanoTime() - timed > TIMES) {
+            timed = System.nanoTime();
+            says("ROAD time %.0f s checks, %.0f s leaps, %.0f s plans, %.0f s idle, %.0f s pieces", times[0] / 1.0e9, times[1] / 1.0e9, times[2] / 1.0e9, times[3] / 1.0e9, times[4] / 1.0e9);
+        }
     }
 
     private void works(Job job) {
@@ -542,7 +569,7 @@ final class StepRoad {
     private synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
         asking--;
         checked += System.nanoTime() - since;
-        says("ROAD says %s to %s > %s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
+        says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
@@ -1245,7 +1272,7 @@ final class StepRoad {
         if (!denies(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), Math.max(old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
+        costs(key(stuck), Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         priced++;
         stale = true;
     }

@@ -25,7 +25,9 @@ final class StepRoadLeaps {
     private static final int MOST_TICKS = 70;
     private static final int MOST_STARTS = 10;
     private static final int PER_LEAP = 8;
-    private static final long PER_START = 1_000_000_000L;
+    private static final long PER_START = 700_000_000L;
+    private static final long FIRST = 15_000_000_000L;
+    private static final int SHARE = 8;
 
     interface Lands {
         void lands(StepLand.Node from, FastPlayer rest, StepArrival at);
@@ -37,7 +39,9 @@ final class StepRoadLeaps {
     private final BooleanSupplier over;
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
     private final Set<Long> asked = new HashSet<Long>();
+    private final long began = System.nanoTime();
     private int busy;
+    private long spent;
 
     StepRoadLeaps(StepGround ground, FastWorld world, FastPlayer like, BooleanSupplier over) {
         this.ground = ground;
@@ -53,13 +57,13 @@ final class StepRoadLeaps {
     }
 
     synchronized StepMap.Step next(int hands) {
-        StepMap.Step out = busy >= Math.max(1, hands / PER_LEAP) ? null : open.poll();
+        StepMap.Step out = busy >= Math.max(1, hands / PER_LEAP) || spent > FIRST + (System.nanoTime() - began) / SHARE * hands ? null : open.pollLast();
         busy += out == null ? 0 : 1;
         return out;
     }
 
-    void leaps(StepMap steps, StepMap.Step step, Lands lands) {
-        long began = System.nanoTime();
+    boolean leaps(StepMap steps, StepMap.Step step, Lands lands) {
+        long since = System.nanoTime();
         int tries = 0;
         boolean landed = false;
         try {
@@ -76,9 +80,11 @@ final class StepRoadLeaps {
         } finally {
             synchronized (this) {
                 busy--;
+                spent += System.nanoTime() - since;
             }
         }
-        StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed ? "lands" : "misses", tries, (System.nanoTime() - began) / 1.0e9);
+        StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed ? "lands" : "misses", tries, (System.nanoTime() - since) / 1.0e9);
+        return landed;
     }
 
     private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
@@ -117,7 +123,7 @@ final class StepRoadLeaps {
             if (!done.add(at.id)) {
                 continue;
             }
-            if (at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved()) {
+            if (at.part != step.to.part && at.stands() && !at.slime && !at.moved()) {
                 found.putIfAbsent(at.part, at);
             }
             for (StepMap.Step into : steps.into(at)) {
@@ -130,7 +136,7 @@ final class StepRoadLeaps {
             }
         }
         List<StepLand.Node> out = new ArrayList<StepLand.Node>(found.values());
-        out.sort(Comparator.comparingDouble(node -> ticks.get(node.id) - STRAIGHT * straight(node, step)));
+        out.sort(Comparator.comparingDouble(node -> node.part == step.from.part ? -StepMap.NEVER : ticks.get(node.id) - STRAIGHT * straight(node, step)));
         return out.subList(0, Math.min(MOST_STARTS, out.size()));
     }
 

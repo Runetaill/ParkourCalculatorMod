@@ -19,7 +19,7 @@ import java.util.function.BooleanSupplier;
 
 final class StepAsks {
 
-    private static final long LONGEST = 2_000_000_000L;
+    private static final long LONGEST = 800_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
     private static final int SPOTS = 7;
@@ -27,7 +27,7 @@ final class StepAsks {
     private static final long LONGER_NANOS = 500_000_000L;
     private static final int FIRST_SPOTS = 1;
     private static final double[] SEARCHED = {0.2, 0.32};
-    private static final long SEARCH_NANOS = 700_000_000L;
+    private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
