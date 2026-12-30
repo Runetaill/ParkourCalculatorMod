@@ -24,6 +24,41 @@ final class ReachCone {
         }
     }
 
+    private static final ThreadLocal<Desk> DESK = ThreadLocal.withInitial(Desk::new);
+
+    private static final class Desk {
+        private double[][] coef = new double[0][0];
+        private double[][] bend = new double[0][0];
+        private double[][] low = new double[0][0];
+        private double[][] pull = new double[2][0];
+        private double[] room;
+        private double[] slope;
+        private double[] next;
+        private double[] y;
+        private double[] out;
+        private int[] at;
+        private boolean[] free;
+
+        private Desk fits(int rows, int sources) {
+            if (pull[0].length < sources || coef.length < rows) {
+                int wide = Math.max(pull[0].length, sources);
+                int many = Math.max(coef.length, rows + 8);
+                pull = new double[2][wide];
+                coef = new double[many][wide];
+                bend = new double[many][many];
+                low = new double[many][many];
+                room = new double[many];
+                slope = new double[many];
+                next = new double[many];
+                y = new double[many];
+                out = new double[many];
+                at = new int[many];
+                free = new boolean[many];
+            }
+            return this;
+        }
+    }
+
     static final byte OPEN = 0;
     static final byte NEVER = 1;
     static final byte TAKEN = 2;
@@ -61,9 +96,9 @@ final class ReachCone {
     private final double[][] highs;
     private final double[][] least;
     private final double[][] most;
-    private double[][] coef = new double[0][];
-    private double[] room = new double[0];
-    final double[][] pull;
+    private double[][] coef;
+    private double[] room;
+    private double[][] pull;
     final double[][] made;
 
     ReachCone(double[] push, double[] drag, double carry, double cut, double[] start, double loose) {
@@ -94,7 +129,6 @@ final class ReachCone {
         hit = new byte[2][ticks];
         cuts = new byte[2][ticks];
         face = new double[2][ticks];
-        pull = new double[2][sources];
         made = new double[2][sources];
         lows = new double[2][ticks + 1];
         highs = new double[2][ticks + 1];
@@ -118,7 +152,6 @@ final class ReachCone {
         face = new double[][]{o.face[0].clone(), o.face[1].clone()};
         rows = o.rows;
         weight = o.weight;
-        pull = new double[2][sources];
         made = new double[2][sources];
         lows = new double[2][ticks + 1];
         highs = new double[2][ticks + 1];
@@ -151,7 +184,7 @@ final class ReachCone {
     }
 
     private double fill(int kind, int tick, int axis, double[] c) {
-        Arrays.fill(c, 0.0);
+        Arrays.fill(c, 0, sources, 0.0);
         byte[] hits = hit[axis];
         byte[] stops = cuts[axis];
         if (kind == MOTION) {
@@ -217,8 +250,8 @@ final class ReachCone {
     }
 
     private void sum(double[] by) {
-        Arrays.fill(pull[0], 0.0);
-        Arrays.fill(pull[1], 0.0);
+        Arrays.fill(pull[0], 0, sources, 0.0);
+        Arrays.fill(pull[1], 0, sources, 0.0);
         for (int i = 0; i < rows.length; i++) {
             if (by[i] != 0.0) {
                 double[] to = pull[rows[i].axis];
@@ -383,15 +416,25 @@ final class ReachCone {
     }
 
     boolean refuted() {
+        Desk desk = DESK.get().fits(rows.length, sources);
+        coef = desk.coef;
+        room = desk.room;
+        pull = desk.pull;
+        boolean out = refuted(desk);
+        coef = null;
+        room = null;
+        pull = null;
+        return out;
+    }
+
+    private boolean refuted(Desk desk) {
         int n = rows.length;
-        coef = new double[n][sources];
-        room = new double[n];
         for (int i = 0; i < n; i++) {
             Row row = rows[i];
             room[i] = row.most - row.sign * (fill(row.kind, row.tick, row.axis, coef[i]) + dot(coef[i], mid[row.axis]));
         }
         for (ease = 1.0; ease > 1.0e-9; ease *= 0.01) {
-            if (solved()) {
+            if (solved(desk)) {
                 return true;
             }
             double off = 0.0;
@@ -402,10 +445,10 @@ final class ReachCone {
                 return false;
             }
         }
-        return inward();
+        return inward(desk);
     }
 
-    private boolean inward() {
+    private boolean inward(Desk desk) {
         int n = rows.length;
         double[] by = new double[n];
         double[] gap = new double[n];
@@ -508,7 +551,7 @@ final class ReachCone {
                     }
                 }
             }
-            double[] more = solve(bend, right, free, n);
+            double[] more = solve(bend, right, free, n, desk);
             double long0 = 1.0;
             double long1 = 1.0;
             for (int q = 0; q < sources; q++) {
@@ -587,11 +630,13 @@ final class ReachCone {
         return Math.min(1.0, 0.95 * c / (b + Math.sqrt(b * b + a * c)));
     }
 
-    private boolean solved() {
+    private boolean solved(Desk desk) {
         int n = rows.length;
         double[] by = weight.clone();
-        double[] slope = new double[n];
-        double[][] bend = new double[n][n];
+        double[] slope = desk.slope;
+        double[][] bend = desk.bend;
+        double[] next = desk.next;
+        boolean[] free = desk.free;
         sum(by);
         double now = value(by);
         for (int round = 0; round < ROUNDS; round++) {
@@ -606,7 +651,6 @@ final class ReachCone {
             }
             makes();
             double worst = 0.0;
-            boolean[] free = new boolean[n];
             int count = 0;
             for (int i = 0; i < n; i++) {
                 slope[i] = room[i] + SOFT * ease * by[i] - rows[i].sign * dot(coef[i], made[rows[i].axis]);
@@ -618,7 +662,7 @@ final class ReachCone {
                 break;
             }
             bends(free, bend);
-            double[] step = solve(bend, slope, free, count);
+            double[] step = solve(bend, slope, free, count, desk);
             for (boolean again = true; again;) {
                 again = false;
                 for (int i = 0; i < n; i++) {
@@ -629,7 +673,7 @@ final class ReachCone {
                     }
                 }
                 if (again && count > 0) {
-                    step = solve(bend, slope, free, count);
+                    step = solve(bend, slope, free, count, desk);
                 }
             }
             if (count == 0) {
@@ -645,7 +689,6 @@ final class ReachCone {
             boolean moved = false;
             double lead = 0.0;
             for (int halvings = 0; halvings < 30; halvings++) {
-                double[] next = new double[n];
                 lead = 0.0;
                 for (int i = 0; i < n; i++) {
                     next[i] = free[i] ? Math.max(0.0, by[i] - size * step[i]) : by[i];
@@ -654,7 +697,7 @@ final class ReachCone {
                 sum(next);
                 double value = value(next);
                 if (value <= now + 1.0e-4 * lead && lead < 0.0) {
-                    by = next;
+                    System.arraycopy(next, 0, by, 0, n);
                     moved = value < now - 1.0e-15;
                     now = value;
                     break;
@@ -703,7 +746,7 @@ final class ReachCone {
     private void bends(boolean[] free, double[][] bend) {
         int n = rows.length;
         for (int i = 0; i < n; i++) {
-            Arrays.fill(bend[i], 0.0);
+            Arrays.fill(bend[i], 0, n, 0.0);
             bend[i][i] = SOFT * ease;
         }
         for (int q = 0; q < sources; q++) {
@@ -749,16 +792,16 @@ final class ReachCone {
         }
     }
 
-    private static double[] solve(double[][] a, double[] slope, boolean[] free, int count) {
-        int[] at = new int[count];
+    private double[] solve(double[][] a, double[] slope, boolean[] free, int count, Desk desk) {
+        int[] at = desk.at;
         int n = 0;
-        for (int i = 0; i < free.length; i++) {
+        for (int i = 0; i < rows.length; i++) {
             if (free[i]) {
                 at[n++] = i;
             }
         }
-        double[][] l = new double[n][n];
-        double[] y = new double[n];
+        double[][] l = desk.low;
+        double[] y = desk.y;
         for (int i = 0; i < n; i++) {
             for (int j = 0; j <= i; j++) {
                 double s = a[at[i]][at[j]];
@@ -773,7 +816,8 @@ final class ReachCone {
             }
             y[i] = s / l[i][i];
         }
-        double[] out = new double[free.length];
+        double[] out = desk.out;
+        Arrays.fill(out, 0, rows.length, 0.0);
         for (int i = n - 1; i >= 0; i--) {
             double s = y[i];
             for (int k = i + 1; k < n; k++) {
@@ -784,9 +828,9 @@ final class ReachCone {
         return out;
     }
 
-    private static double dot(double[] a, double[] b) {
+    private double dot(double[] a, double[] b) {
         double out = 0.0;
-        for (int q = 0; q < a.length; q++) {
+        for (int q = 0; q < sources; q++) {
             out += a[q] * b[q];
         }
         return out;
@@ -794,7 +838,7 @@ final class ReachCone {
 
     double[] places(int axis) {
         double[] out = new double[ticks + 1];
-        double[] c = new double[sources];
+        double[] c = DESK.get().fits(0, sources).pull[0];
         for (int t = 0; t <= ticks; t++) {
             out[t] = fill(PLACE, t, axis, c) + dot(c, made[axis]) + dot(c, mid[axis]);
         }
@@ -802,7 +846,7 @@ final class ReachCone {
     }
 
     double motion(int axis, int tick) {
-        double[] c = new double[sources];
+        double[] c = DESK.get().fits(0, sources).pull[0];
         return fill(MOTION, tick, axis, c) + dot(c, made[axis]) + dot(c, mid[axis]);
     }
 
