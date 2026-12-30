@@ -28,6 +28,7 @@ public final class BlockOverridePlacer {
     private static final Map<IBlockState, String> DESCRIBED = Collections.synchronizedMap(new IdentityHashMap<IBlockState, String>());
     private static List<String> sortedIds;
     public static final ReentrantLock PLACING = new ReentrantLock(true);
+    private static final int NEAR = 2;
 
     private BlockOverridePlacer() {
     }
@@ -58,6 +59,9 @@ public final class BlockOverridePlacer {
     public static Runnable place(World world, List<BlockPatch> blocks) {
         if (world == null || blocks.isEmpty()) return null;
         final List<Placed> placed = new ArrayList<Placed>(blocks.size());
+        for (BlockPatch b : blocks) {
+            ServerChunks.load(world, b.x - NEAR, b.z - NEAR, b.x + NEAR, b.z + NEAR);
+        }
         PLACING.lock();
         boolean done = false;
         try {

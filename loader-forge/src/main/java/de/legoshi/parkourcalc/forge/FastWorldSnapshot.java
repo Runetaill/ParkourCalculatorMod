@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.BlockPatch;
 //? if <1.12
 //import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.forge.sim.BlockOverridePlacer;
+import de.legoshi.parkourcalc.forge.sim.ServerChunks;
 //? if <1.12
 //import de.legoshi.parkourcalc.forge.sim.SharedBlockBoxes;
 import net.minecraft.block.Block;
@@ -46,6 +47,7 @@ final class FastWorldSnapshot {
     static FastWorld take(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
         World world = simWorld();
         if (world == null) return null;
+        ServerChunks.load(world, minX - 1, minZ - 1, maxX + 1, maxZ + 1);
         FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
         //? if >=1.12
         out.play(MovementRules.V1_12_2);

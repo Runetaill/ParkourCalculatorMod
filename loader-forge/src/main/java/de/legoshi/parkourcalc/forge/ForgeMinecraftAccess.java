@@ -451,8 +451,8 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
     @Override
     public <T> T runOnServerThread(final Supplier<T> task) {
         // MinecraftServer.callFromMainThread waits up to one server tick (~50ms) before
-        // running, which capped drag at 20fps. ChunkProviderServer has no synchronized or
-        // thread-routing here, so we tick on the client thread against WorldServer directly.
+        // running, which capped drag at 20fps, so we tick on the client thread against
+        // WorldServer directly; only missing chunks are loaded over there (ServerChunks).
         // Reads against a chunk the server is concurrently writing are racy but stable for
         // getBlockState in practice; if races ever surface we can dispatch then.
         if (!ForgeSimulator.needsServerThread()) {
