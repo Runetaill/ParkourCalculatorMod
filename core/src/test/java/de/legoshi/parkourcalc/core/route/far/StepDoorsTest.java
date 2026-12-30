@@ -37,6 +37,33 @@ public class StepDoorsTest {
         assertTrue(asked("minecraft:wooden_button", false).isEmpty());
     }
 
+    @Test
+    public void aTrapdoorUnderAnotherShutOneHasNoRoomToStandOn() {
+        assertTrue(standsOnTheLowOne(false));
+        assertFalse(standsOnTheLowOne(true));
+    }
+
+    private static boolean standsOnTheLowOne(boolean another) {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
+        world.set(0, 0, 0, STONE);
+        for (int y = 1; y < 4; y++) {
+            world.set(0, y, -1, STONE);
+        }
+        world.set(1, 2, -1, BlockKind.of("minecraft:wooden_button", 1, 0.6F, new double[0]));
+        world.set(0, 2, 0, SHUT);
+        if (another) {
+            world.set(1, 3, -1, BlockKind.of("minecraft:wooden_button", 1, 0.6F, new double[0]));
+            world.set(0, 3, 0, SHUT);
+        }
+        StepDoors doors = StepDoors.in(world, new ArrayList<>());
+        assertEquals(another ? 2 : 1, doors.all.size());
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(-0.3, 4.0, -1.3), new Vec3dCore(1.3, 4.0, 0.3)), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
+        return land.nodes.stream().anyMatch(node -> node.stands() && node.height == 2.1875);
+    }
+
     private static List<List<PressedBlocks>> asked(String press, boolean open) {
         FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
         world.set(0, 0, 0, STONE);
