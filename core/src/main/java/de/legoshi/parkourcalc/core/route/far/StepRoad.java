@@ -30,7 +30,7 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
-    private static final double NO = 3000.0;
+    private static final double NO = 600.0;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -384,8 +384,8 @@ final class StepRoad {
 
     private synchronized void answers(List<StepMap.Step> asked, boolean lands) {
         asking--;
+        says("ROAD says %s to %s > %s", lands ? "yes" : "no", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (!lands) {
-            says("ROAD says no to %s > %s", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
             dear.merge(key(asked.get(asked.size() - 1)), NO, Math::max);
             priced++;
             stale = true;
@@ -768,6 +768,9 @@ final class StepRoad {
         });
         landed.addAll(lands);
         lands.forEach(key -> {
+            if (dear.getOrDefault(key, 0.0) > 100.0) {
+                says("ROAD hop %d > %d landed, was %.0f", key >> 32, key & 0xFFFFFFFFL, dear.get(key));
+            }
             spent.remove(key);
             stale |= dear.remove(key) != null;
         });
@@ -833,7 +836,7 @@ final class StepRoad {
             return;
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
-        says("ROAD stuck at %s > %s, %.0f ticks dearer", at(stuck.from), at(stuck.to), more);
+        says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, dear.getOrDefault(key(stuck), 0.0));
         asksAgain(from, stuck);
         dear.merge(key(stuck), more, (old, added) -> 2.0 * old + added);
         priced++;

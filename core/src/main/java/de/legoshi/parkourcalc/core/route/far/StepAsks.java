@@ -8,6 +8,8 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -15,10 +17,12 @@ import java.util.function.BooleanSupplier;
 
 final class StepAsks {
 
-    private static final long LONGEST = 1_500_000_000L;
+    private static final long LONGEST = 2_000_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
     private static final double EDGE = 0.25;
+    private static final int SPOTS = 7;
+    private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
 
@@ -75,16 +79,18 @@ final class StepAsks {
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
-        double[] spot = nearest(edge, run.get(0).to);
-        double heading = Math.atan2(run.get(0).to.z - spot[1], run.get(0).to.x - spot[0]);
+        List<double[]> spots = spots(edge, run.get(0).to);
         for (int turn : edge.hangs() ? new int[]{0} : TURNS) {
             for (double speed : edge.hangs() ? new double[]{0.0} : SPEEDS) {
-                FastPlayer from = begins(edge, spot, heading + Math.toRadians(turn), speed);
-                if (HopChain.lands(scenes, world, from, places, ends, (keys, yaws, line) -> true, 1)) {
-                    return true;
-                }
-                if (ends.getAsBoolean()) {
-                    return over.getAsBoolean();
+                for (double[] spot : spots) {
+                    double heading = Math.atan2(run.get(0).to.z - spot[1], run.get(0).to.x - spot[0]);
+                    FastPlayer from = begins(edge, spot, heading + Math.toRadians(turn), speed);
+                    if (HopChain.lands(scenes, world, from, places, ends, (keys, yaws, line) -> true, 1)) {
+                        return true;
+                    }
+                    if (ends.getAsBoolean()) {
+                        return over.getAsBoolean();
+                    }
                 }
             }
         }
@@ -106,19 +112,34 @@ final class StepAsks {
         return out;
     }
 
-    private static double[] nearest(StepLand.Node edge, StepLand.Node to) {
-        double[] out = {edge.x, edge.z};
-        double least = Double.POSITIVE_INFINITY;
+    private List<double[]> spots(StepLand.Node edge, StepLand.Node to) {
+        List<double[]> free = new ArrayList<double[]>();
         for (double[] rect : edge.hangs() ? new double[0][] : edge.rects) {
-            double x = Math.max(rect[0] - EDGE, Math.min(rect[1] + EDGE, to.x));
-            double z = Math.max(rect[2] - EDGE, Math.min(rect[3] + EDGE, to.z));
-            double off = Math.hypot(x - to.x, z - to.z);
-            if (off < least) {
-                least = off;
-                out = new double[]{x, z};
+            for (int i = 0; i <= SPOTS * SPOTS; i++) {
+                double x = i == 0 ? to.x : rect[0] - EDGE + (rect[1] - rect[0] + 2.0 * EDGE) * ((i - 1) % SPOTS) / (SPOTS - 1);
+                double z = i == 0 ? to.z : rect[2] - EDGE + (rect[3] - rect[2] + 2.0 * EDGE) * ((i - 1) / SPOTS) / (SPOTS - 1);
+                x = Math.max(rect[0] - EDGE, Math.min(rect[1] + EDGE, x));
+                z = Math.max(rect[2] - EDGE, Math.min(rect[3] + EDGE, z));
+                if (StepPark.free(world, x, edge.height, z)) {
+                    free.add(new double[]{x, z});
+                }
             }
         }
+        List<double[]> out = new ArrayList<double[]>();
+        while (!free.isEmpty() && out.size() < MOST_SPOTS) {
+            double[] best = out.isEmpty() ? Collections.min(free, Comparator.comparingDouble(at -> off(at, to.x, to.z)))
+                    : Collections.max(free, Comparator.comparingDouble(at -> out.stream().mapToDouble(one -> off(at, one[0], one[1])).min().orElse(0.0)));
+            free.remove(best);
+            out.add(best);
+        }
+        if (out.isEmpty()) {
+            out.add(new double[]{edge.x, edge.z});
+        }
         return out;
+    }
+
+    private static double off(double[] at, double x, double z) {
+        return Math.hypot(at[0] - x, at[1] - z);
     }
 
     static HopGoal goal(StepLand.Node to) {
