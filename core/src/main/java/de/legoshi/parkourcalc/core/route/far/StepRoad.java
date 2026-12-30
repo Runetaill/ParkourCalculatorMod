@@ -622,7 +622,7 @@ final class StepRoad {
     }
 
     private void asksAgain(Place from, StepMap.Step stuck) {
-        if (from.at.node.stands() && !from.at.node.slime || agained.merge(key(stuck), 1, Integer::sum) > MOST_AGAINS) {
+        if (from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part || agained.merge(key(stuck), 1, Integer::sum) > MOST_AGAINS) {
             return;
         }
         Place before = null;
@@ -637,7 +637,7 @@ final class StepRoad {
         if (before == null) {
             before = from.from.isle.places.values().stream().filter(place -> place.start == from.from).findFirst().orElse(null);
         }
-        if (before != null) {
+        if (before != null && before.at.node.part != stuck.from.part) {
             agains.add(new Again(before, stuck));
         }
     }
@@ -1024,6 +1024,7 @@ final class StepRoad {
         boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
+            asksAgain(from, stuck);
             return;
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
