@@ -137,6 +137,7 @@ final class StepRoad {
     private final Map<Integer, Integer> targets = new HashMap<Integer, Integer>();
     private final Map<Long, Integer> tried = new HashMap<Long, Integer>();
     private final Set<Long> landed = new HashSet<Long>();
+    private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Deque<Join> joins = new ArrayDeque<Join>();
     private StepSpread.Reach reach;
     private boolean stale = true;
@@ -531,6 +532,23 @@ final class StepRoad {
         return start.isle.least();
     }
 
+    synchronized Set<Integer> places(Start start) {
+        return new HashSet<Integer>(start.isle.places.keySet());
+    }
+
+    synchronized Place best(Start start) {
+        return front(start.isle, true);
+    }
+
+    synchronized long stood(Job job) {
+        return job.line.stream().mapToLong(node -> stood.getOrDefault(node.part, 0L)).max().orElse(0L);
+    }
+
+    private static boolean gains(Isle isle, StepRoadPiece piece) {
+        return piece.best == null || piece.reached.stream().filter(part -> !piece.known.contains(part)).map(isle.places::get)
+                .anyMatch(place -> place != null && place.left < piece.best.left - BETTER);
+    }
+
     synchronized double worth(StepArrival at) {
         return left(at.node, at.player);
     }
@@ -598,7 +616,7 @@ final class StepRoad {
             isle.end = !from.start.renewed || replays(end) ? end : isle.end;
             stale = true;
         }
-        boolean gains = isle.least() < piece.least - BETTER;
+        boolean gains = isle.end != null && piece.end != null && job.to.aim || gains(isle, piece);
         gained = gains ? System.nanoTime() : gained;
         says("ROAD piece %s > %s %s after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
@@ -655,6 +673,7 @@ final class StepRoad {
         if (stuck == null) {
             return;
         }
+        stood.merge(stuck.from.part, piece.took(), Long::sum);
         boolean rested = !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;

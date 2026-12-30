@@ -40,6 +40,8 @@ final class StepRoadPiece {
     private final Set<StepArrival> seen = new HashSet<StepArrival>();
     final Set<Integer> reached = new HashSet<Integer>();
     final double least;
+    final Set<Integer> known;
+    final StepRoad.Place best;
     private double nearest;
     private final long began = System.nanoTime();
     private long gained;
@@ -56,8 +58,10 @@ final class StepRoadPiece {
         this.job = job;
         this.start = start;
         this.least = road.least(start);
+        this.known = road.places(start);
+        this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(LONGEST, Math.max(road.stood(job), PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
     }
 
     void run() {
