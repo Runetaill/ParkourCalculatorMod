@@ -284,12 +284,13 @@ final class StepWhy {
     }
 
     private void ways(StepLand.Node node, List<StepMap.Step> wanted) {
+        double vy = StepBounces.springs(node) ? board.there(node).stream().mapToDouble(at -> at.player.motionY).max().orElse(StepLand.JUMP) : StepLand.JUMP;
         List<StepMap.Step> all = new ArrayList<StepMap.Step>(board.steps.from(node));
         all.removeIf(step -> step.beside);
-        all.sort(Comparator.comparingDouble(step -> board.scout.ends(step, StepLand.JUMP)));
+        all.sort(Comparator.comparingDouble(step -> board.scout.ends(step, vy)));
         Set<StepMap.Step> shown = new LinkedHashSet<StepMap.Step>(all.subList(0, Math.min(NEXT, all.size())));
         shown.addAll(wanted);
-        says("  WAYS from %s: %s", name(node), shown.stream().map(step -> String.format(Locale.ROOT, "%s%s %.0f to the goal, costs %.0f, after it %.0f", wanted.contains(step) ? "KNOWN " : "", name(step.to), board.scout.ends(step, StepLand.JUMP), step.cost(), board.scout.nears(step))).collect(Collectors.joining(" | ")));
+        says("  WAYS from %s with %.2f up: %s", name(node), vy, shown.stream().map(step -> String.format(Locale.ROOT, "%s%s %.0f to the goal, costs %.0f, after it %.0f", wanted.contains(step) ? "KNOWN " : "", name(step.to), board.scout.ends(step, vy), step.cost(), board.scout.nears(step))).collect(Collectors.joining(" | ")));
     }
 
     private StepArrival front() {
