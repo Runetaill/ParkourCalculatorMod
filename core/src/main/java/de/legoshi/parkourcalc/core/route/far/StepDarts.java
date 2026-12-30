@@ -67,23 +67,23 @@ final class StepDarts implements HeapFloor.Eased {
         private BitSet onward;
         private Place owner;
         private int slot;
-        private int[] crossed;
-        private int crossings;
-        private long thrown;
-        private volatile long mends = MENDS;
-        private volatile long arrived;
-        private volatile double least = FARTHEST;
-        private volatile Map<Place, Source> sources;
-        private Near[] farthest;
         private final int direction;
-        private Map<Held, Near> hopes;
-        private volatile Deque<Mend> waiting;
-        private HopGoal pad;
-        private volatile boolean landed;
-        private volatile int hits;
+        private volatile Thrown state = Thrown.NOTHING;
+
+        private Thrown state() {
+            if (state == Thrown.NOTHING) {
+                synchronized (this) {
+                    if (state == Thrown.NOTHING) {
+                        state = new Thrown();
+                    }
+                }
+            }
+            return state;
+        }
 
         private boolean isStuck() {
-            return !landed && thrown > STUCK && least < WIDE_MISS;
+            Thrown now = state;
+            return !now.landed && now.thrown > STUCK && now.least < WIDE_MISS;
         }
 
         private double left() {
@@ -91,40 +91,44 @@ final class StepDarts implements HeapFloor.Eased {
         }
 
         private int lost() {
-            return landed ? 0 : Long.SIZE - Long.numberOfLeadingZeros(thrown / (least < WIDE_MISS ? NEAR_LOST : STUCK));
+            Thrown now = state;
+            return now.landed ? 0 : Long.SIZE - Long.numberOfLeadingZeros(now.thrown / (now.least < WIDE_MISS ? NEAR_LOST : STUCK));
         }
 
         private Source source(Held from) {
-            if (sources == null) {
+            Thrown now = state();
+            if (now.sources == null) {
                 synchronized (this) {
-                    sources = sources == null ? new ConcurrentHashMap<Place, Source>() : sources;
+                    now.sources = now.sources == null ? new ConcurrentHashMap<Place, Source>() : now.sources;
                 }
             }
-            Source known = sources.get(from.source());
-            return known == null ? sources.computeIfAbsent(from.source(), key -> new Source()) : known;
+            Source known = now.sources.get(from.source());
+            return known == null ? now.sources.computeIfAbsent(from.source(), key -> new Source()) : known;
         }
 
         private boolean waits() {
-            Deque<Mend> known = waiting;
+            Deque<Mend> known = state.waiting;
             return known != null && !known.isEmpty();
         }
 
         private Place next(Collection<Place> all) {
+            Thrown now = state;
             return Collections.min(all, Comparator.comparingDouble((Place one) -> {
-                Source known = sources == null ? null : sources.get(one);
+                Source known = now.sources == null ? null : now.sources.get(one);
                 return known == null ? 0.0 : known.least * (1.0 + known.thrown / TIRES);
             }));
         }
 
         private boolean wants() {
-            return hits < ENOUGH;
+            return state.hits < ENOUGH;
         }
 
         private synchronized void hits() {
-            landed = true;
-            if (++hits == ENOUGH) {
-                hopes = null;
-                waiting = null;
+            Thrown now = state();
+            now.landed = true;
+            if (++now.hits == ENOUGH) {
+                now.hopes = null;
+                now.waiting = null;
             }
         }
 
@@ -152,21 +156,23 @@ final class StepDarts implements HeapFloor.Eased {
         }
 
         Near near(Held from, SplittableRandom random) {
-            if (!landed || random.nextInt(4) == 0) {
+            Thrown now = state;
+            if (!now.landed || random.nextInt(4) == 0) {
                 return source(from).nearest[random.nextInt(NEAREST)];
             }
-            Near[] known = farthest;
+            Near[] known = now.farthest;
             return known == null ? null : known[random.nextBoolean() ? random.nextInt(known.length) : 2 * place.onward(random) + random.nextInt(2)];
         }
 
         void lands(Held from, StepDart.Throw how, FastPlayer p, int tick) {
+            Thrown now = state();
             if (wants()) {
                 hits();
             }
-            Near[] known = farthest;
+            Near[] known = now.farthest;
             if (known == null) {
                 known = new Near[2 * DIRECTIONS];
-                farthest = known;
+                now.farthest = known;
             }
             for (int i = 0; i < known.length; i++) {
                 double off = lag(p, tick, i);
@@ -178,11 +184,12 @@ final class StepDarts implements HeapFloor.Eased {
         }
 
         void nears(Held from, StepDart.Throw how, double miss, StepDart dart, SplittableRandom random) {
+            Thrown now = state();
             from.nears(this, how, miss, random);
             Source source = source(from);
             source.thrown++;
             source.least = Math.min(source.least, miss);
-            least = Math.min(least, miss);
+            now.least = Math.min(now.least, miss);
             int at = how.kind() % NEAREST;
             Near old = source.nearest[at];
             if (miss < FARTHEST && (old == null || miss <= old.miss)) {
@@ -194,54 +201,76 @@ final class StepDarts implements HeapFloor.Eased {
         }
 
         private synchronized void hopes(Held from, StepDart.Throw how, double miss, StepDart dart) {
-            hopes = hopes == null ? new IdentityHashMap<Held, Near>(HOPES) : hopes;
-            Near known = hopes.get(from);
+            Thrown now = state();
+            now.hopes = now.hopes == null ? new IdentityHashMap<Held, Near>(HOPES) : now.hopes;
+            Near known = now.hopes.get(from);
             if (known != null && known.miss <= miss || from.mended == this && miss > CLOSER * from.missed) {
                 return;
             }
-            if (known == null && hopes.size() >= HOPES) {
-                Near worst = Collections.max(hopes.values(), Comparator.comparingDouble(near -> near.miss));
+            if (known == null && now.hopes.size() >= HOPES) {
+                Near worst = Collections.max(now.hopes.values(), Comparator.comparingDouble(near -> near.miss));
                 if (worst.miss <= miss) {
                     return;
                 }
-                hopes.remove(worst.from);
+                now.hopes.remove(worst.from);
             }
             Near near = new Near(from, how, miss);
             near.keys = dart.keys(dart.crossed());
             near.yaws = dart.yaws(dart.crossed());
-            hopes.put(from, near);
+            now.hopes.put(from, near);
         }
 
         private void hopes() {
-            if (hopes == null || hopes.isEmpty()) {
+            Thrown now = state();
+            if (now.hopes == null || now.hopes.isEmpty()) {
                 return;
             }
-            Near best = Collections.min(hopes.values(), Comparator.comparingDouble(near -> near.miss * (1 + source(near.from).mended)));
+            Near best = Collections.min(now.hopes.values(), Comparator.comparingDouble(near -> near.miss * (1 + source(near.from).mended)));
             source(best.from).mended++;
-            hopes.remove(best.from);
+            now.hopes.remove(best.from);
             best.from.mended = this;
             best.from.missed = best.miss;
-            waiting = waiting == null ? new ArrayDeque<Mend>() : waiting;
+            now.waiting = now.waiting == null ? new ArrayDeque<Mend>() : now.waiting;
             for (int back = 0; back <= MOST_BACK && best.keys.length > 0; back++) {
-                waiting.add(new Mend(best, back));
+                now.waiting.add(new Mend(best, back));
             }
         }
 
         void crosses(int ticks) {
-            int[] known = crossed;
+            Thrown now = state();
+            int[] known = now.crossed;
             if (known == null) {
                 known = new int[SEEN];
-                crossed = known;
+                now.crossed = known;
             }
-            int at = crossings;
+            int at = now.crossings;
             known[at & SEEN - 1] = ticks;
-            crossings = at < Integer.MAX_VALUE ? at + 1 : SEEN;
+            now.crossings = at < Integer.MAX_VALUE ? at + 1 : SEEN;
         }
 
         int crossing(SplittableRandom random) {
-            int known = crossed == null ? 0 : Math.min(crossings, SEEN);
-            return known == 0 || random.nextInt(4) == 0 ? 0 : crossed[random.nextInt(known)];
+            Thrown now = state;
+            int known = now.crossed == null ? 0 : Math.min(now.crossings, SEEN);
+            return known == 0 || random.nextInt(4) == 0 ? 0 : now.crossed[random.nextInt(known)];
         }
+    }
+
+    private static final class Thrown {
+        private static final Thrown NOTHING = new Thrown();
+
+        private int[] crossed;
+        private int crossings;
+        private long thrown;
+        private volatile long mends = MENDS;
+        private volatile long arrived;
+        private volatile double least = Aim.FARTHEST;
+        private volatile Map<Place, Source> sources;
+        private Near[] farthest;
+        private Map<Held, Near> hopes;
+        private volatile Deque<Mend> waiting;
+        private HopGoal pad;
+        private volatile boolean landed;
+        private volatile int hits;
     }
 
     private static final class Source {
@@ -695,11 +724,14 @@ final class StepDarts implements HeapFloor.Eased {
         }
         Held from = hears(next.before);
         Place place = places[next.node.id];
-        if (from == null || place == null || place.aims.length == 0) {
+        if (from == null || place == null) {
             return null;
         }
         Aim by = Arrays.stream(from.place.aims).filter(aim -> aim.place == place).findFirst().orElseGet(() -> new Aim(from.place.node, next.node, null, place, 0.0));
         Held out = new Held(next, from, by, place, null);
+        if (place.aims.length == 0) {
+            return out;
+        }
         holds(out, cell(next.player) ^ presses(next));
         synchronized (place) {
             if (place.furthers(next.player, next.tick)) {
@@ -734,7 +766,7 @@ final class StepDarts implements HeapFloor.Eased {
 
     private void mends(Aim aim, Map<FastWorld, StepMend> desks, BooleanSupplier slice, BooleanSupplier over) {
         do {
-            Mend next = !aim.wants() || aim.thrown < aim.mends && !aim.waits() ? null : next(aim);
+            Mend next = !aim.wants() || aim.state.thrown < aim.state.mends && !aim.waits() ? null : next(aim);
             if (next == null) {
                 return;
             }
@@ -744,14 +776,15 @@ final class StepDarts implements HeapFloor.Eased {
 
     private Mend next(Aim aim) {
         synchronized (aim) {
-            if (!aim.waits() && aim.thrown >= aim.mends) {
-                aim.pad = aim.pad == null ? pad(aim.to) : aim.pad;
-                aim.mends = aim.pad == null ? Long.MAX_VALUE : aim.thrown + MENDS_LATER;
-                if (aim.pad != null) {
+            Thrown now = aim.state();
+            if (!aim.waits() && now.thrown >= now.mends) {
+                now.pad = now.pad == null ? pad(aim.to) : now.pad;
+                now.mends = now.pad == null ? Long.MAX_VALUE : now.thrown + MENDS_LATER;
+                if (now.pad != null) {
                     aim.hopes();
                 }
             }
-            return aim.waits() ? aim.waiting.poll() : null;
+            return aim.waits() ? now.waiting.poll() : null;
         }
     }
 
@@ -780,9 +813,10 @@ final class StepDarts implements HeapFloor.Eased {
         }
         long began = StepClock.nanos();
         Held first = from;
-        desks.computeIfAbsent(still, StepMend::new).lands(from.at.player, legs, near, aim.to, aim.pad, () -> !aim.wants() || StepClock.nanos() - began > MEND_NANOS || over.getAsBoolean(), (keys, yaws, cuts) -> joins(first, legs, aim, keys, yaws, cuts));
+        desks.computeIfAbsent(still, StepMend::new).lands(from.at.player, legs, near, aim.to, aim.state.pad, () -> !aim.wants() || StepClock.nanos() - began > MEND_NANOS || over.getAsBoolean(), (keys, yaws, cuts) -> joins(first, legs, aim, keys, yaws, cuts));
         synchronized (aim) {
-            aim.mends = Math.max(aim.mends, aim.thrown) + (StepClock.nanos() - began) / THROW_NANOS;
+            Thrown now = aim.state();
+            now.mends = Math.max(now.mends, now.thrown) + (StepClock.nanos() - began) / THROW_NANOS;
         }
     }
 
@@ -1137,13 +1171,13 @@ final class StepDarts implements HeapFloor.Eased {
             Aim aim = aims[i];
             boolean asked = aim.place != one.place && aim.carried(one.at.player) && aim.place.stuck() != null;
             double weight = asked ? Math.max(aim.weight(one), ASKED) : aim.weight(one);
-            sum += weight / (Math.sqrt(1 + (asked ? aim.arrived : aim.place.landings)) * (1.0 + aim.thrown / TIRES));
+            sum += weight / (Math.sqrt(1 + (asked ? aim.state.arrived : aim.place.landings)) * (1.0 + aim.state.thrown / TIRES));
             upTo[i] = sum;
         }
         for (int n = 0; n < out.length; n++) {
             int at = Arrays.binarySearch(upTo, random.nextDouble() * sum);
             out[n] = aims[Math.min(at < 0 ? -1 - at : at, aims.length - 1)];
-            out[n].thrown++;
+            out[n].state().thrown++;
         }
     }
 
@@ -1186,7 +1220,7 @@ final class StepDarts implements HeapFloor.Eased {
             return node;
         }
         place.landings++;
-        by(from, aim, place).arrived++;
+        by(from, aim, place).state().arrived++;
         if (place.aims.length == 0) {
             return node;
         }

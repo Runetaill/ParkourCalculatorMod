@@ -144,6 +144,7 @@ public final class StepWays {
         world = task.world;
         land = new StepLand(world, null, task.origin(), task.goal.region(), task::over);
         steps = new StepMap(land, task.goal.region());
+        land.soaks.rests();
         ground = new StepGround(land, true);
         start = new StepArrival(land.start, task.origin());
         start.player.follows = false;

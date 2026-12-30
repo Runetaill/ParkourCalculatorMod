@@ -151,6 +151,7 @@ final class HopPath {
     double miss;
     double margin;
     boolean told;
+    private byte[] stills;
     private double nearly = NEARLY;
     private double almost = ALMOST;
     private boolean eased;
@@ -329,6 +330,7 @@ final class HopPath {
                 System.arraycopy(at.inputs, at.tick, desk.input[1], 0, at.tick);
             }
         }
+        stills = anchor == origin && end.before != null && end.before.stills != null && end.before.stills.length == 2 * ticks ? end.before.stills : null;
         Arrays.fill(flowed, null);
         PriorityQueue<Way> open = new PriorityQueue<Way>(Comparator.comparingDouble((Way way) -> closest == null ? 0.0 : -way.bound).thenComparingDouble(way -> way.hope));
         open.add(new Way(known, 0.0));
@@ -718,12 +720,23 @@ final class HopPath {
         return solve(true) && isTrue() || desk.margin > almost && (forks() || cuts() && settle());
     }
 
-    private boolean solve(boolean stills) {
+    private boolean solve(boolean stops) {
+        return stills != null && solve(stops, stills) || solve(stops, null);
+    }
+
+    private boolean solve(boolean stops, byte[] known) {
         for (int axis = 0; axis < 2; axis++) {
             for (int i = 0; i < ticks; i++) {
                 desk.cap[axis][i] = Double.NaN;
                 desk.edge[axis][i] = Double.NaN;
                 desk.drag[axis][i] = keeps(i);
+            }
+        }
+        for (int i = 0; known != null && i < known.length; i++) {
+            if (known[i] != 0 && !pinned(i % 2, i / 2)) {
+                desk.drag[i % 2][i / 2] = 0.0;
+                desk.side[i % 2][i / 2] = -known[i];
+                desk.edge[i % 2][i / 2] = known[i] * SLOW / line[i / 2 + 1].drag;
             }
         }
         if (hangs()) {
@@ -739,7 +752,7 @@ final class HopPath {
                 }
                 continue;
             }
-            boolean stopped = stills && stops(round);
+            boolean stopped = stops && stops(round, known);
             if (!flows && !clamped && !stopped) {
                 break;
             }
@@ -914,12 +927,12 @@ final class HopPath {
         return out;
     }
 
-    private boolean stops(int round) {
+    private boolean stops(int round, byte[] known) {
         boolean out = false;
         for (int i = 0; i < ticks - 1; i++) {
             for (int axis = 0; axis < 2; axis++) {
                 double was = desk.drag[axis][i];
-                if (pinned(axis, i)) {
+                if (pinned(axis, i) || known != null && known[2 * i + axis] != 0) {
                     continue;
                 }
                 double way = desk.at[axis][i + 1] - desk.at[axis][i];

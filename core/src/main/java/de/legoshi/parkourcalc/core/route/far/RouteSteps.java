@@ -29,6 +29,7 @@ public final class RouteSteps implements RouteEngine {
     private static final double NEARER = 5.0;
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
+    private static final int STAYING = 4;
     private static final long ALL_NANOS = 15_000_000_000L;
     private static final long HALF_NANOS = 60_000_000_000L;
 
@@ -78,8 +79,8 @@ public final class RouteSteps implements RouteEngine {
             do {
                 if (!pieced && isLong(wider.now())) {
                     pieced = true;
-                    StepBoard widest = wider.widest();
-                    boolean whole = widest.steps.plain(widest.map.start) >= WHOLE_WAY;
+                    boolean whole = wider.now().steps.plain(wider.now().map.start) >= WHOLE_WAY;
+                    StepBoard widest = whole ? wider.now() : wider.widest();
                     widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole);
                 }
                 StepBoard board = wider.now();
@@ -294,9 +295,10 @@ public final class RouteSteps implements RouteEngine {
         StepRoad road = crew.board.road;
         for (int i = 1; i < hands; i++) {
             boolean helps = i % 2 == 1;
-            beside.add(crew.board.task.beside(() -> work(crew, road, helps)));
+            StepRoad own = i % STAYING == 0 ? staying(road) : road;
+            beside.add(crew.board.task.beside(() -> work(crew, own, helps)));
         }
-        work(crew, road, false);
+        work(crew, staying(road), false);
         for (Thread thread : beside) {
             try {
                 thread.join();
@@ -308,6 +310,10 @@ public final class RouteSteps implements RouteEngine {
         if (road != null) {
             road.ends();
         }
+    }
+
+    private static StepRoad staying(StepRoad road) {
+        return road != null && road.isWhole() ? road : null;
     }
 
     private static void work(Crew crew, StepRoad road, boolean helps) {

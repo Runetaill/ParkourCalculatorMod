@@ -168,9 +168,10 @@ final class StepProof {
         if (levels.isEmpty() || levels.size() > MOST_LEVELS) {
             return false;
         }
+        long began = StepClock.nanos();
         for (Map.Entry<Double, List<double[]>> level : levels.entrySet()) {
             double[][] floor = level.getValue().toArray(new double[0][]);
-            if (board.task.over() || proof.leastTicks(floor, level.getKey(), 0.0, to.rects, to.height, to.hangs(), parts) != JumpProof.NEVER) {
+            if (board.task.over() || StepClock.nanos() - began > DEEP_NANOS || proof.leastTicks(floor, level.getKey(), 0.0, to.rects, to.height, to.hangs(), parts) != JumpProof.NEVER) {
                 return false;
             }
         }
