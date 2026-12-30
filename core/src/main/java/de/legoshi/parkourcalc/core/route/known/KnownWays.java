@@ -8,7 +8,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class KnownWays {
 
@@ -135,6 +137,18 @@ public final class KnownWays {
         }
         hop.used = press;
         return hop;
+    }
+
+    public Set<List<Float>> begins() {
+        Set<List<Float>> out = new HashSet<List<Float>>();
+        synchronized (file) {
+            file.hops(rules).values().forEach(hop -> out.add(begin(hop.ends[0], hop.ends[1], hop.ends[2])));
+        }
+        return out;
+    }
+
+    public static List<Float> begin(double x, double y, double z) {
+        return Arrays.asList((float) x, (float) y, (float) z);
     }
 
     public boolean shut(FastWorld world, double[] from, double[] to) {
