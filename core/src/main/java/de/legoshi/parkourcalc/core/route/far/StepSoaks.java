@@ -19,16 +19,36 @@ final class StepSoaks {
     private static final double SMALL = 3.1;
     private static final int MOST_NODES = 1000;
 
-    private final JumpProof proof;
+    private static final class Proof {
+        private final FastPlayer origin;
+        private final List<FastWorld> worlds;
+        private JumpProof made;
+
+        private Proof(FastPlayer origin, List<FastWorld> worlds) {
+            this.origin = origin.copy();
+            this.worlds = worlds;
+        }
+
+        private synchronized JumpProof get() {
+            made = made == null ? new JumpProof(origin, worlds.toArray(new FastWorld[0])) : made;
+            return made;
+        }
+
+        private synchronized void rests() {
+            made = null;
+        }
+    }
+
+    private final Proof proof;
     private final double apex;
     private final double slow;
     private final Map<Object, Double> known = new ConcurrentHashMap<Object, Double>();
 
     StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex, double pace) {
-        this(new JumpProof(origin, worlds.toArray(new FastWorld[0])), apex, SLOW * pace);
+        this(new Proof(origin, worlds), apex, SLOW * pace);
     }
 
-    private StepSoaks(JumpProof proof, double apex, double slow) {
+    private StepSoaks(Proof proof, double apex, double slow) {
         this.proof = proof;
         this.apex = apex;
         this.slow = slow;
@@ -36,6 +56,10 @@ final class StepSoaks {
 
     StepSoaks anew() {
         return new StepSoaks(proof, apex, slow);
+    }
+
+    void rests() {
+        proof.rests();
     }
 
     double price(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes) {
@@ -56,7 +80,7 @@ final class StepSoaks {
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
         double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return proof.leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        return proof.get().leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
@@ -80,10 +104,10 @@ final class StepSoaks {
     }
 
     private double judges(StepLand.Node from, StepLand.Node pool, double low, List<StepLand.Node> nodes) {
-        if (proof.leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
+        if (proof.get().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
             return OUT_OF_REACH;
         }
         double[] hull = HopRects.hull(nodes.stream().filter(node -> node.part == from.part && node.stands()).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new));
-        return Math.hypot(hull[1] - hull[0], hull[3] - hull[2]) < SMALL && proof.leastTicks(from.rects, from.height, pool.rects, low, true, slow, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return Math.hypot(hull[1] - hull[0], hull[3] - hull[2]) < SMALL && proof.get().leastTicks(from.rects, from.height, pool.rects, low, true, slow, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
     }
 }
