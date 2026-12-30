@@ -56,6 +56,11 @@ final class StepFlyer {
         }
     }
 
+    private static final double BESIDE = 3.0;
+    static final int MOST_BESIDE = 3;
+    private static final int DRY = 4;
+    private static final int MOST_ELSE = 4;
+
     private final StepBoard board;
     private final BooleanSupplier over;
     private final StepGround ground;
@@ -70,6 +75,46 @@ final class StepFlyer {
         this.board = board;
         this.over = over;
         this.ground = new StepGround(board.map, true);
+    }
+
+    boolean chains(List<StepLand.Node> line, long nanos) {
+        int size = line.size();
+        StepLand.Node from = line.get(size - 2);
+        StepLand.Node to = line.get(size - 1);
+        List<StepLand.Node> before = new ArrayList<StepLand.Node>();
+        for (StepLand.Node node : line.subList(0, size - 2)) {
+            board.map.nodes.stream().filter(one -> apart(one, node) == 0.0 && one.kind == node.kind).findFirst().ifPresent(before::add);
+        }
+        List<StepMap.Step> beside = board.map.nodes.stream().filter(node -> like(node, from)).flatMap(node -> board.steps.from(node).stream())
+                .filter(step -> !step.beside && step.doors.isEmpty() && like(step.to, to))
+                .sorted(Comparator.comparingDouble((StepMap.Step step) -> apart(step.from, step.to)).thenComparingDouble(step -> apart(step.from, from) + apart(step.to, to)))
+                .limit(MOST_BESIDE).collect(Collectors.toList());
+        boolean wet = from.swims() || from.dips();
+        if (!wet && !beside.isEmpty()) {
+            reach = board.steps.reach(this::price, null, 0.0);
+            StepMap.Step asked = beside.get(0);
+            options(asked.from, StepLand.JUMP).stream().filter(step -> step.to.part != asked.to.part && line.stream().noneMatch(node -> node.part == step.to.part) && step.to.part != board.start.node.part && !step.landed() && step.doors.isEmpty() && !step.to.aim && !step.swims && reach.left(step.to) < reach.left(asked.from)).limit(MOST_ELSE).forEach(beside::add);
+        }
+        for (StepMap.Step step : before.size() < size - 2 ? new ArrayList<StepMap.Step>() : beside) {
+            List<StepLand.Node> places = new ArrayList<StepLand.Node>(before);
+            places.add(step.from);
+            long began = System.nanoTime();
+            List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet ? nanos : nanos / DRY);
+            StepRoad.says("ROAD chain of %d, %s > %s, %s after %.1f s", places.size() + 1, StepRoad.at(step.from), StepRoad.at(step.to), found.isEmpty() ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
+            found.forEach(this::takes);
+            if (!found.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean like(StepLand.Node one, StepLand.Node node) {
+        return one.kind == node.kind && !one.aim && (one == node || apart(one, node) == 0.0 || (node.swims() || node.dips()) && one.height == node.height && apart(one, node) <= BESIDE);
+    }
+
+    private static double apart(StepLand.Node one, StepLand.Node node) {
+        return Math.hypot(one.x - node.x, one.z - node.z) + Math.abs(one.height - node.height);
     }
 
     void flies() {

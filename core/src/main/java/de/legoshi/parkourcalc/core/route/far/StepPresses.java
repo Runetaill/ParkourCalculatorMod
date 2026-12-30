@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
@@ -11,11 +12,13 @@ import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class StepPresses {
 
@@ -26,6 +29,8 @@ final class StepPresses {
     private static final long LONGER_NANOS = 3_000_000_000L;
     private static final int QUICK = 2;
     private static final int PATIENT = 4;
+    static final int MOST_PAST = 2;
+    private static final long PAST_NANOS = 600_000_000L;
     private static final int MOST_LONGER = 3;
     private static final int RUNS = 3;
     private static final int RUN_PATIENCE = 20;
@@ -111,6 +116,29 @@ final class StepPresses {
 
     private static List<List<PressedBlocks>> doors(StepArrival leg) {
         return leg.clicks.stream().map(click -> Collections.singletonList(click.blocks)).distinct().collect(Collectors.toList());
+    }
+
+    StepArrival landsOver(StepArrival from, StepMap.Step step, int round) {
+        List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, board.worlds(from).at(from.tick));
+        return round >= asks.size() ? null : pressed(from, step, asks.get(round), null, PATIENT, LONGER_NANOS);
+    }
+
+    StepArrival landsPast(StepArrival from, StepArrival via, StepMap.Step step, int turn, int round) {
+        long nanos = PAST_NANOS << 2 * round;
+        List<List<PressedBlocks>> known = new ArrayList<List<PressedBlocks>>();
+        for (StepArrival leg = via; leg != from; leg = leg.before) {
+            leg.clicks.forEach(click -> known.add(0, Collections.singletonList(click.blocks)));
+        }
+        if (!known.isEmpty() && turn == 0) {
+            return pressed(from, step, known, null, PATIENT << round, nanos);
+        }
+        double x = (step.from.x + step.to.x) / 2.0;
+        double z = (step.from.z + step.to.z) / 2.0;
+        List<List<PressedBlocks>> doors = Stream.concat(board.map.doors.between(step.from, step.to).stream(), board.map.doors.between(from.node, step.to).stream()).distinct()
+                .filter(door -> door.switches.get(0).byHand() && known.stream().noneMatch(one -> door.switches.contains(one.get(0))))
+                .sorted(Comparator.comparingDouble(door -> Far.of(door.at[0] + 0.5 - x, door.at[2] + 0.5 - z))).map(door -> door.switches).collect(Collectors.toList());
+        int door = known.isEmpty() ? turn : turn - 1;
+        return door >= Math.min(MOST_PAST, doors.size()) ? null : pressed(from, step, Collections.singletonList(doors.get(door)), null, PATIENT << round, nanos);
     }
 
     private StepArrival pressed(StepArrival from, StepMap.Step step, List<List<PressedBlocks>> doors, StepPresser.Guide guide, int patience, long nanos) {
