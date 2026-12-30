@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.Skips;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -17,7 +18,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
@@ -38,8 +38,6 @@ public final class RouteSteps implements RouteEngine {
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
     private static final int STAYING = 4;
-    private static final int MOST_SKIPPED = 1000;
-    private static final int MOST_TOLD = 5;
     private static final long ALL_NANOS = 15_000_000_000L;
     private static final long HALF_NANOS = 25_000_000_000L;
 
@@ -388,7 +386,7 @@ public final class RouteSteps implements RouteEngine {
         private StepAhead ahead;
         private final StepProbe probe;
         private final boolean far;
-        private final AtomicInteger skipped = new AtomicInteger();
+        private final Skips skips = new Skips();
         private int hands;
         private double nearest = Double.POSITIVE_INFINITY;
         private long nearedAt = System.nanoTime();
@@ -437,7 +435,7 @@ public final class RouteSteps implements RouteEngine {
                     }
                     work(job);
                 } catch (RuntimeException e) {
-                    skips(e);
+                    skips.adds(e);
                 } finally {
                     board.done(job);
                     if (board.why != null) {
@@ -460,19 +458,8 @@ public final class RouteSteps implements RouteEngine {
             try {
                 return hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand);
             } catch (RuntimeException e) {
-                skips(e);
+                skips.adds(e);
                 return false;
-            }
-        }
-
-        private void skips(RuntimeException e) {
-            int now = skipped.incrementAndGet();
-            if (e instanceof CancellationException || now > MOST_SKIPPED) {
-                throw e;
-            }
-            if (now <= MOST_TOLD) {
-                System.out.println("[PKC-ROUTE] one try failed, the search goes on without it");
-                e.printStackTrace();
             }
         }
 

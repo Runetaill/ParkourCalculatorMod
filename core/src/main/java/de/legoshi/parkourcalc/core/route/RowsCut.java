@@ -20,6 +20,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsJoined;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
+import de.legoshi.parkourcalc.core.route.model.Skips;
 import de.legoshi.parkourcalc.core.route.wild.RouteWild;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -76,6 +77,7 @@ final class RowsCut {
     private volatile RowsStretches stretches;
     private final WayShapes shapes = new WayShapes();
     private final AtomicInteger busy = new AtomicInteger();
+    private final Skips skips = new Skips();
     private volatile boolean settled;
     private volatile long firstWay;
     private volatile Through asked;
@@ -331,6 +333,10 @@ final class RowsCut {
             Piece piece = span.lead == null ? new Piece(way, span.from, span.to) : new Piece(way, span.from, span.to, span.lead);
             try {
                 done = asks(piece, span, now, task, found);
+            } catch (RuntimeException e) {
+                span.known.search = null;
+                span.known.runs = null;
+                skips.adds(e);
             } finally {
                 spans.ends(span, done, piece.arrivals, piece.saved);
                 busy.decrementAndGet();
@@ -386,6 +392,9 @@ final class RowsCut {
         try {
             any = joined.next(now, task, found);
             return any;
+        } catch (RuntimeException e) {
+            skips.adds(e);
+            return false;
         } finally {
             joined(way, any);
             busy.decrementAndGet();

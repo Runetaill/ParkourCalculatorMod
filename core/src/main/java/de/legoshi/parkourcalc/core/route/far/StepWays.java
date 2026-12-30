@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.Skips;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -98,6 +99,7 @@ public final class StepWays implements HeapFloor.Eased {
     }
 
     private final RouteEngine.Task task;
+    private final Skips skips = new Skips();
     private final Supplier<Way> now;
     private final RouteEngine.Found found;
     private final FastWorld world;
@@ -198,6 +200,8 @@ public final class StepWays implements HeapFloor.Eased {
             long began = StepClock.nanos();
             try {
                 asks(job);
+            } catch (RuntimeException e) {
+                skips.adds(e);
             } finally {
                 ends(job, (StepClock.nanos() - began) / 1.0e9);
             }
