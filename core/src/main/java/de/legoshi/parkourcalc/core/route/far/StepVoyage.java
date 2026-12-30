@@ -1,0 +1,324 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.hop.HopChain;
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+final class StepVoyage {
+
+    private static final double WEIGHT = 1.3;
+    private static final double PER_FAIL = 6.0;
+    private static final int AHEAD = 4;
+    private static final int MOST_SKIPS = 6;
+    private static final int LONGEST_BACK = 60;
+    private static final double FIRST = 0.12;
+    private static final double LONGER = 1.8;
+    private static final double LONGEST = 4.0;
+    private static final double PER_TRIAL = 0.5;
+    private static final int WANTED = 3;
+    private static final int MOST_WANTED = 7;
+    private static final double APART = 0.03;
+    private static final double SAME_SPEED = 0.01;
+    private static final double SAME_RISE = 0.02;
+    private static final long IDLE_NANOS = 5_000_000L;
+    private static final double SECOND = 1.0e9;
+
+    private static final class Stand {
+        private final StepArrival at;
+        private int fails;
+        private double rank;
+        private List<StepMap.Step> way;
+        private int cost;
+        private int ranked = -1;
+        private int guessed = -1;
+        private boolean busy;
+
+        private Stand(StepArrival at) {
+            this.at = at;
+        }
+    }
+
+    private final StepBoard board;
+    private final StepVoyagePlan plan;
+    private final BooleanSupplier over;
+    private final Consumer<StepArrival> landed;
+    private final List<Stand> stands = new ArrayList<Stand>();
+    private final Map<StepArrival, Stand> known = new ConcurrentHashMap<StepArrival, Stand>();
+    private final Set<Long> asking = ConcurrentHashMap.newKeySet();
+
+    StepVoyage(StepBoard board, BooleanSupplier over, Consumer<StepArrival> landed) {
+        this.board = board;
+        this.over = over;
+        this.landed = landed;
+        this.plan = new StepVoyagePlan(board);
+        adds(board.start);
+    }
+
+    void flies() {
+        StepSearch steps = new StepSearch(board);
+        StepVoyageAsks asks = new StepVoyageAsks(board, steps, over);
+        while (!over.getAsBoolean()) {
+            Stand next = next();
+            if (next == null) {
+                LockSupport.parkNanos(IDLE_NANOS);
+                continue;
+            }
+            try {
+                if (judges(asks, next.way)) {
+                    flies(steps, next);
+                    ranks(next);
+                }
+            } finally {
+                synchronized (stands) {
+                    next.busy = false;
+                }
+            }
+        }
+    }
+
+    private boolean judges(StepVoyageAsks asks, List<StepMap.Step> way) {
+        for (StepMap.Step step : way.subList(0, Math.min(AHEAD + 1, way.size()))) {
+            if (plan.judged(step) != null || !asking.add(StepVoyagePlan.asked(step))) {
+                continue;
+            }
+            try {
+                boolean lands = asks.lands(step);
+                plan.judges(step, lands);
+                if (!lands) {
+                    return false;
+                }
+            } finally {
+                asking.remove(StepVoyagePlan.asked(step));
+            }
+        }
+        return true;
+    }
+
+    private void flies(StepSearch steps, Stand stand) {
+        StepMap.Step first = stand.way.get(0);
+        boolean lands = plain(first) ? jumps(steps, stand) : tries(steps, stand, first, 2.0 * PER_TRIAL + stand.fails);
+        stand.fails++;
+        if (!lands && !plain(first)) {
+            plan.misses(before(stand.at), first);
+        }
+    }
+
+    private boolean jumps(StepSearch steps, Stand stand) {
+        List<StepLand.Node> nodes = nodes(stand);
+        long nanos = (long) (SECOND * Math.min(LONGEST, FIRST * Math.pow(LONGER, stand.fails)));
+        int skips = Math.min(stand.fails, MOST_SKIPS);
+        if (chains(stand.at, nodes, nanos, skips)) {
+            return true;
+        }
+        int missed = 1;
+        while (missed < nodes.size() - 1 && chains(stand.at, nodes.subList(0, missed + 1), nanos / 2L, skips)) {
+            missed++;
+        }
+        if (back(stand.at, nodes.subList(0, missed + 1), nanos, skips) || missed == 1 && tries(steps, stand, stand.way.get(0), PER_TRIAL * (1 + stand.fails))) {
+            return true;
+        }
+        StepLand.Node to = nodes.get(missed);
+        int at = 0;
+        while (stand.way.get(at).to != to) {
+            at++;
+        }
+        plan.misses(at == 0 ? before(stand.at) : stand.way.get(at - 1).from.id, stand.way.get(at));
+        return false;
+    }
+
+    private static int before(StepArrival at) {
+        return at.before == null ? -1 : at.before.node.id;
+    }
+
+    private static List<StepLand.Node> nodes(Stand stand) {
+        List<StepLand.Node> out = new ArrayList<StepLand.Node>(Collections.singletonList(stand.at.node));
+        for (int i = 0; i < Math.min(AHEAD, stand.way.size()) && plain(stand.way.get(i)); i++) {
+            out.add(stand.way.get(i).to);
+        }
+        for (int i = out.size() - 2; i > 0; i--) {
+            if (climbs(out.get(i), out.get(i + 1))) {
+                out.remove(i);
+            }
+        }
+        return out;
+    }
+
+    private static boolean climbs(StepLand.Node from, StepLand.Node to) {
+        return from.hangs() && to.hangs() && from.x == to.x && from.z == to.z && to.height > from.height;
+    }
+
+    private static boolean plain(StepMap.Step step) {
+        return step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs());
+    }
+
+    private boolean back(StepArrival at, List<StepLand.Node> nodes, long nanos, int skips) {
+        if (at.before == null || !at.clicks.isEmpty() || at.worlds != at.before.worlds || at.tick - at.before.tick > LONGEST_BACK) {
+            return false;
+        }
+        List<StepLand.Node> line = new ArrayList<StepLand.Node>(nodes);
+        line.add(0, at.before.node);
+        return chains(at.before, line, nanos, skips);
+    }
+
+    private boolean tries(StepSearch steps, Stand stand, StepMap.Step step, double seconds) {
+        if (!step.doors.isEmpty()) {
+            StepArrival at = board.presses.lands(steps, stand.at, stand.at, step, stand.fails);
+            return at != null && adds(at);
+        }
+        int most = Math.min(MOST_WANTED, Math.max(plain(step) ? 1 : WANTED, (int) seconds));
+        boolean out = false;
+        for (StepArrival at : steps.lands(stand.at, step, most, (long) (seconds * SECOND), over)) {
+            out |= adds(at);
+        }
+        return out;
+    }
+
+    private boolean chains(StepArrival from, List<StepLand.Node> line, long nanos, int skips) {
+        if (line.get(line.size() - 1).part == from.node.part) {
+            return false;
+        }
+        StepClock clock = StepClock.after(nanos);
+        List<HopGoal> places = new ArrayList<HopGoal>();
+        line.forEach(node -> places.add(goal(board, node)));
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        int[] skipped = {0};
+        HopChain.lands(board.scenes, board.worlds(from).at(from.tick), from.player.copy(), places, () -> over.getAsBoolean() || clock.over(), (keys, yaws, end) -> {
+            out.clear();
+            out.addAll(landings(from, line, places, keys.clone(), yaws.clone()));
+            return skipped[0]++ >= skips;
+        });
+        out.forEach(this::adds);
+        return !out.isEmpty();
+    }
+
+    static HopGoal goal(StepBoard board, StepLand.Node node) {
+        return node.aim ? StepTrial.on(board.task.goal, node) : board.back.goal(node);
+    }
+
+    private List<StepArrival> landings(StepArrival from, List<StepLand.Node> line, List<HopGoal> places, int[] keys, float[] yaws) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        StepWorlds worlds = board.worlds(from);
+        FastPlayer player = from.player.copy();
+        Movement189 movement = Movement189.on(worlds.at(from.tick));
+        StepArrival at = from;
+        int since = 0;
+        int last = line.size() - 1;
+        for (int i = 0; i < keys.length; i++) {
+            worlds.tick(movement, player, from.tick + i, keys[i], yaws[i]);
+            int next = out.size() + 1;
+            boolean ends = i == keys.length - 1;
+            if (ends && next < last) {
+                return Collections.singletonList(new StepArrival(from, line.get(last), player, keys, yaws));
+            }
+            if (ends || next < last && places.get(next).reached(player, worlds.at(from.tick + i + 1))) {
+                at = new StepArrival(at, line.get(next), player.copy(), Arrays.copyOfRange(keys, since, i + 1), Arrays.copyOfRange(yaws, since, i + 1));
+                out.add(at);
+                since = i + 1;
+            }
+        }
+        return out;
+    }
+
+    private boolean adds(StepArrival at) {
+        if (at.before != null) {
+            plan.lands(at);
+        }
+        synchronized (stands) {
+            if (stands.stream().anyMatch(stand -> covers(stand.at, at))) {
+                return false;
+            }
+        }
+        if (at.before != null) {
+            board.takes(at);
+            landed.accept(at);
+        }
+        Stand stand = new Stand(at);
+        known.put(at, stand);
+        ranks(stand);
+        synchronized (stands) {
+            stands.add(stand);
+        }
+        return true;
+    }
+
+    private static boolean covers(StepArrival one, StepArrival other) {
+        FastPlayer a = one.player;
+        FastPlayer b = other.player;
+        return one.node.part == other.node.part && one.tick <= other.tick && Math.hypot(a.posX - b.posX, a.posZ - b.posZ) < APART
+                && Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ) < SAME_SPEED && Math.abs(a.motionY - b.motionY) < SAME_RISE;
+    }
+
+    private Stand next() {
+        while (!over.getAsBoolean()) {
+            Stand best;
+            synchronized (stands) {
+                best = stands.stream().filter(stand -> !stand.busy && stand.rank < StepVoyagePlan.NEVER).min((a, b) -> Double.compare(a.rank, b.rank)).orElse(null);
+                if (best == null) {
+                    return null;
+                }
+                best.busy = true;
+            }
+            if (best.ranked == plan.version() || ranksSame(best)) {
+                return best;
+            }
+            synchronized (stands) {
+                best.busy = false;
+            }
+        }
+        return null;
+    }
+
+    private boolean ranksSame(Stand stand) {
+        double had = stand.rank;
+        int now = plan.version();
+        if (stand.guessed != now) {
+            stand.guessed = now;
+            double least = rank(stand, plan.left(stand.at));
+            if (least > had) {
+                stand.rank = least;
+                return false;
+            }
+        }
+        ranks(stand);
+        return stand.way != null && stand.rank <= had + SAME_SPEED;
+    }
+
+    private static double rank(Stand stand, int left) {
+        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1);
+    }
+
+    private void ranks(Stand stand) {
+        int now = plan.version();
+        List<StepMap.Step> way = stand.way == null ? inherits(stand) : stand.way;
+        int cost = way == null ? 0 : plan.cost(stand.at, way);
+        if (way == null || stand.way != null && cost > stand.cost) {
+            way = plan.way(stand.at);
+            cost = way == null ? StepVoyagePlan.NEVER : plan.cost(stand.at, way);
+        }
+        stand.way = way;
+        stand.cost = cost;
+        stand.ranked = now;
+        stand.guessed = now;
+        stand.rank = rank(stand, cost);
+    }
+
+    private List<StepMap.Step> inherits(Stand stand) {
+        StepArrival before = stand.at.before;
+        Stand from = before == null || stand.at.node.bounce > 0.0 ? null : known.get(before);
+        List<StepMap.Step> way = from == null ? null : from.way;
+        boolean goesOn = way != null && way.size() > 1 && way.get(0).to == stand.at.node && plan.cost(before, way) <= from.cost;
+        return goesOn ? way.subList(1, way.size()) : null;
+    }
+}

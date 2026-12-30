@@ -427,6 +427,10 @@ final class StepMap {
             return Math.max(cost(speed), landed() ? expected : expected + price());
         }
 
+        double soaked() {
+            return swims ? tried.refused : 0.0;
+        }
+
         double paid() {
             return landed() ? 0.0 : price();
         }

@@ -120,7 +120,7 @@ final class StepRoadPiece {
         RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && !rest.over();
         harvests();
-        end = next.last() == null ? null : whole(next.last(), job.to);
+        end = next.last() == null ? null : whole(start, next.last(), job.to);
         if (end != null && !job.to.aim) {
             lands(end);
         }
@@ -167,12 +167,12 @@ final class StepRoadPiece {
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
             if (node != null) {
-                lands(whole(at, node));
+                lands(whole(start, at, node));
             }
         }
     }
 
-    private StepArrival whole(StepArrival at, StepLand.Node node) {
+    static StepArrival whole(StepRoad.Start start, StepArrival at, StepLand.Node node) {
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>();
         for (StepArrival one = at; one != null; one = one.before) {
             clicks.addAll(0, one.clicks);

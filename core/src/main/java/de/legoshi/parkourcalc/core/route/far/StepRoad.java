@@ -248,6 +248,9 @@ final class StepRoad {
     private int warned = -1;
     private volatile boolean begun;
     private int unbroken;
+    private final Object flight = new Object();
+    private StepVoyage voyage;
+    private double flownTo = StepMap.NEVER;
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
@@ -281,6 +284,32 @@ final class StepRoad {
 
     static long key(int from, int to) {
         return (long) from << 32 ^ to & 0xFFFFFFFFL;
+    }
+
+    void flies() {
+        StepVoyage own;
+        synchronized (flight) {
+            if (voyage == null) {
+                voyage = new StepVoyage(first, this::over, this::flown);
+            }
+            own = voyage;
+        }
+        own.flies();
+    }
+
+    private void flown(StepArrival at) {
+        double left = worth(at);
+        if (left >= StepMap.NEVER) {
+            return;
+        }
+        Start start = real.starts.get(0);
+        synchronized (this) {
+            lands(start, StepRoadPiece.whole(start, at, at.node));
+            if (left < flownTo - BETTER) {
+                flownTo = left;
+                gained = System.nanoTime();
+            }
+        }
     }
 
     boolean isWhole() {

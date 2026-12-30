@@ -296,7 +296,12 @@ public final class RouteSteps implements RouteEngine {
         for (int i = 1; i < hands; i++) {
             boolean helps = i % 2 == 1;
             StepRoad own = i % STAYING == 0 ? staying(road) : road;
-            beside.add(crew.board.task.beside(() -> work(crew, own, helps)));
+            beside.add(crew.board.task.beside(() -> {
+                if (helps && staying(road) != null) {
+                    road.flies();
+                }
+                work(crew, own, helps);
+            }));
         }
         work(crew, staying(road), false);
         for (Thread thread : beside) {

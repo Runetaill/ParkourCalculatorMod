@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 final class StepSearch implements HeapFloor.Eased {
@@ -46,6 +47,7 @@ final class StepSearch implements HeapFloor.Eased {
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     private static final int SLOW_LEVEL = 1;
+    private static final long TURN_NANOS = 50_000_000L;
     private static final long FIRST_NANOS = 8_000_000L;
     private static final long FAN_NANOS = 30_000_000L;
     private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
@@ -820,6 +822,15 @@ final class StepSearch implements HeapFloor.Eased {
     private static boolean falls(StepArrival via, StepMap.Step step, int possible) {
         int flies = via.node.slime ? step.flies(via.player.motionY) : 0;
         return flies > 0 && possible > flies;
+    }
+
+    List<StepArrival> lands(StepArrival from, StepMap.Step step, int most, long nanos, BooleanSupplier over) {
+        StepTrial trial = hops(from, step);
+        StepClock clock = StepClock.after(nanos);
+        while (trial.landings.size() < most && (trial.spent() == 0L || trial.paused()) && !clock.over() && !over.getAsBoolean()) {
+            trial.run(TURN_NANOS, Integer.MAX_VALUE);
+        }
+        return trial.landings;
     }
 
     private StepTrial hops(StepArrival from, StepMap.Step step) {
