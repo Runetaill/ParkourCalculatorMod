@@ -7,12 +7,17 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class StepProbeTest {
@@ -54,6 +59,36 @@ public class StepProbeTest {
         assertEquals(z, in[1], 0.0);
         double low = Arrays.stream(from.rects).mapToDouble(one -> one[0]).min().getAsDouble();
         assertEquals(low, StepProbe.onto(from, low - 5.0, z)[0], 0.01);
+    }
+
+    @Test
+    public void anAnswerIsKnownAgainOnTheNextMap() {
+        floor();
+        Set<Object> before = keys(map());
+        Set<Object> after = keys(map());
+        assertFalse(before.isEmpty());
+        assertEquals(before, after);
+    }
+
+    @Test
+    public void twoJumpsFromOnePlaceHaveTheirOwnAnswers() {
+        floor();
+        StepLand land = map();
+        StepMap steps = new StepMap(land, area());
+        for (StepLand.Node from : land.nodes) {
+            List<StepMap.Step> ways = steps.from(from).stream().filter(step -> step.edge != null).collect(Collectors.toList());
+            Set<StepLand.Node> targets = ways.stream().map(step -> step.to).collect(Collectors.toSet());
+            assertTrue(ways.stream().map(StepProbe::key).distinct().count() >= targets.size());
+        }
+    }
+
+    private Set<Object> keys(StepLand land) {
+        StepMap steps = new StepMap(land, area());
+        return land.nodes.stream().flatMap(node -> steps.from(node).stream()).filter(step -> step.edge != null).map(StepProbe::key).collect(Collectors.toSet());
+    }
+
+    private static AABB area() {
+        return new AABB(new Vec3dCore(-0.3, 1.0, 6.7), new Vec3dCore(4.3, 1.0, 8.3));
     }
 
     private void floor() {
