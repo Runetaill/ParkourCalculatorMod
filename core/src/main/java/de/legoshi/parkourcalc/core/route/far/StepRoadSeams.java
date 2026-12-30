@@ -1,0 +1,139 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+final class StepRoadSeams {
+
+    private static final int STOPS = 10;
+    private static final double GOAL = 1000.0;
+
+    private static final class Trial {
+        private StepPark.Stop stop;
+        private FastPlayer player;
+        private List<StepPresser.Click> running;
+        private final Map<StepRoad.Place, StepArrival> holds = new HashMap<StepRoad.Place, StepArrival>();
+        private double lost;
+    }
+
+    private final RouteEngine.Task task;
+    private final StepRoad.Place end;
+    private final Map<StepRoad.Start, List<StepRoad.Place>> places = new HashMap<StepRoad.Start, List<StepRoad.Place>>();
+    private final Map<StepRoad.Place, List<StepRoad.Start>> starts = new HashMap<StepRoad.Place, List<StepRoad.Start>>();
+    private final Map<StepRoad.Place, Double> worth = new HashMap<StepRoad.Place, Double>();
+    final Set<StepRoad.Place> held = new HashSet<StepRoad.Place>();
+    final Set<StepRoad.Start> begun = new HashSet<StepRoad.Start>();
+    int anew;
+
+    StepRoadSeams(RouteEngine.Task task, Collection<StepRoad.Place> all, List<StepRoad.Start> starts, StepRoad.Place end) {
+        this.task = task;
+        this.end = end;
+        all.forEach(place -> places.computeIfAbsent(place.from, k -> new ArrayList<StepRoad.Place>()).add(place));
+        for (StepRoad.Start start : starts) {
+            if (start.before != null) {
+                this.starts.computeIfAbsent(start.before, k -> new ArrayList<StepRoad.Start>()).add(start);
+            }
+        }
+    }
+
+    void renews(StepRoad.Start root, StepRoad.Place wrong) {
+        Deque<StepRoad.Start> open = new ArrayDeque<StepRoad.Start>();
+        open.add(root);
+        while (!open.isEmpty()) {
+            StepRoad.Start start = open.poll();
+            Trial best = best(start, wrong);
+            if (best == null || !begun.add(start)) {
+                continue;
+            }
+            start.player = best.player;
+            start.running = best.running;
+            start.stop = best.stop;
+            start.renewed = true;
+            best.holds.forEach((place, at) -> {
+                place.at = at;
+                place.others.clear();
+                held.add(place);
+                open.addAll(starts.getOrDefault(place, new ArrayList<StepRoad.Start>()));
+            });
+        }
+    }
+
+    private Trial best(StepRoad.Start start, StepRoad.Place wrong) {
+        if (start.before == null) {
+            return trial(start, null, start.player, start.running, wrong);
+        }
+        if (start.stop == null) {
+            return trial(start, null, start.before.at.player.copy(), StepRoad.running(start.before, 0), wrong);
+        }
+        StepArrival from = start.before.at;
+        StepWorlds worlds = new StepWorlds(task).clicked(0, from.tick + StepRoadPiece.LATER, StepRoad.clicks(start.before));
+        FastPlayer spot = start.player;
+        StepPark.Stop first = StepPark.same(worlds, from, spot, start.stop);
+        first = first == null ? StepPark.onto(worlds, from, spot) : first;
+        Trial best = null;
+        StepPark.Stop stop = first;
+        for (int i = 0; i < STOPS && first != null && (best == null || best.lost > 0.0); i++) {
+            if (stop != null) {
+                Trial trial = trial(start, stop, stop.player, StepRoad.running(start.before, stop.keys.length), wrong);
+                anew += i == 1 ? 1 : 0;
+                best = best == null || trial.lost < best.lost ? trial : best;
+            }
+            stop = best.lost == 0.0 ? null : StepPark.again(worlds, from, spot, first, i);
+        }
+        return best;
+    }
+
+    private Trial trial(StepRoad.Start start, StepPark.Stop stop, FastPlayer player, List<StepPresser.Click> running, StepRoad.Place wrong) {
+        Trial out = new Trial();
+        out.stop = stop;
+        out.player = player;
+        out.running = running;
+        for (StepRoad.Place place : places.getOrDefault(start, new ArrayList<StepRoad.Place>())) {
+            StepArrival at = place == wrong ? null : plays(task, place, player, running);
+            if (at == null) {
+                out.lost += place == wrong ? 0.0 : worth(place);
+            } else {
+                out.holds.put(place, at);
+            }
+        }
+        return out;
+    }
+
+    private double worth(StepRoad.Place place) {
+        Double known = worth.get(place);
+        if (known == null) {
+            known = place == end ? GOAL : 1.0;
+            for (StepRoad.Start start : starts.getOrDefault(place, new ArrayList<StepRoad.Start>())) {
+                for (StepRoad.Place next : places.getOrDefault(start, new ArrayList<StepRoad.Place>())) {
+                    known += worth(next);
+                }
+            }
+            worth.put(place, known);
+        }
+        return known;
+    }
+
+    static StepArrival plays(RouteEngine.Task task, StepRoad.Place place, FastPlayer player, List<StepPresser.Click> running) {
+        StepArrival at = place.at;
+        StepArrival from = new StepArrival(place.from.node, player);
+        List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>(running);
+        clicks.addAll(at.clicks);
+        FastPlayer real = new StepWorlds(task).clicked(0, at.tick + 1, clicks).plays(from, at.keys, at.yaws);
+        if (!StepRoad.near(real, at.player)) {
+            return null;
+        }
+        StepArrival out = at.keys.length == 0 ? from : new StepArrival(from, at.node, real, at.keys, at.yaws);
+        out.clicks = at.clicks;
+        return out;
+    }
+}

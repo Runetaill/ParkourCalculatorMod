@@ -19,6 +19,7 @@ final class StepRoadPiece {
     static final int LATER = 420;
     private static final long PATIENCE = 3_000_000_000L;
     private static final long LOOKS = 250_000_000L;
+    private static final int LEARNS = 4;
     private static final long LONGEST = 60_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
@@ -35,15 +36,17 @@ final class StepRoadPiece {
     private final StepRoad.Job job;
     private final StepRoad.Start start;
     private final long patience;
-    private final Map<Long, double[]> spent = new HashMap<Long, double[]>();
-    private final Set<Long> landed = new HashSet<Long>();
+    private final Map<Long, double[]> told = new HashMap<Long, double[]>();
     private final Set<StepArrival> seen = new HashSet<StepArrival>();
     final Set<Integer> reached = new HashSet<Integer>();
     final double least;
+    final Set<Integer> known;
+    final StepRoad.Place best;
     private double nearest;
     private final long began = System.nanoTime();
     private long gained;
     private long looked;
+    private int looks;
     private int priced;
     long flown;
     private StepBoard board;
@@ -56,8 +59,10 @@ final class StepRoadPiece {
         this.job = job;
         this.start = start;
         this.least = road.least(start);
+        this.known = road.places(start);
+        this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : Math.max(road.stood(job), PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
     }
 
     void run() {
@@ -97,6 +102,9 @@ final class StepRoadPiece {
         long now = System.nanoTime();
         if (board != null && now - looked > LOOKS) {
             looked = now;
+            if (++looks % LEARNS == 0) {
+                learns();
+            }
             harvests();
             ends |= road.passes(job);
         }
@@ -144,6 +152,7 @@ final class StepRoadPiece {
     private void knows(StepBoard next) {
         priced = road.priced();
         Map<Long, Double> dear = road.prices();
+        dear.remove(job.free);
         boolean any = false;
         for (StepLand.Node to : dear.isEmpty() ? new ArrayList<StepLand.Node>() : next.map.nodes) {
             for (StepMap.Step step : next.steps.into(to)) {
@@ -160,33 +169,33 @@ final class StepRoadPiece {
     }
 
     private void learns() {
+        Map<Long, double[]> costs = new HashMap<Long, double[]>();
+        Set<Long> lands = new HashSet<Long>();
         for (StepLand.Node to : board.map.nodes) {
             for (StepMap.Step step : to.id < parts.length ? board.steps.into(to) : new ArrayList<StepMap.Step>()) {
                 if (step.beside || step.from.part == to.part) {
                     continue;
                 }
                 if (step.landed()) {
-                    landed.add(StepRoad.key(step));
+                    lands.add(StepRoad.key(step));
                 } else if (step.spent() >= TRIED) {
-                    double[] all = spent.computeIfAbsent(StepRoad.key(step), k -> new double[2]);
+                    double[] all = costs.computeIfAbsent(StepRoad.key(step), k -> new double[2]);
                     all[0] += step.spent();
                     all[1] += Math.max(0, step.failures() - 1);
                 }
             }
         }
-        spent.keySet().removeAll(landed);
+        costs.keySet().removeAll(lands);
+        costs.forEach((key, all) -> {
+            double[] before = told.put(key, all.clone());
+            all[0] -= before == null ? 0.0 : before[0];
+            all[1] -= before == null ? 0.0 : before[1];
+        });
+        road.learns(costs, lands, start);
     }
 
     long took() {
         return System.nanoTime() - began;
-    }
-
-    Map<Long, double[]> spent() {
-        return spent;
-    }
-
-    Set<Long> landed() {
-        return landed;
     }
 
     private StepLand map(RouteGoal goal) {
