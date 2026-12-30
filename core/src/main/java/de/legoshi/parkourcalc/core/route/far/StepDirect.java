@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopFlights;
 import de.legoshi.parkourcalc.core.route.hop.HopLine;
+import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -16,10 +17,11 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 final class StepDirect implements HeapFloor.Eased {
 
-    private static final double CLOSED = 5000.0;
+    static final double CLOSED = 5000.0;
     private static final double CLIMBED = 1500.0;
     private static final double TOO_SLOW = 1500.0;
     private static final int MISSED = 2;
@@ -35,6 +37,29 @@ final class StepDirect implements HeapFloor.Eased {
     private static final long MOST_NANOS = 4_000_000_000L;
     private static final long ASK_NANOS = 150_000_000L;
     private static final int MOST_FLOORS = 4;
+    private static final int BESIDE = 3;
+
+    private static final class Proof {
+        private final double[] from;
+        private final double[] to;
+        private final int[] box;
+        private final long blocks;
+
+        private Proof(StepLand.Node from, StepMap.Step step, List<StepLand.Node> floors, FastWorld world) {
+            this.from = StepKnown.at(from);
+            this.to = StepKnown.at(step.to);
+            double[] all = {step.to.floor[0], step.to.floor[1], step.to.height, step.to.height, step.to.floor[2], step.to.floor[3]};
+            for (StepLand.Node node : floors) {
+                all = new double[]{Math.min(all[0], node.floor[0]), Math.max(all[1], node.floor[1]), Math.min(all[2], node.height), Math.max(all[3], node.height), Math.min(all[4], node.floor[2]), Math.max(all[5], node.floor[3])};
+            }
+            this.box = new int[6];
+            for (int side = 0; side < 3; side++) {
+                box[side] = (int) Math.floor(all[2 * side]) - BESIDE;
+                box[side + 3] = (int) Math.floor(all[2 * side + 1]) + BESIDE;
+            }
+            this.blocks = KnownWays.blocks(world, box);
+        }
+    }
 
     private static final class Jump {
         private final ReentrantLock busy = new ReentrantLock();
@@ -43,6 +68,7 @@ final class StepDirect implements HeapFloor.Eased {
         private volatile double shut;
         private volatile boolean spent;
         private volatile boolean proven;
+        private volatile Proof proof;
         private boolean handed;
         private int missed;
         private int fanned;
@@ -72,6 +98,23 @@ final class StepDirect implements HeapFloor.Eased {
             jump.fanned = 0;
             jumps.put(key, jump);
         });
+    }
+
+    void knows(StepMap.Step step) {
+        if (asks(step.from, step)) {
+            Jump jump = jumps.computeIfAbsent(key(step.from, step), key -> new Jump());
+            jump.shut = CLOSED;
+            jump.proven = true;
+        }
+    }
+
+    void keeps(KnownWays ways, FastWorld world) {
+        for (Jump jump : jumps.values()) {
+            Proof proof = jump.proof;
+            if (proof != null && KnownWays.blocks(world, proof.box) == proof.blocks) {
+                ways.says(world, proof.from, proof.to, 0, proof.box, true, 0.0);
+            }
+        }
     }
 
     StepMap.Step doubt(List<StepMap.Step> plan) {
@@ -131,7 +174,7 @@ final class StepDirect implements HeapFloor.Eased {
         } finally {
             jump.busy.unlock();
         }
-        if (jump.shut > 0.0) {
+        if (jump.shut > 0.0 && board.scout != null) {
             synchronized (board) {
                 board.scout.learns();
             }
@@ -238,6 +281,7 @@ final class StepDirect implements HeapFloor.Eased {
         if (listed && isShut && !jump.spent) {
             jump.shut = climbs ? CLIMBED : CLOSED;
             jump.proven = true;
+            jump.proof = climbs ? null : new Proof(from, step, floors(from, step), board.worlds(via).at(via.tick));
             jump.kept.clear();
             closes(jump, step);
             board.steps.respread();
@@ -280,13 +324,11 @@ final class StepDirect implements HeapFloor.Eased {
 
     private List<HopFlights> floors(StepArrival via, StepLand.Node from, StepMap.Step step) {
         Map<Double, List<double[]>> levels = new TreeMap<Double, List<double[]>>();
-        for (StepLand.Node node : part(from.part)) {
-            if (node.stands() && node.height + board.map.apex >= step.to.height && gap(node, step.to) <= AWAY + ACROSS * Math.max(0.0, node.height - step.to.height)) {
-                if (node.slime) {
-                    return Collections.emptyList();
-                }
-                levels.computeIfAbsent(node.height, height -> new ArrayList<double[]>()).addAll(Arrays.asList(node.rects));
+        for (StepLand.Node node : floors(from, step)) {
+            if (node.slime) {
+                return Collections.emptyList();
             }
+            levels.computeIfAbsent(node.height, height -> new ArrayList<double[]>()).addAll(Arrays.asList(node.rects));
         }
         if (levels.size() > MOST_FLOORS) {
             return Collections.emptyList();
@@ -295,6 +337,10 @@ final class StepDirect implements HeapFloor.Eased {
         List<HopFlights> out = new ArrayList<HopFlights>();
         levels.forEach((height, rects) -> out.add(new HopFlights(board.scenes, world, via.player, rects.toArray(new double[0][]), height, board.back.goal(step.to))));
         return out;
+    }
+
+    private List<StepLand.Node> floors(StepLand.Node from, StepMap.Step step) {
+        return part(from.part).stream().filter(node -> node.stands() && node.height + board.map.apex >= step.to.height && gap(node, step.to) <= AWAY + ACROSS * Math.max(0.0, node.height - step.to.height)).collect(Collectors.toList());
     }
 
     private static double gap(StepLand.Node a, StepLand.Node b) {
