@@ -35,7 +35,7 @@ final class StepRoadLeaps {
     private static final int NOWHERE = Integer.MIN_VALUE;
     private static final int PER_LEAP = 8;
     private static final long PER_START = 700_000_000L;
-    private static final long PER_SPOT = 300_000_000L;
+    private static final long PER_SPOT = 500_000_000L;
     private static final long PER_CHAIN = 100_000_000L;
     private static final long MOST_CHAINS = 3_000_000_000L;
     private static final int MOST_RESTS = 4;
@@ -106,6 +106,13 @@ final class StepRoadLeaps {
         }
     }
 
+    synchronized void forgets() {
+        asked.clear();
+        begun.clear();
+        took.clear();
+        rounds.values().removeIf(round -> round > DEEPEST);
+    }
+
     private synchronized boolean isLanded(StepMap.Step step) {
         return landed.remove(StepRoad.key(step));
     }
@@ -147,10 +154,6 @@ final class StepRoadLeaps {
         busy += out == null ? 0 : 1;
         turns += out == null ? 0 : 1;
         return out;
-    }
-
-    synchronized void forgives() {
-        asked.clear();
     }
 
     synchronized void drops() {
