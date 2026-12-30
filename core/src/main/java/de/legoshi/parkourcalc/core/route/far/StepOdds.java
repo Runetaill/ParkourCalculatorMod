@@ -26,7 +26,7 @@ final class StepOdds {
         double sum = 0.70 - 0.63 * Math.max(-3.0, Math.min(2.0, margin)) + 0.28 * Math.max(0.0, margin + 0.5);
         sum += 0.69 * Math.max(0.0, up - 0.6) - 0.81 * Math.max(0.0, up - 1.3) - 0.10 * Math.max(0.0, -up - 2.0);
         sum -= step.from.slime ? 1.48 : 0.0;
-        sum -= step.swims || step.from.swims() ? 2.23 : 0.0;
+        sum -= step.swims || step.from.swims() || step.to.swims() || step.to.dips() ? 2.23 : 0.0;
         sum -= step.to.swims() ? 1.60 : 0.0;
         sum -= step.from.hangs() ? 0.95 : 0.0;
         sum -= step.to.hangs() ? 0.72 : 0.0;
