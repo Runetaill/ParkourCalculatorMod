@@ -72,6 +72,24 @@ public class StepBounceTest {
     }
 
     @Test
+    public void theLeastSpeedOfABounceIsKnownToAFewThousandths() {
+        for (int rise = 2; rise <= 5; rise++) {
+            FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+            world.set(-1, 29, 0, STONE);
+            world.set(1, 0, 0, SLIME);
+            world.set(3, rise, 0, STONE);
+            FastPlayer start = new FastPlayer();
+            new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+            start.onGround = true;
+            AABB goal = new AABB(new Vec3dCore(2.7, 1.0 + rise, -0.3), new Vec3dCore(4.3, 1.0 + rise, 1.3));
+            StepLand land = new StepLand(world, null, start, goal, () -> false);
+            StepMap.Step up = step(new StepMap(land, goal), at(land, 1.0), at(land, 1.0 + rise));
+            assertFalse(up.carried(up.weakest() - 0.001));
+            assertTrue(up.carried(up.weakest() + 0.005));
+        }
+    }
+
+    @Test
     public void aWeakArrivalStaysWeakThroughAChainOfSlimes() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(-1, 29, 0, STONE);

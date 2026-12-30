@@ -8,7 +8,9 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.stream.Collectors;
 
 final class StepKept {
 
@@ -60,15 +62,29 @@ final class StepKept {
         private final Map<Long, StepDarts.Held[]> tiles = new HashMap<Long, StepDarts.Held[]>();
     }
 
-    private final Map<StepWorlds, Side> sides = new IdentityHashMap<StepWorlds, Side>();
+    private final Map<StepWorlds, Map<StepDarts.Place, Side>> sides = new IdentityHashMap<StepWorlds, Map<StepDarts.Place, Side>>();
     private final List<StepDarts.Held> all = new ArrayList<StepDarts.Held>();
 
     int count() {
         return all.size();
     }
 
-    boolean wants(FastPlayer p, int tick, StepWorlds worlds) {
-        Side side = sides.get(worlds);
+    Set<StepDarts.Place> sources() {
+        return all.stream().map(StepDarts.Held::source).collect(Collectors.toSet());
+    }
+
+    StepDarts.Held from(StepDarts.Place source, SplittableRandom random) {
+        List<StepDarts.Held> some = all.stream().filter(one -> one.source() == source).collect(Collectors.toList());
+        return some.get(random.nextInt(some.size()));
+    }
+
+    private Side side(StepWorlds worlds, StepDarts.Place source) {
+        Map<StepDarts.Place, Side> some = sides.get(worlds);
+        return some == null ? null : some.get(source);
+    }
+
+    boolean wants(FastPlayer p, int tick, StepWorlds worlds, StepDarts.Place source) {
+        Side side = side(worlds, source);
         if (side == null) {
             return true;
         }
@@ -92,7 +108,7 @@ final class StepKept {
     boolean takes(StepDarts.Held next) {
         FastPlayer p = next.at.player;
         int tick = next.at.tick;
-        Side side = sides.computeIfAbsent(next.at.worlds, key -> new Side());
+        Side side = sides.computeIfAbsent(next.at.worlds, key -> new IdentityHashMap<StepDarts.Place, Side>()).computeIfAbsent(next.source(), key -> new Side());
         for (int i = 0; i < side.rows.length; i++) {
             double score = score(p, i);
             if (side.rows[i] == null) {
@@ -138,25 +154,24 @@ final class StepKept {
     }
 
     StepDarts.Held beside(StepDarts.Held one, SplittableRandom random) {
-        Side side = sides.get(one.at.worlds);
+        Side side = side(one.at.worlds, one.source());
         Row row = side == null ? null : side.rows[random.nextInt(side.rows.length)];
         int at = row == null ? 0 : row.upTo(one.at.tick + (random.nextInt(3) == 0 ? random.nextInt(3) - 1 : 0));
         return at == 0 || row.held[at - 1].at.tick < one.at.tick - 3 ? one : row.held[at - 1];
     }
 
     void forgets(StepDarts.Held one) {
-        for (Side side : sides.values()) {
-            for (Row row : side.rows) {
-                for (int i = 0; row != null && i < row.count; i++) {
-                    if (row.held[i] == one) {
-                        cuts(row, i, i + 1);
-                    }
+        Side side = side(one.at.worlds, one.source());
+        for (Row row : side.rows) {
+            for (int i = 0; row != null && i < row.count; i++) {
+                if (row.held[i] == one) {
+                    cuts(row, i, i + 1);
                 }
             }
-            for (StepDarts.Held[] tile : side.tiles.values()) {
-                for (int way = 0; way < DIRECTIONS; way++) {
-                    tile[way] = tile[way] == one ? null : tile[way];
-                }
+        }
+        for (StepDarts.Held[] tile : side.tiles.values()) {
+            for (int way = 0; way < DIRECTIONS; way++) {
+                tile[way] = tile[way] == one ? null : tile[way];
             }
         }
         one.slots = 0;

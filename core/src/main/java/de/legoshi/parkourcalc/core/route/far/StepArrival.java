@@ -47,6 +47,7 @@ final class StepArrival {
     final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
     final Set<Integer> busy = new HashSet<Integer>();
     final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
+    final Set<Integer> vain = ConcurrentHashMap.newKeySet();
     double crowd;
     int tried;
     int drifts;

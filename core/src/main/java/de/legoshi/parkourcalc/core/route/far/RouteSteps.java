@@ -292,13 +292,28 @@ public final class RouteSteps implements RouteEngine {
                 if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
                     return;
                 }
-                try (RouteTimes.Span span = RouteTimes.span("kicks, runs, walks and swims before a step")) {
+                boolean first = job.level() == 0 && job.from.player.onGround && !board.worlds(job.from).wet(job.from);
+                if (first) {
+                    steps.search(job.from, job.step);
+                    if (board.lands(job.from, job.step)) {
+                        return;
+                    }
+                }
+                try (RouteTimes.Span span = RouteTimes.span("kicks out of water before a step")) {
                     kicks.search(job.from);
-                    runs.search(job.from);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("runs before a step")) {
+                    runs.search(job.from, job.step);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("walks before a step")) {
                     walks.search(job.from);
+                }
+                try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
                     swims.search(job.from);
                 }
-                steps.search(job.from, job.step);
+                if (!first) {
+                    steps.search(job.from, job.step);
+                }
                 return;
             }
             try {

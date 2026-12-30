@@ -26,6 +26,7 @@ final class StepMap {
     static final double STRONGER = 0.05;
     private static final double WIDEST = 70.0;
     private static final double GRADES = 0.02;
+    private static final double FINE = 0.004;
     private static final double STROLL = 30.0;
     private static final double LONGEST_STROLL = 45.0;
     private static final double SHARED = 0.7;
@@ -145,22 +146,31 @@ final class StepMap {
                 while (out > 0.0 && out < from.bounce && !carries(out)) {
                     out += GRADES;
                 }
-                weakest = Math.max(0.0, out - GRADES);
+                double lacks = Math.max(0.0, out - GRADES);
+                while (out - lacks > FINE) {
+                    double half = (out + lacks) / 2.0;
+                    if (carries(half)) {
+                        out = half;
+                    } else {
+                        lacks = half;
+                    }
+                }
+                weakest = lacks;
             }
             return weakest;
         }
 
         double bouncing(double least) {
             if (bounces == null) {
-                double[] all = new double[1 + (int) Math.ceil(Math.max(0.0, from.bounce - StepLand.JUMP) / GRADES)];
+                double[] all = new double[1 + (int) Math.ceil(Math.max(0.0, from.bounce - StepLand.JUMP) / FINE)];
                 for (int i = 0; i < all.length; i++) {
-                    double speed = StepBounces.strength(StepLand.JUMP + i * GRADES, to.height - from.height);
+                    double speed = StepBounces.strength(StepLand.JUMP + i * FINE, to.height - from.height);
                     all[i] = i == 0 ? speed : Math.max(all[i - 1], speed);
                 }
                 bounces = all;
             }
             int grade = Arrays.binarySearch(bounces, least);
-            return Math.max(weakest(), StepLand.JUMP + ((grade < 0 ? -1 - grade : grade) - 1) * GRADES);
+            return Math.max(weakest(), StepLand.JUMP + ((grade < 0 ? -1 - grade : grade) - 1) * FINE);
         }
 
         void spends(long nanos) {

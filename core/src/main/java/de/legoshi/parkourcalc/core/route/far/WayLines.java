@@ -59,7 +59,7 @@ final class WayLines {
         for (HopLine line : lines(edge)) {
             boolean lands = false;
             for (int ticks = line.least(); !lands && ticks <= Math.min(most, line.ticks() + MORE_RUNS) && (best[0] == null || ticks < best[0].keys.length); ticks++) {
-                lands = line.lands(from.player.copy(), goal, ticks, 1 + TRIES_PER_RUN * (line.parts() - 1), over, (keys, yaws, end) -> {
+                lands = line.lands(from.player.copy(), goal, ticks, 1 + TRIES_PER_RUN * Math.max(0, line.parts() - 1), over, (keys, yaws, end) -> {
                     best[0] = new StepArrival(from, edge.to, end.copy(), keys, yaws);
                     return true;
                 }) != null;

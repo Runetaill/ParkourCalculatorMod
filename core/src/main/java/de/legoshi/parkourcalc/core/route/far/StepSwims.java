@@ -23,7 +23,7 @@ final class StepSwims {
     private static final double SPLITS = 2.0;
     private static final int SLACK = 4;
     private static final int MOST_RUN = 8;
-    private static final long MOST_NANOS = 1_000_000_000L;
+    private static final long MOST_NANOS = 500_000_000L;
 
     private static final class Swim {
         private final Swim before;
@@ -63,10 +63,10 @@ final class StepSwims {
         open.add(new Swim(null, p.copy(), 0, 0, 0.0F));
         while (!open.isEmpty() && StepClock.nanos() < until && !board.task.over()) {
             Swim at = open.poll();
-            for (int i = 0; i < HEADINGS; i++) {
+            for (int i = 0; i < HEADINGS && StepClock.nanos() < until; i++) {
                 float yaw = i * 360.0F / HEADINGS;
                 if (at.before == null && at.player.onGround) {
-                    leaps(from, at, yaw, open, landed);
+                    leaps(from, at, yaw, open, landed, until);
                 }
                 flies(from, at, StepRuns.RUN | FastMovement.JUMP, yaw, open, landed);
                 flies(from, at, StepRuns.RUN, yaw, open, landed);
@@ -77,10 +77,10 @@ final class StepSwims {
         }
     }
 
-    private void leaps(StepArrival from, Swim at, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed) {
+    private void leaps(StepArrival from, Swim at, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed, long until) {
         FastPlayer p = at.player.copy();
         Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
-        for (int tick = 0; tick < MOST_RUN; tick++) {
+        for (int tick = 0; tick < MOST_RUN && StepClock.nanos() < until; tick++) {
             board.worlds(from).tick(movement, p, from.tick + tick, StepRuns.RUN, yaw);
             if (!p.onGround || p.inWater) {
                 return;

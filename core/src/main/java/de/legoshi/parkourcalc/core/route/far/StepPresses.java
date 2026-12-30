@@ -98,7 +98,7 @@ final class StepPresses {
             }
             List<StepArrival> out = board.leaps.solves(copies(via, 0), open, Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS << longer);
             if (out.isEmpty()) {
-                steps.bouncesQuick(copies(running, StepLeap.MOST_LEGS), open, Double.NEGATIVE_INFINITY, StepLeap.MOST_LEGS, StepScout.PAIR_NANOS << longer, out);
+                steps.bouncesQuick(copies(running, StepLeap.MOST_LEGS), open, null, Double.NEGATIVE_INFINITY, StepLeap.MOST_LEGS, StepScout.PAIR_NANOS << longer, out);
             }
             return out.isEmpty() ? null : out.get(0);
         }

@@ -58,14 +58,18 @@ final class StepGoals {
     }
 
     static boolean tooSlow(StepMap.Step next, FastPlayer p, double pace) {
+        return lacks(next, p, pace) > 0.0;
+    }
+
+    static double lacks(StepMap.Step next, FastPlayer p, double pace) {
         int ticks = flies(next, p.motionY);
         if (ticks <= 0) {
-            return false;
+            return 0.0;
         }
         double[] off = StepFlight.offSlime(ticks, pace);
         double x = p.posX + off[0] * p.motionX;
         double z = p.posZ + off[0] * p.motionZ;
-        return gap(new double[]{x, x, z, z}, next.to.region) - off[1] > SHORT;
+        return gap(new double[]{x, x, z, z}, next.to.region) - off[1] - SHORT;
     }
 
     static boolean hopeless(StepArrival landed, StepMap.Step into, StepMap.Step next, double pace) {
