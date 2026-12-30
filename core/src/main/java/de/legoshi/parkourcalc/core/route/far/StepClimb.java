@@ -5,7 +5,9 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.function.BooleanSupplier;
@@ -19,6 +21,9 @@ final class StepClimb {
     static final double FAR = 1000.0;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int[] HELD = {RUN, RUN, RUN, RUN | FastMovement.JUMP, 0, FastMovement.S, RUN | FastMovement.A, RUN | FastMovement.D};
+    private static final int ALIKE = 3;
+    static final double CLEAR = 0.12;
+    private static final double SPREAD = 0.05;
     private static final int STALE = 25_000;
     private static final int KINDS = 10;
     private static final int TURNS = 6;
@@ -50,7 +55,7 @@ final class StepClimb {
     private final SplittableRandom random;
     private final FastPlayer p = new FastPlayer();
     private int landed;
-    private int rounds;
+    private final List<Double> nearest = new ArrayList<Double>();
 
     StepClimb(FastWorld world, FastPlayer from, List<StepLand.Node> way, int ticks, long seed) {
         this.movement = Movement189.on(world);
@@ -66,14 +71,14 @@ final class StepClimb {
         }
     }
 
-    int rounds() {
-        return rounds;
+    boolean settles() {
+        return nearest.size() >= ALIKE && nearest.get(0) > CLEAR && nearest.get(ALIKE - 1) - nearest.get(0) < SPREAD;
     }
 
     double climbs(int flights, BooleanSupplier over, Lands lands) {
         double all = Double.POSITIVE_INFINITY;
         int flown = 0;
-        while (flown < flights && !over.getAsBoolean()) {
+        while (flown < flights && !settles() && !over.getAsBoolean()) {
             float[] yaws = new float[ticks];
             int[] keys = new int[ticks];
             float[] turned = new float[ticks];
@@ -105,7 +110,10 @@ final class StepClimb {
                 stale = miss < best - EXACT ? 0 : stale + 1;
                 best = Math.min(best, miss);
             }
-            rounds += stale >= STALE ? 1 : 0;
+            if (stale >= STALE) {
+                nearest.add(best);
+                Collections.sort(nearest);
+            }
             all = Math.min(all, best);
         }
         return all;
@@ -146,12 +154,17 @@ final class StepClimb {
         p.copyFrom(from);
         int stage = 0;
         double best = Double.POSITIVE_INFINITY;
+        double crossed = Double.POSITIVE_INFINITY;
         double high = Double.NEGATIVE_INFINITY;
         double low = Double.POSITIVE_INFINITY;
         for (int i = 0; i < ticks && p.posY > floors[stage]; i++) {
             p.yaw = yaws[i];
-            movement.tick(p, keys[i]);
             StepLand.Node to = way[stage];
+            double height = to.height;
+            boolean over = p.posY >= height - EXACT;
+            boolean stood = p.onGround;
+            double before = over ? aside(to, p.posX, p.posZ) : 0.0;
+            movement.tick(p, keys[i]);
             double aside = aside(to, p.posX, p.posZ);
             boolean there = aside == 0.0 && (to.hangs() ? Math.abs(p.posY - to.height) < HANGS : p.onGround && Math.abs(p.posY - to.height) < LEAST);
             if (there && stage == way.length - 1) {
@@ -161,17 +174,23 @@ final class StepClimb {
             if (there) {
                 stage++;
                 best = Double.POSITIVE_INFINITY;
+                crossed = Double.POSITIVE_INFINITY;
                 high = Double.NEGATIVE_INFINITY;
                 low = Double.POSITIVE_INFINITY;
                 continue;
             }
             high = Math.max(high, p.posY);
             low = Math.min(low, p.posY);
-            if (p.motionY <= SPRINGS && p.posY <= to.height + ABOVE && p.posY >= to.height - BELOW) {
+            if (!to.hangs() && over && p.posY < height - EXACT) {
+                crossed = Math.min(crossed, LEAST + before);
+            }
+            boolean may = to.hangs() || stood || p.onGround || p.posY >= height - EXACT || high < height - EXACT;
+            if (may && p.motionY <= SPRINGS && p.posY <= to.height + ABOVE && p.posY >= to.height - BELOW) {
                 best = Math.min(best, LEAST + aside + LOWER * Math.max(0.0, to.height - p.posY) + HIGHER * Math.max(0.0, p.posY - to.height));
             }
         }
         double height = way[stage].height;
+        best = crossed < FAR ? crossed : best;
         double miss = best < UNSEEN * FAR ? best : UNSEEN + Math.max(0.0, Math.max(low - height, height - high));
         return FAR * (way.length - 1 - stage) + miss;
     }

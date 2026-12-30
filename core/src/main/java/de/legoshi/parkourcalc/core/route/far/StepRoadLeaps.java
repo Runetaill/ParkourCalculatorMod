@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
@@ -90,15 +91,17 @@ final class StepRoadLeaps {
     private static final double RUN_STEP = 0.2;
     private static final double RUN_UP = 3.2;
 
-    private static final long CLIMBING = 2_500_000_000L;
+    private static final long CLIMBING = 4_000_000_000L;
     private static final int FLIGHTS = 40_000;
-    private static final int LONG_FLIGHTS = 120_000;
+    private static final int LONG_FLIGHTS = 300_000;
     private static final int MOST_CLIMBS = 12;
-    private static final int MOST_SPOTS = 3;
+    private static final int MOST_SPOTS = 2;
     private static final int RUN_TICKS = 24;
+    private static final double SHORT = 0.4;
+    private static final double JUMPS = 1.25;
+    private static final double BESIDE_WAY = 1.0;
+    private static final int HOLDS = BlockKind.LADDER | BlockKind.WEB | BlockKind.WATER | BlockKind.LAVA | BlockKind.HATCH;
     private static final int MOST_CLIMBED = 110;
-    private static final int LEAST_ROUNDS = 2;
-    private static final double SHORT = 0.8;
 
     interface Lands {
         void lands(StepLand.Node from, FastPlayer rest, StepArrival at);
@@ -468,6 +471,25 @@ final class StepRoadLeaps {
         return shorts.contains(StepRoad.key(step));
     }
 
+    private boolean isDry(StepMap.Step step) {
+        if (!step.to.stands() || step.to.height - step.from.height > JUMPS) {
+            return false;
+        }
+        double x = (step.from.x + step.to.x) / 2.0;
+        double z = (step.from.z + step.to.z) / 2.0;
+        double wide = Math.max(Math.abs(step.from.x - step.to.x), Math.abs(step.from.z - step.to.z)) / 2.0 + BESIDE_WAY;
+        for (int bx = (int) Math.floor(x - wide); bx <= x + wide; bx++) {
+            for (int bz = (int) Math.floor(z - wide); bz <= z + wide; bz++) {
+                for (int by = (int) Math.floor(Math.min(step.from.height, step.to.height)) - 1; by <= step.from.height + BESIDE_WAY; by++) {
+                    if (world.at(bx, by, bz).has(HOLDS)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private boolean climbs(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
         long began = StepClock.nanos();
         StepClock clock = StepClock.after(CLIMBING);
@@ -479,6 +501,8 @@ final class StepRoadLeaps {
         }
         double nearest = Double.POSITIVE_INFINITY;
         int looks = 0;
+        int settled = 0;
+        int alones = 0;
         for (List<StepMap.Step> way : ways) {
             StepLand.Node from = way.get(0).from;
             boolean alone = way.size() == 1;
@@ -508,13 +532,15 @@ final class StepRoadLeaps {
                     return true;
                 }
                 nearest = Math.min(nearest, miss);
-                looks += miss < StepClimb.FAR && climb.rounds() >= (alone ? LEAST_ROUNDS : 1) ? 1 : 0;
+                looks++;
+                alones += alone ? 1 : 0;
+                settled += alone && climb.settles() ? 1 : 0;
             }
         }
-        if (looks > 0 && nearest > SHORT && !over.getAsBoolean()) {
+        if (settled > 0 && settled == alones && nearest > SHORT && looks > alones && isDry(step) && !over.getAsBoolean()) {
             shorts.add(StepRoad.key(step));
         }
-        StepRoad.says("ROAD climbs %s > %s in vain, nearest %.2f, %d looks, %d ways, %.2f s, short %b", StepRoad.at(step.from), StepRoad.at(step.to), nearest, looks, ways.size(), (StepClock.nanos() - began) / 1.0e9, isShort(step));
+        StepRoad.says("ROAD climbs %s > %s in vain, nearest %.2f, %d looks, %d of %d settled, %d ways, %.2f s, short %b", StepRoad.at(step.from), StepRoad.at(step.to), nearest, looks, settled, alones, ways.size(), (StepClock.nanos() - began) / 1.0e9, isShort(step));
         return false;
     }
 
