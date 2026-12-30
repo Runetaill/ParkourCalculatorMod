@@ -114,6 +114,7 @@ final class StepBoard {
     private static final long STUCK_AFTER = 4_000_000_000L;
     private static final long STUCK_ASKED = 500_000_000L;
     private static final long STUCK_FAR = 40_000_000_000L;
+    private static final double NEAR_TICKS = 250.0;
 
     static final class Job {
         final StepArrival from;
@@ -353,7 +354,11 @@ final class StepBoard {
     }
 
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? asked ? STUCK_ASKED : STUCK_AFTER : STUCK_FAR) || scout != null && (map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? asked ? STUCK_ASKED : STUCK_AFTER : STUCK_FAR) || scout != null && (map.scope.tight() && (presses == null || !isNear() || worked - newest > STUCK_AFTER) || scout.lost()));
+    }
+
+    private boolean isNear() {
+        return map.leads() && steps.left(start.node) < NEAR_TICKS;
     }
 
     synchronized void takesOver(StepBoard old) {
