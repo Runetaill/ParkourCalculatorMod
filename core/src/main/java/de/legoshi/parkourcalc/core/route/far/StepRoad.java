@@ -60,6 +60,7 @@ final class StepRoad {
     private static final double DEAREST = 3000.0;
     private static final int MOST_ISLES = 40;
     private static final int MOST_OTHERS = 6;
+    private static final int MOST_SAID = 6;
     private static final int MOST_REFUSED = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
@@ -238,6 +239,7 @@ final class StepRoad {
     private int asking;
     private volatile long gained = System.nanoTime();
     private volatile boolean done;
+    volatile RuntimeException failure;
     private long told;
     private long handed;
     private final StepRoadKept kept;
@@ -270,7 +272,7 @@ final class StepRoad {
     }
 
     boolean over() {
-        return done || first.best() < Integer.MAX_VALUE || task.over() || begun && System.nanoTime() - gained > PATIENCE * scale(task);
+        return failure != null || done || first.best() < Integer.MAX_VALUE || task.over() || begun && System.nanoTime() - gained > PATIENCE * scale(task);
     }
 
     static double scale(RouteEngine.Task task) {
@@ -290,6 +292,20 @@ final class StepRoad {
     }
 
     void helps(boolean leaves) {
+        guards(() -> worksOn(leaves));
+    }
+
+    private void guards(Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException broken) {
+            failure = broken;
+            StackTraceElement[] at = broken.getStackTrace();
+            says("ROAD FAILS, the ordinary search goes on alone, %s at %s", broken, Arrays.asList(at).subList(0, Math.min(at.length, MOST_SAID)));
+        }
+    }
+
+    private void worksOn(boolean leaves) {
         long since = System.nanoTime();
         synchronized (this) {
             hands++;
@@ -332,11 +348,11 @@ final class StepRoad {
         if (!begun) {
             return;
         }
-        if (kept != null) {
-            keeps();
+        if (kept != null && failure == null) {
+            guards(this::keeps);
         }
         if (!taken) {
-            tells();
+            guards(this::tells);
         }
         says("ROAD ends, taken %b", taken);
     }
