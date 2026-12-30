@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
 final class StepAhead implements StepDarts.Taker {
@@ -27,6 +28,7 @@ final class StepAhead implements StepDarts.Taker {
     private volatile long again;
     private final int crew;
     private volatile boolean spent;
+    private volatile boolean broken;
     private long thrown;
     private double allowed = FIRST_NANOS;
     private double nearest = Double.POSITIVE_INFINITY;
@@ -76,8 +78,10 @@ final class StepAhead implements StepDarts.Taker {
             StepClock clock = StepClock.after(SLICE_NANOS);
             try (RouteTimes.Span span = RouteTimes.span("aimed jumps over the whole map")) {
                 darts.run(slice, clock::over, this::isOver);
+            } catch (RuntimeException e) {
+                fails(e);
             }
-            spent = !isOver() && !clock.over();
+            spent = broken || !isOver() && !clock.over();
             ends(StepClock.nanos() - began);
         }
     }
@@ -97,11 +101,24 @@ final class StepAhead implements StepDarts.Taker {
         while (darts != null && !over.getAsBoolean() && !clock.over()) {
             StepClock slice = StepClock.after(SLICE_NANOS);
             darts.best(board.task.bestTicks());
-            darts.run(next(), slice::over, over);
-            if (!slice.over()) {
+            try {
+                darts.run(next(), slice::over, over);
+            } catch (RuntimeException e) {
+                fails(e);
+            }
+            if (broken || !slice.over()) {
                 return;
             }
         }
+    }
+
+    private void fails(RuntimeException e) {
+        if (e instanceof CancellationException) {
+            throw e;
+        }
+        broken = true;
+        System.out.println("[PKC-ROUTE] aimed jumps failed, the search goes on without them");
+        e.printStackTrace();
     }
 
     void searched(long nanos) {
