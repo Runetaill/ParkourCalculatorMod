@@ -33,8 +33,8 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
-    private static final double NO = 600.0;
-    private static final double UNKNOWN = 100.0;
+    private static final double NO = 3000.0;
+    private static final double UNKNOWN = 600.0;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
     private static final long ASKS = 4_000_000_000L;
@@ -585,7 +585,7 @@ final class StepRoad {
     }
 
     private boolean refuses(StepMap.Step step) {
-        return dear.getOrDefault(key(step), 0.0) >= NO && !landed.contains(key(step));
+        return dear.getOrDefault(key(step), 0.0) >= UNKNOWN && !landed.contains(key(step));
     }
 
     private Place leads(Isle isle) {
@@ -809,7 +809,7 @@ final class StepRoad {
             return 0.0;
         }
         double price = dear.getOrDefault(key, 0.0);
-        return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= NO && !landed.contains(key) ? WARY : 0.0);
+        return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= UNKNOWN && !landed.contains(key) ? WARY : 0.0);
     }
 
     private int[][] proven() {
@@ -1050,7 +1050,7 @@ final class StepRoad {
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
         double old = dear.getOrDefault(key(stuck), 0.0);
-        boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        boolean rested = old < UNKNOWN && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             asksAgain(from, stuck);

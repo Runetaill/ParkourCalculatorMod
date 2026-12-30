@@ -190,7 +190,11 @@ final class StepPark {
         });
         search.shorterThan(MOST_JUMPS);
         search.run(ends);
-        return there[0] && park.steers(NEAR, false) ? park.taps() : null;
+        boolean near = there[0] && park.steers(NEAR, false);
+        if (!near && RouteWhy.on()) {
+            RouteWhy.says("PARK from %s never gets to %.4f %.2f %.4f, jump %b, ends %s", park.from, spot.posX, spot.posY, spot.posZ, there[0], park.p.describe());
+        }
+        return near ? park.taps() : null;
     }
 
     private void goesOn(StepPark before) {
