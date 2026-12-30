@@ -323,7 +323,7 @@ final class StepSearch implements HeapFloor.Eased {
             return StepBoard.DONE;
         }
         if (level <= hard && board.scout != null && StepLeaps.asks(step)) {
-            StepMap.Step onward = board.scout.onward(step, via.player.motionY);
+            StepMap.Step onward = board.scout.onward(step, via);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
             List<StepArrival> quick = onward == null ? new ArrayList<StepArrival>() : board.leaps.solves(via, step, onward, StepScout.PAIR_NANOS);
             List<StepArrival> strong = new ArrayList<StepArrival>();

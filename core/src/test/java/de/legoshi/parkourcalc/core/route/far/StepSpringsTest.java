@@ -18,6 +18,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepSpringsTest {
@@ -91,6 +92,40 @@ public class StepSpringsTest {
         assertTrue(pads.length > 0);
         for (double[] pad : pads) {
             assertTrue(pad[0] > 3.2 && pad[1] < 3.8);
+        }
+    }
+
+    @Test
+    public void aBounceNoSpotOfTheSlimeMakesGetsDearer() {
+        double bounce = StepScout.bounces(down, 0.0);
+        new StepSprings(board).pads(board.worlds(board.start), 0, down, up, StepLeaps.pads(up.to), bounce);
+        assertFalse(board.weigh.unseen(up, bouncing(bounce)));
+        aWallBehindTheSlime();
+        StepSprings springs = new StepSprings(board);
+        for (int asked = 0; asked < 2; asked++) {
+            springs.pads(board.worlds(board.start), 0, down, up, StepLeaps.pads(up.to), bounce);
+            assertTrue(board.weigh.unseen(up, bouncing(bounce)));
+        }
+    }
+
+    @Test
+    public void aFallOntoTheSlimeAimsForABounceThatLeavesIt() {
+        StepScout scout = new StepScout(board);
+        scout.plan().addAll(Arrays.asList(down, up));
+        assertSame(up, scout.onward(down, board.start));
+        aSlimeWithAFenceOnIt();
+        aWallBehindTheSlime();
+        scout = new StepScout(board);
+        scout.plan().addAll(Arrays.asList(down, up));
+        assertFalse(board.leaps.leads(board.start, down, up));
+        assertTrue(board.leaps.leads(board.start, down, scout.onward(down, board.start)));
+    }
+
+    private void aWallBehindTheSlime() {
+        for (int y = 1; y <= 10; y++) {
+            for (int z = -10; z <= 10; z++) {
+                world.set(5, y, z, STONE);
+            }
         }
     }
 

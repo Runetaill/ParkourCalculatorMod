@@ -239,6 +239,10 @@ final class StepLeaps {
         return off > 0.0 ? off : lacks;
     }
 
+    boolean leads(StepArrival from, StepMap.Step into, StepMap.Step next) {
+        return !StepSprings.nowhere(works(board.worlds(from), from.tick, into, next, StepScout.bounces(into, from.player.motionY)));
+    }
+
     private double[][] works(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double bounce) {
         return (next.to.stands() || next.to.hangs()) && StepBounces.springs(next.from) ? springs.pads(worlds, tick, into, next, lands(next), bounce) : new double[0][];
     }
