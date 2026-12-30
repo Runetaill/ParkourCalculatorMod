@@ -156,7 +156,7 @@ final class StepProof {
     }
 
     boolean rests() {
-        return left.get() > free() + (board.worked() + beside.get()) / SHARE;
+        return left.get() >= free() + (board.worked() + beside.get()) / SHARE;
     }
 
     void works(long nanos) {
@@ -332,11 +332,11 @@ final class StepProof {
     }
 
     private long free() {
-        return FREE_NANOS * Math.min(FREE_CREW, board.workers());
+        return board.alone() ? 0L : FREE_NANOS * Math.min(FREE_CREW, board.workers());
     }
 
     boolean waits() {
-        return spent.get() > free() + (board.worked() + beside.get()) / SHARE;
+        return spent.get() >= free() + (board.worked() + beside.get()) / SHARE;
     }
 
     private void tells(StepMap.Step step, String answer, long began) {
