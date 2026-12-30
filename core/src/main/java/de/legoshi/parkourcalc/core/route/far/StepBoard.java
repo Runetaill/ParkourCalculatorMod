@@ -64,6 +64,7 @@ final class StepBoard {
     private static final double NEARER = 5.0;
     private static final long STOOD_NANOS = 1_000_000_000L;
     private static final double STOOD_TICKS = 40.0;
+    private static final double WIDER_TICKS = 120.0;
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
@@ -700,7 +701,7 @@ final class StepBoard {
     }
 
     private Job first() {
-        double wide = standsLong() ? STOOD_TICKS * (worked + scouted - nearedAt - UNASKED_AFTER * hands) / (STOOD_NANOS * hands) : 0.0;
+        double wide = standsLong() ? WIDER_TICKS * (worked + scouted - nearedAt - UNASKED_AFTER * hands) / (STOOD_NANOS * hands) : 0.0;
         double least = ahead(front()) + AROUND + wide;
         Job out = null;
         for (Map.Entry<StepLand.Node, List<StepArrival>> place : at.entrySet()) {

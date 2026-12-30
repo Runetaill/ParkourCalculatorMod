@@ -278,6 +278,7 @@ final class StepBack implements HeapFloor.Eased {
     private final BiFunction<StepArrival, double[], List<StepArrival>> befores;
     private final Function<StepArrival, List<StepArrival>> alike;
     private final BooleanSupplier over;
+    private final KeptLines kept = new KeptLines();
     private final Map<List<Object>, Jump> jumps = new ConcurrentHashMap<List<Object>, Jump>();
 
     StepBack(HopScenes scenes, Function<StepArrival, StepWorlds> worlds, Function<StepLand.Node, HopGoal> goals, BooleanSupplier over) {
@@ -1449,11 +1450,13 @@ final class StepBack implements HeapFloor.Eased {
     }
 
     private HopLine line(StepArrival hop) {
-        if (hop.line == null) {
+        HopLine line = hop.line;
+        if (line == null) {
             StepWorlds world = worlds.apply(hop.before);
-            hop.line = HopLine.of(world.at(hop.before.tick), ModelReplay.states(world.from(hop.before.tick), 0, hop.before.player.copy(), hop.keys, hop.yaws), goals.apply(hop.node), null, over);
+            line = HopLine.of(world.at(hop.before.tick), ModelReplay.states(world.from(hop.before.tick), 0, hop.before.player.copy(), hop.keys, hop.yaws), goals.apply(hop.node), null, over);
+            hop.line = line;
         }
-        return hop.line;
+        return kept.uses(hop, line);
     }
 
     private HopLine joined(List<StepArrival> hops, List<HopLine> tail, HopLine end, BooleanSupplier ends) {
