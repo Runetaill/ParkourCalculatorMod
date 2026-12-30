@@ -1632,12 +1632,10 @@ final class StepRoad {
         leaps.asks(stuck, plan);
         if (goesOn(root) && !from.rests) {
             stale = true;
-            if (turns(from, root, stuck)) {
-                return;
+            if (!turns(from, root, stuck)) {
+                from.rests = true;
+                says("ROAD stops first at %s, %s > %s misses in motion after %.1f s", at(from.at.node), at(stuck.from), at(stuck.to), piece.took() / 1.0e9);
             }
-            from.rests = true;
-            says("ROAD stops first at %s, %s > %s misses in motion after %.1f s", at(from.at.node), at(stuck.from), at(stuck.to), piece.took() / 1.0e9);
-            return;
         }
         from.fails += piece.isVain() ? VAIN : 0;
         if (chains(from, stuck) && (stuck.from.swims() || stuck.from.dips())) {

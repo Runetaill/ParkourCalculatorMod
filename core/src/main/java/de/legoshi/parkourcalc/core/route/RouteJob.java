@@ -787,8 +787,12 @@ final class RouteJob {
         Path way = new Path(found.keys, found.yaws, turnBefore, 0, null);
         List<InputRow> rows = rows(found, seen);
         if (played(rows, way, seen, task.origin()) == null) {
-            FastPlayer end = RouteRows.play(rows, task.origin(), seen).end();
-            RouteWhy.says("ROWS of a way with %d ticks end beside the goal at %s %s %s, on ground %b", size, end.posX, end.posY, end.posZ, end.onGround);
+            FastPlayer[] states = RouteRows.play(rows, task.origin(), seen).states;
+            FastPlayer[] planned = ModelReplay.states(seen, 0, task.origin(), found.keys, found.yaws);
+            int parted = 0;
+            while (parted < size && Math.abs(states[parted].posX - planned[parted].posX) + Math.abs(states[parted].posZ - planned[parted].posZ) < 1.0e-3) parted++;
+            RouteWhy.says("ROWS of a way with %d ticks end beside the goal at %s %s %s, on ground %b, part from the way at tick %d, %s %s %s and %s %s %s", size, states[size].posX, states[size].posY, states[size].posZ, states[size].onGround, parted,
+                    states[parted].posX, states[parted].posY, states[parted].posZ, planned[parted].posX, planned[parted].posY, planned[parted].posZ);
             return false;
         }
         Offer offer = offer(rows, seen, after -> found.worlds.on(after, size));
