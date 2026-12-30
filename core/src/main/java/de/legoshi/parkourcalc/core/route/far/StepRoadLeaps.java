@@ -70,16 +70,17 @@ final class StepRoadLeaps {
     private static final int MOST_ASKED = 4;
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
-    private static final long THROWING = 1_500_000_000L;
+    private static final long THROWING = 800_000_000L;
     private static final int URGENT = 1;
     private static final long HARD = 4_000_000_000L;
     private static final int MOST_HARD = 10_000_000;
-    private static final long STARTING = 3_500_000_000L;
+    private static final long STARTING = 2_000_000_000L;
 
     interface Lands {
         void lands(StepLand.Node from, FastPlayer rest, StepArrival at);
     }
 
+    private final Set<Long> thrown = Collections.synchronizedSet(new HashSet<Long>());
     private final StepGround ground;
     private final FastWorld world;
     private final FastPlayer like;
@@ -274,10 +275,18 @@ final class StepRoadLeaps {
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
         boolean quick = isLanded(step);
         if (!quick && round(step) > 0 && after(step).isEmpty()) {
+            long throwing = StepClock.nanos();
+            if (round(step) == 1 && thrown.add(StepRoad.key(step)) && throwsHard(step, lands)) {
+                ends(throwing);
+                return true;
+            }
+            synchronized (this) {
+                spent += StepClock.nanos() - throwing;
+            }
             return deeper(steps, step, lands);
         }
         long before = StepClock.nanos();
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || startsQuickly(steps, step, lands) || throwsHard(step, lands))) {
+        if (!quick && took(step) == 0L && after(step).isEmpty() && throwsOnto(steps, step, lands)) {
             ends(before);
             return true;
         }
@@ -301,6 +310,11 @@ final class StepRoadLeaps {
                 tries++;
                 StepRoad.says("ROAD still start at %.3f %.3f lands on %s", still.before.player.posX, still.before.player.posZ, StepRoad.at(still.node));
                 lands.lands(step.from, still.before.player, still);
+            }
+            if (still == null && !quick && after.isEmpty() && since == now && startsQuickly(steps, step, lands)) {
+                landed++;
+                tries++;
+                return true;
             }
             boolean begins = still == null && after.isEmpty() && since == now;
             first = begins ? new Deep(steps, step, MOST_NANOS << 1) : takes(step);
