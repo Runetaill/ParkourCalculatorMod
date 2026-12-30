@@ -131,6 +131,7 @@ public final class HopScenes implements HeapFloor.Eased {
             guides.clear();
         }
         leaps.clear();
+        joins.forgets();
     }
 
     public void until(BooleanSupplier over) {

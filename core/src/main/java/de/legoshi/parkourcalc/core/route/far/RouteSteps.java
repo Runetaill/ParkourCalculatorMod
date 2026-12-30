@@ -20,6 +20,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
+    private static final double FAR_TICKS = 300.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -186,7 +187,7 @@ public final class RouteSteps implements RouteEngine {
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
+        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, StepDoors.NOTHING, new StepCrew(task), task::over);
         return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
     }
 
@@ -259,6 +260,9 @@ public final class RouteSteps implements RouteEngine {
         private final StepSwims swims;
         private final StepKicks kicks;
         private StepAhead ahead;
+        private final StepProbe probe;
+        private final boolean far;
+        private int hands;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -268,9 +272,19 @@ public final class RouteSteps implements RouteEngine {
             this.walks = new StepWalks(board);
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
+            this.probe = new StepProbe(board);
+            this.far = board.map.leads() && board.steps.plain(board.map.start) >= FAR_TICKS;
+        }
+
+        private boolean checks(int hand) {
+            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
         }
 
         private void work() {
+            int hand;
+            synchronized (this) {
+                hand = hands++;
+            }
             for (StepBoard.Job job = next(); job != null; job = next()) {
                 long began = System.nanoTime();
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
@@ -286,6 +300,8 @@ public final class RouteSteps implements RouteEngine {
                     if (ahead != null) {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
+                }
+                while (checks(hand)) {
                 }
             }
         }

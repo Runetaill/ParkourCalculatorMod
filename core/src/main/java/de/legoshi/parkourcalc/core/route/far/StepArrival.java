@@ -155,7 +155,9 @@ final class StepArrival {
     }
 
     void ends(StepMap.Step step, StepMap.Step onward) {
-        notes().dead.add(both(step, onward));
+        if (step != null) {
+            notes().dead.add(both(step, onward));
+        }
     }
 
     boolean gives(StepArrival landing) {
