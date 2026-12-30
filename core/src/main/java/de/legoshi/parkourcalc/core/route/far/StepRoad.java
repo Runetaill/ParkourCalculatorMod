@@ -34,6 +34,7 @@ final class StepRoad {
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
     private static final double NO = 600.0;
+    private static final double UNKNOWN = 100.0;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
     private static final long ASKS = 4_000_000_000L;
@@ -481,13 +482,13 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void answers(List<StepMap.Step> asked, boolean lands, long since) {
+    private synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
         asking--;
         checked += System.nanoTime() - since;
-        says("ROAD says %s to %s > %s", lands ? "yes" : "no", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
-        if (!lands) {
+        says("ROAD says %s to %s > %s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
+        if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
-            costs(key(landed.contains(key(last)) ? asked.get(0) : last), NO, Math::max);
+            costs(key(landed.contains(key(last)) ? asked.get(0) : last), answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
             priced++;
             stale = true;
         }
@@ -643,9 +644,21 @@ final class StepRoad {
     }
 
     private void asksAgain(Place from, StepMap.Step stuck) {
-        if (from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part || agained.merge(key(stuck), 1, Integer::sum) > MOST_AGAINS) {
+        if (from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part) {
             return;
         }
+        int back = agained.merge(key(stuck), 1, Integer::sum);
+        Place before = back > MOST_AGAINS ? null : before(from);
+        for (Place next = before; next != null && back > 1; back--) {
+            next = before(next);
+            before = next == null ? before : next;
+        }
+        if (before != null && before.at.node.part != stuck.from.part) {
+            agains.add(new Again(before, stuck));
+        }
+    }
+
+    private static Place before(Place from) {
         Place before = null;
         for (Place place : from.from.isle.places.values()) {
             StepArrival at = place.at;
@@ -655,12 +668,7 @@ final class StepRoad {
             }
             before = on ? place : before;
         }
-        if (before == null) {
-            before = from.from.isle.places.values().stream().filter(place -> place.start == from.from).findFirst().orElse(null);
-        }
-        if (before != null && before.at.node.part != stuck.from.part) {
-            agains.add(new Again(before, stuck));
-        }
+        return before != null ? before : from.from.isle.places.values().stream().filter(place -> place != from && place.start == from.from).findFirst().orElse(null);
     }
 
     private static Place front(Isle isle, boolean busyToo) {
