@@ -33,6 +33,7 @@ final class StepFlyer {
     private static final double DEAREST = 3000.0;
     private static final double BETTER = 1.0;
     private static final long QUIET = 1_800_000_000L;
+    private static final long FIRST_QUIET = Long.getLong("pkc.still", 900L) * 1_000_000L;
     private static final long SOON = 400_000_000L;
     private static final long PER_LINE = 700_000_000L;
     private static final long PER_CHAIN = 150_000_000L;
@@ -72,11 +73,12 @@ final class StepFlyer {
         this.ground = new StepGround(board.map, true);
     }
 
-    void flies() {
+    void flies(int fails) {
+        long quiet = Math.min(QUIET, FIRST_QUIET << Math.min(MOST_MISSES, fails));
         landings.add(new Landing(board.start));
         double nearest = StepMap.NEVER;
         long gained = StepClock.nanos();
-        while (!over.getAsBoolean() && StepClock.nanos() - gained < QUIET) {
+        while (!over.getAsBoolean() && StepClock.nanos() - gained < quiet) {
             reach = reach == null ? board.steps.reach(this::price, null, 0.0) : reach;
             if (StepClock.nanos() - gained > SOON && lines()) {
                 gained = StepClock.nanos();

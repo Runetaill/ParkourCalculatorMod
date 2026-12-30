@@ -17,7 +17,7 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 1_500_000_000L;
+    private static final long PATIENCE = Long.getLong("pkc.patience", 1000L) * 1_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
@@ -98,7 +98,7 @@ final class StepRoadPiece {
         if (rung != null && rung.hangs()) {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
-        new StepFlyer(next, this::over).flies();
+        new StepFlyer(next, this::over).flies(job.from.fails);
         flown = System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
