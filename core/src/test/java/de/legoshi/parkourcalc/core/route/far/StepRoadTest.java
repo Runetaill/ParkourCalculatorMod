@@ -32,6 +32,7 @@ public class StepRoadTest {
 
     private final FastWorld world = new FastWorld(-20, -10, -20, APART * STONES + 20, 30, 20);
     private int slime = -1;
+    private double from = 0.5;
     private int[] keys;
     private float[] yaws;
 
@@ -39,6 +40,23 @@ public class StepRoadTest {
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
         assertTrue(runs(new StepRoad(board, null, true), board));
+        replays(board);
+    }
+
+    @Test
+    public void whatTheOrdinarySearchReachedCountsForThePiecesToo() {
+        StepBoard board = board(3);
+        RouteSteps.runs(board, () -> board.arrivals().size() > 12);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        double before = road.least(road.realStart());
+        road.hears();
+        assertTrue(road.least(road.realStart()) < before - 20.0);
+        assertTrue(runs(road, board));
+        replays(board);
+    }
+
+    private void replays(StepBoard board) {
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -48,6 +66,20 @@ public class StepRoadTest {
         assertTrue(player.onGround);
         assertEquals(1.0, player.posY, 0.0);
         assertEquals(APART * (STONES - 1) + 0.5, player.posX, 0.8);
+    }
+
+    @Test
+    public void aStuckJumpIsAskedAsAChainAlsoWhenItsLandingIsTheGoalOfThePiece() {
+        from = APART * (STONES - 3) + 0.5;
+        StepBoard board = board(1);
+        List<StepLand.Node> chain = new ArrayList<StepLand.Node>();
+        for (int stone = STONES - 2; stone < STONES; stone++) {
+            double x = APART * stone + 0.5;
+            chain.add(board.map.nodes.stream().filter(node -> node != board.map.start && node.stands() && Math.abs(node.x - x) < 0.6).findFirst().get());
+        }
+        assertTrue(chain.get(1).aim);
+        assertTrue(new StepFlyer(board, () -> false).chains(chain, 12_000_000_000L));
+        assertNotNull(keys);
     }
 
     @Test
@@ -243,7 +275,7 @@ public class StepRoadTest {
             world.set(APART * i, 0, 0, i == slime ? SLIME : STONE);
         }
         RouteGoal goal = goal(STONES - 1);
-        FastPlayer start = stands(0.5);
+        FastPlayer start = stands(from);
         long until = System.nanoTime() + LONGEST;
         RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, threads, () -> 0, () -> System.nanoTime() > until, Thread::new).with(() -> threads);
         return new StepBoard(task, (keys, yaws) -> {

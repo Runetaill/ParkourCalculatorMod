@@ -69,6 +69,11 @@ final class StepRoadLeaps {
     private static final int MOST_ASKED = 4;
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
+    private static final long THROWING = 1_500_000_000L;
+    private static final int URGENT = 1;
+    private static final long HARD = 4_000_000_000L;
+    private static final int MOST_HARD = 10_000_000;
+    private static final long STARTING = 3_500_000_000L;
 
     interface Lands {
         void lands(StepLand.Node from, FastPlayer rest, StepArrival at);
@@ -162,13 +167,14 @@ final class StepRoadLeaps {
             return known.pollFirst();
         }
         long most = FIRST + (System.nanoTime() - began) / SHARE * hands;
-        if (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most) {
+        StepMap.Step urgent = busy >= Math.max(1, hands / PER_LEAP) + 1 ? null : planned(open, ahead.subList(0, Math.min(URGENT, ahead.size())));
+        if (urgent == null && (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most)) {
             return null;
         }
         open.removeIf(step -> solved.contains(StepRoad.key(step)));
         later.removeIf(landed.or(open::contains));
         deep.keySet().removeIf(landed);
-        StepMap.Step out = planned(open, ahead.subList(0, Math.min(NEXT, ahead.size())));
+        StepMap.Step out = urgent != null ? urgent : planned(open, ahead.subList(0, Math.min(NEXT, ahead.size())));
         out = out == null ? planned(later, ahead.subList(0, Math.min(NEXT, ahead.size()))) : out;
         if (out == null && spent <= most) {
             boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
@@ -283,7 +289,7 @@ final class StepRoadLeaps {
         FastPlayer rest = StepPark.rests(world, step.edge, like, new double[]{flight.from.posX, flight.from.posZ});
         StepArrival at = rest == null ? null : flown(step.from, rest, step.to, flight.keys, flight.yaws);
         boolean checked = at != null;
-        at = checked || rest == null ? at : hops(HopScenes.narrow(), step.from, rest, step.to, PER_SIDE);
+        at = checked || rest == null ? at : hops(HopScenes.narrow(), step.from, rest, step, PER_SIDE);
         synchronized (this) {
             flights.remove(StepRoad.key(step));
         }
@@ -302,17 +308,25 @@ final class StepRoadLeaps {
         if (flight != null) {
             return flies(step, flight, lands);
         }
+        boolean quick = isLanded(step);
+        if (!quick && round(step) > 0 && after(step).isEmpty()) {
+            return deeper(steps, step, lands);
+        }
+        long before = StepClock.nanos();
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, lands) || startsQuickly(steps, step, lands) || throwsHard(step, lands))) {
+            ends(before);
+            return true;
+        }
         long now = StepClock.nanos();
+        synchronized (this) {
+            spent += now - before;
+        }
         long since = now - took(step);
         BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;
         int tries = 0;
         int landed = 0;
         boolean joined = false;
-        boolean quick = isLanded(step);
         Deep first = null;
-        if (!quick && round(step) > 0 && after(step).isEmpty()) {
-            return deeper(steps, step, lands);
-        }
         try {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
@@ -334,7 +348,7 @@ final class StepRoadLeaps {
             boolean ready = still != null || soon || goesOn;
             for (StepLand.Node from : ready ? new ArrayList<StepLand.Node>() : sides(steps, step)) {
                 FastPlayer rest = landed >= MOST_LOOSE || StepClock.nanos() - lined > MOST_ASIDE || ends.getAsBoolean() || !beginsAside(from, step.to) ? null : StepPark.rests(world, ground, from, like);
-                StepArrival at = rest == null ? null : hops(scenes, from, rest, step.to, PER_SIDE);
+                StepArrival at = rest == null ? null : hops(scenes, from, rest, step, PER_SIDE);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
@@ -374,7 +388,7 @@ final class StepRoadLeaps {
             }
             for (StepLand.Node from : landed > 0 ? new ArrayList<StepLand.Node>() : starts(steps, step)) {
                 FastPlayer rest = landed > 0 || StepClock.nanos() - lined > MOST_NANOS || !after.isEmpty() || ends.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
-                StepArrival at = rest == null ? null : leaps(scenes, from, rest, step.to);
+                StepArrival at = rest == null ? null : leaps(scenes, from, rest, step);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
@@ -391,7 +405,7 @@ final class StepRoadLeaps {
                 }
             }
         }
-        if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
+        if (landed == 0 && !quick && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
             waits(step, first);
             return true;
         }
@@ -401,6 +415,75 @@ final class StepRoadLeaps {
             keeps(step, first);
         }
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
+    }
+
+    private boolean throwsOnto(StepMap steps, StepMap.Step step, Lands lands) {
+        long began = StepClock.nanos();
+        StepClock clock = StepClock.after(THROWING);
+        BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
+        List<List<StepLand.Node>> ways = new ArrayList<List<StepLand.Node>>();
+        ways.add(Arrays.asList(step.from, step.to));
+        for (List<StepMap.Step> line : lines(steps, step, new ArrayList<StepMap.Step>())) {
+            List<StepLand.Node> way = new ArrayList<StepLand.Node>(Collections.singletonList(line.get(0).from));
+            line.forEach(leg -> way.add(leg.to));
+            ways.add(way);
+        }
+        for (List<StepLand.Node> way : ways) {
+            StepLand.Node from = way.get(0);
+            FastPlayer rest = ends.getAsBoolean() || !StepBeam.asks(from, way.get(1)) ? null : StepPark.rests(world, ground, from, like);
+            if (rest == null) {
+                continue;
+            }
+            StepBeam beam = new StepBeam(world, ends);
+            beam.flies(new StepArrival(from, rest), way, StepBeam.THROWS);
+            for (StepArrival at : beam.levels.size() < way.size() - 1 ? new ArrayList<StepArrival>() : beam.levels.get(way.size() - 2)) {
+                StepArrival flown = flown(from, rest, step.to, at.allKeys(), at.allYaws());
+                if (flown != null) {
+                    StepRoad.says("ROAD throws from %s over %d jumps land on %s, %d ticks, %.2f s", StepRoad.at(from), way.size() - 1, StepRoad.at(step.to), flown.tick, (StepClock.nanos() - began) / 1.0e9);
+                    lands.lands(from, rest, flown);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean throwsHard(StepMap.Step step, Lands lands) {
+        if (!StepBeam.asks(step.edge, step.to) || StepBounces.springs(step.from)) {
+            return false;
+        }
+        long began = StepClock.nanos();
+        StepClock clock = StepClock.after(HARD);
+        List<FastPlayer> rests = StepAsks.rests(world, like, step);
+        boolean[] landed = {false};
+        if (!rests.isEmpty()) {
+            new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).gathers(MOST_HARD, MOST_HARD, () -> over.getAsBoolean() || clock.over(), (start, end, keys, yaws) -> {
+                StepArrival flown = flown(step.from, rests.get(start), step.to, keys, yaws);
+                if (flown == null) {
+                    return 0.0;
+                }
+                StepRoad.says("ROAD hard throws from %s land on %s, %d ticks, %.2f s", StepRoad.at(step.from), StepRoad.at(step.to), flown.tick, (StepClock.nanos() - began) / 1.0e9);
+                lands.lands(step.from, rests.get(start), flown);
+                landed[0] = true;
+                return Double.NaN;
+            });
+        }
+        return landed[0];
+    }
+
+    private boolean startsQuickly(StepMap steps, StepMap.Step step, Lands lands) {
+        StepClock clock = StepClock.after(STARTING);
+        HopScenes scenes = HopScenes.narrow();
+        for (StepLand.Node from : starts(steps, step)) {
+            FastPlayer rest = over.getAsBoolean() || clock.over() ? null : StepPark.rests(world, ground, from, like);
+            StepArrival at = rest == null ? null : leaps(scenes, from, rest, step);
+            if (at != null) {
+                StepRoad.says("ROAD first start from %s lands on %s, %d ticks", StepRoad.at(from), StepRoad.at(at.node), at.tick);
+                lands.lands(from, rest, at);
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean deeper(StepMap steps, StepMap.Step step, Lands lands) {
@@ -598,7 +681,7 @@ final class StepRoadLeaps {
         StepArrival at = stands(scenes, step);
         double[] spot = at == null ? null : StepAsks.inside(step.edge, at.before.player.posX, at.before.player.posZ);
         FastPlayer rest = spot == null || over.getAsBoolean() ? null : StepPark.rests(world, step.edge, like, spot);
-        StepArrival inside = rest == null ? null : hops(scenes, step.from, rest, step.to, PER_SPOT);
+        StepArrival inside = rest == null ? null : hops(scenes, step.from, rest, step, PER_SPOT);
         return inside != null ? inside : at;
     }
 
@@ -625,7 +708,7 @@ final class StepRoadLeaps {
             }
         }
         for (FastPlayer rest : rests) {
-            StepArrival at = over.getAsBoolean() || StepClock.nanos() - since > LOOKS ? null : hops(scenes, step.from, rest, step.to, PER_SPOT);
+            StepArrival at = over.getAsBoolean() || StepClock.nanos() - since > LOOKS ? null : hops(scenes, step.from, rest, step, PER_SPOT);
             if (at != null) {
                 return at;
             }
@@ -673,9 +756,9 @@ final class StepRoadLeaps {
         return out[0];
     }
 
-    private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
-        StepArrival glided = glides(from, rest, to);
-        return glided != null ? glided : hops(scenes, from, rest, to, PER_START);
+    private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepMap.Step step) {
+        StepArrival glided = glides(from, rest, step.to);
+        return glided != null ? glided : hops(scenes, from, rest, step, PER_START);
     }
 
     private StepArrival glides(StepLand.Node from, FastPlayer rest, StepLand.Node to) {
@@ -683,7 +766,8 @@ final class StepRoadLeaps {
         return at == null ? null : flown(from, rest, to, at.keys, at.yaws);
     }
 
-    private StepArrival hops(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to, long nanos) {
+    private StepArrival hops(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepMap.Step step, long nanos) {
+        StepLand.Node to = step.to;
         StepClock clock = StepClock.after(nanos);
         StepArrival[] out = {null};
         BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || clock.over();
@@ -693,7 +777,7 @@ final class StepRoadLeaps {
         });
         search.within(MOST_TICKS);
         search.run(ends);
-        return out[0];
+        return out[0] == null || StepRoadLine.stays(world, out[0]) ? out[0] : lines(scenes, rest, Collections.singletonList(step), 0, false);
     }
 
     private StepArrival lines(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line, int kept, boolean hasty) {

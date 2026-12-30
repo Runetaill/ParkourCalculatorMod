@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +23,7 @@ final class StepRoadPiece {
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
+    private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
     private static final long TRIED = 50_000_000L;
@@ -68,7 +70,7 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(job.clicks ? CLICKING : LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(job.clicks ? CLICKING : SEARCHING, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
         this.flight = job.clicks ? LONGEST : Math.min(LONGEST, FLIGHT << Math.min(MOST_DOUBLED, job.from.fails));
     }
 
@@ -113,7 +115,13 @@ final class StepRoadPiece {
             rest = StepClock.after(flight);
             flying = System.nanoTime();
         }
+        if (worlds == null) {
+            flyer.throwing(!job.to.aim);
+        }
         flyer.flies(job.from.fails);
+        if (flyer.thrown > 0) {
+            StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
+        }
         flown = System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
@@ -127,7 +135,8 @@ final class StepRoadPiece {
         RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && !rest.over();
         harvests();
-        end = next.last() == null ? null : whole(next.last(), job.to);
+        StepArrival last = next.last() == null ? null : whole(next.last(), job.to);
+        end = last == null ? null : really(last, next.last());
         if (end != null && !job.to.aim) {
             lands(end);
         }
@@ -174,12 +183,19 @@ final class StepRoadPiece {
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
             if (node != null) {
-                lands(whole(at, node));
+                StepArrival real = really(whole(at, node), at);
+                if (real != null) {
+                    lands(real);
+                }
             }
         }
     }
 
     private StepArrival whole(StepArrival at, StepLand.Node node) {
+        return whole(start, at, node);
+    }
+
+    static StepArrival whole(StepRoad.Start start, StepArrival at, StepLand.Node node) {
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>();
         for (StepArrival one = at; one != null; one = one.before) {
             clicks.addAll(0, one.clicks);
@@ -187,6 +203,33 @@ final class StepRoadPiece {
         StepArrival out = new StepArrival(new StepArrival(start.node, start.player), node, at.player.copy(), at.allKeys(), at.allYaws());
         out.clicks = clicks;
         return out;
+    }
+
+    private StepArrival really(StepArrival whole, StepArrival last) {
+        StepWorlds worlds = board.worlds.clicked(0, whole.tick + 1, whole.clicks);
+        FastPlayer real = worlds.plays(whole.before == null ? whole : whole.before, whole.keys, whole.yaws);
+        if (real.exactly().equals(whole.player.exactly())) {
+            return whole;
+        }
+        boolean near = StepRoad.near(real, whole.player, StepRoad.SAME);
+        if (RouteWhy.on()) {
+            tells(worlds, last, near);
+        }
+        if (!near) {
+            return null;
+        }
+        StepArrival out = new StepArrival(whole.before, whole.node, real, whole.keys, whole.yaws);
+        out.clicks = whole.clicks;
+        return out;
+    }
+
+    private static void tells(StepWorlds worlds, StepArrival last, boolean near) {
+        for (StepArrival at = last; at.before != null; at = at.before) {
+            FastPlayer real = worlds.plays(at.before, at.keys, at.yaws);
+            if (!real.exactly().equals(at.player.exactly())) {
+                RouteWhy.says("ROAD landing %s at tick %d not as it plays, near %b, %d keys, %d clicks, planned %s, real %s", StepRoad.at(at.node), at.tick, near, at.keys.length, at.clicks.size(), at.player.exactly(), real.exactly());
+            }
+        }
     }
 
     private void lands(StepArrival at) {
@@ -249,6 +292,10 @@ final class StepRoadPiece {
 
     String ending() {
         return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean isLetGo() {
+        return ends && end == null;
     }
 
     boolean isVain() {

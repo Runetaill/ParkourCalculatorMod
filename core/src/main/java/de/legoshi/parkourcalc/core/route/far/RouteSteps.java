@@ -423,6 +423,10 @@ public final class RouteSteps implements RouteEngine {
                 board.proof.asks();
                 return;
             }
+            if (job.leaves) {
+                board.proof.leaves();
+                return;
+            }
             if (job.proves != null) {
                 if (job.by != null) {
                     steps.fans(job.by, job.proves, job.round);

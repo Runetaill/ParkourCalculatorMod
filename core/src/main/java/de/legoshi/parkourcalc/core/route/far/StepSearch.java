@@ -50,7 +50,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int SLOW_LEVEL = 1;
     private static final long FIRST_NANOS = 8_000_000L;
     private static final long FAN_NANOS = 30_000_000L;
-    private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
+    private static final long[] GLIDES = {100_000_000L, 300_000_000L, 1_500_000_000L};
     private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
@@ -63,6 +63,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final double PACE = 0.05;
     private static final double DEEPER = 0.15;
     private static final int ANEW = 2;
+    private static final double VAINLY = 50.0;
     private static final long ANEW_NANOS = 300_000_000L;
     private static final long ANEW_LONG_NANOS = 1_000_000_000L;
     private static final int WHOLE = 3;
@@ -207,6 +208,24 @@ final class StepSearch implements HeapFloor.Eased {
         return board.takes(landing);
     }
 
+    boolean onTheRun(StepArrival from, List<StepLand.Node> over, StepMap.Step step, long nanos, List<StepArrival> landings) {
+        if (!step.from.stands() || !StepLeaps.asks(step)) {
+            return false;
+        }
+        long began = StepClock.nanos();
+        List<StepArrival> out = board.back.chained(from, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, nanos);
+        if (board.why != null) {
+            board.why.helped("both jumps from " + StepWhy.state(from) + (over.size() > 1 ? " over " + StepWhy.where(over.get(0)) : ""), 0, step, StepClock.nanos() - began, out.size(), false);
+        }
+        if (out.isEmpty()) {
+            return false;
+        }
+        StepArrival landing = out.get(out.size() - 1);
+        landing.asks(landing.before, step);
+        landings.add(landing);
+        return true;
+    }
+
     StepArrival past(StepArrival via, StepMap.Step step, int level) {
         int round = level > 0 ? 1 : 0;
         if (board.presses == null || StepBounces.springs(via.node) || !step.to.stands() && !step.to.hangs()) {
@@ -336,8 +355,14 @@ final class StepSearch implements HeapFloor.Eased {
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;
         }
+        StepArrival glided = glides(via, step);
+        if (glided != null) {
+            told(via, step, glided.keys.length, 0, level);
+            takes(via, step, glided);
+            return StepBoard.FIRST_PART;
+        }
         if (level <= hard && board.scout != null && StepLeaps.asks(step)) {
-            StepMap.Step onward = board.scout.onward(step, via.player.motionY);
+            StepMap.Step onward = board.scout.onward(step, via);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
             List<StepArrival> quick = onward == null ? new ArrayList<StepArrival>() : board.leaps.solves(via, step, onward, StepScout.PAIR_NANOS);
             List<StepArrival> strong = new ArrayList<StepArrival>();
@@ -386,6 +411,9 @@ final class StepSearch implements HeapFloor.Eased {
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
             if (off) {
+                if (StepBounces.springs(via.node) && !via.notes().vain.contains(step.to.id) && StepCorners.asks(via, step) && unreached(step) && corners(via, step, level)) {
+                    return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+                }
                 told(via, step, 0, 0, level);
                 if (!via.notes().vain.contains(step.to.id)) {
                     return level + 1;
@@ -411,12 +439,6 @@ final class StepSearch implements HeapFloor.Eased {
             told(via, step, kicked.get(0).tick - via.tick, 0, level);
             takes(kicked.get(0).before, step, kicked.get(0));
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
-        }
-        StepArrival glided = level == 0 ? null : glides(via, step);
-        if (glided != null) {
-            told(via, step, glided.keys.length, 0, level);
-            takes(via, step, glided);
-            return StepBoard.FIRST_PART;
         }
         if (level >= QUICK - 1 && StepCorners.asks(via, step) && unreached(step) && corners(via, step, level)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
@@ -492,7 +514,9 @@ final class StepSearch implements HeapFloor.Eased {
             return null;
         }
         int round = via.notes().glided.merge(step.to.id, 1, Integer::sum) - 1;
-        return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+        StepArrival landing = round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+        boolean soft = landing != null && StepBounces.springs(step.to) && landing.player.motionY < StepScout.SPRINGS * StepScout.bounces(step, via.player.motionY);
+        return soft ? null : landing;
     }
 
     boolean sprung(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
@@ -570,6 +594,11 @@ final class StepSearch implements HeapFloor.Eased {
         if (!springs && !from.node.stands() || !step.to.stands() && !step.to.hangs()) {
             return false;
         }
+        StepArrival both = springs && StepCorners.asks(from, step) && !StepGoals.tooFar(step, from.player.motionY, board.map.pace) ? board.corners.lands(from, step, 0) : null;
+        if (both != null && both.node == step.to) {
+            landings.add(both);
+            return keeps(step, landings);
+        }
         earlier(from, step.to, board.back.goal(step.to), Arrays.asList(ALONG, step.to.id), landings);
         springs &= !board.weigh.unseen(step, from);
         if (landings.isEmpty() && springs) {
@@ -590,24 +619,25 @@ final class StepSearch implements HeapFloor.Eased {
         return keeps(step, landings);
     }
 
-    void stronger(StepArrival from, StepMap.Step step) {
+    boolean stronger(StepArrival from, StepMap.Step step, boolean refused) {
         if (!StepBounces.springs(from.node) || from.before == null) {
-            return;
+            return false;
         }
-        List<StepMap.Step> better = new ArrayList<StepMap.Step>();
+        Map<StepMap.Step, Double> better = new HashMap<StepMap.Step, Double>();
         synchronized (board) {
-            double least = step.ticks + board.steps.left(step.to);
+            double least = refused ? StepMap.NEVER : step.cost() + board.steps.left(step.to);
             for (StepMap.Step other : board.steps.from(from.node)) {
                 boolean open = !other.beside && other.doors.isEmpty() && other.to != from.node && (other.to.stands() || other.to.hangs());
-                if (open && !other.carried(from.player.motionY) && board.there(other.to).isEmpty() && other.ticks + board.steps.left(other.to) < least) {
-                    better.add(other);
+                double left = other.cost() + board.steps.left(other.to);
+                if (open && !other.carried(from.player.motionY) && board.there(other.to).isEmpty() && left < least) {
+                    better.put(other, left);
                 }
             }
-            better.sort(Comparator.comparingDouble(other -> other.ticks + board.steps.left(other.to)));
         }
-        StepMap.Step best = better.stream().filter(other -> board.back.offers(from, other.to, other.weakest())).findFirst().orElse(null);
+        better.replaceAll((other, left) -> left + VAINLY * board.back.vain(from, other.to));
+        StepMap.Step best = better.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(Map.Entry::getKey).filter(other -> board.back.offers(from, other.to, other.weakest())).findFirst().orElse(null);
         if (best == null) {
-            return;
+            return false;
         }
         StepBack.Answer answer = board.back.sprung(from, best.to, board.back.goal(best.to), best.weakest());
         for (StepArrival landing : answer.lands() ? answer.landings : answer.reached) {
@@ -616,6 +646,7 @@ final class StepSearch implements HeapFloor.Eased {
             landing.further = landing.node != best.to;
             board.takes(landing);
         }
+        return answer.lands();
     }
 
     private boolean keeps(StepMap.Step step, List<StepArrival> landings) {
