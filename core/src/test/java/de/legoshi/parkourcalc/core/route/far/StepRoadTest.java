@@ -157,6 +157,18 @@ public class StepRoadTest {
         assertTrue(road.prices().isEmpty());
     }
 
+    @Test
+    public void anErrorInAPieceLeavesTheWayToTheOrdinarySearch() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.real.starts.clear();
+        road.real.places.values().forEach(place -> place.at = null);
+        road.helps(false);
+        assertNotNull(road.failure);
+        assertTrue(road.over());
+        road.ends();
+    }
+
     private StepArrival bounces(StepLand.Node slime, double up) {
         FastPlayer out = stands(slime.x);
         out.motionY = up;
