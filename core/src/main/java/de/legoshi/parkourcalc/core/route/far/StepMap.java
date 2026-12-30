@@ -42,6 +42,9 @@ final class StepMap {
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
+    private static final double SHORT = 0.5;
+    private static final int SHORT_TRIES = 2;
+    private static final double SAME_GAP = 1.0e-6;
     private static final int ENOUGH = 3;
     private static final int HORIZON = 200;
     private static final int ASIDE = 5;
@@ -272,7 +275,25 @@ final class StepMap {
         }
 
         private double price() {
-            return price(Math.max(doubts, refused));
+            return price(Math.max(Math.max(doubts, refused), outOfReach() ? DEAREST : 0.0));
+        }
+
+        private boolean outOfReach() {
+            return alike.outOfReach && alike.more >= NEVER && gap() >= alike.shortGap - SAME_GAP;
+        }
+
+        private double gap() {
+            return HopRects.gap(from.rects, to.rects);
+        }
+
+        void fallsShort(double off, boolean fast) {
+            if (later != null) {
+                later.fallsShort(off, fast);
+                return;
+            }
+            if (!landed() && off < UNKNOWN) {
+                alike.fallsShort(off, gap(), fast);
+            }
         }
 
         private double price(double doubts) {
@@ -524,17 +545,35 @@ final class StepMap {
         private long spent;
         private double more = UNKNOWN;
         private double least = UNKNOWN;
+        private int shorts;
+        private boolean fastShort;
+        private double shortBy = UNKNOWN;
+        private volatile double shortGap = UNKNOWN;
+        private volatile boolean outOfReach;
 
         int busy() {
             return busy;
         }
 
-        private void forgets() {
+        private synchronized void fallsShort(double off, double gap, boolean fast) {
+            shorts++;
+            fastShort |= fast;
+            shortBy = Math.min(shortBy, off);
+            shortGap = Math.min(shortGap, gap);
+            outOfReach = shorts >= SHORT_TRIES && fastShort && shortBy >= SHORT;
+        }
+
+        private synchronized void forgets() {
             known = false;
             failures = 0;
             spent = 0L;
             more = UNKNOWN;
             least = UNKNOWN;
+            shorts = 0;
+            fastShort = false;
+            shortBy = UNKNOWN;
+            shortGap = UNKNOWN;
+            outOfReach = false;
         }
     }
 

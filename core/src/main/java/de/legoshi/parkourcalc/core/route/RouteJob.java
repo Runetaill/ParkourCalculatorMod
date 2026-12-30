@@ -56,6 +56,7 @@ final class RouteJob {
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
     static final double LONG_TICKS = 250.0;
+    private static final long WIDEST_NANOS = 60_000_000_000L;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
     private static final long TURN_NANOS = 1_000_000_000L;
@@ -147,6 +148,7 @@ final class RouteJob {
     private volatile boolean roams;
     private volatile boolean maps;
     private volatile boolean nowhere;
+    private volatile long lostAt;
     private volatile long roamsAfter = Long.MAX_VALUE;
     private volatile boolean late;
     private volatile boolean mapped;
@@ -435,7 +437,7 @@ final class RouteJob {
         AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
         maps = true;
         Thread mapper = apart ? task(1, this::over).beside(() -> maps(near)) : null;
-        RouteSteps.Doors doors = apart ? mapped(mapper, near) : null;
+        RouteSteps.Doors doors = apart ? mapped(mapper, near, WIDEST_NANOS / ask.threads) : null;
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
@@ -477,13 +479,15 @@ final class RouteJob {
         BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
         BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
         Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
-        doors = doors == null ? mapped(mapper, near) : doors;
+        doors = doors == null ? mapped(mapper, near, 0L) : doors;
         if (mapper.isAlive() && (steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) {
             hands = 1;
             steps(() -> ends.getAsBoolean() || near.get() != null, () -> false);
         }
         mapper.join();
+        nowhere = false;
         doors = doors == null ? near.getAndSet(null) : doors;
+        roams |= apart && doors != null && doors.left >= LONG_TICKS;
         while (doors == null && alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
         if (steps != null && !ask.presses) steps.join();
@@ -533,9 +537,14 @@ final class RouteJob {
         return roams() && !(late && walked == null);
     }
 
-    private RouteSteps.Doors mapped(Thread mapper, AtomicReference<RouteSteps.Doors> near) throws InterruptedException {
-        while (mapper.isAlive() && !nowhere) mapper.join(LOOK_MILLIS);
-        return near.getAndSet(null);
+    private RouteSteps.Doors mapped(Thread mapper, AtomicReference<RouteSteps.Doors> near, long alone) throws InterruptedException {
+        while (mapper.isAlive() && !nowhere) {
+            mapper.join(LOOK_MILLIS);
+            nowhere = lostAt != 0L && System.nanoTime() - lostAt > alone;
+        }
+        RouteSteps.Doors doors = near.getAndSet(null);
+        nowhere &= doors == null;
+        return doors;
     }
 
     private void maps(AtomicReference<RouteSteps.Doors> near) {
@@ -545,7 +554,6 @@ final class RouteJob {
             near.set(doors);
         } finally {
             maps = false;
-            nowhere = false;
         }
     }
 
@@ -589,7 +597,7 @@ final class RouteJob {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
-        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> nowhere = true, found -> {
+        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> lostAt = System.nanoTime(), found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
             return taken;

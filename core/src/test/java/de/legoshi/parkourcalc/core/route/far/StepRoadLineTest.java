@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -22,6 +23,9 @@ public class StepRoadLineTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind POST = BlockKind.of("minecraft:cobblestone_wall", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1, 0.625});
     private static final BlockKind LEDGE = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0.54, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+    private static final BlockKind PANE = BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 1, 1, 0.5625});
+    private static final AABB RIM = new AABB(new Vec3dCore(4.2, 2.0, 0.0), new Vec3dCore(4.8, 2.0, 0.4));
     private static final int ROUNDS = 10;
     private static final AABB GOAL = new AABB(new Vec3dCore(8.8, 2.0, 0.2), new Vec3dCore(8.9, 2.0, 0.8));
 
@@ -49,6 +53,26 @@ public class StepRoadLineTest {
         FastPlayer post = StepPark.rests(world, ground, step.from, player);
         assertNotNull(post);
         assertNull(lands(Collections.singletonList(step), post));
+    }
+
+    @Test
+    public void aLadderIsCaughtWhereTheClimbGoesOn() {
+        for (int x = -6; x <= 1; x++) {
+            world.set(x, 0, -3, STONE);
+        }
+        world.set(4, 1, 0, LADDER);
+        world.set(4, 1, -1, STONE);
+        world.set(4, 2, -1, PANE);
+        FastPlayer player = stands();
+        Movement189.on(world).setPosition(player, 0.5, 1.0, -2.5);
+        StepLand land = new StepLand(world, null, player, RIM, StepScope.FIRST, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        StepMap steps = new StepMap(land, RIM);
+        StepMap.Step climb = land.nodes.stream().filter(StepLand.Node::stands).flatMap(node -> steps.into(node).stream()).filter(one -> !one.beside && one.from.hangs() && one.to.height == 2.0).findFirst().get();
+        StepMap.Step caught = steps.into(climb.from).stream().filter(one -> one.from.stands() && one.from.height == 1.0).findFirst().get();
+        StepArrival at = lands(Arrays.asList(caught, climb), StepPark.rests(world, new StepGround(land, true), caught.from, player));
+        assertNotNull(at);
+        assertTrue(at.player.onGround);
+        assertEquals(2.0, at.player.posY, 0.0);
     }
 
     private StepArrival lands(List<StepMap.Step> line, FastPlayer rest) {
