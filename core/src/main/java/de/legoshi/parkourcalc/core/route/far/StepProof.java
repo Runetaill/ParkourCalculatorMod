@@ -24,6 +24,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -63,12 +64,18 @@ final class StepProof {
 
     private static final class Shared {
         final JumpProof proof;
-        final JumpProof fine;
         final Map<List<Object>, Integer> known = new ConcurrentHashMap<List<Object>, Integer>();
+        private final Supplier<JumpProof> finer;
+        private JumpProof fine;
 
-        Shared(JumpProof proof, JumpProof fine) {
+        Shared(JumpProof proof, Supplier<JumpProof> finer) {
             this.proof = proof;
-            this.fine = fine;
+            this.finer = finer;
+        }
+
+        synchronized JumpProof fine() {
+            fine = fine == null ? finer.get() : fine;
+            return fine;
         }
     }
 
@@ -307,7 +314,7 @@ final class StepProof {
                 return false;
             }
             long began = StepClock.nanos();
-            out = neverLands(until(parts < FINE_PARTS ? shared.proof : shared.fine, most), from, step.to, parts) ? JumpProof.NEVER : parts;
+            out = neverLands(until(parts < FINE_PARTS ? shared.proof : shared.fine(), most), from, step.to, parts) ? JumpProof.NEVER : parts;
             if (board.task.over()) {
                 return false;
             }
@@ -487,7 +494,7 @@ final class StepProof {
             Shared out = all.get(key);
             if (out == null) {
                 double[] begin = {x, from.posY, z, fast};
-                out = new Shared(new JumpProof(JumpProof.QUICK, from.speed, from.slowness, from.jumpBoost, begin, worlds), new JumpProof(FINE, from.speed, from.slowness, from.jumpBoost, begin, worlds));
+                out = new Shared(new JumpProof(JumpProof.QUICK, from.speed, from.slowness, from.jumpBoost, begin, worlds), () -> new JumpProof(FINE, from.speed, from.slowness, from.jumpBoost, begin, worlds));
                 all.put(key, out);
             }
             return Optional.of(out);
