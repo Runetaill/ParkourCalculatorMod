@@ -43,16 +43,18 @@ final class StepRoad {
     private static final int FROM_REST = 3;
     private static final long WAIT_NANOS = 30_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
-    private static final double SAME = 1.0e-9;
+    private static final double SAME = 1.0e-3;
 
     static final class Start {
-        final FastPlayer player;
+        FastPlayer player;
         final StepLand.Node node;
         final boolean moves;
         Isle isle;
         Place before;
         StepPark.Stop stop;
         List<StepPresser.Click> running = Collections.emptyList();
+        private boolean renewed;
+        private boolean lost;
 
         Start(FastPlayer player, StepLand.Node node, boolean moves) {
             this.player = player;
@@ -63,7 +65,7 @@ final class StepRoad {
 
     static final class Place {
         final Start from;
-        final StepArrival at;
+        StepArrival at;
         final List<StepArrival> others = new ArrayList<StepArrival>();
         Start start;
         double left;
@@ -104,6 +106,7 @@ final class StepRoad {
         final Place from;
         final List<StepLand.Node> line = new ArrayList<StepLand.Node>();
         private final Set<Long> tries = new HashSet<Long>();
+        private Isle isle;
         StepLand.Node to;
         long free;
 
@@ -157,6 +160,7 @@ final class StepRoad {
     private volatile boolean done;
     private final StepRoadKept kept;
     private int recalled;
+    private boolean taken;
 
     StepRoad(StepBoard first) {
         this(first, null);
@@ -211,13 +215,11 @@ final class StepRoad {
         if (kept != null) {
             keeps();
         }
-        StepRoadEnd end = new StepRoadEnd(first);
-        boolean lands = real.end != null && end.lands(real.end);
-        if (!lands) {
-            end.tells(real.places.values());
+        if (!taken) {
+            new StepRoadEnd(first).tells(real.places.values());
         }
-        says("ROAD ends, reaches the goal %b, taken %b", real.end != null, lands);
-        return lands;
+        says("ROAD ends, taken %b", taken);
+        return taken;
     }
 
     private synchronized void recalls() {
@@ -228,7 +230,9 @@ final class StepRoad {
         renews();
         joinsOn(real);
         joinsAll();
-        done = real.end != null;
+        if (real.end != null) {
+            finishes();
+        }
         gained = System.nanoTime();
         says("ROAD knows %d places to stand from earlier presses, %d parts left, real %.0f of %.0f", recalled - 1, isles.size(), real.least(), first.steps.left(first.map.start));
     }
@@ -343,6 +347,7 @@ final class StepRoad {
         out.running = running(place, stop == null ? 0 : stop.keys.length);
         synchronized (this) {
             out.isle = place.from.isle;
+            out.lost = place.from.lost;
             out.isle.starts.add(out);
             place.start = out;
         }
@@ -531,7 +536,8 @@ final class StepRoad {
     private Job begins(Job out) {
         targets.merge(out.to.part, 1, Integer::sum);
         out.from.busy = true;
-        out.from.from.isle.busy++;
+        out.isle = out.from.from.isle;
+        out.isle.busy++;
         out.tries.forEach(key -> tried.merge(key, 1, Integer::sum));
         return out;
     }
@@ -561,7 +567,7 @@ final class StepRoad {
         targets.merge(job.to.part, -1, Integer::sum);
         targets.remove(job.to.part, 0);
         job.tries.forEach(key -> tried.computeIfPresent(key, (same, count) -> count > 1 ? count - 1 : null));
-        Isle isle = job.from.from.isle.now();
+        Isle isle = job.isle.now();
         isle.busy--;
         isle.spent += took;
     }
@@ -711,13 +717,16 @@ final class StepRoad {
 
     synchronized void lands(Start from, StepArrival at) {
         Place place = new Place(from, at, left(at.node, at.player));
+        if (from.lost || from.renewed && !replays(place)) {
+            return;
+        }
         Isle isle = from.isle;
         Place known = isle.places.get(at.node.part);
         if (known == null || at.node.slime && place.left < known.left - 1.0) {
             isle.places.put(at.node.part, place);
             stale |= known == null && isle != real;
         } else if (known.from == from && at.node.stands() && !at.node.slime && known.others.size() < MOST_OTHERS) {
-            known.others.add(at);
+            known.others.add(place.at);
         }
         joinsAt(known != null && known.from == from ? known : place, isle);
     }
@@ -760,9 +769,10 @@ final class StepRoad {
 
     private synchronized void takes(Job job, StepRoadPiece piece) {
         Place from = job.from;
-        Isle isle = from.from.isle.now();
-        if (piece.end != null && job.to.aim) {
-            isle.end = new Place(from.start, piece.end, 0.0);
+        Isle isle = from.start.isle.now();
+        if (piece.end != null && job.to.aim && !from.start.lost) {
+            Place end = new Place(from.start, piece.end, 0.0);
+            isle.end = !from.start.renewed || replays(end) ? end : isle.end;
             stale = true;
         }
         boolean gains = isle.least() < piece.least - BETTER;
@@ -776,7 +786,22 @@ final class StepRoad {
             fails(from, piece);
         }
         joinsAll();
-        done |= real.end != null;
+        if (real.end != null) {
+            finishes();
+        }
+    }
+
+    private void finishes() {
+        StepRoadEnd end = new StepRoadEnd(first);
+        taken = end.lands(real.end);
+        done = taken;
+        if (!taken) {
+            Place broken = end.broken(real.end);
+            says("ROAD is refused, breaks at %s", broken == null ? "no place" : at(broken.at.node) + " tick " + end.tick(broken));
+            keepsWhatHolds(real, real.starts.get(0), broken == null ? real.end : broken);
+            real.end = null;
+            stale = true;
+        }
     }
 
     private void fails(Place from, StepRoadPiece piece) {
@@ -833,9 +858,9 @@ final class StepRoad {
         start.before = place;
         start.stop = stop;
         start.running = running(place, stop.keys.length);
-        if (!start.running.isEmpty()) {
-            keepsWhatHolds(isle, start);
-        }
+        start.player = stop.player;
+        start.renewed = true;
+        keepsWhatHolds(isle, start, null);
         for (Start one : isle.starts) {
             one.isle = into;
             into.starts.add(one);
@@ -851,41 +876,93 @@ final class StepRoad {
         stale = true;
     }
 
-    private void keepsWhatHolds(Isle isle, Start root) {
+    private void keepsWhatHolds(Isle isle, Start root, Place wrong) {
         Map<Place, Boolean> known = new HashMap<Place, Boolean>();
+        if (wrong != null) {
+            known.put(wrong, false);
+        }
         int all = isle.places.size();
-        boolean ended = isle.end != null;
-        isle.places.values().removeIf(place -> !holds(place, root, known));
-        isle.starts.removeIf(start -> start != root && !(after(start, root) && holds(start.before, root, known)));
-        isle.end = isle.end != null && holds(isle.end, root, known) ? isle.end : null;
-        says("ROAD behind %s %d of %d places hold with the clicks that still run, end kept %b of %b", at(root.node), isle.places.size(), all, isle.end != null, ended);
+        List<Start> lost = isle.starts.stream().filter(start -> start != root && !holds(start, root, known)).collect(Collectors.toList());
+        List<Place> broken = isle.places.values().stream().filter(place -> !holds(place, root, known)).collect(Collectors.toList());
+        Place end = isle.end;
+        isle.end = end != null && holds(end, root, known) ? end : null;
+        isle.places.values().removeAll(broken);
+        isle.starts.removeAll(lost);
+        lost.forEach(start -> start.lost = true);
+        for (Start start : lost) {
+            if (start.lost && !start.moves && start.running.isEmpty()) {
+                splits(start, lost, broken, end);
+            }
+        }
+        isle.places.values().stream().filter(place -> lost.contains(place.start)).forEach(place -> place.start = null);
+        if (!broken.isEmpty() || !lost.isEmpty()) {
+            says("ROAD behind %s %d of %d places hold, %d clicks still run, %d starts lost, end kept %b of %b", at(root.node), isle.places.size(), all, root.running.size(), lost.stream().filter(start -> start.lost).count(), isle.end != null, end != null);
+        }
+    }
+
+    private void splits(Start root, List<Start> starts, List<Place> places, Place end) {
+        if (isle(root.node.part) != null) {
+            return;
+        }
+        List<Start> own = starts.stream().filter(start -> start != root && after(start, root)).collect(Collectors.toList());
+        List<Place> behind = places.stream().filter(place -> after(place.from, root)).collect(Collectors.toList());
+        root.before = null;
+        root.stop = null;
+        root.lost = false;
+        Isle out = new Isle();
+        begins(out, root);
+        for (Start start : own) {
+            start.lost = false;
+            start.isle = out;
+            out.starts.add(start);
+        }
+        behind.forEach(place -> out.places.putIfAbsent(place.at.node.part, place));
+        out.end = end != null && after(end.from, root) ? end : null;
+    }
+
+    private boolean holds(Start start, Start root, Map<Place, Boolean> known) {
+        return start == root || after(start, root) && holds(start.before, root, known) && begun(start);
     }
 
     private boolean holds(Place place, Start root, Map<Place, Boolean> known) {
         Boolean out = known.get(place);
         if (out == null) {
-            Place before = place.from == root ? null : place.from.before;
-            out = (before == null ? place.from == root : holds(before, root, known)) && replays(place, before);
+            out = holds(place.from, root, known) && replays(place);
             known.put(place, out);
         }
         return out;
     }
 
-    private boolean replays(Place place, Place before) {
-        Start from = place.from;
-        if (before != null) {
-            StepWorlds stopping = new StepWorlds(task).clicked(0, before.at.tick + StepRoadPiece.LATER, clicks(before));
-            if (from.stop != null && !same(stopping.plays(before.at, from.stop.keys, from.stop.yaws), from.player)) {
+    private boolean begun(Start start) {
+        StepArrival before = start.before.at;
+        FastPlayer player = before.player.copy();
+        if (start.stop != null) {
+            player = new StepWorlds(task).clicked(0, before.tick + StepRoadPiece.LATER, clicks(start.before)).plays(before, start.stop.keys, start.stop.yaws);
+            if (!near(player, start.player)) {
                 return false;
             }
-            from.running = running(before, from.stop == null ? 0 : from.stop.keys.length);
         }
-        StepWorlds worlds = new StepWorlds(task).clicked(0, place.at.tick + 1, clicks(place));
-        return same(worlds.plays(new StepArrival(from.node, from.player), place.at.keys, place.at.yaws), place.at.player);
+        start.player = player;
+        start.renewed = true;
+        start.running = running(start.before, start.stop == null ? 0 : start.stop.keys.length);
+        return true;
     }
 
-    private static boolean same(FastPlayer a, FastPlayer b) {
-        return Math.abs(a.posX - b.posX) < SAME && Math.abs(a.posY - b.posY) < SAME && Math.abs(a.posZ - b.posZ) < SAME
+    private boolean replays(Place place) {
+        StepArrival at = place.at;
+        StepArrival from = new StepArrival(place.from.node, place.from.player);
+        FastPlayer player = new StepWorlds(task).clicked(0, at.tick + 1, clicks(place)).plays(from, at.keys, at.yaws);
+        if (!near(player, at.player)) {
+            return false;
+        }
+        place.at = at.keys.length == 0 ? from : new StepArrival(from, at.node, player, at.keys, at.yaws);
+        place.at.clicks = at.clicks;
+        place.others.clear();
+        return true;
+    }
+
+    static boolean near(FastPlayer a, FastPlayer b) {
+        return a.onGround == b.onGround && Math.abs(a.posX - b.posX) < SAME && Math.abs(a.posY - b.posY) < SAME && Math.abs(a.posZ - b.posZ) < SAME
                 && Math.abs(a.motionX - b.motionX) < SAME && Math.abs(a.motionY - b.motionY) < SAME && Math.abs(a.motionZ - b.motionZ) < SAME;
     }
 
@@ -904,11 +981,13 @@ final class StepRoad {
         stale = true;
         if (best == null) {
             isles.remove(isle);
+            isle.starts.forEach(start -> start.lost = true);
             return;
         }
         Start next = best;
         isle.places.values().removeIf(place -> !after(place.from, next));
-        isle.starts.removeIf(start -> start == next || !after(start, next));
+        isle.starts.stream().filter(start -> !after(start, next)).forEach(start -> start.lost = true);
+        isle.starts.removeIf(start -> start == next || start.lost);
         isle.starts.add(0, next);
         next.before = null;
         next.stop = null;
