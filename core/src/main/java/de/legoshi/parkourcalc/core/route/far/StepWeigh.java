@@ -18,6 +18,7 @@ final class StepWeigh {
     private static final double NEAR = 1.0;
     private static final int FEW = 3;
     private static final double HARD = 60.0;
+    private static final double UNSEEN = 600.0;
     private static final int QUICK_ASKS = 16;
     private static final int LONG_ASKS = 12;
     private static final long QUICK_NANOS = 25_000_000L;
@@ -123,7 +124,7 @@ final class StepWeigh {
             synchronized (board) {
                 weighing.remove(step);
                 spent += System.nanoTime() - began;
-                step.weighed = step.weighed.with(lands > 0 || speed > step.weakest() + LOW_SIDE ? speed - GRADE : Double.NEGATIVE_INFINITY, lands > 0 ? speed + GRADE : speed + GRADE / 2.0, lands == 0 ? StepMap.NEVER : lands < FEW ? HARD : 0.0);
+                step.weighed = step.weighed.with(lands > 0 || speed > step.weakest() + LOW_SIDE ? speed - GRADE : Double.NEGATIVE_INFINITY, lands > 0 ? speed + GRADE : speed + GRADE / 2.0, lands == 0 ? UNSEEN : lands < FEW ? HARD : 0.0);
                 if (lands < FEW && board.scout != null) {
                     board.scout.learns();
                 }

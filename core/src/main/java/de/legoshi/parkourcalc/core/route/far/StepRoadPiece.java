@@ -90,6 +90,10 @@ final class StepRoadPiece {
             next.deepens();
         }
         board = next;
+        StepLand.Node rung = start.moves && start.node.hangs() ? new StepGround(map, true).under(start.player, task.world) : null;
+        if (rung != null && rung.hangs()) {
+            next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
+        }
         new StepFlyer(next, this::over).flies();
         flown = System.nanoTime() - gained;
         gained = Math.max(gained, System.nanoTime());
@@ -138,7 +142,7 @@ final class StepRoadPiece {
             knows(board);
         }
         for (StepArrival at : board.arrivals()) {
-            if (at.before == null || at.guessed || at.slips || !seen.add(at)) {
+            if (at.before == null || at.tick == 0 || at.guessed || at.slips || !seen.add(at)) {
                 continue;
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));

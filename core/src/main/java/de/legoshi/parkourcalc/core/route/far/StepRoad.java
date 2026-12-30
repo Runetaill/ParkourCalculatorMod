@@ -546,6 +546,7 @@ final class StepRoad {
     }
 
     private synchronized List<StepMap.Step> asked() {
+        opened = opened == 0L ? System.nanoTime() : opened;
         if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
             return null;
         }

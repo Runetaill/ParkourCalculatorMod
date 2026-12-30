@@ -73,6 +73,10 @@ public final class StepWays {
         public int ticks() {
             return keys.length;
         }
+
+        public FastPlayer[] states() {
+            return states;
+        }
     }
 
     private static final class Job {
@@ -168,6 +172,15 @@ public final class StepWays {
         }
     }
 
+    public StepWays withChainsSoon() {
+        wide.soon();
+        return this;
+    }
+
+    public synchronized double hope() {
+        return waiting.isEmpty() ? 0.0 : waiting.peek().worth;
+    }
+
     public void work() {
         work(task::over);
     }
@@ -257,7 +270,7 @@ public final class StepWays {
         boolean air = false;
         for (int t = 1; t < way.states.length; t++) {
             boolean last = t == way.keys.length;
-            StepLand.Node node = last ? end : ground.under(way.states[t], world);
+            StepLand.Node node = last ? end : ground.touched(way.states[t - 1], way.states[t], world);
             if (node != null && (last || node != from.node && (air || node.part != from.node.part) && !(node.hangs() && from.node.hangs()))) {
                 from = new StepArrival(from, node, way.states[t], Arrays.copyOfRange(way.keys, since, t), Arrays.copyOfRange(way.yaws, since, t));
                 out.add(from);

@@ -868,6 +868,7 @@ public final class HopChain {
         if (at.ground && next.ground && next.kind == HopNode.Kind.LAND && next.pad == at.pad && next.y == at.y && next.vy <= 0.0) {
             if (part.stay < STAY) {
                 opens(new Part(part.from, nodes, part.stay + 1, 0));
+                runs(part, nodes);
             }
             return;
         }
@@ -915,6 +916,24 @@ public final class HopChain {
             }
         } else if (part.air < MOST_AIR && (next.vy > 0.0 || next.y > Math.min(low(place), low(place + 1)) - LEVEL || isOverWater(next))) {
             opens(new Part(part.from, nodes, 0, part.air + (next.caught ? 0 : 1), part.turns, presses));
+        }
+    }
+
+    private void runs(Part part, List<HopNode> nodes) {
+        int place = part.from.place + 1;
+        boolean last = place + 1 == places.size();
+        for (HopNode node : nodes) {
+            if (isOn(node, place) && (last || !isOn(part.first(), place))) {
+                if (last) {
+                    ends(part.from, node);
+                } else {
+                    Stop to = stop(place, node, part.from.extra);
+                    if (to != null) {
+                        part.from.legs.add(new Leg(root.like(node), part.from.node.tick, to, 0));
+                    }
+                    return;
+                }
+            }
         }
     }
 

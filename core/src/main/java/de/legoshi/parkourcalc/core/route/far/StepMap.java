@@ -123,6 +123,7 @@ final class StepMap {
         final StepLand.Node edge;
         List<Step> legs = Collections.emptyList();
         StepScout.Look look;
+        private volatile StepArrival struck;
         private volatile Tried tried = Tried.NOTHING;
         private volatile double beyond;
         private double doubts;
@@ -371,6 +372,16 @@ final class StepMap {
 
         double stronger() {
             return tried.stronger;
+        }
+
+        void strikes(StepArrival landing) {
+            if (struck == null || landing.player.motionY > struck.player.motionY) {
+                struck = landing;
+            }
+        }
+
+        StepArrival struck() {
+            return struck;
         }
 
         void springs(double most, double doubts) {
@@ -682,6 +693,30 @@ final class StepMap {
             recalls(old);
             spread();
         }
+    }
+
+    void takesOver(StepMap old) {
+        Map<List<Object>, StepLand.Node> places = new HashMap<List<Object>, StepLand.Node>();
+        map.nodes.forEach(node -> places.put(place(node), node));
+        for (Map.Entry<StepLand.Node, List<Step>> all : old.steps.entrySet()) {
+            StepLand.Node from = places.get(place(all.getKey()));
+            for (Step was : from == null ? Collections.<Step>emptyList() : all.getValue()) {
+                if (was.landed() || was.tried.failures == 0 && was.tried.spent == 0L || was.beside) {
+                    continue;
+                }
+                StepLand.Node to = places.get(place(was.to));
+                for (Step now : known(from)) {
+                    if (now.to == to && !now.beside && !now.landed() && now.doors.equals(was.doors)) {
+                        now.recalls(was);
+                        now.look = null;
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<Object> place(StepLand.Node node) {
+        return Arrays.<Object>asList(node.kind, node.height, Arrays.hashCode(node.region));
     }
 
     private void recalls(StepMap old) {

@@ -123,6 +123,38 @@ public class StepBeyondTest {
     }
 
     @Test
+    public void failedJumpsStayFailedOnTheNextLargerMap() {
+        StepLand land = land(11);
+        StepMap before = new StepMap(land, goal(11));
+        StepMap.Step failed = step(before, land.start, at(land, BESIDE + 0.5, 0.5));
+        failed.misses(0, 0, 0.0);
+        failed.misses(0, 0, 0.0);
+        StepLand next = land(11);
+        StepMap after = new StepMap(next, goal(11));
+        StepMap.Step same = step(after, next.start, at(next, BESIDE + 0.5, 0.5));
+        assertEquals(0, same.failures());
+        after.takesOver(before);
+        assertEquals(2, same.failures());
+        assertEquals(failed.cost(), same.cost(), 0.0);
+        failed.misses(0, 0, 0.0);
+        assertEquals(3, same.failures());
+    }
+
+    @Test
+    public void aLandedJumpIsNotMadeDearerByTheMapBefore() {
+        StepLand land = land(11);
+        StepMap before = new StepMap(land, goal(11));
+        step(before, land.start, at(land, BESIDE + 0.5, 0.5)).misses(0, 0, 0.0);
+        StepLand next = land(11);
+        StepMap after = new StepMap(next, goal(11));
+        StepMap.Step landed = step(after, next.start, at(next, BESIDE + 0.5, 0.5));
+        landed.lands(15.0);
+        after.takesOver(before);
+        assertTrue(landed.landed());
+        assertEquals(15.0, landed.cost(), 0.0);
+    }
+
+    @Test
     public void aJumpFarOutOfReachIsNotOffered() {
         StepLand land = land(14);
         assertFalse(land.guesses(new HashSet<StepLand.Node>(Collections.singletonList(at(land, BESIDE + 0.5, 0.5))), MOST, node -> 0.0));
