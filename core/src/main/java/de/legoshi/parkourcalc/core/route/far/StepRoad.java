@@ -34,7 +34,7 @@ final class StepRoad {
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
     private static final int MOST_AGAINS = 3;
-    private static final int CHAINED = 2;
+    private static final int CHAINED = 1;
     private static final int MOST_BEHIND = 8;
     private static final double RUN_UP = 6.0;
     private static final double STEPS_AROUND = 3.0;
