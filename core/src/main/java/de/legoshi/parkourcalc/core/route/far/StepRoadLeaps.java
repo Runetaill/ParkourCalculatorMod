@@ -92,6 +92,7 @@ final class StepRoadLeaps {
     }
 
     private final Set<Long> thrown = Collections.synchronizedSet(new HashSet<Long>());
+    private final Set<Long> rushed = Collections.synchronizedSet(new HashSet<Long>());
     private final StepGround ground;
     private final FastWorld world;
     private final FastPlayer like;
@@ -132,6 +133,16 @@ final class StepRoadLeaps {
         if (round(step) == 0 && isPlain(step) && !step.to.slime && !step.to.aim && landed.add(StepRoad.key(step)) && !open.contains(step)) {
             open.add(step);
         }
+    }
+
+    synchronized void needsRunUp(StepMap.Step step) {
+        if (round(step) == 0 && isPlain(step) && !step.to.slime && !step.to.aim && rushed.add(StepRoad.key(step)) && !open.contains(step)) {
+            open.add(step);
+        }
+    }
+
+    private synchronized boolean isRushed(StepMap.Step step) {
+        return rushed.contains(StepRoad.key(step));
     }
 
     synchronized boolean waits(StepMap.Step step) {
@@ -288,7 +299,8 @@ final class StepRoadLeaps {
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
-        boolean quick = isLanded(step);
+        boolean rushed = isRushed(step);
+        boolean quick = isLanded(step) && !rushed;
         if (!quick && round(step) > 0 && after(step).isEmpty()) {
             long throwing = StepClock.nanos();
             if (round(step) == 1 && thrown.add(StepRoad.key(step)) && throwsHard(step, lands)) {
@@ -301,7 +313,7 @@ final class StepRoadLeaps {
             return deeper(steps, step, reached, lands);
         }
         long before = StepClock.nanos();
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, reached, lands) || runsIn(steps, step, lands, RUNNING_IN / SHARE))) {
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (rushed && runsIn(steps, step, lands, RUNNING_IN) || throwsOnto(steps, step, reached, lands) || !rushed && runsIn(steps, step, lands, RUNNING_IN / SHARE))) {
             ends(before);
             return true;
         }

@@ -651,7 +651,7 @@ final class StepRoad {
 
     private synchronized void runsUp(StepMap.Step step) {
         if (doubtful.add(key(step))) {
-            leaps.lands(step);
+            leaps.needsRunUp(step);
             says("ROAD lands %s > %s only with a run-up", at(step.from), at(step.to));
         }
     }
