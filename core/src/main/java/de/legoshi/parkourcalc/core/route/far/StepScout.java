@@ -25,6 +25,9 @@ final class StepScout {
     private static final int MOST_LOST = 12;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
     private static final double LOST = 30000.0;
+    private static final int NEAR = 40;
+    private static final int SOON = 10;
+    private static final int NEXT = 3;
     private static final double DOUBTFUL = 1000.0;
     private static final int LEVELS = 9;
     private static final double SURELY_SPENT = 3.0e9;
@@ -136,6 +139,11 @@ final class StepScout {
         return look != null && look.lands.isEmpty() && !step.landed() && look.level > 0 && doubts(look, look.level - 1) >= DOUBTFUL;
     }
 
+    void learns() {
+        changed = true;
+        idle = false;
+    }
+
     boolean leads() {
         return reach != null;
     }
@@ -216,8 +224,8 @@ final class StepScout {
         if (real != null) {
             return real;
         }
-        for (int level = plan.stream().map(this::look).filter(look -> !look.busy).mapToInt(look -> look.level).min().orElse(LEVELS); level < LEVELS; level++) {
-            Ahead out = first(level);
+        for (int turn = 0; turn < LEVELS + later(plan.size() - 1); turn++) {
+            Ahead out = first(turn);
             if (out != null) {
                 return out;
             }
@@ -225,12 +233,21 @@ final class StepScout {
         return null;
     }
 
-    private Ahead first(int level) {
+    private int later(int i) {
+        if (plan.size() <= NEAR) {
+            return 0;
+        }
+        return i < NEXT ? 0 : i < SOON ? 1 : 2 + i / NEAR;
+    }
+
+    private Ahead first(int turn) {
         Look before = null;
         double tick = front.tick;
-        for (StepMap.Step step : plan) {
+        for (int i = 0; i < plan.size() && later(i) <= turn; i++) {
+            StepMap.Step step = plan.get(i);
             Look look = look(step);
-            if (look.level == level && opens(step, look)) {
+            int level = turn - later(i);
+            if (look.level == level && level < LEVELS && opens(step, look)) {
                 StepArrival from = from(step, before, look, (int) tick);
                 if (from != null) {
                     look.busy = true;
