@@ -229,7 +229,9 @@ public class StepRoadTest {
         assertFalse(job.runsUp);
         assertTrue(new StepRoadPiece(road, job, start).patience < 1_000_000_000L);
         job.runsUp = true;
-        assertTrue(new StepRoadPiece(road, job, start).patience >= 3_000_000_000L);
+        assertEquals(3_000_000_000L, new StepRoadPiece(road, job, start).patience);
+        job.from.fails = 4;
+        assertEquals(3_000_000_000L, new StepRoadPiece(road, job, start).patience);
     }
 
     @Test
