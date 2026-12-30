@@ -489,8 +489,9 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
-                answers(never == null ? asked : Collections.singletonList(never), never == null ? checks(asked) : StepAsks.Answer.NEVER, since);
+                List<StepMap.Step> open = asked.stream().map(first.proof::open).collect(Collectors.toList());
+                int never = open.indexOf(null);
+                answers(never < 0 ? open : Collections.singletonList(asked.get(never)), never < 0 ? checks(open) : StepAsks.Answer.NEVER, since);
                 spends(0, since);
                 continue;
             }
@@ -667,7 +668,7 @@ final class StepRoad {
     }
 
     private void rulesOut(StepMap.Step step) {
-        if (isLanded(key(step)) || !first.proof.leaves(step)) {
+        if (isLanded(key(step)) || !first.proof.leavesAll(step)) {
             return;
         }
         synchronized (this) {
