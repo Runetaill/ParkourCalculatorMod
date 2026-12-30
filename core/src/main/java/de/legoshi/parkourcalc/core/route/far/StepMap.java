@@ -124,6 +124,8 @@ final class StepMap {
         private volatile Tried tried = Tried.NOTHING;
         private volatile double beyond;
         private double doubts;
+        private double refused;
+        volatile StepArrival sure;
         private int id = -1;
         private volatile Step later;
         StepWeigh.Known weighed = StepWeigh.Known.NOTHING;
@@ -266,7 +268,7 @@ final class StepMap {
         }
 
         private double price() {
-            return price(doubts);
+            return price(Math.max(doubts, refused));
         }
 
         private double price(double doubts) {
@@ -392,6 +394,10 @@ final class StepMap {
             Tried now = tried();
             now.weak = Math.max(now.weak, speed);
             now.failures = Math.max(1, now.failures);
+        }
+
+        void refuses(double ticks) {
+            refused = ticks;
         }
 
         void begins() {

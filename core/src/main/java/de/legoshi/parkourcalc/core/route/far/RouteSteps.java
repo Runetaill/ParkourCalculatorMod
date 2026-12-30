@@ -111,7 +111,7 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static boolean isLong(StepBoard board) {
-        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
+        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.plain(board.map.start) >= LONG_WAY;
     }
 
     private static boolean isStill(Task task) {
@@ -312,7 +312,7 @@ public final class RouteSteps implements RouteEngine {
         }
 
         private boolean checks(int hand) {
-            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
+            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.checks() && probe.checks();
         }
 
         private synchronized boolean stands() {

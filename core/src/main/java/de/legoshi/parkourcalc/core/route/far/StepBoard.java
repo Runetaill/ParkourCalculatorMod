@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -56,6 +57,11 @@ final class StepBoard {
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
+    private static final long CHECKING = 6L;
+    private static final long UNASKED_AFTER = 8_000_000_000L;
+    private static final double NEARER = 5.0;
+    private static final long LOOKING = 3L;
+    private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
     private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
@@ -194,6 +200,8 @@ final class StepBoard {
     final StepWindows windows;
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
+    final Map<Object, Integer> probed = new ConcurrentHashMap<Object, Integer>();
+    final Set<Object> unanswered = ConcurrentHashMap.newKeySet();
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
     final StepDirect direct = new StepDirect(this);
@@ -219,6 +227,9 @@ final class StepBoard {
     private int picks;
     private long worked;
     private long scouted;
+    private long checked;
+    private double nearest = Double.POSITIVE_INFINITY;
+    private long nearedAt;
     private long proved;
     private long waded;
     private long webbed;
@@ -341,6 +352,12 @@ final class StepBoard {
         }
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
+        old.probed.forEach((jump, missed) -> {
+            if (missed < StepProbe.LANDED) {
+                probed.put(jump, missed);
+            }
+        });
+        unanswered.addAll(old.unanswered);
         if (scout != null && old.scout != null) {
             scout.takesOver(old.scout);
         }
@@ -483,7 +500,7 @@ final class StepBoard {
     }
 
     private boolean looksAhead() {
-        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4;
+        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4 && scouted <= LOOKING * worked + LOOKS_AFTER;
     }
 
     private void explores() {
@@ -557,7 +574,31 @@ final class StepBoard {
             waded += nanos;
             wading--;
         }
+        neared();
         notifyAll();
+    }
+
+    private void neared() {
+        double left = nearest();
+        if (left < nearest - NEARER) {
+            nearest = left;
+            nearedAt = worked + scouted;
+        }
+    }
+
+    private Job unasked() {
+        if (worked + scouted - nearedAt < UNASKED_AFTER * hands || trying > 0 || triedNew > UNTRIED_SHARE * worked) {
+            return null;
+        }
+        StepArrival front = front();
+        Job out = null;
+        for (StepMap.Step step : front == null ? Collections.<StepMap.Step>emptyList() : steps.untried(front.node)) {
+            out = untried(out, there(front.node), step, ahead(front, step));
+        }
+        if (out != null) {
+            out.untried = true;
+        }
+        return out;
     }
 
     private Job chosen() {
@@ -578,6 +619,10 @@ final class StepBoard {
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
             return new Job(ahead);
+        }
+        Job anew = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() ? null : unasked();
+        if (anew != null) {
+            return anew;
         }
         Job run = scout == null || !spreads || best < Integer.MAX_VALUE || running * 2 >= Math.max(2, workers - scouting) || !scout.leads() ? null : runs();
         if (run != null) {
@@ -1037,6 +1082,14 @@ final class StepBoard {
 
     synchronized boolean opensNext() {
         return scout != null && scout.opensNext();
+    }
+
+    synchronized boolean checks() {
+        return scout != null && !scout.opensNext() && checked * CHECKING <= worked + scouted;
+    }
+
+    synchronized void checked(long nanos) {
+        checked += nanos;
     }
 
     synchronized double nearest() {
