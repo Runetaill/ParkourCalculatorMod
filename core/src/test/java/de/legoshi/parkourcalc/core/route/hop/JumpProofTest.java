@@ -288,6 +288,15 @@ public class JumpProofTest {
         }
     }
 
+    @Test
+    public void aJumpThatIsCutShortByAStepIsNotCountedTooLong() {
+        world.set(0, 0, 0, STONE);
+        world.set(1, 1, 0, SLAB);
+        world.set(2, 1, 0, STONE);
+        int ticks = new JumpProof(new FastPlayer(), world).leastTicks(top(0, 0, 0), 1.0, 0.0, top(2, 1, 0), 2.0, false, NODES);
+        assertTrue("" + ticks, ticks <= 5);
+    }
+
     private boolean touches(double[][] goal, List<double[]> known) {
         JumpTouch.Places places = new JumpTouch.Places() {
             @Override

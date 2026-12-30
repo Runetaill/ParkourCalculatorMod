@@ -71,10 +71,7 @@ public class StepProofTest {
         StepBoard board = board(() -> false, 0, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17);
         StepMap.Step far = step(board, 3, 14);
         assertEquals(top(board, 6).part, far.to.part);
-        assertTrue(board.proof.neverLands(far));
-        StepMap.Step open = board.proof.open(far);
-        assertEquals(far.to.part, open.to.part);
-        assertFalse(board.proof.neverLands(open));
+        assertFalse(board.proof.neverLands(far));
         assertFalse(board.proof.leavesAll(far));
         StepBoard alone = board();
         assertNull(alone.proof.open(step(alone, 3, 11)));
