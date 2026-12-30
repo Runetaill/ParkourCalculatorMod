@@ -463,7 +463,7 @@ final class StepRoadLeaps {
         private HopSearch begins() {
             HopSearch out = new HopSearch(scenes, true, new FastWorld[]{world}, rest.copy(), StepAsks.goal(to), this::rests, (keys, yaws, line) -> {
                 landing = landing == null ? flown(from, rest, to, keys.clone(), yaws.clone()) : landing;
-                return true;
+                return landing != null;
             });
             out.shorterThan(MOST_TICKS);
             return out;
@@ -641,7 +641,7 @@ final class StepRoadLeaps {
         BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || clock.over();
         HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, rest.copy(), StepAsks.goal(to), ends, (keys, yaws, line) -> {
             out[0] = out[0] == null ? flown(from, rest, to, keys.clone(), yaws.clone()) : out[0];
-            return true;
+            return out[0] != null;
         });
         search.shorterThan(MOST_TICKS);
         search.run(ends);
