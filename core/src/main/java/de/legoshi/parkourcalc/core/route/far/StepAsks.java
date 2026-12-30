@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -67,10 +68,23 @@ final class StepAsks {
         return null;
     }
 
-    private static boolean known(List<StepMap.Step> run) {
+    private boolean known(List<StepMap.Step> run) {
         StepLand.Node edge = run.get(0).edge;
         return !run.get(0).from.slime && (edge.stands() || edge.hangs()) && !edge.slime
-                && run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips());
+                && run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips() && !climbs(step.to));
+    }
+
+    private boolean climbs(StepLand.Node to) {
+        int top = (int) Math.ceil(to.height) - 1;
+        for (int x = (int) Math.floor(to.region[0]); x <= (int) Math.floor(to.region[1]); x++) {
+            for (int z = (int) Math.floor(to.region[2]); z <= (int) Math.floor(to.region[3]); z++) {
+                BlockKind at = to.stands() ? world.at(x, top, z) : null;
+                if (at != null && at.has(BlockKind.LADDER)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static List<Long> keys(List<StepMap.Step> run) {
