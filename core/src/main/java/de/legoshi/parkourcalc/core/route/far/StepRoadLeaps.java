@@ -102,6 +102,7 @@ final class StepRoadLeaps {
     private static final double RUN_STEP = 0.2;
     private static final double RUN_UP = 3.2;
 
+    private static final long WEIGHING = 300_000_000L;
     private static final long CLIMBING = 1_000_000_000L;
     private static final int FLIGHTS = 40_000;
     private static final int LONG_FLIGHTS = 120_000;
@@ -117,6 +118,7 @@ final class StepRoadLeaps {
 
     private final Set<List<Long>> ownAsked = new HashSet<List<Long>>();
     private BiPredicate<StepMap.Step, Integer> front = (step, part) -> false;
+    private StepRunUp runs;
     private final Set<Long> thrown = Collections.synchronizedSet(new HashSet<Long>());
     private final StepGround ground;
     private final FastWorld world;
@@ -479,8 +481,8 @@ final class StepRoadLeaps {
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
     }
 
-    private static List<List<StepMap.Step>> sorted(StepMap steps, StepMap.Step step, List<StepMap.Step> after, IntPredicate reached) {
-        List<List<StepMap.Step>> out = lines(steps, step, after);
+    private List<List<StepMap.Step>> sorted(StepMap steps, StepMap.Step step, List<StepMap.Step> after, IntPredicate reached) {
+        List<List<StepMap.Step>> out = runUps(steps, step, after);
         out.sort(Comparator.comparing(line -> !reached.test(line.get(0).from.part)));
         return out;
     }
@@ -506,8 +508,8 @@ final class StepRoadLeaps {
         StepClock clock = StepClock.after(CLIMBING);
         BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
         List<List<StepMap.Step>> ways = new ArrayList<List<StepMap.Step>>();
-        lines(steps, step, new ArrayList<StepMap.Step>()).stream().sorted(Comparator.comparing(line -> !reached.test(line.get(0).from.part))).limit(MOST_CLIMBS).forEach(ways::add);
-        if (step.from.stands() && !step.from.slime) {
+        runUps(steps, step, new ArrayList<StepMap.Step>()).stream().sorted(Comparator.comparing(line -> !reached.test(line.get(0).from.part))).limit(MOST_CLIMBS).forEach(ways::add);
+        if (step.from.stands() && !step.from.slime && !needsARun(step)) {
             ways.add(0, Collections.singletonList(step));
         }
         double nearest = Double.POSITIVE_INFINITY;
@@ -553,8 +555,10 @@ final class StepRoadLeaps {
         StepClock clock = StepClock.after(THROWING);
         BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
         List<List<StepLand.Node>> ways = new ArrayList<List<StepLand.Node>>();
-        ways.add(Arrays.asList(step.from, step.to));
-        for (List<StepMap.Step> line : lines(steps, step, new ArrayList<StepMap.Step>())) {
+        if (!needsARun(step)) {
+            ways.add(Arrays.asList(step.from, step.to));
+        }
+        for (List<StepMap.Step> line : runUps(steps, step, new ArrayList<StepMap.Step>())) {
             List<StepLand.Node> way = new ArrayList<StepLand.Node>(Collections.singletonList(line.get(0).from));
             line.forEach(leg -> way.add(leg.to));
             ways.add(way);
@@ -581,7 +585,7 @@ final class StepRoadLeaps {
     }
 
     private boolean throwsAround(StepMap.Step step, long most, int from, int to, Lands lands) {
-        if (!StepBeam.asks(step.edge, step.to) || StepBounces.springs(step.from)) {
+        if (!StepBeam.asks(step.edge, step.to) || StepBounces.springs(step.from) || needsARun(step)) {
             return false;
         }
         StepClock clock = StepClock.after(most);
@@ -634,7 +638,7 @@ final class StepRoadLeaps {
     private boolean runsIn(StepMap steps, StepMap.Step step, Lands lands, long nanos) {
         long began = StepClock.nanos();
         Set<Integer> begun = new HashSet<Integer>();
-        for (List<StepMap.Step> line : lines(steps, step, new ArrayList<StepMap.Step>())) {
+        for (List<StepMap.Step> line : runUps(steps, step, new ArrayList<StepMap.Step>())) {
             StepLand.Node from = line.get(0).from;
             if (begun.size() >= MOST_RUNS_IN || over.getAsBoolean() || nanos <= 0L || StepClock.nanos() - began > nanos) {
                 return false;
@@ -965,6 +969,9 @@ final class StepRoadLeaps {
 
     private List<FastPlayer> onFloor(StepMap.Step step) {
         List<FastPlayer> rests = new ArrayList<FastPlayer>();
+        if (needsARun(step)) {
+            return rests;
+        }
         for (double[] spot : StepAsks.spots(world, step.edge, step.to)) {
             FastPlayer rest = StepPark.rests(world, step.edge, like, spot);
             StepLand.Node under = rest == null ? null : ground.under(rest, world);
@@ -1074,6 +1081,10 @@ final class StepRoadLeaps {
     }
 
     static List<List<StepMap.Step>> lines(StepMap steps, StepMap.Step step, List<StepMap.Step> after) {
+        return lines(steps, step, after, line -> true);
+    }
+
+    private static List<List<StepMap.Step>> lines(StepMap steps, StepMap.Step step, List<StepMap.Step> after, Predicate<List<StepMap.Step>> may) {
         PriorityQueue<Leg> next = new PriorityQueue<Leg>(Comparator.comparingDouble((Leg leg) -> leg.ticks));
         Set<List<Integer>> done = new HashSet<List<Integer>>();
         Map<List<Integer>, Double> asked = new HashMap<List<Integer>, Double>();
@@ -1122,10 +1133,12 @@ final class StepRoadLeaps {
         Iterator<Leg> roomy = all.stream().filter(leg -> room(leg.step.from, step) >= LEAST_ROOM).sorted(Comparator.comparingDouble((Leg leg) -> -Math.min(MOST_ROOM, room(leg.step.from, step))).thenComparingDouble(leg -> leg.ticks)).iterator();
         Set<Leg> picked = new LinkedHashSet<Leg>();
         while (picked.size() < MOST_LINES && nearest.hasNext()) {
-            if (roomy.hasNext()) {
-                picked.add(roomy.next());
+            for (Iterator<Leg> from : Arrays.asList(roomy, nearest)) {
+                Leg leg = from.hasNext() ? from.next() : null;
+                if (leg != null && !picked.contains(leg) && may.test(leg.line())) {
+                    picked.add(leg);
+                }
             }
-            picked.add(nearest.next());
         }
         picked.forEach(leg -> out.add(leg.line()));
         return out;
@@ -1256,6 +1269,23 @@ final class StepRoadLeaps {
         return false;
     }
 
+    StepRoadLeaps running(StepRunUp runs) {
+        this.runs = runs;
+        return this;
+    }
+
+    private boolean needsARun(StepMap.Step step) {
+        return runs != null && !runs.mayStand(step);
+    }
+
+    private List<List<StepMap.Step>> runUps(StepMap steps, StepMap.Step step, List<StepMap.Step> after) {
+        if (!needsARun(step)) {
+            return lines(steps, step, after);
+        }
+        StepClock clock = StepClock.after(WEIGHING);
+        return lines(steps, step, after, line -> clock.over() || runs.mayRun(line.subList(0, line.size() - after.size())));
+    }
+
     StepRoadLeaps with(BiPredicate<StepMap.Step, Integer> front) {
         this.front = front;
         return this;
@@ -1293,6 +1323,8 @@ final class StepRoadLeaps {
             }
         }
         List<StepLand.Node> out = new ArrayList<StepLand.Node>(found.values());
+        boolean runs = needsARun(step);
+        out.removeIf(node -> runs && node.part == step.from.part);
         out.sort(Comparator.comparingDouble(node -> node.part == step.from.part ? -StepMap.NEVER : ticks.get(node.id) - STRAIGHT * straight(node, step) - (front.test(step, node.part) ? FARTHEST : reached.test(node.part) ? REACHED : 0.0)));
         return out.subList(0, Math.min(MOST_STARTS, out.size()));
     }
