@@ -124,11 +124,14 @@ final class StepRoadPiece {
             long most = MOST_CHAIN;
             long asked = job.clicks ? Math.min(CHAINS, FIRST_WET_CHAIN << 2 * job.chained) : Math.min(most, (wet ? FIRST_WET_CHAIN : FIRST_CHAIN) << job.chained);
             boolean water = takeoff.swims() || takeoff.dips();
-            if (!job.clicks && worlds == null && !start.node.swims() && !start.node.dips()) {
+            if (!job.clicks) {
                 rest = StepClock.after(water ? RUN_BEFORE_WATER << Math.min(1, job.chained) : RUN_BEFORE);
                 flying = System.nanoTime();
-                flyer.throwing(!job.to.aim);
+                if (worlds == null) {
+                    flyer.throwing(!job.to.aim);
+                }
                 flyer.flies();
+                flown = System.nanoTime() - flying;
                 harvests();
             }
             rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * asked : Math.min(most, StepFlyer.MOST_BESIDE * asked));
@@ -151,7 +154,7 @@ final class StepRoadPiece {
         if (flyer.thrown > 0) {
             StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
         }
-        flown = System.nanoTime() - flying;
+        flown += System.nanoTime() - flying;
         rest = StepClock.after(chained ? patience : Math.min(patience, PATIENCE));
         flying = 0L;
         harvests();

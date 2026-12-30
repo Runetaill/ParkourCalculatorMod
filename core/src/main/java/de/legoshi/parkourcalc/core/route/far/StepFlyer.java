@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
+import java.util.AbstractMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,6 +21,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -44,6 +46,17 @@ final class StepFlyer {
     private static final long PER_JUMP = 300_000_000L;
     private static final long BOUNCING = 1_200_000_000L;
     private static final int BOUNCES = 4;
+    private static final long CLICKS = 500_000_000L;
+    private static final int MOST_CLICKED = 2;
+    private static final long WADES = 300_000_000L;
+    private static final int MOST_WADED = 2;
+    private static final int WADED_MISS = 2;
+    private static final int MOST_WATERS = 6;
+    private static final int DETOUR = 2;
+    private static final int MOST_RUN = 40;
+    private static final int RUNS_BACK = 2;
+    private static final int PER_WATER = 6;
+    private static final AtomicLong WADED = new AtomicLong();
     private static final double APART = 0.03;
     private static final double SAME_SPEED = 0.01;
 
@@ -84,6 +97,8 @@ final class StepFlyer {
     private StepSpread.Reach reach;
     private boolean throwsOn;
     private boolean throwsHome;
+    private final Map<List<Double>, Double> sank = new HashMap<List<Double>, Double>();
+    private final Set<Map.Entry<StepArrival, StepMap.Step>> clicked = new HashSet<Map.Entry<StepArrival, StepMap.Step>>();
     int thrown;
     int landedThrown;
     long throwing;
@@ -431,9 +446,26 @@ final class StepFlyer {
             return;
         }
         StepMap.Step first = options.get(turn[0]);
+        if (!first.doors.isEmpty()) {
+            clicks(from, first);
+            return;
+        }
+        if (first.swims) {
+            if (turn[1] == 2) {
+                wades(from, null, first);
+            }
+            return;
+        }
         boolean bounces = StepBounces.springs(first.to) && !first.to.aim;
         if (!plain(first) || bounces && turn[1] == 1) {
             return;
+        }
+        if (turn[1] == 2 && first.to.stands() && !first.to.aim) {
+            StepMap.Step next = options(first.to, StepLand.JUMP).stream().filter(step -> step.to.part != from.node.part).findFirst().orElse(null);
+            if (next != null && next.swims && next.doors.isEmpty()) {
+                wades(from, first, next);
+                return;
+            }
         }
         List<StepLand.Node> line = line(from, first, turn[1]);
         if (line.size() == 2 && turn[1] > 1) {
@@ -447,6 +479,108 @@ final class StepFlyer {
             misses.merge(StepRoad.key(first), 1, Integer::sum);
             reach = null;
         }
+    }
+
+    private void clicks(StepArrival from, StepMap.Step first) {
+        if (board.presses == null || !clicked.add(new AbstractMap.SimpleEntry<StepArrival, StepMap.Step>(from, first))) {
+            return;
+        }
+        int before = misses.getOrDefault(StepRoad.key(first), 0);
+        long began = StepClock.nanos();
+        StepArrival found = before > MOST_CLICKED ? null : board.presses.landsPatient(from, first, CLICKS << before);
+        StepRoad.says("FLYER clicks from %s to %s %s, %.3f s", StepRoad.at(from.node), StepRoad.at(first.to), found == null ? "misses" : "lands", (StepClock.nanos() - began) / 1.0e9);
+        if (found == null) {
+            misses.merge(StepRoad.key(first), 1, Integer::sum);
+            reach = null;
+        } else {
+            lands(found);
+        }
+    }
+
+    private void wades(StepArrival from, StepMap.Step run, StepMap.Step first) {
+        StepLand.Node shore = run == null ? from.node : run.to;
+        List<StepLand.Node> way = new ArrayList<StepLand.Node>(through(shore, first));
+        if (run != null) {
+            way.add(0, shore);
+        }
+        long most = WADES << Math.min(MOST_WADED, misses.getOrDefault(StepRoad.key(first), 0) / WADED_MISS);
+        StepArrival start = from;
+        for (int back = 0; back <= RUNS_BACK; back++) {
+            if (wades(start, way, most << back)) {
+                return;
+            }
+            if (!runs(start) || over.getAsBoolean()) {
+                break;
+            }
+            way.add(0, start.node);
+            start = start.before;
+        }
+        misses.merge(StepRoad.key(first), WADED_MISS, Integer::sum);
+        Stream.concat(Stream.of(first.to), way.stream()).filter(StepFlyer::isWet).forEach(water -> sank.merge(cell(water), shore.height, Math::max));
+        reach = null;
+    }
+
+    private boolean wades(StepArrival start, List<StepLand.Node> way, long most) {
+        long began = StepClock.nanos();
+        StepWorlds worlds = board.worlds(start);
+        StepWade wade = new StepWade(worlds, way, WADED.incrementAndGet());
+        boolean lands = wade.lands(start.player, start.tick, () -> over.getAsBoolean() || StepClock.nanos() - began > most * (1 + PER_WATER * Math.max(0, wade.crossed() - 1)));
+        List<StepArrival> found = lands ? wade.arrivals(start, way) : Collections.emptyList();
+        if (!found.isEmpty() && found.get(found.size() - 1).node.hangs() && !worlds.holds(found.get(found.size() - 1).player, found.get(found.size() - 1).tick)) {
+            found = Collections.emptyList();
+        }
+        StepRoad.says("FLYER wades from %s to %s %s after %d tries, %.2f off, %.3f s", StepRoad.at(start.node), way.stream().map(StepRoad::at).collect(Collectors.joining(" > ")), found.isEmpty() ? "misses" : "lands", wade.flown, wade.nearest(), (StepClock.nanos() - began) / 1.0e9);
+        found.forEach(this::lands);
+        return !found.isEmpty();
+    }
+
+    private static boolean runs(StepArrival at) {
+        return at.before != null && at.node.stands() && at.clicks.isEmpty() && !isWet(at.before.node) && !at.before.node.hangs() && at.keys.length <= MOST_RUN;
+    }
+
+    private List<StepLand.Node> through(StepLand.Node from, StepMap.Step first) {
+        List<StepLand.Node> out = new ArrayList<StepLand.Node>();
+        waters(from, first, out);
+        while (!out.get(out.size() - 1).aim && isWet(out.get(out.size() - 1)) && out.size() < MOST_WATERS) {
+            StepLand.Node last = out.get(out.size() - 1);
+            StepMap.Step next = options(last, StepLand.JUMP).stream().filter(step -> step.to.part != from.part && out.stream().noneMatch(node -> isBeside(node, step.to))).findFirst().orElse(null);
+            if (next == null || !next.doors.isEmpty()) {
+                break;
+            }
+            waters(last, next, out);
+        }
+        return out.stream().map(node -> node.dips() ? board.map.nodes.stream().filter(one -> one.swims() && isBeside(one, node)).findFirst().orElse(node) : node).collect(Collectors.toList());
+    }
+
+    private void waters(StepLand.Node from, StepMap.Step step, List<StepLand.Node> out) {
+        StepMap.Step nearest = null;
+        for (StepMap.Step into : out.size() < MOST_WATERS ? board.steps.from(from) : new ArrayList<StepMap.Step>()) {
+            if (into.beside || !into.doors.isEmpty() || !into.to.swims() || isBeside(into.to, from) || into.ticks >= step.ticks || nearest != null && nearest.ticks <= into.ticks || isBeside(into.to, step.to) || out.contains(into.to)) {
+                continue;
+            }
+            if (board.steps.from(into.to).stream().anyMatch(on -> !on.beside && on.doors.isEmpty() && on.to == step.to && on.ticks < step.ticks && into.ticks + on.ticks <= step.ticks + DETOUR)) {
+                nearest = into;
+            }
+        }
+        if (nearest == null) {
+            out.add(step.to);
+            return;
+        }
+        StepLand.Node between = nearest.to;
+        out.add(between);
+        waters(between, board.steps.from(between).stream().filter(on -> !on.beside && on.doors.isEmpty() && on.to == step.to).min(Comparator.comparingInt(on -> on.ticks)).get(), out);
+    }
+
+    private static List<Double> cell(StepLand.Node water) {
+        return Arrays.asList(water.x, water.height, water.z);
+    }
+
+    private static boolean isWet(StepLand.Node node) {
+        return node.swims() || node.dips();
+    }
+
+    private static boolean isBeside(StepLand.Node a, StepLand.Node b) {
+        return a == b || a.part == b.part || isWet(a) && isWet(b) && a.x == b.x && a.z == b.z && a.height == b.height;
     }
 
     private void takes(StepArrival at) {
@@ -547,7 +681,7 @@ final class StepFlyer {
     }
 
     private double price(StepMap.Step step) {
-        int missed = misses.getOrDefault(StepRoad.key(step), 0);
+        int missed = misses.getOrDefault(StepRoad.key(step), step.swims && step.from.height <= sank.getOrDefault(cell(step.to), Double.NEGATIVE_INFINITY) ? WADED_MISS : 0);
         return Math.min(DEAREST, PER_MISS * missed * (landed.contains(StepRoad.key(step)) ? 0.5 : Math.min(MOST_MISSES, missed)));
     }
 
