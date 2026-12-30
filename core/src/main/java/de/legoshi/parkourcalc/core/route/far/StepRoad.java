@@ -68,6 +68,7 @@ final class StepRoad {
     private static final int MOST_BESIDE = 4;
     private static final int ON_PLAN = 3;
     private static final int ALL = 4;
+    private static final long FORGIVES = 1_000_000_000L * Integer.getInteger("forgives", 200);
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
@@ -196,6 +197,8 @@ final class StepRoad {
     private final StepRoadLeaps leaps;
     private final long[] times = new long[5];
     private long timed;
+    private long standing;
+    private double nearest = Double.POSITIVE_INFINITY;
     private final boolean whole;
     private volatile int hands;
     private StepMap steps;
@@ -1284,6 +1287,7 @@ final class StepRoad {
         gained = gains ? System.nanoTime() : gained;
         says("ROAD piece %s > %s %s, %s, %s plan, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), planned.contains(isle) ? "on" : aside.contains(isle) ? "beside" : "off", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
+        stands(piece.took());
         isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
         if (piece.end != null && !gains) {
             from.fails++;
@@ -1298,6 +1302,31 @@ final class StepRoad {
             stale |= rooted.remove(job.to.part) != null;
         }
         finishes();
+    }
+
+    private void stands(long took) {
+        double left = real.least();
+        standing = left < nearest - 1.0 ? 0L : standing + took;
+        nearest = Math.min(nearest, left);
+        if (standing < FORGIVES) {
+            return;
+        }
+        int before = dear.size();
+        dear.keySet().retainAll(denied);
+        rooted.clear();
+        vain.clear();
+        shut.clear();
+        agained.clear();
+        isles.forEach(isle -> {
+            isle.misses = 0;
+            isle.places.values().forEach(place -> place.fails = 0);
+        });
+        leaps.forgets();
+        says("ROAD forgives %d of %d prices, real %.0f, nearest %.0f", before - dear.size(), before, left, nearest);
+        standing = 0L;
+        nearest = Double.POSITIVE_INFINITY;
+        priced++;
+        stale = true;
     }
 
     private void finishes() {

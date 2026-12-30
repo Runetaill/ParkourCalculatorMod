@@ -105,6 +105,13 @@ final class StepRoadLeaps {
         }
     }
 
+    synchronized void forgets() {
+        asked.clear();
+        begun.clear();
+        rounds.clear();
+        took.clear();
+    }
+
     private synchronized boolean isLanded(StepMap.Step step) {
         return landed.remove(StepRoad.key(step));
     }
