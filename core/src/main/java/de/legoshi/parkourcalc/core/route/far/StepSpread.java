@@ -27,7 +27,7 @@ final class StepSpread {
             this.last = null;
         }
 
-        private Reach(int nodes, int[] slots, int steps) {
+        Reach(int nodes, int[] slots, int steps) {
             this.slots = slots;
             left = new double[nodes];
             beyond = new double[steps];
@@ -41,7 +41,7 @@ final class StepSpread {
             Arrays.fill(last, -1);
         }
 
-        private int adds(int id, double need, double after) {
+        int adds(int id, double need, double after) {
             if (count == step.length) {
                 step = Arrays.copyOf(step, 2 * count);
                 before = Arrays.copyOf(before, 2 * count);
@@ -50,10 +50,23 @@ final class StepSpread {
             }
             step[count] = id;
             int slot = slots[id];
-            before[count] = last[slot];
             needs[count] = need;
             ticks[count] = after;
-            last[slot] = count;
+            int sooner = -1;
+            int later = last[slot];
+            while (later >= 0 && ticks[later] < after) {
+                sooner = later;
+                later = before[later];
+            }
+            while (later >= 0 && needs[later] >= need) {
+                later = before[later];
+            }
+            before[count] = later;
+            if (sooner < 0) {
+                last[slot] = count;
+            } else {
+                before[sooner] = count;
+            }
             beyond[slot] = Math.min(beyond[slot], after);
             return count++;
         }
@@ -67,11 +80,12 @@ final class StepSpread {
         }
 
         double beyond(int id, double speed) {
-            double out = StepMap.UNKNOWN;
             for (int i = slots[id] < 0 ? -1 : last[slots[id]]; i >= 0; i = before[i]) {
-                out = needs[i] <= speed ? Math.min(out, ticks[i]) : out;
+                if (needs[i] <= speed) {
+                    return ticks[i];
+                }
             }
-            return out;
+            return StepMap.UNKNOWN;
         }
 
         double left(StepLand.Node node) {
