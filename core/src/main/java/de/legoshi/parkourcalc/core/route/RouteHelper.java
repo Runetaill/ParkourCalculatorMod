@@ -139,7 +139,7 @@ final class RouteHelper {
 
     static long memory(int cores, long total, long free, long most) {
         long usual = Math.min(full(cores), Math.min(total / 5L, free / 2L));
-        return cores < WIDE_CORES ? usual : Math.max(usual, Math.min(most, Math.min(total / 5L, free / 4L)));
+        return cores < WIDE_CORES ? usual : Math.max(usual, Math.min(most, Math.min(total / 5L, free / 3L)));
     }
 
     static boolean isWorthIt(long memory, long roomHere) {
