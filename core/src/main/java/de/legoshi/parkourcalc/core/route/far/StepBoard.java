@@ -245,6 +245,7 @@ final class StepBoard {
     private long triedNew;
     private long nothingNew;
     private long fresh;
+    private double nearest = Double.POSITIVE_INFINITY;
     private long newest;
     private long looked;
     private StepBounces bounces;
@@ -1345,6 +1346,7 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
+        nearest = there.isEmpty() ? Math.min(nearest, steps.plain(next.node)) : nearest;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
@@ -1387,6 +1389,10 @@ final class StepBoard {
 
     synchronized List<StepArrival> arrivals() {
         return new ArrayList<StepArrival>(arrivals);
+    }
+
+    synchronized double nearest() {
+        return nearest;
     }
 
     synchronized int places() {
