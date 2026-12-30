@@ -732,11 +732,12 @@ final class HopPath {
                 desk.drag[axis][i] = keeps(i);
             }
         }
-        for (int i = 0; known != null && i < known.length; i++) {
-            if (known[i] != 0 && !pinned(i % 2, i / 2)) {
+        for (int i = 0; known != null && i < 2 * ticks; i++) {
+            int still = still(known, i % 2, i / 2);
+            if (still != 0 && !pinned(i % 2, i / 2)) {
                 desk.drag[i % 2][i / 2] = 0.0;
-                desk.side[i % 2][i / 2] = -known[i];
-                desk.edge[i % 2][i / 2] = known[i] * SLOW / line[i / 2 + 1].drag;
+                desk.side[i % 2][i / 2] = -still;
+                desk.edge[i % 2][i / 2] = still * SLOW / line[i / 2 + 1].drag;
             }
         }
         if (hangs()) {
@@ -758,6 +759,10 @@ final class HopPath {
             }
         }
         return desk.margin >= (leans ? LEAST : nearly);
+    }
+
+    private int still(byte[] known, int axis, int i) {
+        return known == null ? 0 : known[2 * (offset + i) + axis];
     }
 
     private boolean forks() {
@@ -932,7 +937,7 @@ final class HopPath {
         for (int i = 0; i < ticks - 1; i++) {
             for (int axis = 0; axis < 2; axis++) {
                 double was = desk.drag[axis][i];
-                if (pinned(axis, i) || known != null && known[2 * i + axis] != 0) {
+                if (pinned(axis, i) || still(known, axis, i) != 0) {
                     continue;
                 }
                 double way = desk.at[axis][i + 1] - desk.at[axis][i];
