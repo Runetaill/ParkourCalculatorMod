@@ -313,6 +313,21 @@ final class StepLand {
             out.doors = doors;
             return out;
         }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * (31 * (31 * ticks + needs) + Double.hashCode(bounce)) + Double.hashCode(soaked)) + Double.hashCode(weaker);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Leap)) {
+                return false;
+            }
+            Leap leap = (Leap) other;
+            return ticks == leap.ticks && needs == leap.needs && swims == leap.swims && rushed == leap.rushed && guessed == leap.guessed
+                    && Double.compare(bounce, leap.bounce) == 0 && Double.compare(weaker, leap.weaker) == 0 && Double.compare(soaked, leap.soaked) == 0 && doors.equals(leap.doors);
+        }
     }
 
     static final class Hop {
@@ -496,6 +511,18 @@ final class StepLand {
         }
         blocks.forgetsWalls();
         notes.clear();
+        shares();
+    }
+
+    private void shares() {
+        Map<Leap, Leap> known = new HashMap<Leap, Leap>();
+        for (Node node : nodes) {
+            for (Hop hop : node.hops.values()) {
+                Leap same = known.putIfAbsent(hop.by, hop.by);
+                hop.by = same == null ? hop.by : same;
+                hop.by.shared = true;
+            }
+        }
     }
 
     StepLand(StepLand whole, FastPlayer origin, AABB goal, Predicate<Node> keeps, BooleanSupplier stopped) {

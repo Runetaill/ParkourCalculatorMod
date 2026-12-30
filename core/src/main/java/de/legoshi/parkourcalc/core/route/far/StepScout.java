@@ -396,11 +396,11 @@ final class StepScout {
 
     boolean trusts(StepMap.Step step) {
         Look look = step.look;
-        if (step.sure == null || look == null || look.trusts || look.busy || look.tries == 0 || !look.lands.isEmpty()) {
+        if (step.sure() == null || look == null || look.trusts || look.busy || look.tries == 0 || !look.lands.isEmpty()) {
             return false;
         }
         look.trusts = true;
-        look.lands.add(step.sure);
+        look.lands.add(step.sure());
         look.level = Math.max(1, look.level);
         step.lands(look.least());
         return true;
@@ -415,7 +415,7 @@ final class StepScout {
 
     private static boolean onlyTrusts(StepMap.Step step) {
         Look look = step.look;
-        return look != null && look.trusts && look.lands.size() == 1 && look.lands.get(0) == step.sure;
+        return look != null && look.trusts && look.lands.size() == 1 && look.lands.get(0) == step.sure();
     }
 
     private void unlands(StepMap.Step step, Look look, double speed) {
