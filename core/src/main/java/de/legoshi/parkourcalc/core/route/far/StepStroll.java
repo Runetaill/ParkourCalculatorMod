@@ -77,7 +77,7 @@ final class StepStroll {
                 }
             }
             for (StepLand.Hop hop : at.hops.values()) {
-                if (hop.to.part == from.part && hop.to.stands() && hop.doors.isEmpty() && floor.add(hop.to)) {
+                if (hop.to.part == from.part && hop.to.stands() && hop.by.doors.isEmpty() && floor.add(hop.to)) {
                     open.add(hop.to);
                 }
             }
@@ -171,8 +171,8 @@ final class StepStroll {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
-                double there = next.getKey() + hop.ticks;
-                if (hop.to.part == from.part && hop.to.stands() && hop.doors.isEmpty() && there < ticks.getOrDefault(hop.to, StepMap.NEVER)) {
+                double there = next.getKey() + hop.by.ticks;
+                if (hop.to.part == from.part && hop.to.stands() && hop.by.doors.isEmpty() && there < ticks.getOrDefault(hop.to, StepMap.NEVER)) {
                     ticks.put(hop.to, there);
                     before.put(hop.to, at);
                     open.add(new AbstractMap.SimpleEntry<Double, StepLand.Node>(there, hop.to));
