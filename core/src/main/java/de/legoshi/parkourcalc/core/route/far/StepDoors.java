@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public final class StepDoors {
@@ -46,7 +45,6 @@ public final class StepDoors {
     final FastWorld moved;
     final List<Door> all = new ArrayList<Door>();
     private final Map<List<Integer>, Door> cells = new HashMap<List<Integer>, Door>();
-    private final Map<StepLand.Node, BitSet> seen = new ConcurrentHashMap<StepLand.Node, BitSet>();
 
     private StepDoors(FastWorld world, List<PressedBlocks> switches) {
         FastWorld out = world;
@@ -73,7 +71,9 @@ public final class StepDoors {
         return new StepDoors(world, out);
     }
 
-    static StepDoors in(FastWorld world, List<ButtonHint> hints, int[] low, int[] high) {
+    static StepDoors in(FastWorld world, List<ButtonHint> hints) {
+        int[] low = {world.minX(), world.minY(), world.minZ()};
+        int[] high = {world.maxX(), world.maxY(), world.maxZ()};
         List<PressedBlocks> out = PressedBlocks.hinted(world, PressedBlocks.findSwitches(world, low, high), hints);
         out.addAll(PressedBlocks.findByHand(world, low, high));
         return new StepDoors(world, out);
@@ -83,6 +83,10 @@ public final class StepDoors {
         Door out = cells.get(Arrays.asList(x, y, z));
         out = out == null ? cells.get(Arrays.asList(x, y - 1, z)) : out;
         return out == null ? NONE : out.id;
+    }
+
+    boolean together(int a, int b) {
+        return a == b || all.get(a).switches.stream().anyMatch(all.get(b).switches::contains);
     }
 
     List<Door> between(StepLand.Node from, StepLand.Node to) {
@@ -113,13 +117,17 @@ public final class StepDoors {
         return all.get(door).switches.get(0).opened(start);
     }
 
+    private static boolean goesBack(Door door) {
+        return door.switches.stream().noneMatch(PressedBlocks::stays);
+    }
+
     boolean isMoved(Door door, FastWorld world) {
         int[] at = door.at;
         return world.at(at[0], at[1], at[2]) != start.at(at[0], at[1], at[2]);
     }
 
     List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
-        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved())).collect(Collectors.toList());
+        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved()) && !(isMoved(door, world) && goesBack(door))).collect(Collectors.toList());
         List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
         for (Door door : between(from, to)) {
             if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {
@@ -132,15 +140,17 @@ public final class StepDoors {
     }
 
     BitSet seen(StepLand.Node node) {
-        return seen.computeIfAbsent(node, k -> {
-            BitSet out = new BitSet();
+        BitSet out = node.pressed;
+        if (out == null) {
+            out = new BitSet();
             for (Door door : all) {
                 if (door.switches.stream().anyMatch(press -> reaches(node, press.button))) {
                     out.set(door.id);
                 }
             }
-            return out;
-        });
+            node.pressed = out;
+        }
+        return out;
     }
 
     private static boolean reaches(StepLand.Node node, int[] button) {

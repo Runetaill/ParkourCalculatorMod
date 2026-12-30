@@ -25,7 +25,7 @@ final class KnownFile {
     private static final int FORMAT = 1;
     static final int MOST_LEGS = 40_000;
     private static final int MOST_HOPS = 60_000;
-    private static final int MOST_KEYS = 4_000;
+    private static final int MOST_KEYS = 200_000;
     private static final long MOST_BYTES = 64L << 20;
     static final String END = ".ways";
     private static final Map<Path, KnownFile> OPEN = new HashMap<Path, KnownFile>();

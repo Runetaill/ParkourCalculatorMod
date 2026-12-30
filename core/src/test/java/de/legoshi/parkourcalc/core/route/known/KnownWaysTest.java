@@ -109,6 +109,14 @@ public class KnownWaysTest {
     }
 
     @Test
+    public void aVeryLongRouteStaysReadable() throws IOException {
+        KnownWays ways = KnownWays.open(file, world, start());
+        ways.whole(start(), new int[25_000], new float[25_000], Collections.<KnownClick>emptyList(), end(start(), 4.5));
+        ways.write();
+        assertEquals(25_000, again().wholes(start()).get(0).keys.length);
+    }
+
+    @Test
     public void onlyTheShortestWholeRouteToAPlaceIsKept() {
         KnownWays ways = KnownWays.open(file, world, start());
         ways.whole(start(), new int[30], new float[30], Collections.<KnownClick>emptyList(), end(start(), 4.5));

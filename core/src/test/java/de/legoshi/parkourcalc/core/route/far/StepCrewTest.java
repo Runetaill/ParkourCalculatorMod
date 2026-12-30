@@ -48,8 +48,8 @@ public class StepCrewTest {
         List<String> out = new ArrayList<String>();
         for (StepLand.Node node : map.nodes) {
             for (StepLand.Hop hop : node.hops.values()) {
-                String shut = hop.doors.stream().map(door -> String.valueOf(door.id)).collect(Collectors.joining(","));
-                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.ticks + " " + hop.swims + " " + hop.bounce + " " + node.near + " " + node.passes + " " + shut);
+                String shut = hop.by.doors.stream().map(door -> String.valueOf(door.id)).collect(Collectors.joining(","));
+                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.by.ticks + " " + hop.by.swims + " " + hop.by.bounce + " " + node.near + " " + node.passes + " " + shut);
             }
         }
         return out;
@@ -108,7 +108,7 @@ public class StepCrewTest {
             RouteEngine.Task task = new RouteEngine.Task(small, null, start(), goal, 6, () -> 0, () -> false, Thread::new);
             List<List<String>> maps = new ArrayList<List<String>>();
             for (StepCrew crew : new StepCrew[]{StepCrew.ALONE, new StepCrew(task)}) {
-                StepDoors doors = StepDoors.in(small, new ArrayList<>(), new int[]{small.minX(), small.minY(), small.minZ()}, new int[]{small.maxX(), small.maxY(), small.maxZ()});
+                StepDoors doors = StepDoors.in(small, new ArrayList<>());
                 StepLand land = new StepLand(small, null, start(), goal.region(), StepScope.FIRST.wider().wider(), doors, crew, () -> false);
                 maps.add(hops(land));
                 maps.add(steps(land, goal));
@@ -137,7 +137,7 @@ public class StepCrewTest {
         world.set(2, 0, 0, STONE);
         world.set(2, 0, 1, BlockKind.of("minecraft:stone_button", 3, 0.6F, new double[0]));
         world.set(7, 0, 0, STONE);
-        StepDoors doors = StepDoors.in(world, new ArrayList<>(), new int[]{world.minX(), world.minY(), world.minZ()}, new int[]{world.maxX(), world.maxY(), world.maxZ()});
+        StepDoors doors = StepDoors.in(world, new ArrayList<>());
         assertEquals(1, doors.all.size());
         StepLand map = new StepLand(world, null, start(), on(7, 0, 0).region(), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
         assertTrue(map.leads());

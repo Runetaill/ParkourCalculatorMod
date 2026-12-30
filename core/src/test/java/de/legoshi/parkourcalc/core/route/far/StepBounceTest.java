@@ -36,11 +36,38 @@ public class StepBounceTest {
     private static final BlockKind HALF = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final AABB STAIR_TOP = new AABB(new Vec3dCore(34.7, 18.4, -0.3), new Vec3dCore(36.3, 18.4, 1.3));
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind CHEST = BlockKind.of("minecraft:chest", 0, 0.6F, new double[]{0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375});
+    private static final BlockKind BUTTON = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.875, 0.375, 0.3125, 1, 0.625, 0.6875});
     private static final double WEAK = 0.68;
     private static final double HARD = 3000.0;
     private static final double RESTS = -0.0784000015258789;
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+
+    @Test
+    public void onlyThePartOfASlimeThatBouncesCountsAsSlime() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-4, 5, 0, STONE);
+        world.set(0, 0, 0, SLIME);
+        world.set(0, 1, 1, CHEST);
+        world.set(1, 1, 1, CHEST);
+        world.set(-1, 1, 0, BUTTON);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -3.5, 6.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(-0.3, 1.0, -0.3), new Vec3dCore(1.3, 1.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        List<StepLand.Node> beside = new ArrayList<StepLand.Node>();
+        for (StepLand.Node node : land.nodes) {
+            if (node.stands() && node.height == 1.0 && node.cells != null && node.id > 0) {
+                boolean bounces = Arrays.stream(node.rects).anyMatch(rect -> HopRects.meet(rect, new double[]{0.0, 1.0, 0.0, 1.0}) != null);
+                assertEquals(bounces, node.slime);
+                beside.add(node);
+            }
+        }
+        assertEquals(2, beside.size());
+        assertEquals(1, beside.stream().filter(node -> node.slime).count());
+    }
 
     @Test
     public void aWeakerBounceThatReachesStaysOnTheMapBesideAStrongerOne() {

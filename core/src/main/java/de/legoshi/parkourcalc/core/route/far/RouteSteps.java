@@ -20,8 +20,8 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 2000.0;
-    private static final double FAR_TICKS = 300.0;
+    private static final double WHOLE_WAY = 1800.0;
+    private static final double FAR_TICKS = 60.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -99,6 +99,13 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
+    public static void practises(Task task) {
+        StepLand map = landed(task, StepScope.FIRST.wider(), StepDoors.in(task.world, new ArrayList<ButtonHint>()));
+        if (!task.over()) {
+            new StepMap(map, task.goal.region());
+        }
+    }
+
     private static boolean isLong(StepBoard board) {
         return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
     }
@@ -108,15 +115,14 @@ public final class RouteSteps implements RouteEngine {
     }
 
     public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, RoutePresser.Found found) {
-        StepDoors near = doors(task, hints, StepScope.FIRST);
-        StepDoors all = doors(task, hints, StepScope.EVERYTHING);
-        if (all.all.isEmpty() || WayOut.caught(task.origin())) {
+        StepDoors doors = StepDoors.in(task.world, hints);
+        if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
             return null;
         }
         StepWider wider = new StepWider(task, (now, scope, than) -> {
-            StepLand map = land(now, scope, scope.everything() ? all : near);
+            StepLand map = land(now, scope, doors);
             for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
-                map = land(now, next, next.everything() ? all : near);
+                map = land(now, next, doors);
             }
             if (now.over() || than != null && !map.leadsFurtherThan(than)) {
                 return null;
@@ -149,18 +155,6 @@ public final class RouteSteps implements RouteEngine {
     private static StepLand land(Task task, StepScope scope, StepDoors doors) {
         try (RouteTimes.Span span = RouteTimes.span("builds the map with doors")) {
             return landed(task, scope, doors);
-        }
-    }
-
-    private static StepDoors doors(Task task, List<ButtonHint> hints, StepScope scope) {
-        int[][] area = scope.area(task.world, task.origin(), task.goal.region());
-        return StepDoors.in(task.world, hints, area[0], area[1]);
-    }
-
-    public static void practises(Task task) {
-        StepLand map = landed(task, StepScope.FIRST.wider(), doors(task, new ArrayList<ButtonHint>(), StepScope.FIRST));
-        if (!task.over()) {
-            new StepMap(map, task.goal.region());
         }
     }
 
@@ -329,7 +323,7 @@ public final class RouteSteps implements RouteEngine {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
                 }
-                while (checks(hand)) {
+                while (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand)) {
                 }
             }
         }

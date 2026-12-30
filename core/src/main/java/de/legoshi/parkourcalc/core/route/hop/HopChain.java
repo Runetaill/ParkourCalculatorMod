@@ -54,6 +54,7 @@ public final class HopChain {
     private static final int[] MOST_EXTRA = {4, 4, 8, 8};
     private static final int MOST_ROOMS = 6;
     private static final int MOST_OPEN = 100_000;
+    private static final int MOST_KEPT = 4_000;
     private static final int NEVER = 1_000_000;
     private static final int[] MOST_GROWN = {1_500, 25_000, 25_000, 100_000};
     public static final int ROUNDS = MOST_GROWN.length;
@@ -215,6 +216,12 @@ public final class HopChain {
             this.leg = leg;
             extra = before == null ? 0 : before.extra + leg.extra;
             cost = before == null ? 0 : before.cost + leg.cost();
+        }
+
+        private void rests() {
+            if (grown.size() > MOST_KEPT) {
+                grown.clear();
+            }
         }
 
         private List<Stop> stops() {
@@ -478,6 +485,10 @@ public final class HopChain {
                 } else {
                     walked++;
                     goes(way);
+                    if (way.node == null && over.getAsBoolean()) {
+                        walked--;
+                        ways.add(way);
+                    }
                 }
             } else if (begun < mostLines && next() != null && (varies || ends.isEmpty())) {
                 varies = false;
@@ -512,6 +523,9 @@ public final class HopChain {
                     }
                     varies(start, line.lines.root.end().line(), line.fit.miss);
                     touches(start, line);
+                    if (over.getAsBoolean()) {
+                        lines.add(line);
+                    }
                 }
             } else {
                 return false;
@@ -614,6 +628,9 @@ public final class HopChain {
         if (at == null || i == line.length) {
             return at == null || !ends ? at : ended(at);
         }
+        if (over.getAsBoolean()) {
+            return null;
+        }
         HopNode out = again(from, like(from, at, line[i]), line, i + 1, ends, changes);
         if (out == null && changes < MOST_CHANGES && i + 1 < line.length && isLoose(line[i]) && !goesOn(line[i], line[i + 1])) {
             out = again(from, like(from, at, line[i + 1]), line, i + 2, ends, changes + 1);
@@ -655,7 +672,8 @@ public final class HopChain {
     }
 
     private void varies(Way start, HopNode[] line, double miss) {
-        for (int i = 1; i < line.length; i++) {
+        for (int i = 1; i < line.length && !over.getAsBoolean(); i++) {
+            start.rests();
             boolean begins = line[i].kind == HopNode.Kind.SWIM && (line[i - 1].kind != line[i].kind || line[i - 1].rises != line[i].rises);
             boolean grabs = line[i].rung != null && line[i - 1].rung == null && line[i - 1].kind == HopNode.Kind.FLY;
             for (int how = 0; how < 3 && grabs; how++) {
@@ -693,7 +711,8 @@ public final class HopChain {
         HopTail tail = line.lines.shifted(line.shift);
         HopNode[] nodes = tail == null ? new HopNode[0] : tail.end().line();
         int[] slots = line.lines.shape.nodes(line.shift, Math.max(0, nodes.length - 1));
-        for (int i = 1; i < nodes.length; i++) {
+        for (int i = 1; i < nodes.length && !over.getAsBoolean(); i++) {
+            start.rests();
             HopNode at = nodes[i].kind == HopNode.Kind.FLY ? again(start, Arrays.copyOf(nodes, i), 0, false) : null;
             for (HopNode wall : at == null ? Collections.<HopNode>emptyList() : start.grown.computeIfAbsent(at, this::nexts)) {
                 double saves = wall.kind != HopNode.Kind.PRESS || wall.flow != null ? 0.0 : line.fit.saves(slots[i], wall.side, wall.wall - (wall.side < 2 ? tail.start.posX : tail.start.posZ));

@@ -1,0 +1,104 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class JumpProofTest {
+
+    private static final int NODES = 1000;
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+
+    private final FastWorld world = new FastWorld(-10, -10, -10, 30, 30, 20);
+
+    @Test
+    public void aJumpGoesOverFourBlocksAndNotOverSix() {
+        floor(-9, 0);
+        world.set(5, 0, 0, STONE);
+        world.set(7, 0, 0, STONE);
+        int ticks = ticks(tops(-9, 0), top(5, 0, 0), 1.0);
+        assertTrue("ticks " + ticks, ticks >= 11 && ticks <= 12);
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(7, 0, 0), 1.0));
+    }
+
+    @Test
+    public void aJumpEndsOneBlockHigher() {
+        floor(-9, 0);
+        world.set(3, 1, 0, STONE);
+        world.set(3, 2, 2, STONE);
+        assertEquals(9, ticks(tops(-9, 0), top(3, 1, 0), 2.0));
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(3, 2, 2), 3.0));
+    }
+
+    @Test
+    public void aWallInTheWayRulesTheJumpOut() {
+        floor(-9, 0);
+        world.set(4, 0, 0, STONE);
+        assertTrue(ticks(tops(-9, 0), top(4, 0, 0), 1.0) < JumpProof.NEVER);
+        for (int y = 0; y < 5; y++) {
+            for (int z = -10; z <= 20; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(4, 0, 0), 1.0));
+    }
+
+    @Test
+    public void aCobwebInTheWayLeavesTheAnswerOpen() {
+        floor(0, 0);
+        world.set(5, 0, 0, STONE);
+        world.set(2, 1, 0, WEB);
+        assertTrue(ticks(top(0, 0, 0), top(5, 0, 0), 1.0) < JumpProof.NEVER);
+    }
+
+    @Test
+    public void aHigherBlockNeedsAStrongerBounce() {
+        world.set(0, 0, 0, SLIME);
+        world.set(2, 3, 0, STONE);
+        double[][] slime = top(0, 0, 0);
+        double least = proof().leastBounce(slime, 1.0, 1.5, top(2, 3, 0), 4.0, false, NODES);
+        assertTrue("least " + least, least > 0.65 && least < 0.75);
+        assertEquals(JumpProof.NO_BOUNCE, proof().leastBounce(slime, 1.0, 0.6, top(2, 3, 0), 4.0, false, NODES), 0.0);
+    }
+
+    @Test
+    public void onlyTheRulesOfOldVersionsAreKnown() {
+        FastWorld later = new FastWorld(-10, -10, -10, 30, 30, 20).play(MovementRules.V1_20_4);
+        JumpProof proof = new JumpProof(new FastPlayer(), later);
+        assertEquals(1, proof.leastTicks(top(0, 0, 0), 1.0, 0.0, top(20, 0, 0), 1.0, false, NODES));
+        assertEquals(0.0, proof.leastBounce(top(0, 0, 0), 1.0, 1.0, top(20, 0, 0), 1.0, false, NODES), 0.0);
+    }
+
+    private int ticks(double[][] from, double[][] to, double height) {
+        return proof().leastTicks(from, 1.0, 0.0, to, height, false, NODES);
+    }
+
+    private JumpProof proof() {
+        return new JumpProof(new FastPlayer(), world);
+    }
+
+    private void floor(int first, int last) {
+        for (int x = first; x <= last; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+    }
+
+    private static double[][] tops(int first, int last) {
+        double[][] out = new double[last - first + 1][];
+        for (int x = first; x <= last; x++) {
+            out[x - first] = top(x, 0, 0)[0];
+        }
+        return out;
+    }
+
+    private static double[][] top(int x, int y, int z) {
+        return new double[][]{STONE.grown(0, x, z)};
+    }
+}
