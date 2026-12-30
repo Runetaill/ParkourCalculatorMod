@@ -152,13 +152,13 @@ public class StepCornerTest {
             world.set(0, y, 0, LADDER);
             world.set(0, y, -1, STONE);
         }
-        world.set(3, 1, 1, STONE);
-        StepBoard board = board(0.5, 5.0, 3, 2.0);
+        world.set(3, 0, 1, STONE);
+        StepBoard board = board(0.5, 5.0, 3, 1.0);
         FastPlayer player = new FastPlayer();
         Movement189.on(world).reset(player, 0.741, 3.068, 0.35, 0.042, 0.04, -0.003, 90.0F);
         StepLand.Node ladder = board.map.nodes.stream().filter(node -> node.hangs() && node.height == 3.0).findFirst().get();
         StepArrival via = new StepArrival(board.start, ladder, player, new int[1], new float[1]);
-        StepLand.Node block = board.map.nodes.stream().filter(node -> node.stands() && node.height == 2.0).findFirst().get();
+        StepLand.Node block = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.0).findFirst().get();
         StepMap.Step step = board.steps.from(ladder).stream().filter(one -> one.to == block && !one.beside).findFirst().get();
         assertTrue(StepCorners.asks(via, step));
         StepCorner corner = new StepCorner(board, via, Collections.<StepLand.Node>emptyList(), block, Collections.singleton(block), 0, Double.NEGATIVE_INFINITY, 7L);
