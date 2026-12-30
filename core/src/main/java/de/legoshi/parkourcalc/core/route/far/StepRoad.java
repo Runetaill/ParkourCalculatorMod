@@ -81,6 +81,7 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final int MARKS = 16;
+    private static final long LEARNS = 1_000_000_000L;
     private static final double REAL_FLIGHT = 0.33;
 
     static final class Start {
@@ -267,6 +268,8 @@ final class StepRoad {
     private final Object flight = new Object();
     private volatile StepVoyagePlan flights;
     private long aloft;
+    private int learnt;
+    private long learning;
     private double flownTo = StepMap.NEVER;
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
@@ -319,6 +322,12 @@ final class StepRoad {
     }
 
     private synchronized void flew(Start start, long nanos) {
+        StepVoyagePlan own = flights;
+        if (own != null && own.version() != learnt && System.nanoTime() - learning > LEARNS) {
+            learnt = own.version();
+            learning = System.nanoTime();
+            stale = true;
+        }
         start.isle.flown += nanos;
         aloft += start.isle == real ? 0L : nanos;
     }
@@ -1324,6 +1333,8 @@ final class StepRoad {
     private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
         double root = rooted.isEmpty() || step.from.part == step.to.part ? 0.0 : rooted.getOrDefault(step.to.part, 0.0);
+        StepVoyagePlan own = flights;
+        root += own == null || step.from.part == step.to.part ? 0.0 : own.own(step);
         if (!marked[mark(key)]) {
             return root;
         }

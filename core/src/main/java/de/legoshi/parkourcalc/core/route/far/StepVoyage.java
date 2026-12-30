@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 final class StepVoyage {
 
     private static final double WEIGHT = 1.3;
+    private static final double PER_VISIT = 20.0;
     private static final double PER_FAIL = 6.0;
     private static final int AHEAD = 4;
     private static final int MOST_SKIPS = 6;
@@ -42,6 +43,7 @@ final class StepVoyage {
     private static final class Stand {
         private final StepArrival at;
         private int fails;
+        private int visited;
         private double rank;
         private List<StepMap.Step> way;
         private int cost;
@@ -64,6 +66,7 @@ final class StepVoyage {
     private volatile int dropped;
     private final List<Stand> stands = new ArrayList<Stand>();
     private final Map<StepArrival, Stand> known = new ConcurrentHashMap<StepArrival, Stand>();
+    private final Map<Integer, Integer> visits = new ConcurrentHashMap<Integer, Integer>();
     private final Set<Long> asking = ConcurrentHashMap.newKeySet();
 
     StepVoyage(StepBoard board, BooleanSupplier over, Consumer<StepArrival> landed) {
@@ -94,6 +97,9 @@ final class StepVoyage {
         Stand next = next();
         if (next == null) {
             return false;
+        }
+        if (next.fails == 0) {
+            visits.merge(next.at.node.part, 1, Integer::sum);
         }
         long began = StepClock.nanos();
         int had = made;
@@ -364,10 +370,12 @@ final class StepVoyage {
         }
         for (Stand stand : all) {
             double least = rank(stand, plan.left(stand.at));
-            if (least < stand.rank) {
-                stand.rank = least;
-                stand.ranked = -1;
-                stand.way = null;
+            synchronized (stands) {
+                if (!stand.busy && least < stand.rank) {
+                    stand.rank = least;
+                    stand.ranked = -1;
+                    stand.way = null;
+                }
             }
         }
     }
@@ -383,7 +391,7 @@ final class StepVoyage {
                 }
                 best.busy = true;
             }
-            if (best.ranked == plan.version() || ranksSame(best)) {
+            if (best.ranked == plan.version() && best.visited == visited(best) || ranksSame(best)) {
                 return best;
             }
             synchronized (stands) {
@@ -408,8 +416,12 @@ final class StepVoyage {
         return stand.way != null && stand.rank <= had + SAME_SPEED;
     }
 
-    private static double rank(Stand stand, int left) {
-        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1);
+    private int visited(Stand stand) {
+        return visits.getOrDefault(stand.at.node.part, 0);
+    }
+
+    private double rank(Stand stand, int left) {
+        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1) + (stand.fails > 0 ? 0.0 : PER_VISIT * visited(stand));
     }
 
     private void ranks(Stand stand) {
@@ -422,6 +434,7 @@ final class StepVoyage {
         }
         stand.way = way;
         stand.cost = cost;
+        stand.visited = visited(stand);
         stand.ranked = now;
         stand.guessed = now;
         stand.rank = rank(stand, cost);

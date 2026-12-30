@@ -321,9 +321,15 @@ final class StepVoyagePlan {
     }
 
     private int price(StepMap.Step step) {
+        double soaked = step.soaked() + (Boolean.TRUE.equals(judged(step)) ? 0.0 : beside.applyAsDouble(step));
+        return step.ticks + (int) Math.min(REFUSED, soaked) + own(step);
+    }
+
+    int own(StepMap.Step step) {
         long key = key(step.from.id, step.to.id);
         int worn = tired.getOrDefault(key, 0) - AWAKE;
-        return step.ticks + (int) Math.min(REFUSED, step.soaked() + (Boolean.TRUE.equals(judged(step)) ? 0.0 : beside.applyAsDouble(step))) + PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + (Boolean.FALSE.equals(judged.get(asked(step))) ? REFUSED : DOUBTED[Math.min(DOUBTED.length - 1, doubts(step))]);
+        int refused = Boolean.FALSE.equals(judged(step)) ? REFUSED : DOUBTED[Math.min(DOUBTED.length - 1, doubts(step))];
+        return PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + refused;
     }
 
     private int after(int before, StepMap.Step step) {
