@@ -273,6 +273,7 @@ final class StepScout {
                 StepArrival from = from(step, before, look, (int) tick);
                 if (from != null) {
                     look.busy = true;
+                    look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, from.player.motionY);
                     look.tries++;
                     return running(new Ahead(step, from, look, level, false), before);
                 }
@@ -393,6 +394,11 @@ final class StepScout {
         return board.steps.known(step.to).stream().anyMatch(next -> !next.carried(strongest) && next.carried(step.bounce));
     }
 
+    private double risks(StepMap.Step step, double speed) {
+        boolean stronger = step.look != null && step.look.busy && step.look.lands.isEmpty() && StepBounces.springs(step.from) && speed > step.look.speed + StepMap.STRONGER;
+        return stronger ? 0.0 : risks(step);
+    }
+
     private double risks(StepMap.Step step) {
         if (step.beside) {
             return StepMap.NEVER;
@@ -490,7 +496,7 @@ final class StepScout {
     }
 
     double ends(StepMap.Step step, double speed) {
-        return step.cost(speed) + risks(step) + beyond(step, speed);
+        return step.cost(speed) + risks(step, speed) + beyond(step, speed);
     }
 
     private double beyond(StepMap.Step step, double speed) {
