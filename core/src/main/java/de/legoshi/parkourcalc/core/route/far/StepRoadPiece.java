@@ -100,7 +100,10 @@ final class StepRoadPiece {
         }
         StepFlyer flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
+            rest = StepClock.after(StepFlyer.MOST_BESIDE * CHAINS);
             flyer.chains(job.chain, CHAINS);
+            rest = StepClock.after(LONGEST);
+            flying = System.nanoTime();
         }
         flyer.flies();
         flown = System.nanoTime() - flying;

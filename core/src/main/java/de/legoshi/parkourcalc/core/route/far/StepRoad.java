@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
@@ -781,7 +782,7 @@ final class StepRoad {
         for (int i = agains.size(); i > 0; i--) {
             Again next = agains.poll();
             Place from = next.from;
-            if (!from.from.isle.places.containsValue(from)) {
+            if (next.chain.isEmpty() ? !from.from.isle.places.containsValue(from) : !from.from.isle.starts.contains(from.from)) {
                 continue;
             }
             if (from.busy) {
@@ -819,20 +820,48 @@ final class StepRoad {
         }
         int asked = agained.getOrDefault(key(stuck), 0);
         boolean soaks = (stuck.from.swims() || stuck.from.dips()) && stuck.doors.isEmpty() && !stuck.to.aim && stuck.from.part == from.at.node.part;
-        Place behind = asked < MOST_AGAINS ? behind(from, stuck, Math.max(asked + 1, soaks ? CHAINED : 1)) : null;
+        if (soaks && asked < MOST_AGAINS) {
+            List<Place> before = contacts(from, asked + CHAINED);
+            if (before.size() >= CHAINED) {
+                agained.put(key(stuck), asked + 1);
+                List<StepLand.Node> chain = before.stream().skip(1).map(place -> place.at.node).collect(Collectors.toList());
+                chain.addAll(Arrays.asList(stuck.from, stuck.to));
+                agains.add(new Again(before.get(0), stuck, chain));
+                return;
+            }
+        }
+        Place behind = asked < MOST_AGAINS ? behind(from, stuck, asked + 1) : null;
         if (behind != null) {
             agained.put(key(stuck), asked + 1);
-            agains.add(new Again(behind, stuck, soaks ? chain(behind, from, stuck) : Collections.<StepLand.Node>emptyList()));
+            agains.add(new Again(behind, stuck, Collections.<StepLand.Node>emptyList()));
         } else if (asked == 0) {
             alone.put(key(stuck), new Again(from, stuck, Collections.<StepLand.Node>emptyList()));
         }
     }
 
-    private static List<StepLand.Node> chain(Place behind, Place from, StepMap.Step stuck) {
-        LinkedList<StepLand.Node> out = new LinkedList<StepLand.Node>(Arrays.asList(stuck.from, stuck.to));
-        for (Place next = before(from); next != null && next != behind; next = before(next)) {
-            if (next.at.node.part != stuck.from.part) {
-                out.addFirst(next.at.node);
+    private List<Place> contacts(Place from, int most) {
+        LinkedList<Place> out = new LinkedList<Place>();
+        for (Place leg = from; leg != null && out.size() < most; leg = leg.from.before) {
+            if (!leg.at.clicks.isEmpty()) {
+                break;
+            }
+            StepArrival at = leg.at;
+            StepWorlds worlds = new StepWorlds(task).clicked(0, at.tick + StepRoadPiece.LATER, clicks(leg));
+            FastPlayer[] states = ModelReplay.states(worlds.from(0), 0, leg.from.player.copy(), at.keys, at.yaws);
+            LinkedList<Place> own = new LinkedList<Place>();
+            for (int i = 1; i < states.length; i++) {
+                StepLand.Node node = states[i].onGround ? ground.under(states[i], worlds.at(i)) : null;
+                if (node == null || !node.stands() || node.slime || node.part == from.at.node.part || node.part == (own.isEmpty() ? leg.from.node.part : own.getLast().at.node.part)) {
+                    continue;
+                }
+                StepArrival contact = new StepArrival(new StepArrival(leg.from.node, leg.from.player), node, states[i].copy(), Arrays.copyOf(at.keys, i), Arrays.copyOf(at.yaws, i));
+                own.add(new Place(leg.from, contact, left(node, states[i])));
+            }
+            while (!own.isEmpty() && out.size() < most) {
+                Place last = own.removeLast();
+                if (out.isEmpty() || out.getFirst().at.node.part != last.at.node.part) {
+                    out.addFirst(last);
+                }
             }
         }
         return out;

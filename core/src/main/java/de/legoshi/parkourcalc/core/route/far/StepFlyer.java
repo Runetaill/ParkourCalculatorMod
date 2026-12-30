@@ -54,7 +54,7 @@ final class StepFlyer {
     }
 
     private static final double BESIDE = 3.0;
-    private static final int MOST_BESIDE = 3;
+    static final int MOST_BESIDE = 3;
 
     private final StepBoard board;
     private final BooleanSupplier over;
