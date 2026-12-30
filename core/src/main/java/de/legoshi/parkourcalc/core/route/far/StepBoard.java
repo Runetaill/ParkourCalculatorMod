@@ -192,6 +192,7 @@ final class StepBoard {
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
+    StepRoad road;
     private int hands;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
     private final Map<StepLand.Node, List<StepArrival>> at = new LinkedHashMap<StepLand.Node, List<StepArrival>>();

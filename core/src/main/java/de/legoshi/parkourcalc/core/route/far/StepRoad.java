@@ -164,6 +164,8 @@ final class StepRoad {
     private final StepRoadKept kept;
     private int recalled;
     private boolean taken;
+    private int helpers;
+    private int left;
     private int unbroken;
 
     StepRoad(StepBoard first) {
@@ -171,9 +173,13 @@ final class StepRoad {
     }
 
     StepRoad(StepBoard first, KnownWays ways) {
+        this(first, ways, first.workers);
+    }
+
+    StepRoad(StepBoard first, KnownWays ways, int hands) {
         this.first = first;
         this.task = first.task;
-        this.hands = first.workers;
+        this.hands = hands;
         this.ground = new StepGround(first.map, true);
         this.asks = new StepAsks(task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
@@ -187,7 +193,7 @@ final class StepRoad {
     }
 
     boolean over() {
-        return done || task.over() || System.nanoTime() - gained > PATIENCE / hands;
+        return done || first.best() < Integer.MAX_VALUE || task.over() || System.nanoTime() - gained > PATIENCE / hands;
     }
 
     static long key(StepMap.Step step) {
@@ -199,10 +205,7 @@ final class StepRoad {
     }
 
     boolean run() {
-        says("ROAD begins, %d places on the map, %.0f ticks left", first.map.nodes.size(), first.steps.left(first.map.start));
-        if (kept != null) {
-            recalls();
-        }
+        begins();
         List<Thread> beside = new ArrayList<Thread>();
         for (int i = 1; i < hands; i++) {
             beside.add(task.beside(this::works));
@@ -216,6 +219,33 @@ final class StepRoad {
                 return false;
             }
         }
+        ends();
+        return taken;
+    }
+
+    void helps() {
+        synchronized (this) {
+            if (helpers++ == 0) {
+                begins();
+            }
+        }
+        works();
+        synchronized (this) {
+            if (++left == hands) {
+                ends();
+            }
+        }
+    }
+
+    private void begins() {
+        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), first.steps.left(first.map.start));
+        gained = System.nanoTime();
+        if (kept != null) {
+            recalls();
+        }
+    }
+
+    private void ends() {
         if (kept != null) {
             keeps();
         }
@@ -223,7 +253,6 @@ final class StepRoad {
             new StepRoadEnd(first).tells(real.places.values());
         }
         says("ROAD ends, taken %b", taken);
-        return taken;
     }
 
     private synchronized void recalls() {
