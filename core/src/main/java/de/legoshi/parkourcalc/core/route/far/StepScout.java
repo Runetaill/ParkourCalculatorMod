@@ -801,6 +801,12 @@ final class StepScout {
                 from.before.ends(board.step(from.before.node, from.node), step);
             }
         }
+        if (!hopeless && from.before != null && StepBounces.springs(step.from) && StepGoals.tooSlow(step, from.player, board.map.pace)) {
+            hopeless = true;
+            if (from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
+                return;
+            }
+        }
         double closest = 0.0;
         if (!hopeless && StepLeaps.asks(step)) {
             List<StepArrival> quick = board.leaps.solves(from, step, springs, (StepBounces.springs(step.from) ? PAIR_NANOS : LEAP_NANOS) << level(ahead));

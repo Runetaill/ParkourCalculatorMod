@@ -147,7 +147,20 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
-        if (StepGoals.outOfReach(step, via.player, board.map.pace)) {
+        boolean tooFar = StepGoals.outOfReach(step, via.player, board.map.pace);
+        if (level < QUICK && via.before != null && StepBounces.springs(via.node) && StepGoals.tooSlow(step, via.player, board.map.pace)) {
+            List<StepArrival> again = new ArrayList<StepArrival>();
+            if (via.notes().vain.add(step.to.id) && landsAnew(via, step, again)) {
+                told(via, step, 0, 0, level);
+                again.forEach(landing -> takes(landing.before, step, landing));
+                return StepBoard.DONE;
+            }
+            if (!tooFar) {
+                told(via, step, 0, 0, level);
+                return level + 1;
+            }
+        }
+        if (tooFar) {
             told(via, step, 0, 0, level);
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;
@@ -271,6 +284,9 @@ final class StepSearch implements HeapFloor.Eased {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
         if (landings.isEmpty()) {
+            if (springs && board.back.barren(from, step.to)) {
+                step.refutes(from.player.motionY);
+            }
             return false;
         }
         for (StepArrival landing : landings) {

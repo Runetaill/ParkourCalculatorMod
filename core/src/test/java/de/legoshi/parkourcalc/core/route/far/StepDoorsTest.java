@@ -1,0 +1,56 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class StepDoorsTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SHUT = BlockKind.of("minecraft:iron_trapdoor", 1, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
+
+    @Test
+    public void aTrapdoorAButtonOpenedIsWaitedForAndNotPressedAgainToStandOnIt() {
+        assertTrue(asked("minecraft:wooden_button", true).isEmpty());
+    }
+
+    @Test
+    public void aTrapdoorALeverOpenedIsShutWithTheLeverToStandOnIt() {
+        assertFalse(asked("minecraft:lever", true).isEmpty());
+    }
+
+    @Test
+    public void aShutTrapdoorIsStoodOnWithoutAPress() {
+        assertTrue(asked("minecraft:wooden_button", false).isEmpty());
+    }
+
+    private static List<List<PressedBlocks>> asked(String press, boolean open) {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
+        world.set(0, 0, 0, STONE);
+        world.set(0, 1, -1, STONE);
+        world.set(0, 2, -1, STONE);
+        world.set(1, 2, -1, BlockKind.of(press, 1, 0.6F, new double[0]));
+        world.set(0, 2, 0, SHUT);
+        StepDoors doors = StepDoors.in(world, new ArrayList<>());
+        assertEquals(1, doors.all.size());
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(-0.3, 2.1875, -0.3), new Vec3dCore(1.3, 2.1875, 1.3)), StepScope.FIRST.wider().wider(), doors, StepCrew.ALONE, () -> false);
+        StepLand.Node top = land.nodes.stream().filter(node -> node.stands() && node.height == 2.1875).findFirst().get();
+        return doors.asks(land.start, top, Collections.singletonList(doors.all.get(0)), open ? doors.moved : world).get(0);
+    }
+}
