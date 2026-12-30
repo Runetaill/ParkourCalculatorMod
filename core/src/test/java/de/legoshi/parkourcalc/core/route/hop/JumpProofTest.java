@@ -264,6 +264,24 @@ public class JumpProofTest {
         return new ReachPace(new FastWorld[]{world}, player.speed, player.slowness, player.jumpBoost, new double[]{0.5, 12.0, 0.5, 0.2}, JumpProof.EXACT);
     }
 
+    @Test
+    public void aBounceFromFarBelowTakesItsTimeAndBringsHardlyAnySpeedToTheTop() {
+        double alone = speedOnTheTop(0);
+        assertEquals(alone, speedOnTheTop(60), 0.02);
+        assertTrue("a slime close below still counts", speedOnTheTop(3) > alone + 0.05);
+    }
+
+    private static double speedOnTheTop(int below) {
+        FastWorld world = new FastWorld(-20, 0, -20, 21, 80, 21);
+        world.set(0, 70, 0, STONE);
+        for (int x = -12; x <= 12 && below > 0; x++) {
+            for (int z = 2; z <= 5; z++) {
+                world.set(x, 70 - below, z, x % 3 == 0 ? SLIME : ICE);
+            }
+        }
+        return new ReachPace(new FastWorld[]{world}, 0, 0, 0, null, JumpProof.EXACT).motion(new double[][]{STONE.grown(0, 0, 0)}, 71.0, JumpProof.EXACT)[0];
+    }
+
     private static double[] motion(ReachPace pace, double[] at) {
         return pace.motion(new double[][]{{at[0] - 0.3, at[0] + 1.3, at[2] - 0.3, at[2] + 1.3}}, at[1], (int) at[3]);
     }

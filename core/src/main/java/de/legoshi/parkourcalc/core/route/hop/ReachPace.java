@@ -276,7 +276,7 @@ public final class ReachPace {
                             double drop = Math.max(0.0, lows[k] - highs[i]);
                             double rise = Math.max(0.0, lows[i] - highs[k]);
                             double far = Math.max(drop > 0.0 || rise > 0.0 ? 0.0 : APART, gap(hulls[i], hulls[k]));
-                            int ticks = lasts(pace[k] + SPARE, far, Math.max(drops(drop), rise > 0.0 ? 2 : 1));
+                            int ticks = lasts(pace[k] + SPARE, far, Math.max(drops(drop), rise > 0.0 ? bounces(rise, true, false) : 1));
                             enters = ticks < LONGEST ? Math.max(enters, slowed(pace[k] + SPARE, ticks)) : enters;
                         }
                     }
@@ -560,6 +560,7 @@ public final class ReachPace {
         if (begin != null && Math.abs(begin[0] - (to.rect[0] + to.rect[1]) / 2.0) < WIDE + 1 && Math.abs(begin[2] - (to.rect[2] + to.rect[3]) / 2.0) < WIDE + 1) {
             out = most(out, all(begin[3]));
         }
+        Boolean covered = null;
         for (Top from : around(to.rect, WIDE)) {
             double rise = to.high - from.high;
             if (from.water && Math.abs(rise) < 3.0 && gap(from.rect, to.rect) < 2.0) {
@@ -583,10 +584,12 @@ public final class ReachPace {
                 }
             }
             if ((rise <= TINY || from.slime) && far > 0.0) {
-                int drop = Math.max(after(far, rough[0], from.slip), from.slime ? 2 : drops(-rise));
+                covered = covered == null && from.slime && rise > top ? (Boolean) covered(to.rect, to.high) : covered;
+                int least = from.slime ? bounces(rise, covered != null && covered, true) : drops(-rise);
+                int drop = Math.max(after(far, rough[0], from.slip), least);
                 if (more(out, lands(from, to, rough, drop, false))) {
                     double[] m = arrives(from, depth - 1);
-                    drop = Math.max(after(far, m[0], from.slip), from.slime ? 2 : drops(-rise));
+                    drop = Math.max(after(far, m[0], from.slip), least);
                     out = most(out, lands(from, to, m, drop, false));
                 }
             }
@@ -643,6 +646,10 @@ public final class ReachPace {
         }
         k = covered ? Math.min(k, (int) Math.ceil(rise / 3.0)) : k;
         return Math.max(1, direct ? k : Math.min(k, (int) Math.floor(rise / MovementRules.STEP_HEIGHT)));
+    }
+
+    private int bounces(double rise, boolean covered, boolean direct) {
+        return rise > top ? Math.max(2, climbs(rise, covered, direct)) : 2;
     }
 
     private static boolean more(double[] a, double[] b) {
