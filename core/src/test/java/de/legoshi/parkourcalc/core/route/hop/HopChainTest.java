@@ -69,6 +69,67 @@ public class HopChainTest {
     }
 
     @Test
+    public void runningToTheNextPlaceOnTheSameFloorIsAnArrival() {
+        for (int x = 0; x < 3; x++) {
+            block(x, 0, 0, STONE);
+        }
+        block(5, 0, 0, STONE);
+        FastPlayer from = on(0, 0, 0);
+        from.motionX = 0.15;
+        from.sprinting = true;
+        int[] least = {99};
+        HopChain.lands(new HopScenes(), world, from, Arrays.asList(top(0, 0, 0), top(2, 0, 0), top(5, 0, 0)), over, (keys, yaws, end) -> {
+            least[0] = Math.min(least[0], keys.length);
+            return false;
+        }, 1, () -> least[0] - 1);
+        assertTrue("it took " + least[0] + " ticks", least[0] <= 17);
+    }
+
+    @Test
+    public void aJumpThatNeedsOneMoreTickOnTheGroundIsNotDropped() {
+        block(0, 0, 0, STONE);
+        block(2, 0, 2, STONE);
+        block(5, 1, 4, STONE);
+        block(7, 1, 6, STONE);
+        for (double speed = 0.0; speed < 0.25; speed += 0.1) {
+            int ticks = least(speed, top(0, 0, 0), top(2, 0, 2), top(5, 1, 4), top(7, 1, 6));
+            assertTrue(ticks + " ticks from speed " + speed, ticks <= 26);
+        }
+    }
+
+    @Test
+    public void aSpareTickGoesToTheFloorWhereItHelpsMost() {
+        block(0, 0, 0, STONE);
+        block(4, 0, 1, STONE);
+        block(8, 0, 3, SLAB);
+        block(10, 0, 5, STONE);
+        int ticks = least(0.0, top(0, 0, 0), top(4, 0, 1), HopGoal.stand(8 - OVER, 9.0 + OVER, 3 - OVER, 4.0 + OVER, 0.5), top(10, 0, 5));
+        assertTrue(ticks + " ticks", ticks <= 33);
+    }
+
+    @Test
+    public void theRunUpBeforeTheFirstJumpIsAsLongAsItHasToBe() {
+        block(0, 0, 0, STONE);
+        block(2, 0, 0, STONE);
+        block(5, 1, -1, STONE);
+        block(8, 2, 1, STONE);
+        int ticks = least(0.0, top(0, 0, 0), top(2, 0, 0), top(5, 1, -1), top(8, 2, 1));
+        assertTrue(ticks + " ticks", ticks <= 26);
+    }
+
+    @Test
+    public void aLandingThatNeedsASlowSidewaysSpeedToStopIsPlayedThatWay() {
+        block(0, 0, 0, STONE);
+        block(4, 1, -1, STONE);
+        block(7, 1, -2, STONE);
+        block(10, 0, -1, SLAB);
+        block(12, 0, 0, STONE);
+        block(16, 1, 1, SLAB);
+        int ticks = least(0.1, top(0, 0, 0), top(4, 1, -1), top(7, 1, -2), HopGoal.stand(10 - OVER, 11.0 + OVER, -1 - OVER, OVER, 0.5), top(12, 0, 0), HopGoal.stand(16 - OVER, 17.0 + OVER, 1 - OVER, 2.0 + OVER, 1.5));
+        assertTrue(ticks + " ticks", ticks <= 49);
+    }
+
+    @Test
     public void blocksFarFromTheChainCostItNothing() {
         block(0, 0, 0, STONE);
         block(4, 0, 0, STONE);
@@ -384,6 +445,22 @@ public class HopChainTest {
 
     private static HopGoal top(int x, int y, int z) {
         return HopGoal.stand(x - OVER, x + 1.0 + OVER, z - OVER, z + 1.0 + OVER, y + 1.0);
+    }
+
+    private int least(double speed, HopGoal... places) {
+        FastPlayer from = on(0, 0, 0);
+        from.motionX = speed;
+        from.sprinting = speed > 0.0;
+        int[] least = {99};
+        for (int known = 100; least[0] < known; ) {
+            known = least[0];
+            HopChain.lands(new HopScenes(), world, from.copy(), Arrays.asList(places), over, (keys, yaws, end) -> {
+                least[0] = Math.min(least[0], keys.length);
+                return false;
+            }, 1, () -> least[0] - 1);
+        }
+        assertFalse("the time ran out", over.getAsBoolean());
+        return least[0];
     }
 
     private boolean lands(FastPlayer from, HopGoal... places) {

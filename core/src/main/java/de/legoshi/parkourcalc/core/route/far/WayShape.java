@@ -1,18 +1,19 @@
 package de.legoshi.parkourcalc.core.route.far;
 
-import de.legoshi.parkourcalc.core.route.hop.HopLine;
-
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class WayShape {
 
     static final WayShape NONE = new WayShape(null, null);
 
-    final List<HopLine> lines = new ArrayList<HopLine>(1);
-    final List<StepArrival> shown = new ArrayList<StepArrival>(1);
+    final List<WayLanding> lines = new ArrayList<WayLanding>(1);
+    final Set<String> texts = new HashSet<String>(2);
+    final List<WayLanding> shown = new ArrayList<WayLanding>(1);
     final Map<Integer, Double> failed = new ConcurrentHashMap<Integer, Double>(2);
     final Object from;
     final Object to;

@@ -19,18 +19,28 @@ public final class HopShade {
     private static final double[] KEPT = IntStream.range(0, HopDesk.MOST).mapToDouble(ticks -> Math.pow(MovementRules.AIR_DRAG, ticks)).toArray();
 
     private static final ThreadLocal<Draft> DRAFT = ThreadLocal.withInitial(Draft::new);
+    private static final ThreadLocal<Draft> SECOND = ThreadLocal.withInitial(Draft::new);
 
     private static final class Draft {
         private double[] at = new double[64];
         private double[] speed = new double[64];
         private double[] cut = new double[128];
         private final char[] ends = new char[WAYS];
+        private final double[] low = new double[WAYS];
+        private final double[] high = new double[WAYS];
         private int count;
 
         private static Draft begin() {
-            Draft out = DRAFT.get();
-            out.count = 0;
-            return out;
+            return DRAFT.get().empty();
+        }
+
+        private static Draft second() {
+            return SECOND.get().empty();
+        }
+
+        private Draft empty() {
+            count = 0;
+            return this;
         }
 
         private void add(double q, double w) {
@@ -40,14 +50,16 @@ public final class HopShade {
         }
 
         private void adds(HopShade from, double[] all, int way) {
-            int half = from.half();
             int first = from.first(way);
-            int n = from.end(way) - first;
-            holds(count + n);
-            System.arraycopy(all, first, at, count, n);
-            System.arraycopy(all, half + first, speed, count, n);
-            count += n;
+            adds(all, first, all, from.half() + first, from.end(way) - first);
             ends(way);
+        }
+
+        private void adds(double[] places, int q0, double[] speeds, int w0, int n) {
+            holds(count + n);
+            System.arraycopy(places, q0, at, count, n);
+            System.arraycopy(speeds, w0, speed, count, n);
+            count += n;
         }
 
         private void speeds(double[] all, int from, int n, boolean turns) {
@@ -68,7 +80,19 @@ public final class HopShade {
             ends[way] = (char) count;
         }
 
-        private void halves(double[] from, int q0, int w0, int n, double limit, double sign) {
+        private void bounds(int way) {
+            double least = Double.POSITIVE_INFINITY;
+            double most = Double.NEGATIVE_INFINITY;
+            for (int i = way == 0 ? 0 : ends[way - 1]; i < ends[way]; i++) {
+                double q = at[i];
+                least = q < least ? q : least;
+                most = q > most ? q : most;
+            }
+            low[way] = least;
+            high[way] = most;
+        }
+
+        private void halves(double[] from, int q0, double[] fast, int w0, int n, double limit, double sign) {
             holds(count + 2 * n);
             double[] atOut = at;
             double[] speedOut = speed;
@@ -77,7 +101,7 @@ public final class HopShade {
             for (int i = 0; i < n; i++) {
                 int j = i + 1 == n ? 0 : i + 1;
                 double q = from[q0 + i];
-                double w = from[w0 + i];
+                double w = fast[w0 + i];
                 double next = sign * from[q0 + j] - limit;
                 if (here >= 0.0) {
                     atOut[out] = q;
@@ -86,21 +110,19 @@ public final class HopShade {
                 if (here >= 0.0 != next >= 0.0) {
                     double part = here / (here - next);
                     atOut[out] = q + part * (from[q0 + j] - q);
-                    speedOut[out++] = w + part * (from[w0 + j] - w);
+                    speedOut[out++] = w + part * (fast[w0 + j] - w);
                 }
                 here = next;
             }
             count = out;
         }
 
-        private boolean cuts(HopShade from, double[] all, int way, double low, double high) {
+        private boolean cuts(double[] places, int q0, double[] speeds, int w0, int n, boolean under, double low, boolean over, double high) {
             int first = count;
-            boolean over = from.most(way) > high;
-            if (from.least(way) < low) {
-                int begin = from.first(way);
-                halves(all, begin, from.half() + begin, from.end(way) - begin, low, 1.0);
+            if (under) {
+                halves(places, q0, speeds, w0, n, low, 1.0);
             } else {
-                adds(from, all, way);
+                adds(places, q0, speeds, w0, n);
             }
             return count > first && (!over || cuts(first, high));
         }
@@ -142,7 +164,7 @@ public final class HopShade {
             System.arraycopy(at, first, cut, 0, n);
             System.arraycopy(speed, first, cut, n, n);
             count = first;
-            halves(cut, 0, n, n, limit, sign);
+            halves(cut, 0, cut, n, n, limit, sign);
         }
     }
 
@@ -426,8 +448,12 @@ public final class HopShade {
                 : first > high ? HopRunup.least(front - first, lead, first - high - push, most, run, hop) : 0;
     }
 
+    private double[] slackened(double[] rect) {
+        return slack == 0.0 ? rect : new double[]{rect[0] - slack, rect[1] + slack, rect[2] - slack, rect[3] + slack};
+    }
+
     HopShade within(double[] rect) {
-        double[] box = slack == 0.0 ? rect : new double[]{rect[0] - slack, rect[1] + slack, rect[2] - slack, rect[3] + slack};
+        double[] box = slackened(rect);
         boolean whole = true;
         for (int way = 0; way < WAYS; way++) {
             double low = low(way, box);
@@ -445,9 +471,8 @@ public final class HopShade {
         for (int way = 0; way < WAYS; way++) {
             double low = low(way, box);
             double high = high(way, box);
-            if (least(way) >= low && most(way) <= high) {
-                out.adds(this, all, way);
-            } else if (!out.cuts(this, all, way, low, high)) {
+            int first = first(way);
+            if (!out.cuts(all, first, all, half() + first, end(way) - first, least(way) < low, low, most(way) > high, high)) {
                 return null;
             }
             out.ends(way);
@@ -458,11 +483,46 @@ public final class HopShade {
     HopShade moved(double push, double drag) {
         double[] all = made();
         Draft out = Draft.begin();
+        moves(out, all, push, drag);
+        return then(out, shade -> shade.moved(push, drag));
+    }
+
+    HopShade movedWithin(double push, double drag, double[] rect) {
+        double[] all = made();
+        Draft there = Draft.second();
+        moves(there, all, push, drag);
+        double[] box = slackened(rect);
+        double[] low = there.low;
+        double[] high = there.high;
+        boolean whole = true;
+        for (int way = 0; way < WAYS; way++) {
+            there.bounds(way);
+            if (high[way] < low(way, box) || low[way] > high(way, box)) {
+                return null;
+            }
+            whole &= low[way] >= low(way, box) && high[way] <= high(way, box);
+        }
+        if (whole) {
+            return then(there, shade -> shade.moved(push, drag));
+        }
+        Draft out = Draft.begin();
+        for (int way = 0; way < WAYS; way++) {
+            double least = low(way, box);
+            double most = high(way, box);
+            int first = way == 0 ? 0 : there.ends[way - 1];
+            if (!out.cuts(there.at, first, there.speed, first, there.ends[way] - first, low[way] < least, least, high[way] > most, most)) {
+                return null;
+            }
+            out.ends(way);
+        }
+        return then(out, shade -> shade.movedWithin(push, drag, rect));
+    }
+
+    private void moves(Draft out, double[] all, double push, double drag) {
         for (int way = 0; way < WAYS; way++) {
             moved(out, all, way, way < 2 ? push : push * DIAGONAL, drag);
             out.ends(way);
         }
-        return then(out, shade -> shade.moved(push, drag));
     }
 
     private void moved(Draft out, double[] all, int way, double push, double drag) {

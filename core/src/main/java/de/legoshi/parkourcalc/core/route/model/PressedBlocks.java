@@ -224,7 +224,7 @@ public final class PressedBlocks {
         return isDoor(k) || isGate(k);
     }
 
-    private static boolean isMoving(BlockKind k) {
+    public static boolean isMoving(BlockKind k) {
         return isTrapdoor(k) || isDoor(k) || isGate(k);
     }
 

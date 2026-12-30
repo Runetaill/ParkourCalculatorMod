@@ -29,7 +29,7 @@ final class StepRoadEnd {
         }
         for (StepRoad.Place place : chain) {
             StepArrival at = arrival(place);
-            if (!StepRoad.near(last.worlds.plays(board.start, at.allKeys(), at.allYaws()), at.player)) {
+            if (!StepRoad.near(last.worlds.plays(board.start, at.allKeys(), at.allYaws()), at.player, StepRoad.SAME)) {
                 return place;
             }
         }

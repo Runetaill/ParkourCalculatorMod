@@ -48,16 +48,13 @@ final class StepGround {
     StepGround(StepLand map, boolean all) {
         goals = new RouteGoal[map.nodes.size()];
         for (StepLand.Node node : map.nodes) {
-            if (node.stands() || node.dips()) {
-                goals[node.id] = StepGoals.on(node);
-            }
             if (!node.near && !all) {
                 continue;
             }
             if (node.stands()) {
-                add(node, goals[node.id].region());
+                add(new Top(node, StepGoals.on(node).region()));
             } else if (node.boosts() || node.dips()) {
-                add(new Pool(node, node.dips() ? StepTrial.dip(goals[node.id], node) : StepTrial.boost(node)));
+                add(new Pool(node, node.dips() ? StepTrial.dip(goal(node), node) : StepTrial.boost(node)));
             } else if (node.hangs()) {
                 rungs.put(cell((int) Math.floor(node.x), (int) node.height, (int) Math.floor(node.z)), node);
             }
@@ -65,13 +62,17 @@ final class StepGround {
     }
 
     RouteGoal goal(StepLand.Node node) {
+        if (goals[node.id] == null && (node.stands() || node.dips())) {
+            goals[node.id] = StepGoals.on(node);
+        }
         return goals[node.id];
     }
 
-    private void add(StepLand.Node node, AABB pad) {
+    private void add(Top top) {
+        AABB pad = top.pad;
         for (int x = (int) Math.floor(pad.min.x); x <= pad.max.x; x++) {
             for (int z = (int) Math.floor(pad.min.z); z <= pad.max.z; z++) {
-                tops.computeIfAbsent(cell(x, 0, z), k -> new ArrayList<Top>()).add(new Top(node, pad));
+                tops.computeIfAbsent(cell(x, 0, z), k -> new ArrayList<Top>()).add(top);
             }
         }
     }
@@ -83,6 +84,17 @@ final class StepGround {
                 pools.computeIfAbsent(cell(x, 0, z), k -> new ArrayList<Pool>()).add(pool);
             }
         }
+    }
+
+    StepLand.Node touched(FastPlayer before, FastPlayer p, FastWorld world) {
+        StepLand.Node node = under(p, world);
+        if (node != null || !p.onGround) {
+            return node;
+        }
+        FastPlayer landing = p.copy();
+        landing.posX = before.posX;
+        landing.posZ = before.posZ;
+        return under(landing, world);
     }
 
     StepLand.Node under(FastPlayer p, FastWorld world) {

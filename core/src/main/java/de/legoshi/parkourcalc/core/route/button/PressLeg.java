@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.button;
 
 import de.legoshi.parkourcalc.core.route.far.StepClock;
 import de.legoshi.parkourcalc.core.route.far.StepPresser;
+import de.legoshi.parkourcalc.core.route.far.StepWorlds;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
@@ -63,6 +64,7 @@ public final class PressLeg implements StepPresser {
         private int most;
         private StepClock until = StepClock.after(0L);
         private PressWay best;
+        private PressWay slips;
 
         private Work(HopGoal goal, int most, long patience, BooleanSupplier stopped) {
             this.goal = goal;
@@ -83,6 +85,10 @@ public final class PressLeg implements StepPresser {
 
         private boolean lands(PressWay way) {
             if (way.clear && way.isSeen() && way.keys.length < most) {
+                if (goal.hangs() && !StepWorlds.holds(way.worlds, way.player)) {
+                    slips = slips == null ? way : slips;
+                    return false;
+                }
                 most = way.keys.length;
                 best = way;
                 return true;
@@ -227,8 +233,7 @@ public final class PressLeg implements StepPresser {
         private void ends(PressWay way, int[] keys, float[] yaws) {
             FastPlayer[] states = ModelReplay.states(way.worlds, 0, way.player, keys, yaws);
             for (int t = 1; t < states.length; t++) {
-                if (goal.reached(states[t], ModelReplay.at(way.worlds, t))) {
-                    lands(way.walk(Arrays.copyOf(keys, t), Arrays.copyOf(yaws, t)));
+                if (goal.reached(states[t], ModelReplay.at(way.worlds, t)) && (lands(way.walk(Arrays.copyOf(keys, t), Arrays.copyOf(yaws, t))) || !goal.hangs())) {
                     return;
                 }
             }
@@ -311,7 +316,7 @@ public final class PressLeg implements StepPresser {
     public Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, Guide guide, int patience, BooleanSupplier stopped) {
         Work work = new Work(goal, most, patience * GUIDE_NANOS, stopped);
         work.solves(start(from, worlds, most), doors, guide);
-        PressWay way = work.best;
+        PressWay way = work.best == null ? work.slips : work.best;
         return way == null ? null : new Leg(way.keys, way.yaws, way.done.stream().map(press -> new Click(press.blocks, press.click)).collect(Collectors.toList()), way.player, way.worlds);
     }
 

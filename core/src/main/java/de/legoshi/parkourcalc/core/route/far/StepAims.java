@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
+import java.util.Arrays;
 import java.util.List;
 
 final class StepAims {
@@ -12,9 +13,12 @@ final class StepAims {
     private static final double SPACING = 0.25;
     private static final int MOST_CELLS = 9;
     private static final double[] TURNS = {0.0, Math.PI / 8.0, -Math.PI / 8.0};
+    private static final double FASTER = 0.06;
     static final int MOST = 4;
     private static final long LOOK_NANOS = 25_000_000L;
     private static final long ALL_NANOS = 1_500_000_000L;
+    private static final long LONG_LOOK_NANOS = 200_000_000L;
+    private static final long LONG_NANOS = 3_000_000_000L;
 
     private final StepBoard board;
     private final StepMap.Step next;
@@ -47,10 +51,11 @@ final class StepAims {
 
     private double[] box(List<StepArrival> landings) {
         int[][] works = new int[wide][deep];
-        for (int x = 0; x < wide; x++) {
-            for (int z = 0; z < deep; z++) {
-                works[x][z] = works(x, z);
-            }
+        for (double turn : TURNS) {
+            works(works, turn, LOOK_NANOS, until);
+        }
+        if (next.to.stands() && Arrays.stream(works).flatMapToInt(Arrays::stream).sum() == 0) {
+            works(works, 0.0, LONG_LOOK_NANOS, StepClock.nanos() + LONG_NANOS);
         }
         for (StepArrival landing : landings) {
             if (board.tried(landing, next)) {
@@ -72,23 +77,25 @@ final class StepAims {
         return pad[side] + (pad[side + 1] - pad[side]) * cell / cells;
     }
 
-    private int works(int x, int z) {
-        int out = 0;
-        for (double turn : TURNS) {
-            out += !board.task.over() && StepClock.nanos() < until && lands(at(0, wide, x + 0.5), at(2, deep, z + 0.5), turn) ? 1 : 0;
+    private void works(int[][] works, double turn, long look, long ends) {
+        for (int cell = 0; cell < wide * deep && !board.task.over() && StepClock.nanos() < ends; cell++) {
+            works[cell / deep][cell % deep] += lands(at(0, wide, cell / deep + 0.5), at(2, deep, cell % deep + 0.5), turn, look) ? 1 : 0;
         }
-        return out;
     }
 
-    private boolean lands(double x, double z, double turn) {
+    private boolean lands(double x, double z, double turn, long look) {
         FastPlayer p = landed.player.copy();
-        Movement189.on(board.worlds(landed).at(landed.tick)).setPosition(p, x, p.posY, z);
-        double vx = p.motionX;
-        double vz = p.motionZ;
+        Movement189 model = Movement189.on(board.worlds(landed).at(landed.tick));
+        model.setPosition(p, x, p.posY, z);
+        if (!model.free(p)) {
+            return false;
+        }
+        double vx = p.motionX + FASTER * (x - landed.player.posX);
+        double vz = p.motionZ + FASTER * (z - landed.player.posZ);
         p.motionX = vx * Math.cos(turn) - vz * Math.sin(turn);
         p.motionZ = vz * Math.cos(turn) + vx * Math.sin(turn);
         boolean[] lands = {false};
-        long most = StepClock.nanos() + LOOK_NANOS;
+        long most = StepClock.nanos() + look;
         HopSearch search = new HopSearch(board.scenes, true, board.worlds(landed).from(landed.tick), p, goal, () -> lands[0] || StepClock.nanos() > most || board.task.over(), (keys, yaws, end) -> lands[0] = true);
         search.shorterThan(StepGoals.flies(next, p.motionY) + StepGoals.LANDING + 1);
         search.run(() -> lands[0] || StepClock.nanos() > most || board.task.over());

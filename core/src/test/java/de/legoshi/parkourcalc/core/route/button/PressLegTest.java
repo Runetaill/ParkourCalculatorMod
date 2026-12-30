@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.far.StepPresser;
+import de.legoshi.parkourcalc.core.route.far.StepWorlds;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
@@ -75,7 +76,7 @@ public class PressLegTest {
     private boolean searches(List<RoutePresser.Pressed> seen) {
         long until = System.nanoTime() + 40_000_000_000L;
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
-        RouteSteps.Doors doors = RouteSteps.doors(task, new PressLeg(new HopScenes()), Collections.<ButtonHint>emptyList(), 0.0F, false, null, seen::add);
+        RouteSteps.Doors doors = RouteSteps.doors(task, new PressLeg(new HopScenes()), Collections.<ButtonHint>emptyList(), 0.0F, false, null, () -> { }, seen::add);
         if (doors != null) {
             doors.run();
         }
@@ -208,6 +209,24 @@ public class PressLegTest {
         assertTrue(GoalReach.of(goal).reached(played[route.keys.length]));
         assertFalse(GoalReach.of(goal).reached(ModelReplay.states(plain, 0, from, route.keys, route.yaws)[route.keys.length]));
         return played;
+    }
+
+    @Test
+    public void aLadderBehindAShutDoorIsReachedWhereThePlayerCanHoldOn() {
+        halls(false);
+        door(3);
+        for (int x = 5; x < 12; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, BlockKind.EMPTY);
+            }
+        }
+        world.set(7, 1, 0, STONE);
+        world.set(7, 1, 1, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        FastWorld[] worlds = {world};
+        List<List<PressedBlocks>> doors = Collections.singletonList(PressedBlocks.findByHand(world, new int[]{3, 1, 0}, new int[]{3, 1, 0}));
+        StepPresser.Leg leg = new PressLeg(new HopScenes()).press(start(), worlds, doors, HopGoal.ladder(7, 1, 1), 60, null, 60, () -> false);
+        assertNotNull(leg);
+        assertTrue(StepWorlds.holds(leg.worlds, leg.player));
     }
 
     @Test

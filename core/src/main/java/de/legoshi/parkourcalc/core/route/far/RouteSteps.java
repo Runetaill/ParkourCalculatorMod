@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
@@ -11,21 +13,32 @@ import de.legoshi.parkourcalc.core.route.model.WayOut;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 public final class RouteSteps implements RouteEngine {
+    private static final double MAP_MEMORY = 0.7;
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
-    private static final double LONG_WAY = 1800.0;
-    private static final double FAR_TICKS = 300.0;
+    private static final double LONG_WAY = 600.0;
+    private static final double WHOLE_WAY = 2100.0;
+    private static final double FAR_TICKS = 60.0;
+    private static final double NEARER = 5.0;
+    private static final long LOOK_NANOS = 500_000_000L;
+    private static final long STANDS_NANOS = 10_000_000_000L;
+    private static final int STAYING = 4;
+    private static final long ALL_NANOS = 15_000_000_000L;
+    private static final long HALF_NANOS = 60_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
     private final KnownWays ways;
     private volatile boolean leads;
+    private volatile boolean lost;
+    private BooleanSupplier elsewhere = () -> false;
 
     public RouteSteps() {
         this(() -> false, () -> true);
@@ -41,9 +54,15 @@ public final class RouteSteps implements RouteEngine {
         this.ways = ways;
     }
 
+    public RouteSteps leavesWidest(BooleanSupplier builds) {
+        elsewhere = builds;
+        return this;
+    }
+
     @Override
     public boolean search(Task task, Found found) {
         StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
+        wider.leavesWidest(elsewhere);
         return wider.begins() && search(task, wider, task.tries.least() > 0.0, ways, this::runs);
     }
 
@@ -60,9 +79,9 @@ public final class RouteSteps implements RouteEngine {
             do {
                 if (!pieced && isLong(wider.now())) {
                     pieced = true;
-                    if (new StepRoad(wider.widest()).run()) {
-                        return true;
-                    }
+                    boolean whole = wider.now().steps.plain(wider.now().map.start) >= WHOLE_WAY;
+                    StepBoard widest = whole ? wider.now() : wider.widest();
+                    widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole);
                 }
                 StepBoard board = wider.now();
                 if (shows) {
@@ -95,25 +114,36 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
+    public static void practises(Task task) {
+        StepLand map = landed(task, StepScope.FIRST.wider(), StepDoors.in(task.world, new ArrayList<ButtonHint>()));
+        if (!task.over()) {
+            new StepMap(map, task.goal.region());
+        }
+    }
+
     private static boolean isLong(StepBoard board) {
-        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
+        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.plain(board.map.start) >= LONG_WAY;
     }
 
     private static boolean isStill(Task task) {
         return task.worlds == null || Arrays.stream(task.worlds).allMatch(world -> world == task.world);
     }
 
-    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, RoutePresser.Found found) {
+    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, Runnable nowhere, RoutePresser.Found found) {
         StepDoors doors = StepDoors.in(task.world, hints);
         if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
             return null;
         }
         StepWider wider = new StepWider(task, (now, scope, than) -> {
             StepLand map = land(now, scope, doors);
-            for (StepScope next = scope.wider(); than == null && next != null && !map.leads() && !now.over(); next = next.wider()) {
-                map = land(now, next, doors);
+            for (StepScope next = scope.wider(false); than == null && next != null && !map.leads() && !now.over(); next = next.wider(false)) {
+                if (next.everywhere()) {
+                    nowhere.run();
+                }
+                StepLand more = land(now, next, doors);
+                map = more == null ? map : more;
             }
-            if (now.over() || than != null && !map.leadsFurtherThan(than)) {
+            if (now.over() || map == null || than != null && !map.leadsFurtherThan(than)) {
                 return null;
             }
             StepBoard board = new StepBoard(now, (keys, yaws) -> false, map, null, StepSearch.MOST_LEVELS, workers(now));
@@ -148,7 +178,19 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static StepLand landed(Task task, StepScope scope, StepDoors doors) {
-        return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, new StepCrew(task), task::over);
+        return landed(task, task.origin(), scope, doors);
+    }
+
+    private static StepLand landed(Task task, FastPlayer origin, StepScope scope, StepDoors doors) {
+        HeapFloor heap = scope.everywhere() ? new HeapFloor() : null;
+        AtomicBoolean full = new AtomicBoolean();
+        StepLand map = new StepLand(task.world, task.worlds, origin, task.goal.region(), scope, doors, new StepCrew(task), () -> {
+            if (heap != null && heap.share() > MAP_MEMORY) {
+                full.set(true);
+            }
+            return full.get() || task.over();
+        });
+        return full.get() ? null : map;
     }
 
     public static Paused paused(Task task, BooleanSupplier rests, Found found) {
@@ -191,8 +233,8 @@ public final class RouteSteps implements RouteEngine {
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, StepDoors.NOTHING, new StepCrew(task), task::over);
-        return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
+        StepLand map = landed(task, out == null ? task.origin() : out.player, scope, StepDoors.NOTHING);
+        return map == null || task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
     }
 
     private static int workers(Task task) {
@@ -204,12 +246,21 @@ public final class RouteSteps implements RouteEngine {
         return run(new Crew(board));
     }
 
+    static void runs(StepBoard board, BooleanSupplier over) {
+        run(crew(board, over, () -> false));
+    }
+
     public boolean leads() {
         return leads;
     }
 
+    public boolean isLost() {
+        return lost;
+    }
+
     private boolean runs(StepBoard board) {
         leads = board.map.leads();
+        lost = !leads;
         Crew crew = crew(board, over, onlyAhead);
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
@@ -241,10 +292,13 @@ public final class RouteSteps implements RouteEngine {
 
     private static void work(Crew crew, int hands) {
         List<Thread> beside = new ArrayList<Thread>();
+        StepRoad road = crew.board.road;
         for (int i = 1; i < hands; i++) {
-            beside.add(crew.board.task.beside(crew::work));
+            boolean helps = i % 2 == 1;
+            StepRoad own = i % STAYING == 0 ? staying(road) : road;
+            beside.add(crew.board.task.beside(() -> work(crew, own, helps)));
         }
-        crew.work();
+        work(crew, staying(road), false);
         for (Thread thread : beside) {
             try {
                 thread.join();
@@ -253,6 +307,27 @@ public final class RouteSteps implements RouteEngine {
                 break;
             }
         }
+        if (road != null) {
+            road.ends();
+        }
+    }
+
+    private static StepRoad staying(StepRoad road) {
+        return road != null && road.isWhole() ? road : null;
+    }
+
+    private static void work(Crew crew, StepRoad road, boolean helps) {
+        boolean whole = road != null && road.isWhole();
+        for (boolean pieces = whole; road != null && !road.over(); pieces = true) {
+            if (pieces) {
+                road.helps(helps == whole);
+            }
+            long since = System.nanoTime();
+            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : whole ? ALL_NANOS : HALF_NANOS, StepRoad.scale(crew.board.task)))) {
+                return;
+            }
+        }
+        crew.work(() -> false);
     }
 
     private static final class Crew {
@@ -267,6 +342,9 @@ public final class RouteSteps implements RouteEngine {
         private final StepProbe probe;
         private final boolean far;
         private int hands;
+        private double nearest = Double.POSITIVE_INFINITY;
+        private long nearedAt = System.nanoTime();
+        private long lookedAt;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -281,10 +359,23 @@ public final class RouteSteps implements RouteEngine {
         }
 
         private boolean checks(int hand) {
-            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
+            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.checks() && probe.checks();
         }
 
-        private void work() {
+        private synchronized boolean stands(long since, long most, double scale) {
+            long now = System.nanoTime();
+            if (now - lookedAt > LOOK_NANOS) {
+                lookedAt = now;
+                double left = board.nearest();
+                if (left < nearest - NEARER) {
+                    nearest = left;
+                    nearedAt = now;
+                }
+            }
+            return now - Math.max(since, nearedAt) > most * scale;
+        }
+
+        private boolean work(BooleanSupplier stops) {
             int hand;
             synchronized (this) {
                 hand = hands++;
@@ -305,9 +396,13 @@ public final class RouteSteps implements RouteEngine {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
                 }
-                while (checks(hand)) {
+                while (!stops.getAsBoolean() && !board.opensNext() && (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand))) {
+                }
+                if (stops.getAsBoolean()) {
+                    return true;
                 }
             }
+            return false;
         }
 
         private StepBoard.Job next() {
@@ -322,6 +417,22 @@ public final class RouteSteps implements RouteEngine {
         private void work(StepBoard.Job job) {
             if (job.window != null) {
                 board.windows.search(steps, job.window);
+                return;
+            }
+            if (job.asks) {
+                board.proof.asks();
+                return;
+            }
+            if (job.leaves) {
+                board.proof.leaves();
+                return;
+            }
+            if (job.proves != null) {
+                if (job.by != null) {
+                    steps.fans(job.by, job.proves, job.round);
+                } else {
+                    board.direct.proves(job.proves);
+                }
                 return;
             }
             if (job.ahead != null) {
@@ -344,6 +455,10 @@ public final class RouteSteps implements RouteEngine {
                 if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
                     return;
                 }
+                if (board.direct.refuses(job.from, job.step, job.level())) {
+                    steps.search(job.from, job.step);
+                    return;
+                }
                 boolean first = job.level() == 0 && job.from.player.onGround && !board.worlds(job.from).wet(job.from);
                 if (first) {
                     steps.search(job.from, job.step);
@@ -362,8 +477,10 @@ public final class RouteSteps implements RouteEngine {
                 try (RouteTimes.Span span = RouteTimes.span("walks before a step")) {
                     walks.search(job.from);
                 }
-                try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
-                    swims.search(job.from);
+                if (!first) {
+                    try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
+                        swims.search(job.from);
+                    }
                 }
                 if (!first) {
                     steps.search(job.from, job.step);

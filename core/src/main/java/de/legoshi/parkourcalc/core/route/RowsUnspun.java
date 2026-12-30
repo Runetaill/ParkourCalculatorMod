@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalReach;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
@@ -54,10 +56,11 @@ final class RowsUnspun {
         this.widest = widest;
     }
 
-    static float[] laid(FastPlayer origin, int[] keys, float[] yaws, FastWorld[] worlds) {
+    static float[] laid(FastPlayer origin, int[] keys, float[] yaws, FastWorld[] worlds, RouteGoal goal) {
         FastPlayer from = origin.copy();
         from.follows = false;
-        return new RowsUnspun(from, keys, yaws, ModelReplay.states(worlds, 0, from, keys, yaws), worlds, NEAR).line();
+        FastPlayer[] old = ModelReplay.states(worlds, 0, from, keys, yaws);
+        return goal.reached(GoalReach.probe(old[keys.length])) ? new RowsUnspun(from, keys, yaws, old, worlds, NEAR).line() : null;
     }
 
     static float[] beside(FastPlayer origin, int[] keys, float[] yaws, FastPlayer[] old, FastWorld[] worlds) {

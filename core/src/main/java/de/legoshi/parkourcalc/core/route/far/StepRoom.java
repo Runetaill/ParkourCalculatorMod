@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -68,6 +69,7 @@ final class StepRoom {
             return;
         }
         long total = HeapFloor.cleaning();
+        int before = crew;
         double share = now - lookedAt > PAUSED_NANOS ? 0.0 : (total - cleaned) * 1.0e6 / (now - lookedAt);
         if (share > CHOKED && full > ROOMY) {
             rests = 0;
@@ -86,6 +88,9 @@ final class StepRoom {
             crew = Math.min(workers, crew + Math.max(1, workers / GROWS));
         } else if (share < LOOSE && full < ROOMY) {
             rests = Math.min(MOST_RESTS, Math.max(1, rests * 2));
+        }
+        if (crew != before && RouteWhy.on()) {
+            RouteWhy.says("MEMORY %d of %d threads work, %.2f of the heap in use, cleaning %.2f of the time", crew, workers, full, share);
         }
         cleaned = total;
         lookedAt = now;

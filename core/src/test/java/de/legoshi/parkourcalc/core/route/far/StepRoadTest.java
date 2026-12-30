@@ -10,29 +10,33 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final int STONES = 36;
     private static final int APART = 4;
     private static final long LONGEST = 40_000_000_000L;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, APART * STONES + 20, 30, 20);
+    private int slime = -1;
     private int[] keys;
     private float[] yaws;
 
     @Test
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
-        assertTrue(new StepRoad(board).run());
+        assertTrue(runs(new StepRoad(board, null, true), board));
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -80,9 +84,120 @@ public class StepRoadTest {
         assertTrue(ends.onGround);
     }
 
+    @Test
+    public void aPlayerWhoWouldSlideOffTheBlockStillStops() {
+        FastPlayer from = stands(0.95);
+        from.motionX = 0.25;
+        stopsAt(from, stands(0.5));
+    }
+
+    @Test
+    public void aSpotBehindAWallCornerAndAGapIsReached() {
+        world.set(1, 0, 1, STONE);
+        world.set(0, 1, 1, STONE);
+        world.set(0, 2, 1, STONE);
+        FastPlayer from = stands(1.5);
+        Movement189.on(world).setPosition(from, 1.5, 1.0, 1.5);
+        stopsAt(from, stands(0.5));
+    }
+
+    private void stopsAt(FastPlayer from, FastPlayer spot) {
+        StepBoard board = board(1);
+        StepArrival at = new StepArrival(board.map.start, from);
+        StepWorlds worlds = new StepWorlds(board.task);
+        StepPark.Stop stop = StepPark.onto(worlds, at, spot);
+        assertNotNull(stop);
+        FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
+        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), 1.0e-4);
+        assertTrue(StepPark.rests(ends));
+    }
+
+    @Test
+    public void aPieceAlsoSearchesWithAimedJumps() {
+        StepBoard board = board(1);
+        long until = System.nanoTime() + LONGEST;
+        RouteSteps.runs(board, () -> board.hears != null || System.nanoTime() > until);
+        assertNotNull(board.hears);
+    }
+
+    @Test
+    public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start ahead = road.recalls(stands(APART + 0.5), stone(board, 1));
+        road.recalls(ahead, new StepArrival(stone(board, 25), stands(25 * APART + 0.5)), false);
+        road.renews();
+        StepRoad.Job job = road.target(new StepRoad.Place(road.real.starts.get(0), new StepArrival(board.map.start, board.task.origin()), 0.0));
+        assertEquals(APART + 0.5, job.to.x, 0.5);
+        for (int i = 1; i < job.line.size(); i++) {
+            assertTrue(job.line.get(i).x - job.line.get(i - 1).x < 3 * APART);
+        }
+    }
+
+    @Test
+    public void aBounceThatFailedWithLittleHeightIsStillTriedAfterAStrongerFall() {
+        slime = 2;
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        StepLand.Node on = stone(board, slime);
+        StepMap.Step next = board.steps.from(on).stream().filter(step -> step.to.x > on.x + 2.0).findFirst().get();
+        road.lands(start, bounces(on, 0.6));
+        road.lands(start, bounces(on, 0.9));
+        assertEquals(0.6, road.real.places.get(on.part).at.player.motionY, 0.0);
+        assertTrue(road.bouncesTooWeakly(road.real.places.get(on.part).at, next));
+        assertFalse(road.bouncesTooWeakly(road.real.places.get(on.part).at, next));
+        road.renews();
+        road.lands(start, bounces(on, 0.61));
+        assertEquals(0.6, road.real.places.get(on.part).at.player.motionY, 0.0);
+        road.lands(start, bounces(on, 0.9));
+        assertEquals(0.9, road.real.places.get(on.part).at.player.motionY, 0.0);
+        assertTrue(road.prices().isEmpty());
+    }
+
+    @Test
+    public void anErrorInAPieceLeavesTheWayToTheOrdinarySearch() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.real.starts.clear();
+        road.real.places.values().forEach(place -> place.at = null);
+        road.helps(false);
+        assertNotNull(road.failure);
+        assertTrue(road.over());
+        road.ends();
+    }
+
+    private StepArrival bounces(StepLand.Node slime, double up) {
+        FastPlayer out = stands(slime.x);
+        out.motionY = up;
+        return new StepArrival(slime, out);
+    }
+
+    static boolean runs(StepRoad road, StepBoard board) {
+        List<Thread> threads = new ArrayList<Thread>();
+        for (int i = 0; i < board.workers; i++) {
+            threads.add(board.task.beside(() -> road.helps(false)));
+        }
+        for (Thread thread : threads) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        }
+        road.ends();
+        return board.best() < Integer.MAX_VALUE;
+    }
+
+    private static StepLand.Node stone(StepBoard board, int stone) {
+        return board.map.nodes.stream().filter(node -> node != board.map.start && Math.abs(node.x - APART * stone - 0.5) < 0.5).findFirst().get();
+    }
+
     private StepBoard board(int threads) {
         for (int i = 0; i < STONES; i++) {
-            world.set(APART * i, 0, 0, STONE);
+            world.set(APART * i, 0, 0, i == slime ? SLIME : STONE);
         }
         RouteGoal goal = goal(STONES - 1);
         FastPlayer start = stands(0.5);

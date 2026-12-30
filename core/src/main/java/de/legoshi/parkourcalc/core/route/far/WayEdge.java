@@ -88,7 +88,7 @@ final class WayEdge {
         WayShape s = own();
         synchronized (s) {
             if (s.lines.size() < MOST_LINES) {
-                s.shown.addAll(landings);
+                landings.forEach(landing -> s.shown.add(new WayLanding(landing)));
             }
         }
     }

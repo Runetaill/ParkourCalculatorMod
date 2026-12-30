@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
@@ -76,6 +77,23 @@ public class StepCrewTest {
         assertTrue(alone.size() > 300);
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 6, () -> 0, () -> false, Thread::new);
         assertEquals(alone, hops(map(goal, new StepCrew(task))));
+    }
+
+    @Test
+    public void allPartsAreThereWhenTheWaitingThreadIsInterrupted() {
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(3, 0, 0), 4, () -> 0, () -> false, Thread::new);
+        Thread waiting = Thread.currentThread();
+        Integer[] parts = new Integer[40];
+        new StepCrew(task).each(parts.length, i -> {
+            if (Thread.currentThread() != waiting) {
+                LockSupport.parkNanos(20_000_000L);
+            } else {
+                waiting.interrupt();
+            }
+            parts[i] = i;
+        });
+        assertTrue(Thread.interrupted());
+        assertFalse(Arrays.asList(parts).contains(null));
     }
 
     private static List<String> steps(StepLand land, RouteGoal goal) {

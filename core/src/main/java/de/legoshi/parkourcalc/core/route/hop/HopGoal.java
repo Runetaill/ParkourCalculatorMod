@@ -101,6 +101,10 @@ public final class HopGoal {
         return dips < 0 ? node.shore : dips % 2 == 0 ? new double[]{Double.NEGATIVE_INFINITY, line()} : new double[]{line(), Double.POSITIVE_INFINITY};
     }
 
+    public boolean hangs() {
+        return climbs && !swims;
+    }
+
     boolean kicks() {
         return dips >= 0;
     }

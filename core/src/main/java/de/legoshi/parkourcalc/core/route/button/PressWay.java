@@ -251,23 +251,36 @@ final class PressWay {
     }
 
     private PressWay clicking(PressWay start, int[] keys, float[] yaws, int[] clicks) {
-        PressWay out = start;
-        for (int i = 0; i < clicks.length; i++) {
-            Press p = done.get(i);
-            int from = out.keys.length;
-            int click = clicks[i];
-            if (click < Math.max(from, out.free(p.blocks.button)) || !p.finds(ModelReplay.at(out.worlds, click - from))) {
-                return null;
-            }
-            int[] some = Arrays.copyOfRange(keys, from, click + 1);
-            float[] turns = Arrays.copyOfRange(yaws, from, click + 1);
-            out = out.press(p.blocks, click - from, some, turns, out.stillHits(p, click - from, some, turns) ? p.pitch : Double.NaN);
-            if (!out.isSeen()) {
-                return null;
-            }
+        int most = Math.min(clicks.length, done.size());
+        int first = 0;
+        while (first < most && done.get(first).click == clicks[first]) first++;
+        int behind = 0;
+        while (behind < most - first && this.keys.length - done.get(done.size() - 1 - behind).click == keys.length - clicks[clicks.length - 1 - behind]) behind++;
+        return clicking(start, 0, 0, keys, yaws, clicks, first, done.size() - behind);
+    }
+
+    private PressWay clicking(PressWay out, int next, int press, int[] keys, float[] yaws, int[] clicks, int first, int behind) {
+        if (next == clicks.length) {
+            PressWay whole = out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
+            return whole.clear ? whole : null;
         }
-        out = out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
-        return out.clear ? out : null;
+        int spare = done.size() - press - (clicks.length - next);
+        for (int skip = 0; skip <= spare; skip++) {
+            if (skip > 0 && (press < first || press + skip > behind)) return null;
+            PressWay with = clicks(out, done.get(press + skip), clicks[next], keys, yaws);
+            PressWay whole = with == null ? null : clicking(with, next + 1, press + skip + 1, keys, yaws, clicks, first, behind);
+            if (whole != null) return whole;
+        }
+        return null;
+    }
+
+    private static PressWay clicks(PressWay out, Press p, int click, int[] keys, float[] yaws) {
+        int from = out.keys.length;
+        if (click < Math.max(from, out.free(p.blocks.button)) || !p.finds(ModelReplay.at(out.worlds, click - from))) return null;
+        int[] some = Arrays.copyOfRange(keys, from, click + 1);
+        float[] turns = Arrays.copyOfRange(yaws, from, click + 1);
+        PressWay with = out.press(p.blocks, click - from, some, turns, out.stillHits(p, click - from, some, turns) ? p.pitch : Double.NaN);
+        return with.isSeen() ? with : null;
     }
 
     private boolean stillHits(Press known, int click, int[] keys, float[] yaws) {

@@ -267,7 +267,7 @@ public class RouteSearchTest {
     private static RouteHelper ready() throws InterruptedException {
         long late = System.currentTimeMillis() + 30_000L;
         while (RouteHelper.ready() == null && System.currentTimeMillis() < late) {
-            RouteHelper.wanted(() -> "1.8.9");
+            RouteHelper.wanted(() -> "1.8.9", 0L);
             Thread.sleep(20L);
         }
         assertNotNull(RouteHelper.ready());

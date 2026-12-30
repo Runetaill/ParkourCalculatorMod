@@ -47,12 +47,14 @@ final class WayLines {
     private final HopScenes scenes;
     private final Function<StepLand.Node, HopGoal> goals;
     private final BooleanSupplier over;
+    private final KeptLines kept;
 
-    WayLines(FastWorld world, HopScenes scenes, Function<StepLand.Node, HopGoal> goals, BooleanSupplier over) {
+    WayLines(FastWorld world, HopScenes scenes, Function<StepLand.Node, HopGoal> goals, BooleanSupplier over, KeptLines kept) {
         this.world = world;
         this.scenes = scenes;
         this.goals = goals;
         this.over = over;
+        this.kept = kept;
     }
 
     StepArrival like(StepArrival from, WayEdge edge, int most) {
@@ -121,7 +123,7 @@ final class WayLines {
     private HopLine joined(List<StepArrival> hops) {
         HopLine out = null;
         for (StepArrival hop : hops) {
-            HopLine line = line(hop, hop.node, null);
+            HopLine line = line(hop);
             if (line == null) {
                 return null;
             }
@@ -133,11 +135,22 @@ final class WayLines {
         return out;
     }
 
-    private HopLine line(StepArrival hop, StepLand.Node to, HopLine like) {
-        if (hop.line == null) {
-            hop.line = HopLine.of(world, states(hop.before, hop.keys, hop.yaws), goals.apply(to), like, over);
+    private HopLine line(StepArrival hop) {
+        HopLine line = hop.line;
+        if (line == null) {
+            line = HopLine.of(world, states(hop.before, hop.keys, hop.yaws), goals.apply(hop.node), null, over);
+            hop.line = line;
         }
-        return hop.line;
+        return kept.uses(hop, line);
+    }
+
+    private HopLine line(WayLanding landing, StepLand.Node to, HopLine like) {
+        HopLine line = landing.line;
+        if (line == null) {
+            line = HopLine.of(world, ModelReplay.states(new FastWorld[]{world}, 0, landing.from, landing.keys, landing.yaws), goals.apply(to), like, over);
+            landing.line = line;
+        }
+        return kept.uses(landing, line);
     }
 
     private FastPlayer[] states(StepArrival from, int[] keys, float[] yaws) {
@@ -146,22 +159,38 @@ final class WayLines {
 
     private List<HopLine> lines(WayEdge edge) {
         WayShape shape = edge.shape();
-        while (true) {
-            StepArrival next;
-            HopLine like;
+        for (WayLanding next = shown(shape); next != null; next = shown(shape)) {
+            HopLine line = line(next, edge.to, first(shape, edge.to));
             synchronized (shape) {
-                if (shape.shown.isEmpty() || shape.lines.size() >= WayEdge.MOST_LINES) {
-                    return new ArrayList<HopLine>(shape.lines);
-                }
-                next = shape.shown.remove(shape.shown.size() - 1);
-                like = shape.lines.isEmpty() ? null : shape.lines.get(0);
-            }
-            HopLine line = line(next, edge.to, like);
-            synchronized (shape) {
-                if (line != null && shape.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
-                    shape.lines.add(line);
+                if (line != null && shape.texts.add(line.text())) {
+                    shape.lines.add(next);
                 }
             }
+        }
+        List<HopLine> out = new ArrayList<HopLine>();
+        for (WayLanding landing : lined(shape)) {
+            HopLine line = line(landing, edge.to, out.isEmpty() ? null : out.get(0));
+            if (line != null) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
+    private HopLine first(WayShape shape, StepLand.Node to) {
+        List<WayLanding> lined = lined(shape);
+        return lined.isEmpty() ? null : line(lined.get(0), to, null);
+    }
+
+    private static List<WayLanding> lined(WayShape shape) {
+        synchronized (shape) {
+            return new ArrayList<WayLanding>(shape.lines);
+        }
+    }
+
+    private static WayLanding shown(WayShape shape) {
+        synchronized (shape) {
+            return shape.shown.isEmpty() || shape.lines.size() >= WayEdge.MOST_LINES ? null : shape.shown.remove(shape.shown.size() - 1);
         }
     }
 

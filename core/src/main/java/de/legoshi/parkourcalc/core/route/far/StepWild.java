@@ -5,8 +5,12 @@ import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 import de.legoshi.parkourcalc.core.route.wild.WildRuns;
 import de.legoshi.parkourcalc.core.route.wild.WildSearch;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class StepWild implements WildSearch.Route {
@@ -14,6 +18,7 @@ final class StepWild implements WildSearch.Route {
     private static final long NANOS = 10_000_000L;
     private static final int MOST_GIVEN = 24;
     private static final int MOST_JOINS = 12;
+    private static final int RESTS = 20;
 
     private static final class Given {
         private volatile int count;
@@ -30,6 +35,8 @@ final class StepWild implements WildSearch.Route {
     private final AtomicInteger seeds = new AtomicInteger();
     private volatile WildSearch search;
     private volatile StepGround ground;
+    private final List<StepArrival> found = new CopyOnWriteArrayList<StepArrival>();
+    private volatile long again = System.nanoTime();
     private int joins;
 
     StepWild(StepBoard board) {
@@ -42,6 +49,26 @@ final class StepWild implements WildSearch.Route {
             begins();
         }
         runs.get().run(NANOS);
+        joins();
+    }
+
+    private void joins() {
+        if (found.isEmpty() || System.nanoTime() - again < 0L) {
+            return;
+        }
+        synchronized (board) {
+            long began = System.nanoTime();
+            List<StepArrival> all = new ArrayList<StepArrival>(found);
+            found.clear();
+            joins(new ArrayList<StepArrival>(all));
+            all.forEach(board::takes);
+            again = System.nanoTime() + RESTS * (System.nanoTime() - began);
+        }
+    }
+
+    private void joins(List<StepArrival> all) {
+        board.joins(all);
+        ground = new StepGround(board.map, true);
     }
 
     void leaves() {
@@ -60,7 +87,7 @@ final class StepWild implements WildSearch.Route {
     }
 
     void starts(StepArrival next) {
-        if (search != null && next.wild == null) {
+        if (search != null && next.wild == null && next.worlds == null) {
             next.wild = search.starts(next.before == null ? null : next.before.wild, next.player, next.tick, next.keys, next.yaws, next, left(next.node));
         }
     }
@@ -80,6 +107,11 @@ final class StepWild implements WildSearch.Route {
     public double left(FastPlayer p) {
         StepLand.Node node = ground.under(p, board.worlds.at(0));
         return node == null ? -1.0 : left(node);
+    }
+
+    @Override
+    public boolean lost() {
+        return board.map.isOpen();
     }
 
     @Override
@@ -116,10 +148,20 @@ final class StepWild implements WildSearch.Route {
             if (known.enough(next.tick)) {
                 return;
             }
-            if (board.steps.left(node) >= StepMap.NEVER && start.node != node && joins < MOST_JOINS) {
+            if (board.map.isOpen()) {
+                if (board.map.beyond(node)) {
+                    known.count++;
+                    known.soonest = Math.min(known.soonest, next.tick);
+                    StepArrival arrival = new StepArrival(start, node, next.player, keys, yaws);
+                    arrival.wild = next;
+                    next.known = arrival;
+                    found.add(arrival);
+                    joins();
+                    return;
+                }
+            } else if (board.steps.left(node) >= StepMap.NEVER && start.node != node && joins < MOST_JOINS) {
                 joins++;
-                board.joins(start.node, node, keys.length);
-                ground = new StepGround(board.map, true);
+                joins(new ArrayList<StepArrival>(Collections.singletonList(new StepArrival(start, node, next.player, keys, yaws))));
             }
             StepArrival arrival = new StepArrival(start, node, next.player, keys, yaws);
             arrival.wild = next;

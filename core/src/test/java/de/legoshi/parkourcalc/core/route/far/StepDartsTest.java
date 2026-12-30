@@ -88,6 +88,19 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void aLandingBehindAPlaceNothingIsThrownFromIsStillHeard() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepArrival told = course.copies(other.last);
+        course.map.known(told.before.node).clear();
+        StepDarts darts = new StepDarts(new FastWorld[]{course.world}, course.start, course.goal, course.land, course.map, course);
+        assertTrue(told.before.before != null);
+        assertTrue(darts.hears(told) != null);
+    }
+
+    @Test(timeout = 60000)
     public void nearMissesAfterAClickAreRepairedInTheWorldTheClickLeft() {
         long until = System.nanoTime() + MOST_NANOS;
         Course open = new Course(-1, 0, false);

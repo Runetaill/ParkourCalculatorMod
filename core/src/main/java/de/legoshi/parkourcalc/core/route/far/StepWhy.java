@@ -231,6 +231,7 @@ final class StepWhy {
             int there = board.places();
             int landings = board.arrivals().size();
             RouteWhy.says("%s front %s tick %d left %.0f, last gain %.1f s ago, landings %d (%+d) places %d (%+d) best %s", when, name(front.node), front.tick, left, (System.nanoTime() - gainedAt) / 1.0e9, landings, landings - landed, there, there - places, board.best() == Integer.MAX_VALUE ? "none" : "" + board.best());
+            RouteWhy.says("  THREADS %s", board.shares());
             places = there;
             landed = landings;
             furthest();
@@ -246,6 +247,12 @@ final class StepWhy {
     }
 
     private void furthest() {
+        for (int i = 0; board.scout != null && board.scout.leads() && i + 1 < known.size(); i++) {
+            Known now = known.get(i);
+            Known then = known.get(i + 1);
+            StepMap.Step step = board.steps.known(now.node).stream().filter(one -> one.to == then.node).findFirst().orElse(null);
+            RouteWhy.says("  KNOWN LEFT row %d %s left %.0f, step %s", now.row, name(now.node), board.scout.left(now.node, now.node.bounce), step == null ? "none" : String.format(Locale.ROOT, "%d ticks costs %.0f risk %.0f bounce %.3f needs %.3f landed %s", step.ticks, step.cost(), board.scout.risk(step), step.bounce, step.weakest(), step.landed()));
+        }
         for (int i = known.size() - 1; i >= 0; i--) {
             Known at = known.get(i);
             if (!board.there(at.node).isEmpty()) {
@@ -292,6 +299,14 @@ final class StepWhy {
         StepMap.Step step = job.ahead != null ? job.ahead.step : job.step;
         String at = step != null ? " " + name(step.from) + " to " + name(step.to) : job.from != null ? " " + name(job.from.node) : "";
         RouteWhy.says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
+    }
+
+    void weighed(StepMap.Step step, double speed, int lands, long nanos) {
+        RouteWhy.says("WEIGHED %s to %s with %.3f up lands %d in %d ms, needs %.3f", where(step.from), where(step.to), speed, lands, nanos / 1000000L, step.weakest());
+    }
+
+    void proved(StepMap.Step step, String answer, long nanos) {
+        RouteWhy.says("PROOF %s to %s %s in %d ms", where(step.from), where(step.to), answer, nanos / 1000000L);
     }
 
     void helped(String tool, int level, StepMap.Step step, long nanos, int kept, boolean first) {
