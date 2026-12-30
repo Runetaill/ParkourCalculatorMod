@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,10 +19,12 @@ import java.util.concurrent.ConcurrentHashMap;
 final class StepProbe {
 
     static final double FAILS = 3000.0;
+    private static final int SURE = 2;
+    private static final int LANDED = 100;
     private static final long QUICK_NANOS = 60_000_000L;
-    private static final long LONG_NANOS = 150_000_000L;
-    private static final long FIRST_NANOS = 250_000_000L;
-    private static final long MOST_NANOS = 450_000_000L;
+    private static final long[] LONG_NANOS = {150_000_000L, 400_000_000L};
+    private static final long[] FIRST_NANOS = {250_000_000L, 1_000_000_000L};
+    private static final long[] MOST_NANOS = {450_000_000L, 3_000_000_000L};
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final double[] SPEEDS_ON_LADDERS = {0.0, 0.1};
     private static final double[] TURNS = {0.0, 35.0, -35.0, 70.0, -70.0};
@@ -31,11 +34,10 @@ final class StepProbe {
     private static final double SAME = 0.05;
     private static final double SLOW = 0.1;
     private static final double GRIP = 0.3;
-    private static final double SURELY = 0.03;
     private static final double RESTING = -0.0784000015258789;
 
     private final StepBoard board;
-    private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
+    private final Map<Long, Integer> misses = new ConcurrentHashMap<Long, Integer>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
@@ -45,29 +47,45 @@ final class StepProbe {
     boolean checks() {
         StepMap.Step step;
         synchronized (board) {
-            step = board.scout == null ? null : board.scout.plan().stream().filter(next -> !next.landed() && next.legs.isEmpty() && asks(next) && !checking.contains(next)).findFirst().orElse(null);
+            step = next();
             if (step == null) {
                 return false;
             }
             checking.add(step);
         }
         long began = System.nanoTime();
+        int missed = misses.getOrDefault(key(step), 0);
         boolean lands = false;
         try {
             lands = lands(step);
         } finally {
             synchronized (board) {
                 checking.remove(step);
-                if (!lands && !step.landed()) {
-                    step.doubts(FAILS, step.from.bounce);
+                if (lands ? missed > 0 : !step.landed()) {
+                    step.refuses(lands ? 0.0 : FAILS);
                     board.scout.learns();
                 }
                 if (board.why != null) {
-                    board.why.helped(lands ? "check yes" : "check no", 0, step, System.nanoTime() - began, 0, false);
+                    board.why.helped(lands ? "check yes" : "check no", missed, step, System.nanoTime() - began, 0, false);
                 }
             }
+            board.steps.respread();
         }
         return true;
+    }
+
+    private StepMap.Step next() {
+        StepMap.Step again = null;
+        for (StepMap.Step step : board.scout == null ? Collections.<StepMap.Step>emptyList() : board.scout.plan()) {
+            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step)) {
+                continue;
+            }
+            if (!misses.containsKey(key(step))) {
+                return step;
+            }
+            again = again == null ? step : again;
+        }
+        return again;
     }
 
     HopGoal goal(StepLand.Node to) {
@@ -80,51 +98,49 @@ final class StepProbe {
     }
 
     boolean asks(StepMap.Step step) {
-        return step.doors.isEmpty() && !step.swims && !step.edge.slime && (step.edge.stands() || step.edge.hangs()) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && !known.containsKey(key(step));
+        return step.doors.isEmpty() && !step.swims && (step.edge.stands() || step.edge.hangs()) && !StepBounces.springs(step.edge) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && misses.getOrDefault(key(step), 0) < SURE;
     }
 
     boolean fails(StepMap.Step step) {
-        return Boolean.FALSE.equals(known.get(key(step)));
+        int missed = misses.getOrDefault(key(step), 0);
+        return missed > 0 && missed < LANDED;
     }
 
     boolean lands(StepMap.Step step) {
-        Boolean had = known.get(key(step));
-        if (had == null) {
-            had = tries(step);
-            known.put(key(step), had);
+        int missed = misses.getOrDefault(key(step), 0);
+        if (missed >= SURE) {
+            return missed == LANDED;
         }
-        return had;
+        boolean lands = tries(step, missed);
+        misses.put(key(step), lands ? LANDED : missed + 1);
+        return lands;
     }
 
-    private boolean tries(StepMap.Step step) {
+    private boolean tries(StepMap.Step step, int missed) {
         StepLand.Node from = step.edge;
         StepLand.Node to = step.to;
         List<HopGoal> places = Arrays.asList(goal(from), goal(to));
         List<double[]> spots = spots(from, to);
-        double strong = Math.max(StepLand.JUMP, step.weakest());
-        double[] rises = from.bounce > 0.0 ? new double[]{from.bounce, strong + SURELY, (from.bounce + strong) / 2.0} : new double[]{RESTING};
         FastWorld world = board.worlds.at(0);
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
         for (int round = 0; round < 2; round++) {
-            long until = began + (round == 0 ? FIRST_NANOS : MOST_NANOS);
+            long until = began + (round == 0 ? FIRST_NANOS : MOST_NANOS)[missed];
             boolean late = false;
             for (double speed : from.hangs() ? SPEEDS_ON_LADDERS : SPEEDS) {
                 for (double turn : TURNS) {
                     if (late || speed <= SLOW && turn != 0.0) {
                         continue;
                     }
-                    for (double rise : rises) {
-                        for (double[] spot : spots) {
-                            late |= System.nanoTime() > until || board.task.over();
-                            if (late) {
-                                break;
-                            }
-                            double heading = Math.atan2(to.z - spot[1], to.x - spot[0]) + Math.toRadians(turn);
-                            FastPlayer p = starts(world, from, spot, speed * Math.cos(heading), rise, speed * Math.sin(heading));
-                            long ends = System.nanoTime() + (round == 0 ? QUICK_NANOS : LONG_NANOS);
-                            if (HopChain.lands(board.scenes, world, p, places, () -> System.nanoTime() > ends || board.task.over(), (keys, yaws, end) -> true, round == 0 ? 1 : HopChain.ROUNDS)) {
-                                return true;
-                            }
+                    for (double[] spot : spots) {
+                        late |= StepClock.nanos() > until || board.task.over();
+                        if (late) {
+                            break;
+                        }
+                        double heading = Math.atan2(to.z - spot[1], to.x - spot[0]) + Math.toRadians(turn);
+                        FastPlayer p = starts(world, from, spot, speed * Math.cos(heading), speed * Math.sin(heading));
+                        StepClock ends = StepClock.after(round == 0 ? QUICK_NANOS : LONG_NANOS[missed]);
+                        if (HopChain.lands(board.scenes, world, p, places, () -> ends.over() || board.task.over(), (keys, yaws, end) -> true, round == 0 ? 1 : HopChain.ROUNDS)) {
+                            return true;
                         }
                     }
                 }
@@ -133,11 +149,11 @@ final class StepProbe {
         return board.task.over();
     }
 
-    private FastPlayer starts(FastWorld world, StepLand.Node from, double[] spot, double vx, double vy, double vz) {
+    private FastPlayer starts(FastWorld world, StepLand.Node from, double[] spot, double vx, double vz) {
         FastPlayer p = board.task.origin();
         Movement189.on(world).setPosition(p, spot[0], from.height + (from.hangs() ? GRIP : 0.0), spot[1]);
         p.motionX = vx;
-        p.motionY = vy;
+        p.motionY = RESTING;
         p.motionZ = vz;
         p.onGround = from.stands();
         p.inWeb = false;

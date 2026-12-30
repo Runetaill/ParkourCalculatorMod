@@ -91,6 +91,7 @@ final class StepMap {
         private boolean bounced;
         private double weak = -UNKNOWN;
         private double doubts;
+        private double refused;
         private double sprung;
         private double stronger;
         private int id = -1;
@@ -198,7 +199,7 @@ final class StepMap {
         }
 
         private double price() {
-            return price(doubts);
+            return price(Math.max(doubts, refused));
         }
 
         private double price(double doubts) {
@@ -307,6 +308,10 @@ final class StepMap {
             doubts = Math.max(doubts, ticks);
             weak = Math.max(weak, speed);
             failures = Math.max(1, failures);
+        }
+
+        void refuses(double ticks) {
+            refused = ticks;
         }
 
         void begins() {
