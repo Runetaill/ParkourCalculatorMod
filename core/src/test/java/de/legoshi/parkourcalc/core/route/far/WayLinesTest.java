@@ -24,6 +24,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class WayLinesTest {
@@ -89,6 +90,24 @@ public class WayLinesTest {
         }
         assertFalse(edge.shape().shown.isEmpty());
         assertFalse(edge.falls());
+    }
+
+    @Test
+    public void aLandingThatSlidesOffTheEdgeInTheSameTickCounts() {
+        FastWorld world = shaft();
+        StepLand land = land(world);
+        StepGround ground = new StepGround(land, true);
+        StepLand.Node pad = at(land, 1.0);
+        FastPlayer before = stands(world);
+        new Movement189(world).setPosition(before, SHAFT + 0.5, 1.4, 0.5);
+        before.onGround = false;
+        FastPlayer after = before.copy();
+        new Movement189(world).setPosition(after, SHAFT + 2.5, 1.0, 0.5);
+        after.onGround = true;
+        assertNull(ground.under(after, world));
+        assertSame(pad, ground.touched(before, after, world));
+        after.onGround = false;
+        assertNull(ground.touched(before, after, world));
     }
 
     @Test

@@ -1030,7 +1030,7 @@ final class StepScout {
             }
         }
         if (!landings.isEmpty() || step.to.boosts() && ahead.level <= STRONGER || ahead.level <= (StepLeaps.asks(step) ? REAL : STANDING) && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
-            ahead.brief = landings.isEmpty() && !step.to.boosts();
+            ahead.brief = landings.isEmpty() && !step.from.stands() && !step.from.boosts();
             return;
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
@@ -1081,6 +1081,7 @@ final class StepScout {
             landings.stream().filter(landing -> !landing.guessed).forEach(board::takes);
             ahead.step.lands(look.least());
             springs(ahead.step, look);
+            board.owes(ahead.step);
             return;
         }
         if (!look.lands.isEmpty()) {
