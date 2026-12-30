@@ -179,6 +179,36 @@ public class UndoIntegrationTest {
     }
 
     @Test
+    public void undoOfAButtonRouteResimulatesFromTheRouteOn() throws Exception {
+        Rig rig = new Rig(Files.createTempDirectory("pkc-undo-button"));
+        String shut = "minecraft:trapdoor[open=false]";
+        String[] inTheWorld = {shut};
+        rig.runner.setWorldBlocks((x, y, z) -> inTheWorld[0]);
+        while (rig.data.size() < 20) rig.data.getRows().add(new InputRow());
+        rig.settle();
+        rig.runner.simulate(rig.data);
+
+        rig.data.getRows().get(8).setKeyActive(InputRow.Key.W, true);
+        rig.data.getBlockOverrides().add(new BlockOverride(12, 15, 1, 64, 1, "minecraft:trapdoor[open=true]", shut));
+        rig.settle();
+        rig.runner.simulateFrom(8, rig.data);
+
+        rig.fullResims = 0;
+        rig.partialResims.clear();
+        assertTrue(rig.undo.undo());
+        assertTrue(rig.data.getBlockOverrides().isEmpty());
+        assertEquals(0, rig.fullResims);
+        assertEquals(Collections.singletonList(8), rig.partialResims);
+
+        rig.runner.simulateFrom(8, rig.data);
+        inTheWorld[0] = "minecraft:air";
+        rig.partialResims.clear();
+        assertTrue(rig.undo.redo());
+        assertEquals(1, rig.fullResims);
+        assertTrue(rig.partialResims.isEmpty());
+    }
+
+    @Test
     public void solverOnlyUndoSkipsResimulationEntirely() throws Exception {
         Rig rig = new Rig(Files.createTempDirectory("pkc-undo-noresim"));
         rig.data.getRows().add(new InputRow());

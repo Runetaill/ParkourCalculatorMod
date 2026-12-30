@@ -763,6 +763,73 @@ public class BlockOverridesTest {
     }
 
     @Test
+    public void aRowOnANewBlockChangesNothingBeforeItsClickWhenTheWorldFits() {
+        BlockOverride hatch = new BlockOverride(31, 60, 1, 64, 1, "minecraft:trapdoor[half=top,open=true]", "minecraft:trapdoor[half=top,open=false]");
+        List<BlockOverride> none = Collections.emptyList();
+        List<BlockOverride> one = Collections.singletonList(hatch);
+        BlockOverrides.WorldBlocks shut = (x, y, z) -> "minecraft:trapdoor[facing=north,half=top,open=false]";
+        BlockOverrides.WorldBlocks open = (x, y, z) -> "minecraft:trapdoor[facing=north,half=top,open=true]";
+        assertEquals(30, BlockOverrides.firstChangedRow(none, one, shut));
+        assertEquals(30, BlockOverrides.firstChangedRow(one, none, shut));
+        assertEquals(0, BlockOverrides.firstChangedRow(none, one, open));
+        assertEquals(0, BlockOverrides.firstChangedRow(one, none, open));
+        assertEquals(0, BlockOverrides.firstChangedRow(none, one, (x, y, z) -> null));
+        assertEquals(0, BlockOverrides.firstChangedRow(none, one));
+        BlockOverride later = new BlockOverride(41, BlockOverride.NO_END, 5, 64, 5, "stone", "minecraft:trapdoor[half=top,open=false]");
+        assertEquals(40, BlockOverrides.firstChangedRow(one, Arrays.asList(hatch, later), shut));
+        assertEquals(BlockOverride.WAITS - 1, BlockOverrides.firstChangedRow(none, Collections.singletonList(
+                hatch.withButton(new int[]{1, 65, 1}).startingAt(BlockOverride.WAITS)), shut));
+    }
+
+    @Test
+    public void aButtonRouteAndItsUndoStartAtTheirOwnRow() {
+        String shut = "minecraft:trapdoor[open=false]";
+        BlockOverride hatch = new BlockOverride(31, 60, 1, 64, 1, "minecraft:trapdoor[open=true]", shut);
+        List<List<BlockPatch>> seen = new ArrayList<>();
+        SimulationRunner runner = new SimulationRunner(new FakeSimulator() {
+            private List<BlockPatch> patches = Collections.emptyList();
+
+            @Override
+            public void setBlockPatches(List<BlockPatch> next) {
+                patches = next;
+            }
+
+            @Override
+            public void tick() {
+                seen.add(patches);
+            }
+        });
+        InputData data = rows(50);
+        FakePatcher patcher = new FakePatcher();
+        SelectionManager selection = new SelectionManager(null);
+        BlockOverrideWorld world = new BlockOverrideWorld(data, selection);
+        world.setPatcher(patcher);
+        world.setBlockReader((x, y, z) -> shut);
+        runner.setWorldBlocks(world::restingBlockAt);
+        runner.setLeavingBlocks(world::leavingBlocks);
+        runner.simulate(data);
+
+        data.getBlockOverrides().add(hatch);
+        assertEquals(30, runner.firstRowChangedBy(data.getBlockOverrides()));
+        runner.simulateFrom(25, data);
+        world.refresh(true);
+        world.setBlockReader((x, y, z) -> "minecraft:trapdoor[open=true]");
+
+        data.getBlockOverrides().clear();
+        assertEquals(30, runner.firstRowChangedBy(data.getBlockOverrides()));
+        seen.clear();
+        runner.simulateFrom(25, data);
+        assertEquals(25, seen.size());
+        for (List<BlockPatch> patches : seen) {
+            assertEquals(Collections.singletonList(new BlockPatch(1, 64, 1, shut)), patches);
+        }
+        world.refresh(true);
+        seen.clear();
+        runner.simulateFrom(25, data);
+        assertTrue(seen.get(0).isEmpty());
+    }
+
+    @Test
     public void aSliceKeepsTheOverridesOnItsOwnTicks() {
         BlockOverride before = new BlockOverride(3, BlockOverride.NO_END, 1, 64, 1, CLOSED, OPEN, true);
         BlockOverride inside = new BlockOverride(12, 14, 2, 64, 2, "stone", "air", true);

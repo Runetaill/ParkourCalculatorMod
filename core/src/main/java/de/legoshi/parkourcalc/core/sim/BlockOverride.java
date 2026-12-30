@@ -166,6 +166,14 @@ public final class BlockOverride {
             return error == null;
         }
 
+        public boolean fits(String block) {
+            return block != null && valid() && fits(parse(block));
+        }
+
+        public boolean fits(Spec block) {
+            return block.valid() && id.equals(block.id) && block.properties.entrySet().containsAll(properties.entrySet());
+        }
+
         public boolean isAir() {
             return AIR.equals(id);
         }
