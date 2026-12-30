@@ -39,7 +39,8 @@ final class StepProof {
     private static final double PACES = 0.05;
     private static final long FREE_NANOS = 8_000_000_000L;
     private static final int DETOUR_TICKS = 12;
-    private static final long DETOUR_NANOS = 1_000_000_000L;
+    private static final long DETOUR_NANOS = 200_000_000L;
+    private static final long DEEP_DETOUR_NANOS = 1_000_000_000L;
 
     private static final Map<FastWorld, SoftReference<Map<List<Object>, Shared>>> ALL = new WeakHashMap<FastWorld, SoftReference<Map<List<Object>, Shared>>>();
 
@@ -292,7 +293,7 @@ final class StepProof {
     }
 
     private boolean touches(JumpProof proof, double[][] floor, double height, int[] ladder, StepLand.Node to, int parts) {
-        long until = StepClock.nanos() + DETOUR_NANOS;
+        long until = StepClock.nanos() + (parts < DEEP_PARTS ? DETOUR_NANOS : DEEP_DETOUR_NANOS);
         return proof.mayTouch(floor, height, ladder, to.rects, to.height, to.hangs(), new StepPlaces(board.map), DETOUR_TICKS, parts, () -> board.task.over() || StepClock.nanos() > until);
     }
 
