@@ -36,6 +36,9 @@ final class StepBoard {
     private static final long HELD_NANOS = 10_000_000L;
     static final int DONE = 199;
     private static final long WAY_NANOS = 50_000_000L;
+    private static final double FRESH_SHARE = 0.25;
+    private static final long FRESH_NANOS = 2_000_000_000L;
+    private static final int FRESH_TRIES = 4;
     private static final int WAY_STEPS = 12;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
@@ -131,6 +134,7 @@ final class StepBoard {
         private boolean runs;
         private boolean first;
         private boolean relands;
+        private boolean fresh;
         StepLand.Node walks;
         StepMap.Step proves;
         boolean asks;
@@ -177,6 +181,10 @@ final class StepBoard {
             return runs;
         }
 
+        boolean fresh() {
+            return fresh;
+        }
+
         boolean first() {
             return first;
         }
@@ -190,7 +198,7 @@ final class StepBoard {
         }
 
         String name() {
-            return leaves ? "job: can a jump from here land" : asks ? "job: can the plan land" : proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
+            return leaves ? "job: can a jump from here land" : asks ? "job: can the plan land" : proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : fresh ? "job: new arrival for the waiting step" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
         }
     }
 
@@ -291,6 +299,9 @@ final class StepBoard {
     private int firsts;
     private int relanding;
     private long relanded;
+    private int freshening;
+    private long freshened;
+    private StepMap.Step freshOn;
     private final Set<StepMap.Step> touched = new HashSet<StepMap.Step>();
     private long triedNew;
     private long nothingNew;
@@ -522,6 +533,7 @@ final class StepBoard {
                     job.from.notes().busy.add(slot(job.step));
                 } else {
                     trying += job.untried ? 1 : 0;
+                    freshening += job.fresh ? 1 : 0;
                     running += job.runs ? 1 : 0;
                     relanding += job.relands ? 1 : 0;
                     job.step.begins();
@@ -661,6 +673,10 @@ final class StepBoard {
             relanding--;
             relanded += nanos;
         }
+        if (job.fresh) {
+            freshening--;
+            freshened += nanos;
+        }
         if (job.untried) {
             trying--;
             triedNew += nanos;
@@ -732,6 +748,10 @@ final class StepBoard {
     }
 
     private Job chosen() {
+        Job fresh = fresh();
+        if (fresh != null) {
+            return fresh;
+        }
         if (spreads && best == Integer.MAX_VALUE && !asking && (hands == 1 || scouting + proving < room()) && (scout != null || searched > wayAt) && proof.isBehind(scout != null ? scout.plan() : way())) {
             Job asks = new Job();
             asks.asks = true;
@@ -808,6 +828,41 @@ final class StepBoard {
     private boolean strays() {
         boolean lost = best == Integer.MAX_VALUE && map.isOpen();
         return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : stuck() ? STUCK_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
+    }
+
+    private Job fresh() {
+        if (!spreads || best < Integer.MAX_VALUE || freshening > 0 || scout != null && !scout.leads() || freshened > FRESH_SHARE * (worked + scouted + proved + planned) + FRESH_NANOS) {
+            return null;
+        }
+        List<StepMap.Step> plan = scout != null ? scout.plan() : way();
+        StepMap.Step step = freshOn != null && freshOn.freshed < FRESH_TRIES && !reached(freshOn) ? freshOn : plan.isEmpty() ? null : plan.get(0);
+        if (step == null || step.freshed >= FRESH_TRIES || reached(step) || step.freshed == 0 && (!StepFresh.asks(step) || step.spent() == 0L && (scout == null || !scout.missed(step)))) {
+            return null;
+        }
+        int slot = slot(step);
+        List<StepArrival> open = standing(step.from);
+        if (open.isEmpty() || there(step.from).stream().anyMatch(from -> from.notes().busy.contains(slot))) {
+            return null;
+        }
+        step.freshed++;
+        freshOn = step;
+        Job out = new Job(open.get(0), step, 0, 0.0);
+        out.fresh = true;
+        return out;
+    }
+
+    private boolean reached(StepMap.Step step) {
+        return there(step.to).stream().anyMatch(at -> !at.slips);
+    }
+
+    synchronized List<StepArrival> standing(StepLand.Node node) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        for (StepArrival from : there(node)) {
+            if (!from.slips && from.player.onGround) {
+                out.add(from);
+            }
+        }
+        return out;
     }
 
     private Job first() {
