@@ -59,6 +59,7 @@ final class StepRoad {
     private static final double DEAREST = 3000.0;
     private static final int MOST_ISLES = 40;
     private static final int MOST_OTHERS = 6;
+    private static final int MOST_SAID = 6;
     private static final int MOST_REFUSED = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
@@ -238,6 +239,7 @@ final class StepRoad {
     private int asking;
     private volatile long gained = System.nanoTime();
     private volatile boolean done;
+    volatile RuntimeException failure;
     private long told;
     private long handed;
     private final StepRoadKept kept;
@@ -273,7 +275,7 @@ final class StepRoad {
     }
 
     boolean over() {
-        return done || first.best() < Integer.MAX_VALUE || task.over() || begun && System.nanoTime() - gained > PATIENCE * scale(task);
+        return failure != null || done || first.best() < Integer.MAX_VALUE || task.over() || begun && System.nanoTime() - gained > PATIENCE * scale(task);
     }
 
     static double scale(RouteEngine.Task task) {
@@ -293,6 +295,20 @@ final class StepRoad {
     }
 
     void helps(boolean leaves) {
+        guards(() -> worksOn(leaves));
+    }
+
+    private void guards(Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException broken) {
+            failure = broken;
+            StackTraceElement[] at = broken.getStackTrace();
+            says("ROAD FAILS, the ordinary search goes on alone, %s at %s", broken, Arrays.asList(at).subList(0, Math.min(at.length, MOST_SAID)));
+        }
+    }
+
+    private void worksOn(boolean leaves) {
         long since = System.nanoTime();
         synchronized (this) {
             hands++;
@@ -335,11 +351,11 @@ final class StepRoad {
         if (!begun) {
             return;
         }
-        if (kept != null) {
-            keeps();
+        if (kept != null && failure == null) {
+            guards(this::keeps);
         }
         if (!taken) {
-            tells();
+            guards(this::tells);
         }
         says("ROAD ends, taken %b", taken);
     }
@@ -779,7 +795,7 @@ final class StepRoad {
 
     private void drops(List<Isle> on) {
         int before = isles.size();
-        isles.removeIf(isle -> isle != real && isle.busy == 0 && isle.end == null && isle.places.size() == 1 && !on.contains(isle) && !aside.contains(isle) && joins.stream().noneMatch(join -> join.isle == isle));
+        isles.removeIf(isle -> isle != real && isle.busy == 0 && isle.end == null && isle.places.size() <= 1 && !on.contains(isle) && !aside.contains(isle) && joins.stream().noneMatch(join -> join.isle == isle));
         if (isles.size() < before) {
             stale = true;
             says("ROAD drops %d parts off the plan, %d parts", before - isles.size(), isles.size());
@@ -1037,7 +1053,7 @@ final class StepRoad {
     }
 
     private static boolean goesOn(Isle isle) {
-        return isle.end != null || isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node.part != isle.starts.get(0).node.part;
+        return isle.end != null || !isle.places.isEmpty() && isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node.part != isle.starts.get(0).node.part;
     }
 
     private synchronized void ends(Job job, long took) {
@@ -1081,7 +1097,7 @@ final class StepRoad {
 
     private Isle isle(int part) {
         for (Isle isle : isles) {
-            if (isle != real && isle.starts.get(0).node.part == part) {
+            if (isle != real && !isle.places.isEmpty() && isle.starts.get(0).node.part == part) {
                 return isle;
             }
         }
@@ -1604,7 +1620,9 @@ final class StepRoad {
             finishes();
             return;
         }
-        into.places.remove(join.place.at.node.part, join.place);
+        if (into.places.size() > 1) {
+            into.places.remove(join.place.at.node.part, join.place);
+        }
         says("ROAD refuses a join at %s, asked before %b", at(start.node), !join.fresh);
         if (++isle.refused >= MOST_REFUSED) {
             advances(isle);
