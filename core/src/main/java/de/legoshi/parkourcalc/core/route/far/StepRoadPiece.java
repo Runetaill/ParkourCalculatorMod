@@ -18,12 +18,12 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 400_000_000L;
-    private static final long FLIGHT = 1_500_000_000L;
+    private static final long PATIENCE = 250_000_000L;
+    private static final long FLIGHT = 600_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
-    private static final long SEARCHING = 2_000_000_000L;
+    private static final long SEARCHING = 600_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long RUNNING_UP = 3_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
