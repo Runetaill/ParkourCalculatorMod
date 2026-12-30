@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 
 import java.util.ArrayList;
@@ -15,7 +16,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-public final class LineWays {
+public final class LineWays implements HeapFloor.Eased {
 
     public interface Joins {
         boolean joins(FastPlayer[] route, int from, int to, int[] keys, float[] yaws);
@@ -46,6 +47,12 @@ public final class LineWays {
         this.scenes = scenes;
         this.goal = goal;
         this.presses = presses;
+        HeapFloor.eases(this);
+    }
+
+    @Override
+    public synchronized void eases() {
+        parts.values().forEach(part -> part.pieces.eases());
     }
 
     public boolean work(FastWorld[] worlds, Supplier<FastPlayer[]> route, BooleanSupplier over, Joins joins) {

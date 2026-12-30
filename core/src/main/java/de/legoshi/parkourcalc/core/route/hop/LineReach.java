@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -22,6 +23,7 @@ final class LineReach {
     private static final int LATER = 8;
     private static final int TRIES = 8;
     private static final int MOST_RAW = 60;
+    private static final long MOST_HELD = Runtime.getRuntime().maxMemory() / 60_000L;
     private static final int LANDINGS = 3;
     private static final double NEARLY = 1.0e-3;
     private static final int FREE_STEPS = 200;
@@ -73,6 +75,15 @@ final class LineReach {
             return at != null && LineFree.fits(desks.get(), at, NEARLY, FREE_STEPS) != null;
         }
 
+        void eases() {
+            known.values().forEach(all -> all.values().forEach(group -> group.raw = null));
+            pairs.clear();
+        }
+
+        private long held() {
+            return known.values().stream().flatMap(all -> all.values().stream()).map(group -> group.raw).filter(Objects::nonNull).mapToLong(List::size).sum();
+        }
+
         boolean isRead(Object key) {
             return known.containsKey(key);
         }
@@ -89,7 +100,7 @@ final class LineReach {
         final class Group {
             final Object from;
             final Object to;
-            private List<LinePlans.Leg> raw = new ArrayList<LinePlans.Leg>();
+            private volatile List<LinePlans.Leg> raw = new ArrayList<LinePlans.Leg>();
             private final int soonest;
             private volatile List<LinePlans.Leg> kept;
 
@@ -97,6 +108,23 @@ final class LineReach {
                 this.from = from;
                 this.to = to;
                 this.soonest = soonest;
+            }
+
+            private List<LinePlans.Leg> raws() {
+                List<LinePlans.Leg> all = raw;
+                if (all != null) {
+                    return all;
+                }
+                Map<Object, Group> again = mined(from);
+                Map<Object, Group> pad = known.getOrDefault(from, Collections.<Object, Group>emptyMap());
+                again.forEach((aim, group) -> {
+                    Group old = pad.get(aim);
+                    if (old != null && old.kept == null) {
+                        old.raw = group.raw;
+                    }
+                });
+                Group mine = again.get(to);
+                return mine == null ? Collections.<LinePlans.Leg>emptyList() : mine.raw;
             }
 
             private void adds(LinePlans.Leg leg) {
@@ -128,7 +156,7 @@ final class LineReach {
 
             private List<LinePlans.Leg> fitting() {
                 List<LinePlans.Leg> out = new ArrayList<LinePlans.Leg>();
-                for (LinePlans.Leg leg : raw) {
+                for (LinePlans.Leg leg : raws()) {
                     if (out.stream().filter(one -> one.ticks == leg.ticks && one.tail.text().equals(leg.tail.text())).count() >= SAME) {
                         continue;
                     }
@@ -148,6 +176,9 @@ final class LineReach {
         }
 
         Collection<Group> groups(Object key) {
+            if (!known.containsKey(key) && held() > MOST_HELD) {
+                eases();
+            }
             return known.computeIfAbsent(key, this::mined).values();
         }
 
