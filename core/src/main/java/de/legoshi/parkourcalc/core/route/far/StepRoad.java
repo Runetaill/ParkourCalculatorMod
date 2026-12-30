@@ -220,6 +220,8 @@ final class StepRoad {
     private Plan plan;
     private boolean stale = true;
     private int plans;
+    private int changes;
+    private int rested = -1;
     private volatile int priced;
     private int asking;
     private volatile long gained = System.nanoTime();
@@ -617,9 +619,14 @@ final class StepRoad {
     private Job picks() {
         int[][] proven;
         int asked;
+        int seen;
         synchronized (this) {
             if (known == null) {
                 renews();
+            }
+            seen = changes;
+            if (!stale && rested == seen) {
+                return null;
             }
             proven = stale ? proven() : null;
             stale = false;
@@ -642,7 +649,9 @@ final class StepRoad {
         Plan beside = picks ? plans(Costs.OTHERS, proven, asked) : null;
         Plan wary = warns ? plans(Costs.WARY, proven, asked) : null;
         synchronized (this) {
-            return done ? null : picks(beside, wary);
+            Job out = done ? null : picks(beside, wary);
+            rested = out == null ? seen : -1;
+            return out;
         }
     }
 
@@ -912,6 +921,7 @@ final class StepRoad {
     }
 
     private synchronized void ends(Job job, long took) {
+        changes++;
         job.from.busy = false;
         targets.merge(job.to.part, -1, Integer::sum);
         targets.remove(job.to.part, 0);
@@ -1109,6 +1119,7 @@ final class StepRoad {
         if (from.lost || from.renewed && !replays(place)) {
             return;
         }
+        changes++;
         Isle isle = from.isle;
         Place known = isle.places.get(at.node.part);
         if (known == null || at.node.slime && place.left < known.left - 1.0) {
