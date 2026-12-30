@@ -159,6 +159,9 @@ final class WayChains {
         long began = StepClock.nanos();
         List<Chain> all = planned();
         all.addAll(waiting);
+        if (all.isEmpty()) {
+            all = along();
+        }
         Chain out = all.stream().max(Comparator.comparingDouble((Chain chain) -> chain.worth)).orElse(null);
         solved += (StepClock.nanos() - began) / 1.0e9;
         if (out == null) {
@@ -194,6 +197,22 @@ final class WayChains {
                 if (!path.visits(edge.to) && left < StepMap.NEVER && ticks + left < way.keys.length) {
                     double late = edge.isKnown() ? 0.0 : UNTRIED * (1.0 + edge.wasted());
                     next.add(new Path(path, edge.to, ticks, path.rank - ways.left[path.node.id] + edge.least() + left + late + HOP));
+                }
+            }
+        }
+        return out;
+    }
+
+    private List<Chain> along() {
+        List<Chain> out = new ArrayList<Chain>();
+        for (StepArrival root : ways.landings.values()) {
+            List<StepLand.Node> nodes = new ArrayList<StepLand.Node>();
+            nodes.add(root.node);
+            for (StepArrival landing : new TreeMap<Integer, StepArrival>(ways.landings).tailMap(root.tick, false).values()) {
+                nodes.add(landing.node);
+                Chain chain = new Chain(root, new ArrayList<StepLand.Node>(nodes), landing.tick - root.tick - 1, 1.0 / nodes.size(), 0, 0);
+                if (nodes.size() > 2 && isNew(chain)) {
+                    out.add(chain);
                 }
             }
         }
