@@ -19,7 +19,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
-    private static final double LONG_WAY = 2000.0;
+    private static final double LONG_WAY = 1800.0;
     private static final double FAR_TICKS = 60.0;
 
     private final BooleanSupplier onlyAhead;
@@ -56,10 +56,14 @@ public final class RouteSteps implements RouteEngine {
 
     private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
-            if (isLong(wider.now()) && new StepRoad(wider.widest()).run()) {
-                return true;
-            }
+            boolean pieced = false;
             do {
+                if (!pieced && isLong(wider.now())) {
+                    pieced = true;
+                    if (new StepRoad(wider.widest()).run()) {
+                        return true;
+                    }
+                }
                 StepBoard board = wider.now();
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
