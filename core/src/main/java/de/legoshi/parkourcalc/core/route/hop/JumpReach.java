@@ -370,7 +370,15 @@ public final class JumpReach {
             }
             if (near) {
                 double[] r = block.rect;
-                found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).add(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
+                List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
+                for (Block above : blocks(block.high, height - MovementRules.STEP_HEIGHT + TALL)) {
+                    if (!above.cell && !above.loose && above.high > block.high + TINY && above.low < height - MovementRules.STEP_HEIGHT + TALL - TINY) {
+                        open = JumpTouch.without(open, above.rect, 0.0);
+                    }
+                }
+                if (!open.isEmpty()) {
+                    found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).addAll(open);
+                }
             }
         }
         TreeMap<Double, double[][]> out = new TreeMap<Double, double[][]>();
