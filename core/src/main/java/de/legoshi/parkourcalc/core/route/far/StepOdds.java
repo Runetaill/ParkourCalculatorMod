@@ -28,7 +28,7 @@ final class StepOdds {
     }
 
     static double missed(StepMap.Step step, int times) {
-        double lands = lands(step);
+        double lands = step.legs.isEmpty() ? lands(step) : RISK / (RISK + SURE + step.risk());
         return Math.min(MOST_MISSED, RISK * (1.0 - lands) / lands * MISSED[Math.min(times, MISSED.length - 1)]);
     }
 

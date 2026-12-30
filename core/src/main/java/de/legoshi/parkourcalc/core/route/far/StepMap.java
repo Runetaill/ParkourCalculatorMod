@@ -209,7 +209,9 @@ final class StepMap {
         }
 
         Step opened() {
-            return new Step(from, to, new Way(this), new Alike(), beside);
+            Step out = new Step(from, to, new Way(this), new Alike(), beside);
+            out.odds = odds;
+            return out;
         }
 
         private void recalls(Step was, boolean same) {
@@ -1139,6 +1141,7 @@ final class StepMap {
                 for (StepLand.Node at = way.at; at != step.from; at = known.step(at).to) {
                     press.legs.add(known.step(at));
                 }
+                press.odds = (float) (step.risk() + press.legs.stream().mapToDouble(Step::risk).sum());
                 out.add(press);
                 continue;
             }
