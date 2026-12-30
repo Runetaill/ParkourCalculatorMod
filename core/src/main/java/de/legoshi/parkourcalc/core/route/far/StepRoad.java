@@ -239,6 +239,7 @@ final class StepRoad {
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
+    private final Set<Long> doubtful = new HashSet<Long>();
     private final Set<Isle> planned = new HashSet<Isle>();
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
@@ -823,6 +824,9 @@ final class StepRoad {
             if (answer == StepAsks.Answer.NEVER && !landed.contains(twin(key))) {
                 costs(twin(key), NEVER, Math::max);
             }
+            if ((answer == StepAsks.Answer.MAYBE || answer == StepAsks.Answer.UNKNOWN) && asked.size() == 1) {
+                doubtful.add(key);
+            }
             if (answer != StepAsks.Answer.NO && asked.size() == 1) {
                 doubts(last);
             }
@@ -931,7 +935,12 @@ final class StepRoad {
         List<Isle> on = new ArrayList<Isle>();
         if (lead != null) {
             places(line(lead, null));
-            ahead = line(lead, on).stream().filter(step -> !landed.contains(key(step))).map(StepRoad::key).collect(Collectors.toList());
+            List<StepMap.Step> line = line(lead, on).stream().filter(step -> !landed.contains(key(step))).collect(Collectors.toList());
+            ahead = line.stream().map(StepRoad::key).collect(Collectors.toList());
+            line.stream().filter(step -> doubtful.remove(key(step))).forEach(step -> {
+                says("ROAD asks the doubtful %s > %s before a piece is there", at(step.from), at(step.to));
+                leaps.asks(step, line);
+            });
             if (wary != null) {
                 asides(wary);
             }
@@ -1501,7 +1510,11 @@ final class StepRoad {
         changes++;
         Isle isle = from.isle;
         Place known = isle.places.get(at.node.part);
-        if (known == null || at.node.slime && place.left < known.left - 1.0) {
+        boolean further = known != null && known.at.node.id != at.node.id && at.node.stands() && place.left < known.left + (known.fails > 0 ? 1.0 : -1.0);
+        if (known == null || at.node.slime && place.left < known.left - 1.0 || further) {
+            if (further) {
+                says("ROAD goes on from %s instead of %s on the same floor, %.0f instead of %.0f left", at(at.node), at(known.at.node), place.left, known.left);
+            }
             isle.places.put(at.node.part, place);
             stale |= known == null && isle != real;
             stale |= takeoffs.remove(at.node.part) != null && rooted.remove(at.node.part) != null;
