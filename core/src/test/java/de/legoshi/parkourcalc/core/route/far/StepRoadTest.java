@@ -158,6 +158,20 @@ public class StepRoadTest {
         }
     }
 
+    @Test
+    public void aPlayerStopsExactlyOnASpotBesideTheEdge() {
+        for (double x : new double[]{-0.259, 0.35, 1.259}) {
+            for (double z : new double[]{-0.259, 1.259}) {
+                FastPlayer from = stands(0.4);
+                from.motionX = 0.1;
+                from.motionZ = 0.12;
+                FastPlayer spot = stands(0.5);
+                Movement189.on(world).setPosition(spot, x, 1.0, z);
+                stopsAt(from, spot);
+            }
+        }
+    }
+
     private void stopsAt(FastPlayer from, FastPlayer spot) {
         stopsAt(from, spot, 1.0e-4);
     }
