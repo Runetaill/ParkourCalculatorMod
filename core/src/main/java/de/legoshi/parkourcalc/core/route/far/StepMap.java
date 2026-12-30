@@ -38,6 +38,9 @@ final class StepMap {
     private static final double CLOSER = 2.0;
     private static final double FAILED_ALIKE = 0.5;
     private static final double SPENT_ALIKE = 0.15;
+    private static final double AROUND = 0.3;
+    private static final double NEAR_FROM = 2.0;
+    private static final double NEAR_TO = 2.0;
     private static final double DOUBLES = 1.5;
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
@@ -70,6 +73,8 @@ final class StepMap {
         private int[] missed;
         private int failures;
         private long spent;
+        private long around;
+        private List<Step> nearby;
         private int starts;
         private int least;
         private volatile double after;
@@ -88,6 +93,7 @@ final class StepMap {
             missed = was.missed == null ? null : was.missed.clone();
             failures = was.failures;
             spent = was.spent;
+            around = was.around;
             starts = was.starts;
             least = was.least;
             after = was.after;
@@ -252,9 +258,29 @@ final class StepMap {
                 return;
             }
             if (!landed()) {
-                tried().spent += nanos;
+                Tried now = tried();
+                now.spent += nanos;
                 alike.spent += nanos;
+                now.nearby = now.nearby == null ? nearby() : now.nearby;
+                now.nearby.forEach(step -> step.tried().around += AROUND * nanos);
             }
+        }
+
+        private List<Step> nearby() {
+            List<Step> out = new ArrayList<Step>();
+            if (beside || !springs.isEmpty()) {
+                return out;
+            }
+            steps.forEach((node, all) -> {
+                if (Math.abs(node.x - from.x) <= NEAR_FROM && Math.abs(node.z - from.z) <= NEAR_FROM && Math.abs(node.height - from.height) <= NEAR_FROM) {
+                    all.stream().filter(step -> step != this && !step.beside && step.springs.isEmpty() && step.alike != alike && Math.abs(step.to.x - to.x) <= NEAR_TO && Math.abs(step.to.z - to.z) <= NEAR_TO && Math.abs(step.to.height - to.height) <= NEAR_TO).forEach(out::add);
+                }
+            });
+            return out;
+        }
+
+        long wasted() {
+            return tried.spent + tried.around;
         }
 
         long spent() {
@@ -270,7 +296,7 @@ final class StepMap {
         }
 
         private double price(double doubts) {
-            double seconds = Math.max(tried.spent, SPENT_ALIKE * alike.spent) / 1.0e9;
+            double seconds = Math.max(tried.spent + tried.around, SPENT_ALIKE * alike.spent) / 1.0e9;
             double failed = FAILED * Math.min(COUNTED, Math.max(tried.failures, FAILED_ALIKE * alike.failures));
             for (Step leg : legs) {
                 failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
@@ -434,6 +460,7 @@ final class StepMap {
             now.after = 0.0;
             now.failures = 0;
             now.spent = 0L;
+            now.around = 0L;
             now.starts = 0;
             now.least = 0;
             now.weak = -UNKNOWN;

@@ -35,6 +35,10 @@ final class StepRoadPiece {
     private static final int ABOVE = 16;
     private static final double BETTER = 3.0;
     private static final double APART = 5.0;
+    private static final int HARD = 2;
+    private static final int ALONE = 4;
+    private static final long SHARED_NANOS = 12_000_000_000L;
+    private static final long CHAINS = 12_000_000_000L;
 
     private final StepRoad road;
     private final StepRoad.Job job;
@@ -48,7 +52,7 @@ final class StepRoadPiece {
     final StepRoad.Place best;
     private double nearest;
     private final long began = System.nanoTime();
-    private long gained;
+    private volatile long gained;
     private long looked;
     private int looks;
     private int priced;
@@ -56,6 +60,9 @@ final class StepRoadPiece {
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
+    private final Thread own = Thread.currentThread();
+    private final int most;
+    private volatile RouteSteps.Shared shared;
     StepArrival end;
 
     StepRoadPiece(StepRoad road, StepRoad.Job job, StepRoad.Start start) {
@@ -66,14 +73,33 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : Math.max(road.stood(job), PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
+        this.most = start.isle.misses() < HARD || job.refused ? 0 : road.hands() - Math.max(1, road.hands() / ALONE);
+        long patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : Math.max(road.stood(job), PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
+        this.patience = most > 0 ? Math.max(patience / (1 + most), SHARED_NANOS) : patience;
+    }
+
+    boolean isOpen() {
+        RouteSteps.Shared open = shared;
+        return open != null && !ends && open.inside() < most;
+    }
+
+    void helps() {
+        RouteSteps.Shared open = shared;
+        if (open != null) {
+            open.helps(most);
+        }
+    }
+
+    private int crew() {
+        RouteSteps.Shared open = shared;
+        return open == null ? 1 : 1 + open.inside();
     }
 
     void run() {
         RouteGoal goal = job.to.aim ? road.task.goal : StepGoals.on(job.to);
         FastWorld world = around();
         FastWorld[] worlds = start.running.isEmpty() ? null : new StepWorlds(world, null, 0).clicked(0, RUNS, start.running).from(0);
-        RouteEngine.Task task = new RouteEngine.Task(worlds == null ? world : worlds[0], worlds, start.player, goal, 1, () -> 0, this::over, road.task::made).with(() -> 1);
+        RouteEngine.Task task = new RouteEngine.Task(worlds == null ? world : worlds[0], worlds, start.player, goal, 1, () -> 0, this::over, road.task::made).with(this::crew);
         gained = System.nanoTime() + LONGEST;
         StepLand map = map(goal);
         if (map == null || over()) {
@@ -81,20 +107,32 @@ final class StepRoadPiece {
         }
         gained = System.nanoTime();
         parts = map.nodes.stream().mapToInt(node -> node.part).toArray();
-        StepBoard next = new StepBoard(task, (keys, yaws) -> ends = true, map, null, StepSearch.MOST_LEVELS, 1);
+        StepBoard next = new StepBoard(task, (keys, yaws) -> ends = true, map, null, StepSearch.MOST_LEVELS, 1 + most);
         if (road.first.presses != null) {
             next.presses = road.first.presses.on(next, route -> ends = true);
         }
         if (worlds == null) {
             next.direct.shares(road.first.direct);
+            next.back.shares(road.first.back);
         }
         weighs(next);
         knows(next);
         board = next;
-        new StepFlyer(next, this::over).flies();
+        StepFlyer flyer = new StepFlyer(next, this::over);
+        if (!job.chain.isEmpty()) {
+            gained = System.nanoTime() + LONGEST;
+            flyer.chains(job.chain, CHAINS);
+            gained = System.nanoTime();
+        }
+        flyer.flies();
         flown = System.nanoTime() - gained;
         gained = Math.max(gained, System.nanoTime());
-        RouteSteps.run(next);
+        if (most > 0) {
+            shared = new RouteSteps.Shared(next);
+            shared.run();
+        } else {
+            RouteSteps.run(next);
+        }
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
         if (end != null && !job.to.aim) {
@@ -108,7 +146,7 @@ final class StepRoadPiece {
             return true;
         }
         long now = System.nanoTime();
-        if (board != null && now - looked > LOOKS) {
+        if (board != null && Thread.currentThread() == own && now - looked > LOOKS) {
             looked = now;
             if (++looks % LEARNS == 0) {
                 learns();
@@ -195,9 +233,9 @@ final class StepRoadPiece {
                 }
                 if (step.landed()) {
                     lands.add(StepRoad.key(step));
-                } else if (step.spent() >= TRIED) {
+                } else if (step.wasted() >= TRIED) {
                     double[] all = costs.computeIfAbsent(StepRoad.key(step), k -> new double[2]);
-                    all[0] += step.spent();
+                    all[0] += step.wasted();
                     all[1] += Math.max(0, step.failures() - 1);
                 }
             }

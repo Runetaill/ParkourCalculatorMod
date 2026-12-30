@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -15,6 +16,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,6 +31,7 @@ final class StepRoad {
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
     private static final int MOST_AGAINS = 3;
+    private static final int CHAINED = 2;
     private static final int MOST_UNBROKEN = 4;
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
@@ -101,6 +104,7 @@ final class StepRoad {
         private int refused;
         private int busy;
         private long spent;
+        private volatile StepRoadPiece piece;
 
         private double least() {
             return places.values().stream().mapToDouble(place -> place.left).min().orElse(StepMap.NEVER);
@@ -122,21 +126,30 @@ final class StepRoad {
         private Isle isle;
         StepLand.Node to;
         long free;
+        List<StepLand.Node> chain = Collections.emptyList();
         boolean refused;
+        private StepRoadPiece helps;
 
         private Job(Place from) {
             this.from = from;
             line.add(from.at.node);
+        }
+
+        private Job(StepRoadPiece helps) {
+            this.from = null;
+            this.helps = helps;
         }
     }
 
     private static final class Again {
         private final Place from;
         private final StepMap.Step stuck;
+        private final List<StepLand.Node> chain;
 
-        private Again(Place from, StepMap.Step stuck) {
+        private Again(Place from, StepMap.Step stuck, List<StepLand.Node> chain) {
             this.from = from;
             this.stuck = stuck;
+            this.chain = chain;
         }
     }
 
@@ -407,11 +420,11 @@ final class StepRoad {
         return other != null && other != isle;
     }
 
-    private static String at(StepLand.Node node) {
+    static String at(StepLand.Node node) {
         return String.format(Locale.ROOT, "%.1f %.2f %.1f", node.x, node.height, node.z);
     }
 
-    private static void says(String format, Object... args) {
+    static void says(String format, Object... args) {
         if (RouteWhy.on()) {
             RouteWhy.says(format, args);
         }
@@ -436,6 +449,10 @@ final class StepRoad {
                 LockSupport.parkNanos(WAIT_NANOS);
                 continue;
             }
+            if (job.helps != null) {
+                job.helps.helps();
+                continue;
+            }
             long began = System.nanoTime();
             try {
                 works(job);
@@ -448,6 +465,8 @@ final class StepRoad {
     private void works(Job job) {
         Start start = starts(job.from);
         StepRoadPiece piece = new StepRoadPiece(this, job, start);
+        Isle isle = start.isle.now();
+        isle.piece = piece;
         piece.run();
         takes(job, piece);
     }
@@ -589,7 +608,7 @@ final class StepRoad {
                 .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
         boolean whole = on.stream().anyMatch(isle -> isle.end != null);
         if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
-            return job(front, beside);
+            return more(front, beside);
         }
         for (Isle isle : open) {
             Place place = leads(isle);
@@ -597,7 +616,20 @@ final class StepRoad {
                 return job(place, beside);
             }
         }
-        return front == null ? null : job(front, beside);
+        return more(front, beside);
+    }
+
+    private Job more(Place front, Plan beside) {
+        StepRoadPiece open = front == null || real.piece != null && real.piece.isOpen() ? real.piece : null;
+        open = open == null && front == null ? isles.stream().map(isle -> isle.piece).filter(piece -> piece != null && piece.isOpen()).findFirst().orElse(null) : open;
+        if (open == null || !open.isOpen()) {
+            return front == null ? null : job(front, beside);
+        }
+        return new Job(open);
+    }
+
+    int hands() {
+        return hands;
     }
 
     private void asides(Plan wary) {
@@ -656,6 +688,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.chain = next.chain;
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
@@ -672,7 +705,7 @@ final class StepRoad {
                     break;
                 }
             }
-            says("ROAD asks %s > %s again from %s", at(next.stuck.from), at(next.stuck.to), at(from.at.node));
+            says("ROAD asks %s > %s again from %s, chain of %d", at(next.stuck.from), at(next.stuck.to), at(from.at.node), next.chain.size());
             return begins(out);
         }
         return null;
@@ -683,13 +716,22 @@ final class StepRoad {
             return;
         }
         int back = agained.merge(key(stuck), 1, Integer::sum);
-        Place before = back > MOST_AGAINS ? null : before(from);
-        for (Place next = before; next != null && back > 1; back--) {
-            next = before(next);
-            before = next == null ? before : next;
+        boolean chains = (stuck.from.swims() || stuck.from.dips() || stuck.rushed) && stuck.doors.isEmpty() && !stuck.to.aim && stuck.from.part == from.at.node.part;
+        if (back > MOST_AGAINS) {
+            return;
+        }
+        LinkedList<StepLand.Node> chain = new LinkedList<StepLand.Node>(Arrays.asList(stuck.from, stuck.to));
+        Place before = before(from);
+        for (int left = chains ? Math.max(back, CHAINED) : back; before != null && left > 1; left--) {
+            Place next = before(before);
+            if (next == null) {
+                break;
+            }
+            chain.addFirst(before.at.node);
+            before = next;
         }
         if (before != null && before.at.node.part != stuck.from.part) {
-            agains.add(new Again(before, stuck));
+            agains.add(new Again(before, stuck, chains ? chain : Collections.<StepLand.Node>emptyList()));
         }
     }
 

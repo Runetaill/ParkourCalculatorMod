@@ -225,6 +225,63 @@ public final class RouteSteps implements RouteEngine {
         return run(new Crew(board));
     }
 
+    static final class Shared {
+        private final Crew crew;
+        private int inside;
+        private boolean shut;
+
+        Shared(StepBoard board) {
+            crew = new Crew(board);
+        }
+
+        void run() {
+            try {
+                crew.work();
+            } finally {
+                crew.board.leaves();
+                shuts();
+            }
+        }
+
+        private synchronized void shuts() {
+            shut = true;
+            boolean stopped = false;
+            while (inside > 0) {
+                try {
+                    wait();
+                } catch (InterruptedException e) {
+                    stopped = true;
+                }
+            }
+            if (stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        synchronized int inside() {
+            return inside;
+        }
+
+        boolean helps(int most) {
+            synchronized (this) {
+                if (shut || inside >= most) {
+                    return false;
+                }
+                inside++;
+            }
+            try {
+                crew.work();
+            } finally {
+                crew.board.leaves();
+                synchronized (this) {
+                    inside--;
+                    notifyAll();
+                }
+            }
+            return true;
+        }
+    }
+
     public boolean leads() {
         return leads;
     }
