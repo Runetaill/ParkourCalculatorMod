@@ -280,6 +280,65 @@ final class HopLines {
         return out[0] == null ? null : tail.after(out[0], at);
     }
 
+    static HopNode more(HopTree tree, HopTail tail, int at, int count) {
+        HopNode[] line = tail.end().line();
+        if (at >= line.length - 1) {
+            return null;
+        }
+        boolean hangs = hangs(line, at);
+        if (!hangs && (!line[at].ground || line[at].pad == null || at > 0 && line[at - 1].ground)) {
+            return null;
+        }
+        HopNode from = longer(tree, line[at], hangs, count);
+        return from == null ? null : tail.after(from, at);
+    }
+
+    static HopTail then(HopTail tail, HopTail next, int waits) {
+        HopNode joint = tail.joint(next);
+        joint.scene = next.end().line()[0].scene;
+        HopNode[] line = joint.line();
+        boolean hangs = hangs(line, line.length - 1);
+        boolean lands = joint.ground && joint.pad != null && (line.length < 2 || !line[line.length - 2].ground);
+        return waits > 0 && !hangs && !lands ? null : tail.then(next, longer(new HopTree(next.goal, tail.start), joint, hangs, waits));
+    }
+
+    private static HopNode longer(HopTree tree, HopNode joint, boolean hangs, int count) {
+        HopNode from = joint;
+        boolean repeats = false;
+        for (int i = 0; i < count && from != null; i++) {
+            HopNode node = from;
+            if (repeats) {
+                from = HopTail.repeated(node);
+                continue;
+            }
+            HopNode[] out = {null};
+            tree.grow(node, node.scene, child -> {
+                if (hangs ? node.repeats(child) : child.kind == HopNode.Kind.LAND && child.ground && child.y == node.y && child.pad == node.pad && !child.hits) {
+                    child.home = child.home();
+                    child.scene = node.scene;
+                    out[0] = child;
+                }
+            });
+            from = out[0];
+            repeats = !hangs && from != null && HopTail.isRepeated(node, from);
+        }
+        return from;
+    }
+
+    static HopNode[] stays(HopTail tail, HopTail next, int most) {
+        HopNode joint = tail.joint(next);
+        joint.scene = next.end().line()[0].scene;
+        HopNode[] line = joint.line();
+        boolean hangs = hangs(line, line.length - 1);
+        boolean lands = joint.ground && joint.pad != null && (line.length < 2 || !line[line.length - 2].ground);
+        HopNode[] out = new HopNode[most + 1];
+        out[0] = joint;
+        for (int i = 1; i <= most && out[i - 1] != null && (hangs || lands); i++) {
+            out[i] = i > 2 && !hangs && HopTail.isRepeated(out[i - 2], out[i - 1]) ? HopTail.repeated(out[i - 1]) : longer(new HopTree(next.goal, tail.start), out[i - 1], hangs, 1);
+        }
+        return out;
+    }
+
     private static boolean hangs(HopNode[] line, int at) {
         return line[at].kind == HopNode.Kind.HANG && (at == 0 || line[at - 1].kind != HopNode.Kind.HANG);
     }

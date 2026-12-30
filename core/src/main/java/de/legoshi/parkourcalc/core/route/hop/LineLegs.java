@@ -27,6 +27,7 @@ final class LineLegs {
     private static final int MOST_TICKS = 1;
     private static final int MANY = 99;
     private static final int MOST_WIDE = 60;
+    private static final double THIN = 0.01;
 
     static final class Spot {
         final HopNode end;
@@ -143,7 +144,7 @@ final class LineLegs {
             if (at.kind == HopNode.Kind.PRESS && !same) {
                 text.append(at.side).append('@').append(Math.round(at.wall * 100)).append('t').append(at.tick / 3).append(' ');
             } else if (at.kind != HopNode.Kind.PRESS && at.kind != HopNode.Kind.FLY) {
-                text.append(at.kind.ordinal()).append(' ');
+                text.append(at.kind.ordinal()).append(same || at.side < 0 ? "" : "@" + at.side).append(corner(at)).append(' ');
             }
             was = at;
         }
@@ -152,6 +153,10 @@ final class LineLegs {
         if (old == null || area(child.shade.box()) > area(old.shade.box())) {
             landed.put(key, child);
         }
+    }
+
+    private static String corner(HopNode at) {
+        return at.kind != HopNode.Kind.EDGE ? "" : "e" + Arrays.deepHashCode(at.over);
     }
 
     private static Object like(HopNode at) {
@@ -170,6 +175,7 @@ final class LineLegs {
             if (one.side >= 0 && (was == null || was.side != one.side)) {
                 walls.append(one.side).append('@').append(Math.round(one.wall * 100)).append('t').append(one.tick / 3).append(' ');
             }
+            walls.append(corner(one));
             was = one;
         }
         return Arrays.<Object>asList(at.kind == HopNode.Kind.PRESS, at.side, at.y, at.vy, at.ground, at.rung == null ? -1 : at.rung.id, at.pad == null ? -1 : at.pad.id, at.hits, at.slow, at.rung == null ? off.tick : 0, walls.toString());
@@ -212,6 +218,6 @@ final class LineLegs {
     }
 
     private static double area(double[] box) {
-        return (box[1] - box[0]) * (box[3] - box[2]);
+        return (THIN + box[1] - box[0]) * (THIN + box[3] - box[2]);
     }
 }

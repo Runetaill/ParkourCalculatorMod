@@ -17,11 +17,11 @@ import java.util.stream.Collectors;
 
 final class LineReach {
 
-    private static final int ALIKE = 7;
+    private static final int ALIKE = 12;
     private static final int SAME = 2;
     private static final int LATER = 8;
-    private static final int TRIES = 3;
-    private static final int MOST_RAW = 24;
+    private static final int TRIES = 8;
+    private static final int MOST_RAW = 60;
     private static final int LANDINGS = 3;
     private static final double NEARLY = 1.0e-3;
     private static final int FREE_STEPS = 200;
@@ -35,7 +35,7 @@ final class LineReach {
         private final ThreadLocal<LineDesk> desks = ThreadLocal.withInitial(LineDesk::new);
 
         private static final byte NEVER = 9;
-        private static final int MOST_WAITS = 3;
+        private static final int MOST_WAITS = 5;
 
         Pieces(LinePlans plans, FastPlayer like, int presses) {
             this.plans = plans;
@@ -54,16 +54,23 @@ final class LineReach {
         }
 
         private byte waited(LinePlans.Leg a, LinePlans.Leg b) {
-            HopTail at = LineFree.tail(Arrays.asList(a, b));
-            int joint = a.ticks + 2;
-            for (byte more = 0; more <= MOST_WAITS && at != null; more++) {
-                if (LineFree.fits(desks.get(), at, NEARLY, FREE_STEPS) != null) {
-                    return more;
-                }
-                HopNode longer = HopLines.more(new HopTree(at.goal, at.start), at, joint);
-                at = longer == null ? null : at.like(longer);
+            LineStays first = a.apart();
+            if (fits(first, b, 0)) {
+                return 0;
             }
-            return NEVER;
+            if (!fits(first, b, MOST_WAITS)) {
+                return NEVER;
+            }
+            byte more = 1;
+            while (more < MOST_WAITS && !fits(first, b, more)) {
+                more++;
+            }
+            return more;
+        }
+
+        private boolean fits(LineStays first, LinePlans.Leg next, int waits) {
+            HopTail at = first.then(next.tail, waits);
+            return at != null && LineFree.fits(desks.get(), at, NEARLY, FREE_STEPS) != null;
         }
 
         boolean isRead(Object key) {
@@ -115,13 +122,20 @@ final class LineReach {
                 return all;
             }
 
+            private boolean jumps(LinePlans.Leg leg) {
+                return leg.tail.text().indexOf('J') >= 0;
+            }
+
             private List<LinePlans.Leg> fitting() {
                 List<LinePlans.Leg> out = new ArrayList<LinePlans.Leg>();
                 for (LinePlans.Leg leg : raw) {
-                    if (out.stream().filter(one -> one.ticks == leg.ticks).count() >= SAME) {
+                    if (out.stream().filter(one -> one.ticks == leg.ticks && one.tail.text().equals(leg.tail.text())).count() >= SAME) {
                         continue;
                     }
-                    if (out.size() >= ALIKE || !out.isEmpty() && leg.ticks > out.get(0).ticks + LATER) {
+                    if (out.stream().filter(one -> jumps(one) == jumps(leg)).count() >= ALIKE) {
+                        continue;
+                    }
+                    if (!out.isEmpty() && leg.ticks > out.get(0).ticks + LATER) {
                         break;
                     }
                     HopTail tail = LineFree.tail(Collections.singletonList(leg));

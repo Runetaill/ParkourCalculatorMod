@@ -69,6 +69,33 @@ final class LineDesk {
             stops = new double[inputs.length];
         }
 
+        Fit longer(int size) {
+            int kept = inputs.length / 2 - 1;
+            double[] wide = new double[4 * size];
+            for (int i = 0; i < wide.length; i++) {
+                wide[i] = i < 4 * kept ? limits[i] : i % 2 == 0 ? -NONE : NONE;
+            }
+            return new Fit(miss, wide, Arrays.copyOf(Arrays.copyOf(inputs, 2 * kept), 2 * size), Arrays.copyOf(Arrays.copyOf(modes, 2 * kept), 2 * size));
+        }
+
+        Fit moved(int[] of, double x, double z) {
+            double[] wide = new double[4 * of.length];
+            double[] pushes = new double[2 * of.length];
+            byte[] how = new byte[2 * of.length];
+            for (int k = 0; k < of.length; k++) {
+                boolean known = of[k] >= 0 && 2 * of[k] < inputs.length;
+                for (int side = 0; side < 4; side++) {
+                    wide[4 * k + side] = known ? limits[4 * of[k] + side] + (side < 2 ? x : z) : side % 2 == 0 ? -NONE : NONE;
+                }
+                for (int axis = 0; known && axis < 2; axis++) {
+                    pushes[2 * k + axis] = inputs[2 * of[k] + axis];
+                    how[2 * k + axis] = modes[2 * of[k] + axis];
+                }
+            }
+            return new Fit(miss, wide, pushes, how);
+        }
+
+
         double saves(int i, int side, double wall) {
             int at = 2 * i + side / 2;
             return side % 2 == 0 == steps[at] < 0.0 && steps[at] != 0.0 ? moves[at] * (wall - spots[at]) + stops[at] : 0.0;

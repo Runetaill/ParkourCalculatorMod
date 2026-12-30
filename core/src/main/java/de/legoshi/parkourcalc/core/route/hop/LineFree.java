@@ -6,19 +6,24 @@ import java.util.List;
 
 final class LineFree {
 
+    static final double[] SPEEDS = {Double.POSITIVE_INFINITY, 0.16, 0.02};
     private static final double ACROSS = 200.0;
 
     private LineFree() {
     }
 
     static HopTail tail(List<LinePlans.Leg> legs) {
+        return tail(legs, Double.POSITIVE_INFINITY);
+    }
+
+    static HopTail tail(List<LinePlans.Leg> legs, double most) {
         LinePlans.Leg first = legs.get(0);
         HopNode[] line = first.tail.end().line();
         HopNode root = line[0];
         HopNode start = new HopNode(null, HopNode.Kind.START, root.y, root.vy, root.ground, root.pad, root.rung, root.shade);
         start.scene = root.scene;
         start.home = start;
-        double fastest = LineLegs.fastest(first.tail.start);
+        double fastest = Math.min(most, LineLegs.fastest(first.tail.start));
         HopNode placed = pseudo(start, root, ACROSS, 0.0);
         HopNode joint = pseudo(placed, root, fastest, 1.0);
         joint.into = root.pad == null ? null : Arrays.stream(root.pad.rects()).map(r -> new double[]{r[0] - fastest, r[1] + fastest, r[2] - fastest, r[3] + fastest}).toArray(double[][]::new);
@@ -46,7 +51,11 @@ final class LineFree {
     }
 
     static LineDesk.Fit fits(LineDesk desk, HopTail tail, double slack, int steps) {
-        LineShape shape = HopLines.still(tail, true);
+        return fits(desk, tail, null, slack, steps);
+    }
+
+    static LineDesk.Fit fits(LineDesk desk, HopTail tail, LineDesk.Fit from, double slack, int steps) {
+        LineShape shape = LineShape.bare(tail);
         if (shape == null) {
             return null;
         }
@@ -55,6 +64,6 @@ final class LineFree {
             shape.kinds[k] = new int[0];
             shape.steps[k] = false;
         }
-        return desk.fit(shape, new int[shape.count.length], null, null, slack, steps);
+        return desk.fit(shape, new int[shape.count.length], from, null, slack, steps);
     }
 }

@@ -7,7 +7,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.function.BooleanSupplier;
@@ -17,24 +19,31 @@ final class LineMeet {
     private static final int[] BEHIND = {0, 25, 25, 60, 100};
     private static final double[] WIDE_ENDS = {LinePlans.HELD, LinePlans.HELD, 2.0e-4, 2.0e-4, 2.0e-4};
     private static final int LONGEST = 260;
-    private static final int ALIKE = 3;
+    private static final double SOON = 0.02;
+    private static final double COLD = 0.002;
+    private static final int LONG = 600;
+    private static final int MOST_MORE = 4;
+    private static final int SWAPS = 6;
+    private static final double SWAPPED = 0.01;
     private static final int STEPS = 200;
     private static final int FULL = 8;
     private static final int REACHES = 2;
     private static final int AFTER = 1;
     private static final int OVER = 8;
+    private static final int MOST_STAYS = 5;
     private static final double WIDE = 0.12;
     private static final int SOONER = 12;
     private static final int LANDS = 5;
     private static final int WAYS = 2;
     private static final double SURELY = 2.0e-4;
-    private static final int[] STRETCHES = {6, 3, 1};
+    private static final int[] STRETCHES = {4, 2, 1};
     private static final int AROUND = 3;
     private static final int MOVED = 60;
     private static final double FARTHEST = 0.2;
     private static final int STRETCHED = 12;
     private static final double CLOSE = 0.03;
     private static final double BETTER = 0.9;
+    private static final double NEAR_ENDS = 0.05;
 
     private static final class Label {
         private final HopTail tail;
@@ -43,14 +52,16 @@ final class LineMeet {
         private final LinePlans.Leg last;
         private final int late;
         private final boolean fresh;
+        private final LineDesk.Fit fit;
 
-        private Label(HopTail tail, int ticks, Object pad, LinePlans.Leg last, int late, boolean fresh) {
+        private Label(HopTail tail, int ticks, Object pad, LinePlans.Leg last, int late, boolean fresh, LineDesk.Fit fit) {
             this.tail = tail;
             this.ticks = ticks;
             this.pad = pad;
             this.last = last;
             this.late = late;
             this.fresh = fresh;
+            this.fit = fit;
         }
     }
 
@@ -70,14 +81,14 @@ final class LineMeet {
         private final Label at;
         private final LineBack.Label to;
         private final Fitted fit;
-        private final int waits;
+        private final int stays;
         private final int room;
 
-        private Near(Label at, LineBack.Label to, Fitted fit, int waits, int room) {
+        private Near(Label at, LineBack.Label to, Fitted fit, int stays, int room) {
             this.at = at;
             this.to = to;
             this.fit = fit;
-            this.waits = waits;
+            this.stays = stays;
             this.room = room;
         }
     }
@@ -89,10 +100,10 @@ final class LineMeet {
     private final int from;
     private final int less;
     private final PriorityQueue<Label> open = new PriorityQueue<Label>(Comparator.comparingInt((Label one) -> one.ticks - one.late));
-    private final Map<Object, Integer> seen = new HashMap<Object, Integer>();
+    private final Set<Object> seen = new HashSet<Object>();
     private final PriorityQueue<Near> nears = new PriorityQueue<Near>(Comparator.comparingDouble((Near one) -> one.fit.fit.miss));
     private boolean won;
-    int opened;
+    private int opened;
 
     LineMeet(LineReach reach, LineReach.Pieces pieces, LineBack back, int from, int less) {
         this.reach = reach;
@@ -103,13 +114,16 @@ final class LineMeet {
         this.less = less;
         Object pad = reach.pad(from);
         if (pad != null && pad != LinePlans.GOAL) {
-            open.add(new Label(null, 0, pad, null, back.best(pad) - from, false));
+            open.add(new Label(null, 0, pad, null, hoped(pad, late(pad)), false, null));
         }
     }
 
     boolean goesOn(LineDesk desk, int most, BooleanSupplier over, LineReach.Joins joins) {
         while (!open.isEmpty() && opened < most && !won && !over.getAsBoolean()) {
             opens(desk, open.poll(), over, joins);
+            while (!nears.isEmpty() && !won && nears.peek().fit.fit.miss < SOON && !over.getAsBoolean()) {
+                ends(desk, nears.poll(), over, joins);
+            }
         }
         for (int i = 0; i < STRETCHED && !nears.isEmpty() && !won && !over.getAsBoolean(); i++) {
             Near one = nears.poll();
@@ -136,20 +150,21 @@ final class LineMeet {
             if (waits < 0 || at.ticks + leg.ticks + waits > late - less) {
                 continue;
             }
-            Object like = Arrays.asList(leg.to, at.ticks + leg.ticks + waits);
-            if (seen.getOrDefault(like, 0) >= ALIKE) {
+            if (seen.contains(like(at, leg, at.ticks + leg.ticks + waits))) {
                 continue;
             }
-            HopTail tail = then(at, leg.tail, leg);
-            Fitted fit = tail == null ? null : fits(desk, tail, at.ticks, waits, late - less - at.ticks - leg.ticks, CLOSE, over);
+            int room = late - less - at.ticks - leg.ticks;
+            int stays = stays(at, leg.tail, leg, waits, room);
+            HopTail tail = then(at, leg.tail, leg, stays);
+            Fitted fit = tail == null ? null : fits(desk, tail, at.ticks, Math.max(0, waits - stays), room - stays, CLOSE, over, at.fit);
             HopTail made = fit == null || fit.fit.miss >= LinePlans.NEARLY ? null : fit.lines.shifted(fit.shift);
             if (made == null) {
                 continue;
             }
             int ticks = made.end().tick;
-            seen.merge(Arrays.asList(leg.to, ticks), 1, Integer::sum);
+            seen.add(like(at, leg, ticks));
             boolean fresh = at.fresh || !reach.isOld(from + at.ticks, leg);
-            Label label = new Label(made, ticks, leg.to, leg, late, fresh);
+            Label label = new Label(made, ticks, leg.to, leg, hoped(leg.to, late), fresh, fit.fit);
             if (leg.to == LinePlans.GOAL) {
                 lands(desk, fit, still.length - 1, over, joins);
             } else {
@@ -158,23 +173,46 @@ final class LineMeet {
         }
     }
 
+    private static boolean jumps(LinePlans.Leg leg) {
+        return leg != null && leg.tail.text().indexOf('J') >= 0;
+    }
+
+    private static Object like(Label at, LinePlans.Leg leg, int ticks) {
+        return Arrays.<Object>asList(leg.to, ticks, jumps(leg), jumps(at.last));
+    }
+
+    private int hoped(Object pad, int late) {
+        return pad == LinePlans.GOAL ? late : Math.min(late, back.hoped(pad) - from);
+    }
+
     private int late(Object pad) {
-        return pad == LinePlans.GOAL ? still.length - 1 - from : back.best(pad) - from;
+        return pad == LinePlans.GOAL ? still.length - 1 - from : back.latest(pad) - from;
     }
 
     boolean isThrough() {
         return won || open.isEmpty();
     }
 
-    private HopTail then(Label at, HopTail next, LinePlans.Leg first) {
+    private int stays(Label at, HopTail next, LinePlans.Leg first, int waits, int room) {
+        if (at.tail == null || then(at, next, first, 0) != null) {
+            return 0;
+        }
+        int stays = Math.max(1, waits);
+        while (stays < Math.min(room, MOST_STAYS) && then(at, next, first, stays) == null) {
+            stays++;
+        }
+        return stays;
+    }
+
+    private HopTail then(Label at, HopTail next, LinePlans.Leg first, int waits) {
         if (at.tail != null) {
-            return at.tail.then(next);
+            return HopLines.then(at.tail, next, waits);
         }
         HopTail begun = LinePlans.begun(still[from], first);
         return begun == null ? null : new HopTail(still[from], next.end().line(), next.goal, new HashMap<Long, Double>()).eased(LinePlans.SLACK);
     }
 
-    private Fitted fits(LineDesk desk, HopTail tail, int joint, int least, int room, double slack, BooleanSupplier over) {
+    private Fitted fits(LineDesk desk, HopTail tail, int joint, int least, int room, double slack, BooleanSupplier over, LineDesk.Fit known) {
         HopLines lines = new HopLines(tail, null, FULL + FULL, 1, true);
         int nth = lines.isQuick() ? lines.landings.indexOf(joint) : -1;
         if (nth < 0) {
@@ -182,11 +220,32 @@ final class LineMeet {
         }
         int[] shift = new int[lines.landings.size()];
         shift[nth] = least;
-        LineDesk.Fit none = desk.fit(lines.shape, shift, null, null, slack, STEPS);
+        LineDesk.Fit none = known == null ? null : desk.fit(lines.shape, shift, known.longer(lines.shape.size), null, LinePlans.NEARLY, MOVED);
+        if (none != null && none.miss < LinePlans.NEARLY) {
+            return new Fitted(lines, shift, none);
+        }
+        none = desk.fit(lines.shape, shift, null, null, known == null ? slack : COLD, LONG);
         if (none != null && none.miss < LinePlans.NEARLY) {
             return new Fitted(lines, shift, none);
         }
         if (room <= least || over.getAsBoolean()) {
+            return none == null ? null : new Fitted(lines, shift, none);
+        }
+        if (known != null) {
+            for (int more = 1; more <= MOST_MORE && least + more <= room; more++) {
+                Fitted best = null;
+                for (int i = nth; i >= Math.max(0, nth - REACHES); i--) {
+                    int[] one = shift.clone();
+                    one[i] += more;
+                    LineDesk.Fit fit = desk.fit(lines.shape, one, known.longer(lines.shape.size), null, LinePlans.NEARLY, MOVED);
+                    if (fit != null && fit.miss < LinePlans.NEARLY && (best == null || fit.miss < best.fit.miss)) {
+                        best = new Fitted(lines, one, fit);
+                    }
+                }
+                if (best != null) {
+                    return best;
+                }
+            }
             return none == null ? null : new Fitted(lines, shift, none);
         }
         int first = Math.max(0, nth - REACHES);
@@ -260,16 +319,17 @@ final class LineMeet {
             if (waits < 0 || waits > room) {
                 continue;
             }
-            HopTail tail = to.rest() == null ? null : then(at, to.rest(), to.first);
+            int stays = to.rest() == null ? 0 : stays(at, to.rest(), to.first, waits, room);
+            HopTail tail = to.rest() == null ? null : then(at, to.rest(), to.first, stays);
             tail = tail == null || tail.end().tick > LONGEST ? null : back.pinned(tail, to.to);
             if (tail == null) {
                 continue;
             }
-            Fitted fit = fits(desk, tail, at.ticks, waits, room, FARTHEST, over);
+            Fitted fit = fits(desk, tail, at.ticks, Math.max(0, waits - stays), room - stays, FARTHEST, over, null);
             if (fit == null) {
                 continue;
             }
-            Near one = new Near(at, to, fit, waits, room);
+            Near one = new Near(at, to, fit, stays, room - stays);
             if (fit.fit.miss < LinePlans.NEARLY) {
                 ends(desk, one, over, joins);
             } else if (fit.fit.miss < FARTHEST) {
@@ -282,6 +342,7 @@ final class LineMeet {
         HopTail rest = one.to.rest();
         int end = one.to.to;
         Fitted last = null;
+        double before = Double.POSITIVE_INFINITY;
         for (int nth = 0; nth < BEHIND.length; nth++) {
             int behind = BEHIND[nth];
             while (rest != null && end < one.to.to + behind && reach.old(end) != null) {
@@ -289,16 +350,22 @@ final class LineMeet {
                 rest = rest.then(leg.tail);
                 end += leg.ticks;
             }
-            HopTail tail = rest == null ? null : then(one.at, rest, one.to.first);
+            HopTail tail = rest == null ? null : then(one.at, rest, one.to.first, one.stays);
             tail = tail == null || tail.end().tick > LONGEST ? null : back.pinned(tail, end, WIDE_ENDS[nth]);
-            Fitted fit = tail == null ? null : last == null ? one.fit : longer(desk, tail, last.shift);
+            Fitted fit = tail == null ? null : last == null ? one.fit : longer(desk, tail, last);
             if (fit == null) {
                 return;
             }
             fit = fit.fit.miss < -SURELY ? fit : stretched(desk, fit, one.at.ticks, one.room, over);
             if (fit.fit.miss >= LinePlans.NEARLY) {
-                return;
+                if (fit.fit.miss > (nth == 0 ? NEAR_ENDS : BETTER * before)) {
+                    return;
+                }
+                before = fit.fit.miss;
+                last = fit;
+                continue;
             }
+            before = fit.fit.miss;
             last = fit;
             if (lands(desk, fit, end, over, joins) || won) {
                 return;
@@ -306,13 +373,17 @@ final class LineMeet {
         }
     }
 
-    private static Fitted longer(LineDesk desk, HopTail tail, int[] before) {
+    private static Fitted longer(LineDesk desk, HopTail tail, Fitted before) {
         HopLines lines = new HopLines(tail, null, FULL + FULL, 1, true);
-        if (!lines.isQuick() || lines.landings.size() < before.length) {
+        if (!lines.isQuick() || lines.landings.size() < before.shift.length) {
             return null;
         }
-        int[] shift = Arrays.copyOf(before, lines.landings.size());
+        int[] shift = Arrays.copyOf(before.shift, lines.landings.size());
         LineDesk.Fit fit = desk.fit(lines.shape, shift, null, null, FARTHEST, STEPS);
+        if (fit == null || fit.miss > before.fit.miss) {
+            LineDesk.Fit other = desk.fit(lines.shape, shift, before.fit.longer(lines.shape.size), null, FARTHEST, STEPS);
+            fit = other != null && (fit == null || other.miss < fit.miss) ? other : fit;
+        }
         return fit == null ? null : new Fitted(lines, shift, fit);
     }
 
@@ -322,10 +393,17 @@ final class LineMeet {
         for (int step : STRETCHES) {
             while (at.fit.miss > -SURELY && at.fit.miss < FARTHEST && Arrays.stream(at.shift).sum() + step <= most && !over.getAsBoolean()) {
                 Fitted next = null;
-                for (int i = Math.max(0, nth - AROUND); i <= Math.min(at.shift.length - 1, nth + AROUND); i++) {
+                int low = Math.max(0, nth - AROUND);
+                int high = Math.min(at.shift.length - 1, nth + AROUND);
+                boolean pairs = Arrays.stream(at.shift).sum() + 2 * step <= most;
+                for (int way = 0; way <= high - low + (pairs ? high - low : 0); way++) {
                     int[] shift = at.shift.clone();
+                    int i = way <= high - low ? low + way : way - (high - low) - 1 + low;
                     shift[i] += step;
-                    if (shift[i] > most) {
+                    if (way > high - low) {
+                        shift[i + 1] += step;
+                    }
+                    if (shift[i] > FULL + FULL) {
                         continue;
                     }
                     LineDesk.Fit fit = desk.fit(at.lines.shape, shift, at.fit, null, next == null ? at.fit.miss : next.fit.miss, MOVED);
@@ -338,6 +416,29 @@ final class LineMeet {
                 }
                 at = next;
             }
+        }
+        for (int turn = 0; turn < SWAPS && at.fit.miss > -SURELY && at.fit.miss < SWAPPED && !over.getAsBoolean(); turn++) {
+            Fitted next = null;
+            int low = Math.max(0, nth - AROUND - 2);
+            int high = Math.min(at.shift.length - 1, nth + AROUND);
+            for (int i = low; i <= high; i++) {
+                for (int j = low; j <= high; j++) {
+                    int[] shift = at.shift.clone();
+                    shift[i]--;
+                    shift[j]++;
+                    if (i == j || shift[i] < 0 || shift[j] > FULL + FULL) {
+                        continue;
+                    }
+                    LineDesk.Fit fit = desk.fit(at.lines.shape, shift, at.fit, null, next == null ? at.fit.miss : next.fit.miss, STEPS);
+                    if (fit != null && fit.miss < (next == null ? at.fit.miss : next.fit.miss) - 1.0e-6 && at.lines.shifted(shift) != null) {
+                        next = new Fitted(at.lines, shift, fit);
+                    }
+                }
+            }
+            if (next == null) {
+                break;
+            }
+            at = next;
         }
         return at;
     }
@@ -371,7 +472,8 @@ final class LineMeet {
             nth = (low + high + 1) / 2;
         }
         for (Object[] way : ways) {
-            if (joins.joins(from, to, (int[]) way[0], (float[]) way[1])) {
+            boolean on = joins.joins(from, to, (int[]) way[0], (float[]) way[1]);
+            if (on) {
                 won = true;
                 break;
             }

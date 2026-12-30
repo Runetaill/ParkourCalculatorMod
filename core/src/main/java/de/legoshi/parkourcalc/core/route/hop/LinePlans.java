@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +36,9 @@ public final class LinePlans {
         final double[][] spots;
         final int nth = COUNT.incrementAndGet();
         double free = Double.NaN;
+        private long mark;
+        private final LineStays[] apart = new LineStays[LineFree.SPEEDS.length];
+        private LineStays own;
 
         Leg(HopTail tail, Object from, Object to, FastPlayer[] part, String name) {
             this.tail = tail;
@@ -53,6 +57,32 @@ public final class LinePlans {
 
         int least() {
             return ticks - waits;
+        }
+
+        LineStays apart() {
+            return apart(0);
+        }
+
+        synchronized LineStays apart(int slow) {
+            if (apart[slow] == null) {
+                HopTail alone = LineFree.tail(Collections.singletonList(this), LineFree.SPEEDS[slow]);
+                apart[slow] = alone == null ? LineStays.NONE : new LineStays(alone);
+            }
+            return apart[slow];
+        }
+
+        synchronized LineStays own() {
+            if (own == null) {
+                own = new LineStays(tail);
+            }
+            return own;
+        }
+
+        long mark() {
+            if (mark == 0L) {
+                mark = HopTail.mark(tail.end());
+            }
+            return mark;
         }
     }
 
@@ -164,12 +194,14 @@ public final class LinePlans {
         part[0] = runs(part[0]);
         Object from = first;
         Object to = key(part, part.length - 1);
+        why = "keys " + from + " " + to;
         if (from == null || to == null) {
             return null;
         }
         boolean goes = goal != null && goal.takes(part[part.length - 1]);
         to = goes ? GOAL : to;
         HopTail tail = HopTail.of(HopTail.scene(scenes, world, part), part, goes ? goal.goal : pad(part[part.length - 1]), () -> false);
+        why = "stuck " + tail.stuck();
         return tail.works() ? new Leg(tail, from, to, part, name) : null;
     }
 
@@ -178,6 +210,8 @@ public final class LinePlans {
         out.jumpMovementFactor = p.onGround && !p.collidedHorizontally ? MovementRules.SPRINT_AIR_PUSH : p.jumpMovementFactor;
         return out;
     }
+
+    String why = "";
 
     public int[] learns(FastPlayer[] played, String name) {
         FastPlayer[] s = ModelReplay.still(played);

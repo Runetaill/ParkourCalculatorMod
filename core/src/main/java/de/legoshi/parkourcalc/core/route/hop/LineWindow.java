@@ -22,7 +22,7 @@ final class LineWindow {
     private static final double OLD = 1.0e6;
     private static final double FASTER = 1.1;
     private static final double ALIKE = 1.0e-5;
-    private static final long LOOKS_NANOS = 6_000_000_000L;
+    private static final long LOOKS = 100_000L;
     private static final int[] OPENED = {10, 30, 100};
 
     private static final class Mine {
@@ -177,7 +177,7 @@ final class LineWindow {
     }
 
     private void looks(LineDesk desk, BooleanSupplier over) {
-        long stop = System.nanoTime() + LOOKS_NANOS;
+        long most = desk.steps() + LOOKS;
         for (int row : reach.landings(first, until + BEHIND)) {
             reach.old(row);
         }
@@ -186,7 +186,7 @@ final class LineWindow {
             known = new HashMap<Object, Integer>(soonest);
         }
         LineBack made = new LineBack(reach, pieces);
-        made.looks(desk, known, first, first + SOONEST, until, () -> System.nanoTime() > stop || over.getAsBoolean());
+        made.looks(desk, known, first, first + SOONEST, until, () -> desk.steps() > most || over.getAsBoolean());
         synchronized (pieces) {
             back = made;
             looking = false;

@@ -320,13 +320,21 @@ public final class HopTail {
     }
 
     HopTail then(HopTail next) {
+        return then(next, joint(next));
+    }
+
+    HopTail then(HopTail next, HopNode joint) {
+        HopNode last = joint == null ? null : next.after(joint, 0);
+        return last == null ? null : new HopTail(start, last.line(), next.goal, new ConcurrentHashMap<Long, Double>());
+    }
+
+    HopNode joint(HopTail next) {
         HopNode old = end();
         HopNode joint = old.copy(old.shade);
         joint.ends = false;
         joint.sides = old.sides;
         joint.slow = joint.ground ? HopTree.isSlow(next.start) : joint.slow;
-        HopNode last = next.after(joint, 0);
-        return last == null ? null : new HopTail(start, last.line(), next.goal, new ConcurrentHashMap<Long, Double>());
+        return joint;
     }
 
     static long mark(HopNode end) {
@@ -422,6 +430,20 @@ public final class HopTail {
             at.before.inputs = inputs(node, from, at.tick - 1);
         }
         return at;
+    }
+
+    static HopNode repeated(HopNode node) {
+        HopNode out = then(node, node);
+        if (out != null) {
+            out.scene = node.scene;
+            out.ends = false;
+        }
+        return out;
+    }
+
+    static boolean isRepeated(HopNode a, HopNode b) {
+        return a.kind == b.kind && a.y == b.y && a.vy == b.vy && a.ground == b.ground && a.pad == b.pad && a.rung == b.rung && a.push == b.push && a.drag == b.drag && a.side == b.side
+                && a.clamps == b.clamps && a.hits == b.hits && a.slow == b.slow && a.caught == b.caught && a.flow == b.flow && Arrays.deepEquals(a.over, b.over) && Arrays.deepEquals(a.into, b.into);
     }
 
     HopNode next(HopNode node, int from) {

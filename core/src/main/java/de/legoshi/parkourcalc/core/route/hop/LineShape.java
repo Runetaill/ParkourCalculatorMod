@@ -60,6 +60,12 @@ final class LineShape {
     private static HopNode[] longer(HopTree tree, HopTail tail, List<Integer> landings, int extra, int[] added) {
         HopTail out = tail;
         for (int at = landings.size() - 1; at >= 0; at--) {
+            HopNode all = extra > 1 ? HopLines.more(tree, out, landings.get(at), extra) : null;
+            if (all != null) {
+                out = out.like(all);
+                added[at] = extra;
+                continue;
+            }
             HopNode more = extra > 0 ? HopLines.more(tree, out, landings.get(at)) : null;
             while (more != null) {
                 out = out.like(more);
@@ -68,6 +74,19 @@ final class LineShape {
             }
         }
         return out.end().line();
+    }
+
+    static LineShape bare(HopTail tail) {
+        HopNode[] line = tail.end().line();
+        int[] landing = new int[line.length];
+        Arrays.fill(landing, -1);
+        LineShape out = new LineShape(line.length, landing, new int[0], tail.start, line[0].caught);
+        for (int k = 0; k < out.size; k++) {
+            if (!out.sets(k, line[k], line[k], new double[]{tail.start.posX, tail.start.posZ})) {
+                return null;
+            }
+        }
+        return out;
     }
 
     static LineShape of(HopTail tail, List<Integer> landings, int extra) {
