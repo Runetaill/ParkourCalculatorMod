@@ -173,7 +173,7 @@ final class StepRoadLine {
             out[0] = out[0] == null ? flown(from, step.to, keys.clone(), yaws.clone()) : out[0];
             return true;
         });
-        search.shorterThan(MOST_TICKS);
+        search.within(MOST_TICKS);
         search.run(ends);
         return out[0];
     }

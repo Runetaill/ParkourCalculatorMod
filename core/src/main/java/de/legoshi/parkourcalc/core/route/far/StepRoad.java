@@ -296,7 +296,7 @@ final class StepRoad {
         this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).climbing((from, step) -> first.corners.climbsOff(from, step, this::over));
+        this.asks = new StepAsks(task.world, task.origin(), this::over).with(step -> first.map.soaks.never(step.from, step.to, first.map.nodes, this::over)).climbing((from, step) -> first.corners.climbsOff(from, step, this::over)).into(steps::into);
         this.leaps = new StepRoadLeaps(ground, task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -585,6 +585,10 @@ final class StepRoad {
             }
             leapt(node, rest, at);
         });
+        if (from.contains(leap.from.part)) {
+            learns(Collections.singleton(key(leap)));
+            leavesToSolved(leap);
+        }
         if (!lands) {
             closes(leap, NO);
             closesBeside(leap);
@@ -595,6 +599,20 @@ final class StepRoad {
             }
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
+        }
+    }
+
+    private synchronized void leavesToSolved(StepMap.Step leap) {
+        int count = 0;
+        for (StepMap.Step other : steps.into(leap.to)) {
+            boolean near = Math.hypot(other.from.x - leap.from.x, other.from.z - leap.from.z) <= NEAR_BY && Math.abs(other.from.height - leap.from.height) <= LOWEST_RUNG;
+            if (near && other.from.part != leap.from.part && !landed.contains(key(other)) && steps.from(other.from).stream().anyMatch(step -> step.to.part == leap.from.part)) {
+                costs(key(other), MAYBE, Math::max);
+                count++;
+            }
+        }
+        if (count > 0) {
+            says("ROAD leaves %d jumps onto %s to %s, solved from there", count, at(leap.to), at(leap.from));
         }
     }
 
@@ -1157,6 +1175,9 @@ final class StepRoad {
                     break;
                 }
             }
+            if (passes(out)) {
+                continue;
+            }
             says("ROAD asks %s > %s again from %s", at(next.stuck.from), at(next.stuck.to), at(from.at.node));
             return begins(out);
         }
@@ -1663,6 +1684,10 @@ final class StepRoad {
                 priced += price > old * NOTABLE + PER_FAILURE ? 1 : 0;
             }
         });
+        learns(lands);
+    }
+
+    private synchronized void learns(Set<Long> lands) {
         landed.addAll(lands);
         lands.forEach(key -> {
             landed.add(twin(key));
@@ -1712,6 +1737,10 @@ final class StepRoad {
         gained = gains ? System.nanoTime() : gained;
         says("ROAD piece %s > %s %s, %s, %s plan, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), planned.contains(isle) ? "on" : aside.contains(isle) ? "beside" : "off", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
+        if (piece.end == null && !gains && piece.isHeld()) {
+            from.fails++;
+            return;
+        }
         isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
         if (piece.end != null && !gains) {
             from.fails++;
