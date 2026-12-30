@@ -44,6 +44,7 @@ final class StepArrival implements KeptLines.Owner {
         final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
         final Set<Integer> vain = ConcurrentHashMap.newKeySet();
         final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
+        final Map<Integer, Integer> blipped = new ConcurrentHashMap<Integer, Integer>();
         final Set<List<Integer>> vainBefore = ConcurrentHashMap.newKeySet();
         final Map<Integer, Boolean> direct = new ConcurrentHashMap<Integer, Boolean>();
         final Set<Long> dead = ConcurrentHashMap.newKeySet();

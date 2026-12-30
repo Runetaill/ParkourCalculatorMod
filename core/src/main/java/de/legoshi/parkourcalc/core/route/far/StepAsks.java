@@ -37,6 +37,7 @@ final class StepAsks {
     private static final double SLOW = 0.2;
     private static final double FAST = 0.32;
     private static final long GLIDE_NANOS = 1_000_000_000L;
+    private static final long BLIP_NANOS = 300_000_000L;
     private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
     private static final double OFF_THE_EDGE = 0.04;
@@ -257,6 +258,9 @@ final class StepAsks {
 
     static StepArrival glides(FastWorld world, StepArrival from, StepLand.Node to) {
         StepWorlds worlds = new StepWorlds(world, null, 0);
+        if (StepBlips.asks(from, to)) {
+            return new StepBlips(worlds, from, to, 0L).lands(BLIP_NANOS);
+        }
         return StepGlide.asks(from, to, worlds) ? new StepGlide(worlds, from, to, 0L).lands(GLIDE_NANOS) : null;
     }
 

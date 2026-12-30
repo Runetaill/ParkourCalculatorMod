@@ -49,6 +49,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final long FIRST_NANOS = 8_000_000L;
     private static final long FAN_NANOS = 30_000_000L;
     private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
+    private static final long[] BLIPS = {100_000_000L, 400_000_000L};
     private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
@@ -277,6 +278,12 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     private int flies(StepArrival via, StepMap.Step step, int level) {
+        StepArrival lifted = blips(via, step);
+        if (lifted != null) {
+            told(via, step, lifted.keys.length, 0, level);
+            takes(via, step, lifted);
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         boolean tooFar = StepGoals.outOfReach(step, via.player, board.map.pace);
         boolean closed = via.before != null && board.weigh.closes(step, via);
         long began = StepClock.nanos();
@@ -471,6 +478,14 @@ final class StepSearch implements HeapFloor.Eased {
         told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
         landing.asks(landing.before, step);
         return board.takes(landing);
+    }
+
+    StepArrival blips(StepArrival via, StepMap.Step step) {
+        if (!StepBlips.asks(via, step.to) || !unreached(step)) {
+            return null;
+        }
+        int round = via.notes().blipped.merge(step.to.id, 1, Integer::sum) - 1;
+        return round < BLIPS.length ? new StepBlips(board.worlds(via), via, step.to, round).lands(BLIPS[round]) : null;
     }
 
     StepArrival glides(StepArrival via, StepMap.Step step) {
