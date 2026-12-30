@@ -161,6 +161,10 @@ final class StepProof {
         return neverLands(step) ? besides(step).filter(other -> !neverLands(other)).findFirst().orElse(null) : step;
     }
 
+    List<StepMap.Step> others(StepMap.Step step, int most) {
+        return besides(step).filter(other -> other.edge != step.edge || other.to != step.to).filter(other -> !neverLands(other)).limit(most).collect(Collectors.toList());
+    }
+
     boolean leavesAll(StepMap.Step step) {
         return leaves(step) && besides(step).allMatch(this::leaves);
     }

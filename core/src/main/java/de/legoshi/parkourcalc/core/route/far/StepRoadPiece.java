@@ -111,7 +111,7 @@ final class StepRoadPiece {
         if (!job.chain.isEmpty()) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips();
-            rest = StepClock.after(wet ? StepFlyer.MOST_BESIDE * CHAINS : DRY_CHAINS + DRY_CHAINS / 2);
+            rest = StepClock.after(wet ? CHAINS : DRY_CHAINS + DRY_CHAINS / 2);
             if (!flyer.chains(job.chain, wet ? CHAINS : DRY_CHAINS)) {
                 return;
             }

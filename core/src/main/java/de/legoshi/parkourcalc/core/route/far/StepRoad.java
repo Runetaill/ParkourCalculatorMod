@@ -95,7 +95,7 @@ final class StepRoad {
     private static final int ALL = 4;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
-    private static final int SOON = 8;
+    private static final int OTHER_PARTS = 4;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final double SHORT = 60.0;
@@ -556,7 +556,15 @@ final class StepRoad {
                 long since = System.nanoTime();
                 List<StepMap.Step> open = asked.stream().map(first.proof::open).collect(Collectors.toList());
                 int never = open.indexOf(null);
-                answers(never < 0 ? open : Collections.singletonList(asked.get(never)), never < 0 ? checks(open) : StepAsks.Answer.NEVER, since);
+                List<StepMap.Step> judged = never < 0 ? open : Collections.singletonList(asked.get(never));
+                StepAsks.Answer answer = never < 0 ? checks(open) : StepAsks.Answer.NEVER;
+                for (StepMap.Step other : answer == StepAsks.Answer.NO && open.size() == 1 ? first.proof.others(open.get(0), OTHER_PARTS) : new ArrayList<StepMap.Step>()) {
+                    if (answer == StepAsks.Answer.NO) {
+                        judged = Collections.singletonList(other);
+                        answer = checks(judged);
+                    }
+                }
+                answers(judged, answer, since);
                 spends(0, since);
                 continue;
             }
