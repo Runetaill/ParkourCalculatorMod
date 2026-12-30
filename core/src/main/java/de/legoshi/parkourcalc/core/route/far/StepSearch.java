@@ -204,6 +204,11 @@ final class StepSearch implements HeapFloor.Eased {
             told(via, step, 0, 0, level);
             return level + 1;
         }
+        int hard = board.scout != null && via.before != null && StepBounces.springs(via.node) && StepLeaps.asks(step) && unreached(step) ? 1 : 0;
+        if (level < hard && (closed || tooFar || StepGoals.tooSlow(step, via.player, board.map.pace))) {
+            told(via, step, 0, 0, level);
+            return level + 1;
+        }
         if (!closed && level < QUICK && via.before != null && StepBounces.springs(via.node) && StepGoals.tooSlow(step, via.player, board.map.pace)) {
             List<StepArrival> again = new ArrayList<StepArrival>();
             if (via.notes().vain.add(step.to.id) && landsAnew(via, step, again)) {
@@ -227,7 +232,7 @@ final class StepSearch implements HeapFloor.Eased {
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;
         }
-        if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
+        if (level <= hard && board.scout != null && StepLeaps.asks(step)) {
             StepMap.Step onward = board.scout.onward(step, via.player.motionY);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
             List<StepArrival> quick = onward == null ? new ArrayList<StepArrival>() : board.leaps.solves(via, step, onward, StepScout.PAIR_NANOS);
@@ -246,6 +251,10 @@ final class StepSearch implements HeapFloor.Eased {
                     takes(via, step, landing);
                 }
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
+            if (level < hard) {
+                told(via, step, 0, 0, level);
+                return level + 1;
             }
             double closest = board.leaps.closest();
             double chased = bouncesQuick(via, step, null, Double.NEGATIVE_INFINITY, StepScout.PAIR, StepScout.PAIR_NANOS << (StepBounces.springs(via.node) ? StepScout.LEAP_LEVELS : 0), quick);
