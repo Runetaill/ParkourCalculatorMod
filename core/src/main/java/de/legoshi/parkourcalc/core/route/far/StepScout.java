@@ -957,7 +957,7 @@ final class StepScout {
             }
             return;
         }
-        StepArrival glided = ahead.level == 0 ? null : steps.glides(from, step);
+        StepArrival glided = steps.glides(from, step);
         if (glided != null) {
             glided.asks(from, step);
             landings.add(glided);

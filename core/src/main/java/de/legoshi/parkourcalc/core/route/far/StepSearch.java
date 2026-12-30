@@ -44,7 +44,7 @@ final class StepSearch implements HeapFloor.Eased {
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     private static final long FIRST_NANOS = 8_000_000L;
-    private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
+    private static final long[] GLIDES = {100_000_000L, 300_000_000L, 1_500_000_000L};
     private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
     static final int MOST_LEVELS = LEVELS.length;
@@ -191,6 +191,12 @@ final class StepSearch implements HeapFloor.Eased {
             board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
             return StepBoard.DONE;
         }
+        StepArrival glided = glides(via, step);
+        if (glided != null) {
+            told(via, step, glided.keys.length, 0, level);
+            takes(via, step, glided);
+            return StepBoard.FIRST_PART;
+        }
         if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
             StepMap.Step onward = board.scout.onward(step, via.player.motionY);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
@@ -237,12 +243,6 @@ final class StepSearch implements HeapFloor.Eased {
                 }
                 return StepBoard.DONE;
             }
-        }
-        StepArrival glided = level == 0 ? null : glides(via, step);
-        if (glided != null) {
-            told(via, step, glided.keys.length, 0, level);
-            takes(via, step, glided);
-            return StepBoard.FIRST_PART;
         }
         if (level >= QUICK - 1 && StepCorners.asks(via, step) && unreached(step) && corners(via, step, level)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
