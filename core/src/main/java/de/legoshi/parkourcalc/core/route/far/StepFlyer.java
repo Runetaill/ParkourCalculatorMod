@@ -99,7 +99,7 @@ final class StepFlyer {
             List<StepLand.Node> places = new ArrayList<StepLand.Node>(before);
             places.add(step.from);
             long began = System.nanoTime();
-            List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet ? nanos : nanos / DRY);
+            List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet || step == beside.get(0) ? nanos : nanos / DRY);
             StepRoad.says("ROAD chain of %d, %s > %s, %s after %.1f s", places.size() + 1, StepRoad.at(step.from), StepRoad.at(step.to), found.isEmpty() ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
             found.forEach(this::takes);
             if (!found.isEmpty()) {
