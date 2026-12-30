@@ -159,7 +159,7 @@ public final class PressedBlocks {
 
     private static List<PistonMove> pistons(FastWorld world, int[] at, int[] side) {
         int[] wall = plus(at, side);
-        return PistonMove.beside(world, carries(kind(world, wall)) ? new int[][]{at, wall} : new int[][]{at});
+        return PistonMove.powered(world, carries(kind(world, wall)) ? new int[][]{at, wall} : new int[][]{at});
     }
 
     public static boolean isButton(BlockKind k) {
@@ -231,6 +231,9 @@ public final class PressedBlocks {
 
     static boolean hangsOn(FastWorld world, int[] at, int[] on) {
         BlockKind k = kind(world, at);
+        if (k != null && name(k).equals("redstone_wire")) {
+            return Arrays.equals(plus(at, SIDES[0]), on);
+        }
         if (k == null || !isButton(k) && !isLever(k)) {
             return k != null && ATTACHED.stream().anyMatch(name(k)::endsWith);
         }
@@ -303,7 +306,7 @@ public final class PressedBlocks {
         return isDoor(k) ? !hasTop(holds) : !isSolid(holds) && !name(holds).equals("glowstone") && !name(holds).endsWith("_slab") && !name(holds).endsWith("_slab2") && !name(holds).endsWith("_stairs");
     }
 
-    private static boolean carries(BlockKind k) {
+    static boolean carries(BlockKind k) {
         return k == null || (k.has(BlockKind.FULL_SIDE) || name(k).equals("end_portal_frame")) && !NO_POWER_THROUGH.contains(name(k));
     }
 

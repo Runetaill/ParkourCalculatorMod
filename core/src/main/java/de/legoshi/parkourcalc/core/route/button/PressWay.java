@@ -102,6 +102,10 @@ final class PressWay {
         return out;
     }
 
+    int left() {
+        return done.stream().filter(p -> !p.blocks.stays()).mapToInt(p -> p.click + p.blocks.busy() - keys.length).filter(ticks -> ticks > 0).min().orElse(0);
+    }
+
     boolean settlesAs(PressWay whole) {
         FastWorld now = settled();
         FastWorld then = whole.settled();

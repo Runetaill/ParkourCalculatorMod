@@ -58,9 +58,9 @@ public final class BlockOverride {
 
     public BlockPatch patchAtRow(int row) {
         boolean active = activeAtRow(row);
-        String spec = active ? block : before;
-        if (!(active ? spec() : beforeSpec()).valid()) return null;
-        return new BlockPatch(x, y, z, spec, active ? before : block);
+        String spec = active ? block : atRest();
+        if (!Spec.parse(spec).valid()) return null;
+        return new BlockPatch(x, y, z, spec, active ? atRest() : block);
     }
 
     public BlockOverride withTicks(int start, int end) {
@@ -89,6 +89,10 @@ public final class BlockOverride {
 
     public int[] button() {
         return button == null ? null : button.clone();
+    }
+
+    public String atRest() {
+        return button != null && before.equals(block) ? AIR : before;
     }
 
     public boolean waits() {

@@ -64,26 +64,34 @@ public final class PistonMove {
         return k != null && (k.id.endsWith(":piston") || k.id.endsWith(":sticky_piston"));
     }
 
-    static List<PistonMove> beside(FastWorld world, int[][] powered) {
-        List<PistonMove> out = new ArrayList<PistonMove>();
+    static boolean rests(BlockKind k) {
+        return isPiston(k) && (k.meta & EXTENDED) == 0 && (k.meta & 7) < FACING.length;
+    }
+
+    static List<PistonMove> powered(FastWorld world, int[][] powered) {
+        List<int[]> bases = new ArrayList<int[]>();
         for (int[] from : powered) {
             for (int[] step : PressedBlocks.SIDES) {
                 int[] at = PressedBlocks.plus(from, step);
                 BlockKind k = PressedBlocks.kind(world, at);
-                if (!isPiston(k) || (k.meta & EXTENDED) != 0 || (k.meta & 7) >= FACING.length || out.stream().anyMatch(known -> Arrays.equals(known.base, at))) {
-                    continue;
+                if (rests(k) && !Arrays.equals(PressedBlocks.plus(at, PressedBlocks.SIDES[k.meta & 7]), from)) {
+                    bases.add(at);
                 }
-                int[] way = PressedBlocks.SIDES[k.meta & 7];
-                if (Arrays.equals(PressedBlocks.plus(at, way), from)) {
-                    continue;
-                }
-                List<int[]> line = world.rules().longAxisFirst ? null : line(world, at, way);
-                if (line == null) {
-                    return null;
-                }
-                if (!line.isEmpty()) {
-                    out.add(new PistonMove(world, line, k));
-                }
+            }
+        }
+        bases.addAll(new WirePower(world, powered).pistons());
+        List<PistonMove> out = new ArrayList<PistonMove>();
+        for (int[] at : bases) {
+            if (out.stream().anyMatch(known -> Arrays.equals(known.base, at))) {
+                continue;
+            }
+            BlockKind k = PressedBlocks.kind(world, at);
+            List<int[]> line = world.rules().longAxisFirst ? null : line(world, at, PressedBlocks.SIDES[k.meta & 7]);
+            if (line == null) {
+                return null;
+            }
+            if (!line.isEmpty()) {
+                out.add(new PistonMove(world, line, k));
             }
         }
         return out;

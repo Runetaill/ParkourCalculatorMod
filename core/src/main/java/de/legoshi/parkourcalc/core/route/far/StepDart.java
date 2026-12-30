@@ -34,6 +34,8 @@ final class StepDart {
     private static final double AGAIN = 0.75;
     private static final double OWN = 0.6;
     private static final int STAYS = 3;
+    private static final double EDITED = 0.6;
+    private static final int LATER = 14;
     private static final double CHANGE = 30.0;
     private static final double SLANTED = 45.0;
     private static final double HIGHER = 2.0;
@@ -60,6 +62,7 @@ final class StepDart {
     private final FastPlayer p = new FastPlayer();
     private final int[] keys = new int[LONGEST];
     private final float[] yaws = new float[LONGEST];
+    private final StepEdit edit;
     private double spread;
     private Throw one;
     private int crossing;
@@ -106,6 +109,7 @@ final class StepDart {
         this.darts = darts;
         this.random = random;
         this.movement = Movement189.on(darts.world(0));
+        this.edit = new StepEdit(random, LONGEST);
     }
 
     int[] keys(int ticks) {
@@ -126,14 +130,62 @@ final class StepDart {
         StepDarts.Held start = near == null || own != null || random.nextInt(4) < (darts.best() < Integer.MAX_VALUE ? STAYS : 1) ? from : near.from;
         p.copyFrom(start.at.player);
         one = near == null ? fresh(start, aim.to) : changed(near.how, aim.to);
-        crossing = aim.crossing(random);
-        miss = Double.POSITIVE_INFINITY;
-        crossed = 0;
-        boolean lands = plays(start, aim);
-        if (lands) {
+        if (lands(start, aim)) {
             aim.lands(start, one, p, start.at.tick + flown);
         } else {
             aim.nears(start, one, Math.min(miss, off(aim.to) + HIGHER * Math.abs(p.posY - aim.to.height)), this, random);
+        }
+    }
+
+    void varies(StepDarts.Held of) {
+        StepDarts.Held start = of.before.beside(random);
+        p.copyFrom(start.at.player);
+        if (of.how == null || random.nextDouble() < EDITED) {
+            one = null;
+            edit.of(of.at.keys, of.at.yaws);
+            repeats(start, of.by);
+        } else {
+            one = changed(of.how, of.by.to);
+            if (lands(start, of.by)) {
+                of.by.lands(start, one, p, start.at.tick + flown);
+            }
+        }
+    }
+
+    Throw how() {
+        return one;
+    }
+
+    private boolean lands(StepDarts.Held start, StepDarts.Aim aim) {
+        crossing = aim.crossing(random);
+        miss = Double.POSITIVE_INFINITY;
+        crossed = 0;
+        return plays(start, aim);
+    }
+
+    private void repeats(StepDarts.Held from, StepDarts.Aim aim) {
+        double low = Math.min(aim.to.height, p.posY) - MISSED;
+        boolean dry = false;
+        for (int t = 0; t < Math.min(LONGEST, edit.ticks + LATER); t++) {
+            int at = Math.min(t, edit.ticks - 1);
+            boolean last = t >= edit.ticks - 1;
+            boolean aloft = !p.onGround;
+            keys[t] = t < edit.ticks ? edit.keys[at] : edit.keys[at] & ~FastMovement.JUMP;
+            yaws[t] = wrapped(edit.yaws[at]);
+            p.yaw = yaws[t];
+            movement.world(from.world(darts, t));
+            movement.tick(p, keys[t]);
+            dry |= !p.onGround && p.medium == 0;
+            if (darts.reaches(p)) {
+                darts.ends(from, aim, keys(t + 1), yaws(t + 1));
+                return;
+            }
+            if (from.at.tick + t + 1 >= darts.best() || darts.isBelow(p) || p.motionY < 0.0 && !p.onGround && p.posY < low) {
+                return;
+            }
+            if ((p.onGround ? aloft || last : p.medium != 0 && (dry || last)) && (darts.lands(from, aim, this, p, t + 1) != null || last)) {
+                return;
+            }
         }
     }
 
@@ -224,7 +276,8 @@ final class StepDart {
     private boolean plays(StepDarts.Held from, StepDarts.Aim aim) {
         boolean hangs = hangs(from);
         boolean leaves = !hangs && (!p.onGround || p.motionY > SPRINGS);
-        double height = aim.to.height;
+        boolean wet = aim.to.swims() || aim.to.dips();
+        double height = aim.to.height + (wet ? 1.0 - StepBlocks.WET : 0.0);
         boolean stands = aim.to.stands() || aim.to.hangs();
         boolean dry = false;
         boolean crosses = true;
@@ -286,7 +339,7 @@ final class StepDart {
             air += flies ? 1 : 0;
             if (crosses && air > 0 && before > height + EDGE && p.posY < height + EDGE) {
                 aim.crosses(air);
-                crossed = t + 1;
+                crossed = t + (wet ? 2 : 1);
                 miss = stands ? beside : off(aim.to);
                 crosses = false;
                 crossing = 0;
@@ -373,6 +426,10 @@ final class StepDart {
     }
 
     private double gauss() {
+        return gauss(random);
+    }
+
+    static double gauss(SplittableRandom random) {
         return BELL * (random.nextDouble() + random.nextDouble() + random.nextDouble() + random.nextDouble() - 2.0);
     }
 

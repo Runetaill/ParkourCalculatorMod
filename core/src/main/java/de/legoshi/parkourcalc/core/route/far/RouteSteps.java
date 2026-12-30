@@ -104,7 +104,7 @@ public final class RouteSteps implements RouteEngine {
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, RouteSteps::run);
+            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 
@@ -177,11 +177,7 @@ public final class RouteSteps implements RouteEngine {
 
     private boolean runs(StepBoard board) {
         leads = board.map.leads();
-        Crew crew = new Crew(board);
-        if (board.throwsAhead) {
-            crew.ahead = new StepAhead(board, over);
-            crew.ahead.starts(onlyAhead);
-        }
+        Crew crew = crew(board, over, onlyAhead);
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
         }
@@ -190,6 +186,15 @@ public final class RouteSteps implements RouteEngine {
             crew.ahead.shortens();
         }
         return lands;
+    }
+
+    private static Crew crew(StepBoard board, BooleanSupplier over, BooleanSupplier alone) {
+        Crew crew = new Crew(board);
+        if (board.throwsAhead) {
+            crew.ahead = new StepAhead(board, over);
+            crew.ahead.starts(alone);
+        }
+        return crew;
     }
 
     private static boolean run(Crew crew) {
