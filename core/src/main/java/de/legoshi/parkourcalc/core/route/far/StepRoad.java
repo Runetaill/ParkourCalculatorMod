@@ -644,8 +644,11 @@ final class StepRoad {
     }
 
     private StepMap.Step leaving() {
+        if (first.proof.rests()) {
+            return null;
+        }
         StepMap.Step next = leaving.poll();
-        if (next != null || first.proof.rests()) {
+        if (next != null) {
             return next;
         }
         synchronized (this) {
