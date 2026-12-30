@@ -62,6 +62,6 @@ public final class KnownLeg {
     }
 
     boolean isAt(FastPlayer player) {
-        return rest.describe().equals(player.describe());
+        return rest.exactly().equals(player.exactly());
     }
 }

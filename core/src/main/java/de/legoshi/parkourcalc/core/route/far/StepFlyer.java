@@ -59,7 +59,7 @@ final class StepFlyer {
 
     private static final double BESIDE = 3.0;
     static final int MOST_BESIDE = 3;
-    private static final int DRY = 10;
+    private static final int DRY = 4;
     private static final int MOST_ELSE = 4;
     private static final int MOST_THROWN = 14;
     private static final int KEPT = 4;
@@ -114,18 +114,21 @@ final class StepFlyer {
             List<StepLand.Node> places = new ArrayList<StepLand.Node>(before);
             places.add(step.from);
             long began = System.nanoTime();
-            List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet ? nanos : nanos / DRY);
+            List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet || step == beside.get(0) && before.isEmpty() ? nanos : nanos / DRY);
             StepRoad.says("ROAD chain of %d, %s > %s, %s after %.1f s", places.size() + 1, StepRoad.at(step.from), StepRoad.at(step.to), found.isEmpty() ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
             found.forEach(this::takes);
             if (!found.isEmpty()) {
                 return true;
             }
         }
+        if (before.size() < size - 2 || beside.isEmpty()) {
+            StepRoad.says("ROAD chain of %d, %s > %s, not asked, the piece's map has %d of %d places before it and %d ways over it", size, StepRoad.at(from), StepRoad.at(to), before.size(), size - 2, beside.size());
+        }
         return false;
     }
 
     private static boolean like(StepLand.Node one, StepLand.Node node) {
-        return one.kind == node.kind && !one.aim && (one == node || apart(one, node) == 0.0 || (node.swims() || node.dips()) && one.height == node.height && apart(one, node) <= BESIDE);
+        return one.kind == node.kind && (one == node || apart(one, node) == 0.0 || (node.swims() || node.dips()) && one.height == node.height && apart(one, node) <= BESIDE);
     }
 
     private static double apart(StepLand.Node one, StepLand.Node node) {

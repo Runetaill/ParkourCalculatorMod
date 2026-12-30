@@ -209,7 +209,7 @@ final class StepKnown {
     }
 
     Root root(FastPlayer start) {
-        return roots.stream().filter(root -> root.start.player.describe().equals(start.describe())).findFirst().orElse(null);
+        return roots.stream().filter(root -> root.start.player.exactly().equals(start.exactly())).findFirst().orElse(null);
     }
 
     static StepKnown starts(KnownWays ways, StepBoard board) {

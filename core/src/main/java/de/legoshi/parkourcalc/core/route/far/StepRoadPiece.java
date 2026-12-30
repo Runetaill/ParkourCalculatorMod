@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -128,7 +129,8 @@ final class StepRoadPiece {
         RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && !rest.over();
         harvests();
-        end = next.last() == null ? null : whole(next.last(), job.to);
+        StepArrival last = next.last() == null ? null : whole(next.last(), job.to);
+        end = last == null ? null : really(last, next.last());
         if (end != null && !job.to.aim) {
             lands(end);
         }
@@ -175,7 +177,10 @@ final class StepRoadPiece {
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
             if (node != null) {
-                lands(whole(at, node));
+                StepArrival real = really(whole(at, node), at);
+                if (real != null) {
+                    lands(real);
+                }
             }
         }
     }
@@ -188,6 +193,33 @@ final class StepRoadPiece {
         StepArrival out = new StepArrival(new StepArrival(start.node, start.player), node, at.player.copy(), at.allKeys(), at.allYaws());
         out.clicks = clicks;
         return out;
+    }
+
+    private StepArrival really(StepArrival whole, StepArrival last) {
+        StepWorlds worlds = board.worlds.clicked(0, whole.tick + 1, whole.clicks);
+        FastPlayer real = worlds.plays(whole.before == null ? whole : whole.before, whole.keys, whole.yaws);
+        if (real.exactly().equals(whole.player.exactly())) {
+            return whole;
+        }
+        boolean near = StepRoad.near(real, whole.player, StepRoad.SAME);
+        if (RouteWhy.on()) {
+            tells(worlds, last, near);
+        }
+        if (!near) {
+            return null;
+        }
+        StepArrival out = new StepArrival(whole.before, whole.node, real, whole.keys, whole.yaws);
+        out.clicks = whole.clicks;
+        return out;
+    }
+
+    private static void tells(StepWorlds worlds, StepArrival last, boolean near) {
+        for (StepArrival at = last; at.before != null; at = at.before) {
+            FastPlayer real = worlds.plays(at.before, at.keys, at.yaws);
+            if (!real.exactly().equals(at.player.exactly())) {
+                RouteWhy.says("ROAD landing %s at tick %d not as it plays, near %b, %d keys, %d clicks, planned %s, real %s", StepRoad.at(at.node), at.tick, near, at.keys.length, at.clicks.size(), at.player.exactly(), real.exactly());
+            }
+        }
     }
 
     private void lands(StepArrival at) {

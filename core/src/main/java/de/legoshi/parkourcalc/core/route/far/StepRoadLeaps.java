@@ -117,6 +117,13 @@ final class StepRoadLeaps {
         }
     }
 
+    synchronized void forgets() {
+        asked.clear();
+        begun.clear();
+        took.clear();
+        rounds.values().removeIf(round -> round > DEEPEST);
+    }
+
     private synchronized boolean isLanded(StepMap.Step step) {
         return landed.remove(StepRoad.key(step));
     }
