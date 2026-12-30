@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 
 final class StepRoad {
 
+    private static final long TELLS = 5_000_000_000L;
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
@@ -144,6 +145,7 @@ final class StepRoad {
     private int asking;
     private volatile long gained = System.nanoTime();
     private volatile boolean done;
+    private long told;
     private boolean taken;
 
     StepRoad(StepBoard first) {
@@ -599,6 +601,7 @@ final class StepRoad {
         boolean gains = isle.least() < piece.least - BETTER;
         gained = gains ? System.nanoTime() : gained;
         says("ROAD piece %s > %s %s after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
+        dears();
         isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
         if (piece.end != null && !gains) {
             from.fails++;
@@ -628,6 +631,18 @@ final class StepRoad {
             real.end = null;
             stale = true;
         }
+    }
+
+    private void dears() {
+        Place front = front(real, true);
+        if (!RouteWhy.on() || front == null || System.nanoTime() - told < TELLS) {
+            return;
+        }
+        told = System.nanoTime();
+        List<StepMap.Step> line = line(front, null);
+        String out = line.stream().filter(step -> price(step) >= DEAR).limit(6)
+                .map(step -> String.format(Locale.ROOT, "%s > %s +%.0f", at(step.from), at(step.to), price(step))).collect(Collectors.joining(" | "));
+        says("ROAD front %s, %d fails, %.0f left, %d jumps, dear: %s", at(front.at.node), front.fails, front.left, line.size(), out);
     }
 
     private void fails(Place from, StepRoadPiece piece) {
