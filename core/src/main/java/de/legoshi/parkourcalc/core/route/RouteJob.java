@@ -241,7 +241,9 @@ final class RouteJob {
             stops = Math.max(1, stops);
         } catch (Throwable t) {
             t.printStackTrace();
-            progress.failure = "Route search failed: " + t;
+            full = t instanceof OutOfMemoryError;
+            if (!full) progress.failure = "Route search failed: " + t;
+            else if (ticks == 0) progress.failure = FULL;
         }
         synchronized (this) {
             searchedUntil = System.nanoTime();

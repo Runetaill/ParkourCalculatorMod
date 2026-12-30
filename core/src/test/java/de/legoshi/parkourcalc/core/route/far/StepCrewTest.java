@@ -48,8 +48,8 @@ public class StepCrewTest {
         List<String> out = new ArrayList<String>();
         for (StepLand.Node node : map.nodes) {
             for (StepLand.Hop hop : node.hops.values()) {
-                String shut = hop.doors.stream().map(door -> String.valueOf(door.id)).collect(Collectors.joining(","));
-                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.ticks + " " + hop.swims + " " + hop.bounce + " " + node.near + " " + node.passes + " " + shut);
+                String shut = hop.by.doors.stream().map(door -> String.valueOf(door.id)).collect(Collectors.joining(","));
+                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.by.ticks + " " + hop.by.swims + " " + hop.by.bounce + " " + node.near + " " + node.passes + " " + shut);
             }
         }
         return out;
