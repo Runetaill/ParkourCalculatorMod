@@ -22,7 +22,7 @@ final class StepProbe {
     static final double UNKNOWN = 100.0;
     private static final int SURE = 2;
     static final int LANDED = 100;
-    private static final int REPLANS = 40;
+    private static final int REPLANS = 3;
     private static final long QUICK_NANOS = 60_000_000L;
     private static final long[] LONG_NANOS = {150_000_000L, 400_000_000L};
     private static final long[] FIRST_NANOS = {250_000_000L, 1_000_000_000L};
@@ -42,6 +42,7 @@ final class StepProbe {
     private final Map<Object, Integer> misses;
     private final Set<Object> unanswered;
     private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
+    private final Set<StepMap.Step> refused = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
@@ -61,12 +62,17 @@ final class StepProbe {
             checking.add(step);
         }
         long began = System.nanoTime();
+        long worked = StepClock.nanos();
         int missed = misses.getOrDefault(key(step), 0);
         boolean lands = false;
         try {
             lands = lands(step);
+            if (!lands && unanswered.contains(key(step)) && !board.direct.isProven(step)) {
+                board.direct.proves(step);
+            }
         } finally {
             synchronized (board) {
+                board.checked(StepClock.nanos() - worked);
                 checking.remove(step);
                 if (lands && board.scout.trusts(step)) {
                     board.scout.learns();
@@ -92,7 +98,7 @@ final class StepProbe {
     private StepMap.Step next() {
         StepMap.Step again = null;
         for (StepMap.Step step : board.scout == null ? Collections.<StepMap.Step>emptyList() : board.scout.plan()) {
-            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step)) {
+            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step) || board.direct.isShut(step)) {
                 continue;
             }
             if (!misses.containsKey(key(step))) {
@@ -109,6 +115,10 @@ final class StepProbe {
             for (StepMap.Step step : board.scout.plan()) {
                 if (!step.landed() && fails(step) && closed.add(step)) {
                     step.refuses(price(step));
+                    shuts = true;
+                }
+                if (board.direct.isShut(step) && refused.add(step)) {
+                    board.direct.closes(step);
                     shuts = true;
                 }
             }

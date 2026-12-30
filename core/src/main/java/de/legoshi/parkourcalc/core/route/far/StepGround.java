@@ -85,6 +85,17 @@ final class StepGround {
         }
     }
 
+    StepLand.Node touched(FastPlayer before, FastPlayer p, FastWorld world) {
+        StepLand.Node node = under(p, world);
+        if (node != null || !p.onGround) {
+            return node;
+        }
+        FastPlayer landing = p.copy();
+        landing.posX = before.posX;
+        landing.posZ = before.posZ;
+        return under(landing, world);
+    }
+
     StepLand.Node under(FastPlayer p, FastWorld world) {
         int x = (int) Math.floor(p.posX);
         int z = (int) Math.floor(p.posZ);

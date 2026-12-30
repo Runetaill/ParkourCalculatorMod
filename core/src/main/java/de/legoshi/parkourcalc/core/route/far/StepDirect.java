@@ -82,6 +82,26 @@ final class StepDirect implements HeapFloor.Eased {
         return null;
     }
 
+    boolean isProven(StepMap.Step step) {
+        StepLand.Node from = from(board.start, step);
+        Jump jump = from == null ? null : jumps.get(key(from, step));
+        return from == null || !asks(from, step) || jump != null && (jump.proven || jump.spent);
+    }
+
+    boolean isShut(StepMap.Step step) {
+        return !step.landed() && board.there(step.to).isEmpty() && shut(step) > 0.0;
+    }
+
+    void closes(StepMap.Step step) {
+        step.doubts(shut(step), step.unfailed());
+    }
+
+    private double shut(StepMap.Step step) {
+        StepLand.Node from = jumps.isEmpty() ? null : from(board.start, step);
+        Jump jump = from == null || !asks(from, step) ? null : jumps.get(key(from, step));
+        return jump == null ? 0.0 : jump.shut;
+    }
+
     private StepLand.Node from(StepArrival via, StepMap.Step step) {
         return step.from.kind != StepLand.Kind.START ? step.from : via.player.onGround ? board.ground.under(via.player, board.worlds(via).at(via.tick)) : null;
     }
