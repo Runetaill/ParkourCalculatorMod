@@ -350,7 +350,7 @@ final class StepKicks {
         return HopRects.gap(HopRects.hull(to.rects), new double[]{p.posX, p.posX, p.posZ, p.posZ}) + Math.max(0.0, least - y);
     }
 
-    private static float toward(FastPlayer p, StepLand.Node to, double lead) {
+    static float toward(FastPlayer p, StepLand.Node to, double lead) {
         double[] box = HopRects.hull(to.rects);
         double x = p.posX + lead * p.motionX;
         double z = p.posZ + lead * p.motionZ;

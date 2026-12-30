@@ -63,6 +63,7 @@ final class StepFlyer {
     private static final int DRY = 4;
     private static final int MOST_ELSE = 4;
     private static final int MOST_THROWN = 14;
+    private static final long FORDS = 2_000_000_000L;
     private static final int KEPT = 4;
     private static final int HARD_LEVEL = 2;
     private static final int RUN_TICKS = 24;
@@ -121,7 +122,15 @@ final class StepFlyer {
             List<StepLand.Node> places = new ArrayList<StepLand.Node>(before);
             places.add(step.from);
             long began = System.nanoTime();
-            List<StepArrival> found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet || step == beside.get(0) ? nanos : nanos / DRY);
+            List<StepArrival> found = new ArrayList<StepArrival>();
+            if (StepFords.knows(board.start, places, step.to)) {
+                StepFords fords = new StepFords(board, board.start, places, step.to, began);
+                found = fords.lands(over, FORDS);
+                StepRoad.says("ROAD fords %s > %s > %s, %d land, %s, %.2f s", StepRoad.at(board.start.node), StepRoad.at(step.from), StepRoad.at(step.to), found.size(), fords.tells(), (System.nanoTime() - began) / 1.0e9);
+            }
+            if (found.isEmpty()) {
+                found = board.back.chained(board.start, places, step.to, StepAsks.goal(step.to), HopChain.ROUNDS, wet || step == beside.get(0) ? nanos : nanos / DRY);
+            }
             StepRoad.says("ROAD chain of %d, %s > %s, %s after %.1f s", places.size() + 1, StepRoad.at(step.from), StepRoad.at(step.to), found.isEmpty() ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
             found.forEach(this::takes);
             if (!found.isEmpty()) {
