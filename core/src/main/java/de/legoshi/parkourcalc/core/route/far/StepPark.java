@@ -1,5 +1,8 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -11,6 +14,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 final class StepPark {
 
@@ -24,6 +28,9 @@ final class StepPark {
     private static final int TAP_HEADINGS = 720;
     private static final int ROUNDS = 6;
     private static final int STANDS = 20;
+    private static final int MOST_JUMPS = 60;
+    private static final long JUMPS_NANOS = 300_000_000L;
+    private static final double WITHIN = 0.2;
     private static final double MOST_FALL = 0.9;
     private static final double[] AROUND = {0.35, 0.8};
     private static final float FULL_TURN = 360.0F;
@@ -160,11 +167,30 @@ final class StepPark {
                 }
                 park.goesOn(first);
             }
-            if (park.steers(NEAR, false) || i + 1 == TURNS.length * AROUND.length) {
+            if (park.steers(NEAR, false)) {
                 return park.taps();
             }
         }
-        return null;
+        return jumps(worlds, at, spot);
+    }
+
+    private static Stop jumps(StepWorlds worlds, StepArrival at, FastPlayer spot) {
+        StepPark park = new StepPark(worlds, at, spot.posX, spot.posY, spot.posZ);
+        long until = System.nanoTime() + JUMPS_NANOS;
+        boolean[] there = {false};
+        BooleanSupplier ends = () -> there[0] || System.nanoTime() > until;
+        HopSearch search = new HopSearch(HopScenes.narrow(), true, worlds.from(at.tick), at.player.copy(), HopGoal.stand(spot.posX - WITHIN, spot.posX + WITHIN, spot.posZ - WITHIN, spot.posZ + WITHIN, spot.posY), ends, (keys, yaws, line) -> {
+            if (!there[0] && keys.length <= MOST_JUMPS) {
+                for (int i = 0; i < keys.length; i++) {
+                    park.tick(keys[i], yaws[i]);
+                }
+                there[0] = true;
+            }
+            return true;
+        });
+        search.shorterThan(MOST_JUMPS);
+        search.run(ends);
+        return there[0] && park.steers(NEAR, false) ? park.taps() : null;
     }
 
     private void goesOn(StepPark before) {
