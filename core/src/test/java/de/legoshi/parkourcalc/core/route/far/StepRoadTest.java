@@ -290,6 +290,23 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aBounceThatNoPieceEvenTriesIsTooWeakAfterTwoMissesInsteadOfMakingTheJumpDearerForAll() {
+        slime = 2;
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node on = stone(board, slime);
+        StepMap.Step next = board.steps.from(on).stream().filter(step -> step.to.x > on.x + 2.0).findFirst().get();
+        road.lands(road.real.starts.get(0), bounces(on, 0.6));
+        StepRoad.Place place = road.real.places.get(on.part);
+        place.fails = 1;
+        assertFalse(road.bouncesTooWeakly(place, next, false));
+        place.fails = 2;
+        assertTrue(road.bouncesTooWeakly(place, next, false));
+        assertTrue(road.prices().isEmpty());
+    }
+
+    @Test
     public void anErrorInAPieceLeavesTheWayToTheOrdinarySearch() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);

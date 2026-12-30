@@ -2430,6 +2430,10 @@ final class StepRoad {
         }
     }
 
+    boolean bouncesTooWeakly(Place from, StepMap.Step stuck, boolean tried) {
+        return (tried || from.fails > 1) && bouncesTooWeakly(from.at, stuck);
+    }
+
     boolean bouncesTooWeakly(StepArrival at, StepMap.Step stuck) {
         double up = at.player.motionY;
         if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
@@ -2482,7 +2486,7 @@ final class StepRoad {
         if (!stuck.to.aim && !sure.contains(key(stuck))) {
             looksAround(stuck.to);
         }
-        if (piece.tried(stuck) && bouncesTooWeakly(from.at, stuck)) {
+        if (bouncesTooWeakly(from, stuck, piece.tried(stuck))) {
             asksAgain(from, stuck);
             return;
         }
