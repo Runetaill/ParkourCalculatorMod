@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +23,9 @@ final class StepPark {
     private static final int HEADINGS = 16;
     private static final int TAP_HEADINGS = 720;
     private static final int ROUNDS = 6;
+    private static final int STANDS = 20;
+    private static final double MOST_FALL = 0.9;
+    private static final double[] AROUND = {0.35, 0.8};
     private static final float FULL_TURN = 360.0F;
     private static final float LEAST_TURN = 0.004F;
     private static final int SPOTS = 3;
@@ -61,6 +65,7 @@ final class StepPark {
     private final FastPlayer trial = new FastPlayer();
     private FastPlayer p;
     private int ticks;
+    private final String from;
 
     private StepPark(StepWorlds worlds, StepArrival at, double x, double y, double z) {
         this.worlds = worlds;
@@ -69,6 +74,7 @@ final class StepPark {
         this.y = y;
         this.z = z;
         this.p = at.player.copy();
+        this.from = RouteWhy.on() ? p.describe() : "";
         this.movement = Movement189.on(worlds.at(at.tick));
     }
 
@@ -144,14 +150,37 @@ final class StepPark {
     }
 
     static Stop onto(StepWorlds worlds, StepArrival at, FastPlayer spot) {
-        StepPark park = new StepPark(worlds, at, spot.posX, spot.posY, spot.posZ);
-        park.steers(NEAR, false);
-        for (int round = 0; round < ROUNDS && park.ticks < TAPS && park.off(park.p) > CLOSE; round++) {
-            for (float yaw : park.pair()) {
-                park.taps(park.p, park.ticks, yaw, true);
+        for (int i = -1; i < TURNS.length * AROUND.length; i++) {
+            StepPark park = new StepPark(worlds, at, spot.posX, spot.posY, spot.posZ);
+            if (i >= 0) {
+                double off = AROUND[i / TURNS.length];
+                StepPark first = new StepPark(worlds, at, spot.posX + off * TURNS[i % TURNS.length][0], spot.posY, spot.posZ + off * TURNS[i % TURNS.length][1]);
+                if (!first.steers(NEAR, false)) {
+                    continue;
+                }
+                park.goesOn(first);
+            }
+            if (park.steers(NEAR, false) || i + 1 == TURNS.length * AROUND.length) {
+                return park.taps();
             }
         }
-        return park.ends(true);
+        return null;
+    }
+
+    private void goesOn(StepPark before) {
+        System.arraycopy(before.keys, 0, keys, 0, before.ticks);
+        System.arraycopy(before.yaws, 0, yaws, 0, before.ticks);
+        ticks = before.ticks;
+        p = before.p;
+    }
+
+    private Stop taps() {
+        for (int round = 0; round < ROUNDS && ticks < TAPS && off(p) > CLOSE; round++) {
+            for (float yaw : pair()) {
+                taps(p, ticks, yaw, true);
+            }
+        }
+        return ends(true);
     }
 
     static Stop same(StepWorlds worlds, StepArrival at, FastPlayer spot, Stop before) {
@@ -188,6 +217,9 @@ final class StepPark {
             tick(0, p.yaw);
         }
         boolean fits = rests(p) && Math.abs(p.posY - y) < SAME_HEIGHT && (!exact || off(p) < EXACT);
+        if (!fits && RouteWhy.on()) {
+            RouteWhy.says("PARK from %s misses %.4f %.2f %.4f by %.5f after %d ticks, ends %s", from, x, y, z, off(p), ticks, p.describe());
+        }
         return fits ? new Stop(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), p) : null;
     }
 
@@ -205,18 +237,25 @@ final class StepPark {
         return true;
     }
 
-    private void steers(double near, boolean anywhere) {
-        while (ticks < STEERS && !(rests(p) && (anywhere && ticks > 0 && Math.abs(p.posY - y) < SAME_HEIGHT || off(p) < near))) {
+    private boolean steers(double near, boolean anywhere) {
+        double closest = Double.POSITIVE_INFINITY;
+        double deepest = MOST_FALL + Math.abs(p.posY - y);
+        int gained = ticks;
+        while (!(rests(p) && (anywhere && ticks > 0 && Math.abs(p.posY - y) < SAME_HEIGHT || off(p) < near))) {
+            if (ticks >= STEERS || ticks - gained > STANDS || Math.abs(p.posY - y) > deepest) {
+                return false;
+            }
             double least = Double.POSITIVE_INFINITY;
             float yaw = p.yaw;
             int key = 0;
-            for (int i = 0; i <= 2 * HEADINGS; i++) {
-                int one = i == 0 ? 0 : i <= HEADINGS ? FastMovement.W : FastMovement.W | FastMovement.SNEAK;
-                float turn = i == 0 ? p.yaw : FULL_TURN * (i % HEADINGS) / HEADINGS;
+            for (int i = 0; i <= 3 * HEADINGS + 1; i++) {
+                int held = i > 2 * HEADINGS ? FastMovement.SNEAK : 0;
+                int one = i == 0 ? 0 : i <= HEADINGS ? FastMovement.W : i > 3 * HEADINGS ? FastMovement.SNEAK : FastMovement.W | FastMovement.SNEAK;
+                float turn = i == 0 || i > 3 * HEADINGS ? p.yaw : FULL_TURN * (i % HEADINGS) / HEADINGS;
                 trial.copyFrom(p);
                 worlds.tick(movement, trial, since + ticks, one, turn);
                 for (int later = 1; later < SETTLES; later++) {
-                    worlds.tick(movement, trial, since + ticks + later, 0, turn);
+                    worlds.tick(movement, trial, since + ticks + later, held, turn);
                 }
                 double off = off(trial) + FALLS * Math.abs(trial.posY - y);
                 if (off < least - SAME_HEIGHT) {
@@ -225,8 +264,13 @@ final class StepPark {
                     yaw = turn;
                 }
             }
+            if (least < closest - EXACT) {
+                closest = least;
+                gained = ticks;
+            }
             tick(key, yaw);
         }
+        return true;
     }
 
     private void tick(int key, float yaw) {

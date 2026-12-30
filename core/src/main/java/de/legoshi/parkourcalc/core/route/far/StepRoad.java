@@ -53,7 +53,7 @@ final class StepRoad {
     private static final int FROM_REST = 3;
     private static final long WAIT_NANOS = 30_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
-    private static final double SAME = 1.0e-3;
+    static final double SAME = 1.0e-3;
     private static final int MARKS = 16;
 
     static final class Start {
@@ -653,7 +653,7 @@ final class StepRoad {
     }
 
     private Job job(Place from, Plan beside) {
-        if (beside == null) {
+        if (beside == null || from.from.isle.busy == 0) {
             return begins(from);
         }
         plan = beside;
@@ -1147,9 +1147,9 @@ final class StepRoad {
         return true;
     }
 
-    static boolean near(FastPlayer a, FastPlayer b) {
-        return a.onGround == b.onGround && Math.abs(a.posX - b.posX) < SAME && Math.abs(a.posY - b.posY) < SAME && Math.abs(a.posZ - b.posZ) < SAME
-                && Math.abs(a.motionX - b.motionX) < SAME && Math.abs(a.motionY - b.motionY) < SAME && Math.abs(a.motionZ - b.motionZ) < SAME;
+    static boolean near(FastPlayer a, FastPlayer b, double most) {
+        return a.onGround == b.onGround && Math.abs(a.posX - b.posX) < most && Math.abs(a.posY - b.posY) < most && Math.abs(a.posZ - b.posZ) < most
+                && Math.abs(a.motionX - b.motionX) < most && Math.abs(a.motionY - b.motionY) < most && Math.abs(a.motionZ - b.motionZ) < most;
     }
 
     private void advances(Isle isle) {
