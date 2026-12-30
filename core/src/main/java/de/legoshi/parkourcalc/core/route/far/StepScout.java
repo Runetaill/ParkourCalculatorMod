@@ -572,7 +572,7 @@ final class StepScout {
         return StepBounces.springs(step.to) ? Math.min(risk, ONTO_SLIME) : risk;
     }
 
-    private Look look(StepMap.Step step) {
+    Look look(StepMap.Step step) {
         if (step.look == null) {
             step.look = new Look();
             step.look.nearer = nearer(step);
@@ -1411,7 +1411,7 @@ final class StepScout {
         }
     }
 
-    private boolean staysWeak(StepMap.Step step, Look look) {
+    boolean staysWeak(StepMap.Step step, Look look) {
         if (!StepBounces.springs(step.to) || !step.landed()) {
             return false;
         }
@@ -1425,7 +1425,7 @@ final class StepScout {
         return true;
     }
 
-    private void strengthens(StepMap.Step step, Look look) {
+    void strengthens(StepMap.Step step, Look look) {
         if (look.weaker < DISTRUSTS) {
             return;
         }

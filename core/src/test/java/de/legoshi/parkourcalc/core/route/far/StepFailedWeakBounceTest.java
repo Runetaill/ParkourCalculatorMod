@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class StepFailedWeakBounceTest {
@@ -24,6 +26,7 @@ public class StepFailedWeakBounceTest {
     private static final double TOP = 1.0;
     private static final double HIGH_TOP = 4.0;
     private static final double WEAK = 0.8;
+    private static final double TOO_WEAK = 0.6;
     private static final double FAILED = 10_000.0;
 
     private StepBoard board;
@@ -65,5 +68,27 @@ public class StepFailedWeakBounceTest {
         board.scout.learns();
         board.scout.next();
         assertTrue(board.leastBounce(onSlime) > WEAK);
+    }
+
+    @Test
+    public void aSlimeThatEveryFallReachesTooWeaklyPromisesOnlyThatBounce() {
+        StepScout.Look look = board.scout.look(onSlime);
+        look.lands.add(bouncing(TOO_WEAK));
+        onSlime.lands(1);
+        assertEquals(onSlime.bounce, onSlime.springs(), 0.0);
+        for (int miss = 0; miss < 3; miss++) {
+            assertTrue(board.scout.staysWeak(onSlime, look));
+        }
+        assertEquals(TOO_WEAK, onSlime.springs(), 0.0);
+        look.lands.add(bouncing(onSlime.bounce));
+        board.scout.strengthens(onSlime, look);
+        assertEquals(onSlime.bounce, onSlime.springs(), 0.0);
+        assertFalse(board.scout.staysWeak(onSlime, look));
+    }
+
+    private StepArrival bouncing(double speed) {
+        FastPlayer p = board.start.player.copy();
+        p.motionY = speed;
+        return new StepArrival(board.start, onSlime.to, p, new int[1], new float[1]);
     }
 }
