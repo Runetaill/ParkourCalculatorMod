@@ -39,6 +39,16 @@ public class StepSoaksTest {
     }
 
     @Test
+    public void aJumpIntoWaterIsPricedWhenAPlanHoldsItAndNotWhileTheMapIsMade() {
+        StepLand map = map(pool(5, 5, 1, false, false), 5, 3.0);
+        StepMap.Step dive = new StepMap(map, goal(5, 3.0).region()).known(at(map, 0.5, 1.0, 0.5)).stream().filter(step -> step.swims).findFirst().get();
+        assertTrue(dive.cost() < StepSoaks.NEEDS_SPEED);
+        assertTrue(dive.needsSpeed());
+        assertTrue(dive.cost() >= StepSoaks.NEEDS_SPEED);
+        assertFalse(dive.needsSpeed());
+    }
+
+    @Test
     public void waterCloseByCostsNothingMore() {
         assertEquals(0.0, price(3, 3, 1, false, true), 0.0);
     }
@@ -95,7 +105,7 @@ public class StepSoaksTest {
         return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, to - 0.3, to + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
     }
 
-    private static double price(int x, int to, int length, boolean hasRunIn, boolean onAWall) {
+    private static FastWorld pool(int x, int to, int length, boolean hasRunIn, boolean onAWall) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
         for (int i = 0; i <= length; i++) {
             world.set(-i, 0, 0, STONE);
@@ -107,7 +117,11 @@ public class StepSoaksTest {
             world.set(i, 2, 0, onAWall ? STONE : BlockKind.EMPTY);
             world.set(i, 3, 0, WATER);
         }
-        StepLand map = map(world, to, 3.0);
+        return world;
+    }
+
+    private static double price(int x, int to, int length, boolean hasRunIn, boolean onAWall) {
+        StepLand map = map(pool(x, to, length, hasRunIn, onAWall), to, 3.0);
         StepLand.Node pool = map.nodes.stream().filter(node -> (node.swims() || node.dips()) && (int) Math.floor(node.x) == to).findFirst().orElse(null);
         assertNotNull(pool);
         return map.soaks.price(at(map, 0.5, 1.0, 0.5), pool, map.nodes);
