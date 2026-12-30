@@ -305,7 +305,7 @@ final class StepMap {
             }
             if (!landed()) {
                 tried().spent += nanos;
-                alike.spent += nanos;
+                alike.learned().spent += nanos;
             }
         }
 
@@ -322,7 +322,8 @@ final class StepMap {
         }
 
         private boolean outOfReach() {
-            return alike.outOfReach && alike.more >= NEVER && gap() >= alike.shortGap - SAME_GAP;
+            Learned known = alike.learned;
+            return known.outOfReach && known.more >= NEVER && gap() >= known.shortGap - SAME_GAP;
         }
 
         private double gap() {
@@ -335,13 +336,13 @@ final class StepMap {
                 return;
             }
             if (!landed() && off < UNKNOWN) {
-                alike.fallsShort(off, gap(), fast);
+                alike.learned().fallsShort(off, gap(), fast);
             }
         }
 
         private double price(double doubts) {
-            double seconds = Math.max(tried.spent, SPENT_ALIKE * alike.spent) / 1.0e9;
-            double failed = FAILED * Math.min(COUNTED, Math.max(tried.failures, FAILED_ALIKE * alike.failures));
+            double seconds = Math.max(tried.spent, SPENT_ALIKE * alike.learned.spent) / 1.0e9;
+            double failed = FAILED * Math.min(COUNTED, Math.max(tried.failures, FAILED_ALIKE * alike.learned.failures));
             for (Step leg : legs) {
                 failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
             }
@@ -408,13 +409,14 @@ final class StepMap {
                 return now.cost;
             }
             double sure = ticks + trust(now.starts) * Math.max(0, now.least - ticks);
-            if (!alike.known) {
+            Learned known = alike.learned;
+            if (!known.known) {
                 return sure + price();
             }
-            if (alike.more < NEVER) {
-                return Math.max(sure, ticks + SHARED * alike.more) + price();
+            if (known.more < NEVER) {
+                return Math.max(sure, ticks + SHARED * known.more) + price();
             }
-            return Math.max(sure, ticks + SHARED * trust(alike.failures) * alike.least) + price();
+            return Math.max(sure, ticks + SHARED * trust(known.failures) * known.least) + price();
         }
 
         private double trust(int seen) {
@@ -427,7 +429,7 @@ final class StepMap {
         }
 
         boolean untried() {
-            return !rung.begun && !tried.asked;
+            return !rung.learned.begun && !tried.asked;
         }
 
         int id() {
@@ -488,12 +490,12 @@ final class StepMap {
         }
 
         void begins() {
-            rung.begun = true;
-            alike.busy++;
+            rung.learned().begun = true;
+            alike.learned().busy++;
         }
 
         void ends() {
-            alike.busy--;
+            alike.learned().busy--;
         }
 
         void lands(double took) {
@@ -505,8 +507,9 @@ final class StepMap {
             Tried now = tried();
             now.cost = now.asked && now.cost < real ? now.cost : real;
             now.asked = true;
-            alike.known = true;
-            alike.more = Math.min(alike.more, real - ticks);
+            Learned known = alike.learned();
+            known.known = true;
+            known.more = Math.min(known.more, real - ticks);
         }
 
         void unlands(double ticks, double speed) {
@@ -515,8 +518,6 @@ final class StepMap {
                 return;
             }
             forgets();
-            alike.known = false;
-            alike.more = UNKNOWN;
             doubts(ticks, speed);
         }
 
@@ -580,9 +581,10 @@ final class StepMap {
             now.cost = now.asked ? now.cost : UNKNOWN;
             now.asked = true;
             now.failures++;
-            alike.known = true;
-            alike.failures++;
-            alike.least = Math.min(alike.least, Math.max(0, possible - ticks));
+            Learned known = alike.learned();
+            known.known = true;
+            known.failures++;
+            known.least = Math.min(known.least, Math.max(0, possible - ticks));
             if (possible > 0) {
                 now.least = now.least == 0 ? possible : Math.min(now.least, possible);
             }
@@ -594,6 +596,33 @@ final class StepMap {
     }
 
     static final class Alike {
+        private volatile Learned learned = Learned.NOTHING;
+
+        int busy() {
+            return learned.busy;
+        }
+
+        private Learned learned() {
+            if (learned == Learned.NOTHING) {
+                synchronized (this) {
+                    if (learned == Learned.NOTHING) {
+                        learned = new Learned();
+                    }
+                }
+            }
+            return learned;
+        }
+
+        private void forgets() {
+            if (learned != Learned.NOTHING) {
+                learned.forgets();
+            }
+        }
+    }
+
+    private static final class Learned {
+        private static final Learned NOTHING = new Learned();
+
         private int busy;
         private boolean known;
         private boolean begun;
@@ -606,10 +635,6 @@ final class StepMap {
         private double shortBy = UNKNOWN;
         private volatile double shortGap = UNKNOWN;
         private volatile boolean outOfReach;
-
-        int busy() {
-            return busy;
-        }
 
         private synchronized void fallsShort(double off, double gap, boolean fast) {
             shorts++;
