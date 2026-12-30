@@ -152,6 +152,9 @@ final class WildTrim {
 
     private Line pick() {
         int most = Math.min(known.size, best.getAsInt()) - 1;
+        if (most < 1) {
+            return null;
+        }
         if (!refused.isEmpty()) {
             Line line = refused.remove(refused.size() - 1);
             if (line.way.size <= most) {
