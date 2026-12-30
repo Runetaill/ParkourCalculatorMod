@@ -14,8 +14,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BooleanSupplier;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 public final class JumpReach {
 
@@ -371,20 +372,19 @@ public final class JumpReach {
 
     private TreeMap<Double, double[][]> lows(double height, double[][] rects) {
         TreeMap<Double, List<double[]>> found = new TreeMap<Double, List<double[]>>();
+        Columns beside = new Columns();
+        for (double[] rect : rects) {
+            beside.adds(rect, carry + STRIDE);
+        }
+        Map<Double, Columns> tops = new HashMap<Double, Columns>();
         for (Block block : blocks(height - MovementRules.STEP_HEIGHT - FALLS - 1.0, height)) {
             ReachStop.asks(over);
-            boolean near = false;
-            for (int i = 0; i < rects.length && !near && !block.cell && block.high < height - TINY && block.high >= height - MovementRules.STEP_HEIGHT - FALLS - TINY; i++) {
-                near = touches(block.rect, rects[i], carry + STRIDE);
-            }
-            if (near) {
+            boolean low = !block.cell && block.high < height - TINY && block.high >= height - MovementRules.STEP_HEIGHT - FALLS - TINY;
+            if (low && beside.near(block.rect).stream().anyMatch(rect -> touches(block.rect, rect, carry + STRIDE))) {
                 double[] r = block.rect;
                 List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
-                for (Block above : blocks(block.high, height - MovementRules.STEP_HEIGHT + TALL)) {
-                    ReachStop.asks(over);
-                    if (!above.cell && !above.loose && above.high > block.high + TINY && above.low < height - MovementRules.STEP_HEIGHT + TALL - TINY) {
-                        open = JumpTouch.without(open, above.rect, 0.0);
-                    }
+                for (double[] above : tops.computeIfAbsent(block.high, from -> above(from, height - MovementRules.STEP_HEIGHT + TALL)).near(open.get(0))) {
+                    open = JumpTouch.without(open, above, 0.0);
                 }
                 if (!open.isEmpty()) {
                     found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).addAll(open);
@@ -394,6 +394,48 @@ public final class JumpReach {
         TreeMap<Double, double[][]> out = new TreeMap<Double, double[][]>();
         found.forEach((h, all) -> out.put(h, all.toArray(new double[0][])));
         return out;
+    }
+
+    private Columns above(double from, double to) {
+        Columns out = new Columns();
+        for (Block block : blocks(from, to)) {
+            if (!block.cell && !block.loose && block.high > from + TINY && block.low < to - TINY) {
+                out.adds(block.rect, 0.0);
+            }
+        }
+        return out;
+    }
+
+    private static final class Columns {
+        private final Map<Long, List<Integer>> cells = new HashMap<Long, List<Integer>>();
+        private final List<double[]> rects = new ArrayList<double[]>();
+
+        private void adds(double[] rect, double by) {
+            for (long cell : cells(rect, by + SLACK)) {
+                cells.computeIfAbsent(cell, at -> new ArrayList<Integer>()).add(rects.size());
+            }
+            rects.add(rect);
+        }
+
+        private List<double[]> near(double[] rect) {
+            TreeSet<Integer> all = new TreeSet<Integer>();
+            for (long cell : cells(rect, SLACK)) {
+                all.addAll(cells.getOrDefault(cell, Collections.emptyList()));
+            }
+            return all.stream().map(rects::get).collect(Collectors.toList());
+        }
+
+        private static long[] cells(double[] r, double by) {
+            int west = (int) Math.floor(r[0] - by);
+            int north = (int) Math.floor(r[2] - by);
+            int wide = (int) Math.floor(r[1] + by) - west + 1;
+            int deep = (int) Math.floor(r[3] + by) - north + 1;
+            long[] out = new long[wide * deep];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = (long) (west + i / deep) << 32 ^ north + i % deep & 0xFFFFFFFFL;
+            }
+            return out;
+        }
     }
 
     private void plain(List<double[]> grounds) {

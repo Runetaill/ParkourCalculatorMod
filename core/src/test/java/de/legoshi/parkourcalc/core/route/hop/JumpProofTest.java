@@ -187,6 +187,28 @@ public class JumpProofTest {
         assertTrue("never " + never, never > 5 && never < 35);
     }
 
+    @Test(timeout = 20000)
+    public void aWideGoalGetsTheAnswerOfItsPartsAtOnce() {
+        FastWorld wide = new FastWorld(-70, -10, -70, 70, 50, 70);
+        List<double[]> all = new ArrayList<double[]>();
+        for (int x = 8; x < 68; x++) {
+            for (int z = -60; z < 60; z++) {
+                wide.set(x, 0, z, STONE);
+                all.add(top(x, 0, z)[0]);
+            }
+        }
+        JumpProof proof = new JumpProof(new FastPlayer(), wide);
+        double[][] goal = all.toArray(new double[0][]);
+        double[][] close = all.stream().filter(rect -> rect[0] < 12.0 && Math.abs(rect[2]) < 4.0).toArray(double[][]::new);
+        int never = 0;
+        for (double height = 1.0; height < 30.0; height += 4.0) {
+            boolean parts = proof.leastTicks(top(0, 0, 0), height, 0.0, close, 1.0, false, NODES) == JumpProof.NEVER;
+            assertEquals("from " + height, parts, proof.leastTicks(top(0, 0, 0), height, 0.0, goal, 1.0, false, NODES) == JumpProof.NEVER);
+            never += parts ? 1 : 0;
+        }
+        assertTrue("never " + never, never > 0 && never < 8);
+    }
+
     @Test
     public void aStoppedProofEndsAtOnceAndNeverSaysNever() {
         FastWorld world = new FastWorld(-2, -10, -2, 30, 20, 30);

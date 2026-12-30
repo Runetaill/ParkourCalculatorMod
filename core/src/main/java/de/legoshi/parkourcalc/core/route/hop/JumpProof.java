@@ -93,20 +93,19 @@ public final class JumpProof {
         return new JumpTouch(this, places, pace.worlds, pace.motion(from, height, 0, over)[0] + PUSHED, pace.jump * RISES + MovementRules.STEP_HEIGHT, most).lands(near, height, ladder, goal, goalHeight, hangs, extra, over);
     }
 
-    double[][] near(double[][] floor, double height, double bounce, double[][] goal, double goalHeight) {
-        if (floor.length < WORTH) {
-            return floor;
+    double[][] near(double[][] rects, double[][] others, double height, double bounce, double goalHeight) {
+        if (rects.length < WORTH) {
+            return rects;
         }
         double drop = SINKS - goalHeight + height;
         for (double vy = Math.max(pace.jump, bounce); vy > 0.0; vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG) {
             drop += vy;
         }
         double reach = pace.farthest((int) (SWIMS + SLOWER * Math.sqrt(2.0 * Math.max(0.0, drop) / MovementRules.GRAVITY))) + ASIDE;
-        double[] to = HopRects.hull(goal);
-        if (drags(new double[]{to[0] - reach, to[1] + reach, to[2] - reach, to[3] + reach}, Math.min(height, goalHeight) - ASIDE, height + drop + ASIDE)) {
-            return floor;
-        }
-        return near(floor, goal, reach);
+        double[] a = HopRects.hull(rects);
+        double[] b = HopRects.hull(others);
+        double[] both = {Math.max(a[0], b[0]) - reach, Math.min(a[1], b[1]) + reach, Math.max(a[2], b[2]) - reach, Math.min(a[3], b[3]) + reach};
+        return drags(both, Math.min(height, goalHeight) - ASIDE, height + drop + ASIDE) ? rects : near(rects, others, reach);
     }
 
     private static double[][] near(double[][] floor, double[][] goal, double reach) {
@@ -139,8 +138,9 @@ public final class JumpProof {
         return asks(() -> least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::weakest), 0.0);
     }
 
-    private double least(double[][] whole, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most, ToDoubleFunction<JumpReach> asks) {
-        double[][] floor = near(whole, height, bounce, goal, goalHeight);
+    private double least(double[][] whole, double height, double bounce, double[][] wide, double goalHeight, boolean hangs, int most, ToDoubleFunction<JumpReach> asks) {
+        double[][] floor = near(whole, wide, height, bounce, goalHeight);
+        double[][] goal = near(wide, floor, height, bounce, goalHeight);
         JumpReach.Place from = JumpReach.Place.slime(floor, height, 0.0, bounce);
         JumpReach.Place to = new JumpReach.Place(goal, goalHeight, hangs);
         double out = asks.applyAsDouble(new JumpReach(pace, from, to, pace.motion(floor, height, 0, over), most).until(over));
