@@ -453,7 +453,7 @@ final class StepRoad {
             StepMap.Step leap = steps == null ? null : leaps.next(hands);
             long began = System.nanoTime();
             if (leap != null) {
-                if (!leaps.leaps(steps, leap, this::reaches, this::leapt)) {
+                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap) || !leaps.leaps(steps, leap, this::reaches, this::leapt)) {
                     closes(leap);
                 }
                 spends(1, began);
@@ -502,14 +502,15 @@ final class StepRoad {
     }
 
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
-        Start start = begun(from, rest);
-        if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
-            lands(start, at);
-        }
+        lands(begun(from, rest), at);
+    }
+
+    private static boolean same(FastPlayer a, FastPlayer b) {
+        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ;
     }
 
     private synchronized Start begun(StepLand.Node from, FastPlayer rest) {
-        Isle isle = isle(from.part);
+        Isle isle = isles.stream().filter(one -> one != real && one.starts.get(0).node.part == from.part && same(one.starts.get(0).player, rest)).findFirst().orElse(null);
         Start start = isle == null ? new Start(rest, from, false) : isle.starts.get(0);
         if (isle == null) {
             begins(new Isle(), start);
@@ -531,12 +532,13 @@ final class StepRoad {
         Start start = starts(job.from);
         StepRoadPiece piece = new StepRoadPiece(this, job, start);
         piece.run();
-        takes(job, piece);
+        takes(job, start, piece);
     }
 
     private Start starts(Place place) {
-        if (place.start != null) {
-            return place.start;
+        Start known = place.start;
+        if (known != null) {
+            return known;
         }
         StepLand.Node node = place.at.node;
         StepPark.Stop stop = node.stands() && !node.slime ? StepPark.stops(new StepWorlds(task).clicked(0, place.at.tick + StepRoadPiece.LATER, clicks(place)), place.at) : null;
@@ -603,6 +605,9 @@ final class StepRoad {
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
             stale = true;
+        }
+        if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
+            leaps.asks(asked.get(0), asked);
         }
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
@@ -1202,12 +1207,12 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void takes(Job job, StepRoadPiece piece) {
+    private synchronized void takes(Job job, Start start, StepRoadPiece piece) {
         Place from = job.from;
-        Isle isle = from.start.isle.now();
-        if (piece.end != null && job.to.aim && !from.start.lost) {
-            Place end = new Place(from.start, piece.end, 0.0);
-            isle.end = !from.start.renewed || replays(end) ? end : isle.end;
+        Isle isle = start.isle.now();
+        if (piece.end != null && job.to.aim && !start.lost) {
+            Place end = new Place(start, piece.end, 0.0);
+            isle.end = !start.renewed || replays(end) ? end : isle.end;
             stale = true;
         }
         boolean gains = isle.end != null && piece.end != null && job.to.aim || gains(isle, piece);
@@ -1218,7 +1223,7 @@ final class StepRoad {
         if (piece.end != null && !gains) {
             from.fails++;
             Place there = isle.places.get(job.to.part);
-            says("ROAD gains nothing at %s, known %b, %.0f left, worth %.0f, start lost %b, renewed %b, slime %b, part of its own %b", at(job.to), there != null, there == null ? 0.0 : there.left, worth(piece.end), from.start.lost, from.start.renewed, job.to.slime, isle(job.to.part) != null);
+            says("ROAD gains nothing at %s, known %b, %.0f left, worth %.0f, start lost %b, renewed %b, slime %b, part of its own %b", at(job.to), there != null, there == null ? 0.0 : there.left, worth(piece.end), start.lost, start.renewed, job.to.slime, isle(job.to.part) != null);
         }
         if (piece.end == null && !gains) {
             roots(job, piece);
@@ -1314,7 +1319,7 @@ final class StepRoad {
             return;
         }
         double old = dear.getOrDefault(key(stuck), 0.0);
-        boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        boolean rested = old < NO && from.start != null && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             asksAgain(from, stuck);
