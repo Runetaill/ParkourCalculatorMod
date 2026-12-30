@@ -11,7 +11,6 @@ public final class HopGoal {
 
     static final HopGoal NOWHERE = stand(1.0e7, 1.0e7 + 1.0, 1.0e7, 1.0e7 + 1.0, -1.0e6);
     private static final double INSIDE = 0.002;
-    private static final double WELL_INSIDE = 0.15;
     private static final double LEVEL = 1.0e-3;
     private static final double EDGE = 1.0e-9;
     private static final double FASTEST = 0.3;
@@ -45,10 +44,6 @@ public final class HopGoal {
 
     public static HopGoal ladder(int x, int y, int z) {
         return new HopGoal(new double[]{x + INSIDE, x + 1.0 - INSIDE, z + INSIDE, z + 1.0 - INSIDE}, y, true, false, Double.NEGATIVE_INFINITY);
-    }
-
-    public static HopGoal hold(int x, int y, int z) {
-        return new HopGoal(new double[]{x + WELL_INSIDE, x + 1.0 - WELL_INSIDE, z + WELL_INSIDE, z + 1.0 - WELL_INSIDE}, y, true, false, Double.NEGATIVE_INFINITY);
     }
 
     public static HopGoal boost(int x, int y, int z) {

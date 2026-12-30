@@ -61,6 +61,7 @@ final class StepRoadLeaps {
     private static final long MOST_NANOS = 10_000_000_000L;
     private static final long PER_TURN = 4_000_000_000L;
     private static final long SOON = 8_000_000_000L;
+    private static final double WELL_INSIDE = 0.15;
     private static final long OWN_FIRST = 3_000_000_000L;
     private static final long LOOKS = 3_000_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
@@ -509,7 +510,7 @@ final class StepRoadLeaps {
             this.most = most;
             HopScenes scenes = HopScenes.narrow();
             HopGoal wide = StepAsks.goal(step.to);
-            HopGoal goal = step.to.hangs() ? HopGoal.hold((int) Math.floor(step.to.x), (int) step.to.height, (int) Math.floor(step.to.z)) : wide;
+            HopGoal goal = step.to.hangs() ? wide.inside(WELL_INSIDE) : wide;
             List<Try> edges = new ArrayList<Try>();
             if (step.from.stands() && !step.from.slime && !step.from.moved() && (!own || front.test(step, step.from.part))) {
                 onFloor(step).forEach(rest -> tries.add(new Try(scenes, step.from, rest, step.to, goal)));
