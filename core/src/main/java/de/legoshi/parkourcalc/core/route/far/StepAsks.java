@@ -206,7 +206,8 @@ final class StepAsks {
     private Answer lands(List<StepMap.Step> run, boolean glances) {
         StepMap.Step only = run.get(0);
         if (run.size() == 1 && StepToss.asks(only.edge, only.to)) {
-            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
+            StepClock ends = StepClock.after(LONGEST);
+            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], () -> over.getAsBoolean() || ends.over()) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
             return lands ? Answer.YES : over.getAsBoolean() || !glances ? Answer.UNKNOWN : Answer.MAYBE;
         }
         StepClock until = StepClock.after(glances ? GLANCE + (run.size() - 1) * GLANCE / 2 : LONGEST);

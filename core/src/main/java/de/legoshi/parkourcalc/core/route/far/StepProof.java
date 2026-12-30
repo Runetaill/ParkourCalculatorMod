@@ -34,6 +34,7 @@ final class StepProof {
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
+    private static final int LEFT_SHARE = 20;
     private static final long LONGEST_NANOS = 1_000_000_000L;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
@@ -156,7 +157,7 @@ final class StepProof {
     }
 
     boolean rests() {
-        return left.get() > free() + (board.worked() + beside.get()) / SHARE;
+        return left.get() > (board.worked() + beside.get()) / LEFT_SHARE;
     }
 
     void works(long nanos) {
