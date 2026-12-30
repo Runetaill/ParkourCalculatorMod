@@ -24,6 +24,7 @@ final class StepProof {
     private static final int MOST_LEVELS = 12;
     private static final int MOST_WORLDS = 6;
     private static final int MOST_PARTS = 5000;
+    private static final int FRONT = 3;
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 4;
@@ -82,7 +83,7 @@ final class StepProof {
             for (StepMap.Step step : plan) {
                 if (isNew(step) && !board.task.over() && !waits()) {
                     asked.add(step);
-                    rules(step);
+                    rules(step, plan.indexOf(step) < FRONT ? DEEP_PARTS : MOST_PARTS);
                     fewer |= step.never();
                 }
             }
@@ -90,7 +91,11 @@ final class StepProof {
     }
 
     void rules(StepMap.Step step) {
-        if (!step.never() && !step.landed() && neverLands(step)) {
+        rules(step, step.spent() > DEEP_NANOS ? DEEP_PARTS : MOST_PARTS);
+    }
+
+    private void rules(StepMap.Step step, int parts) {
+        if (!step.never() && !step.landed() && neverLands(step, parts)) {
             synchronized (board) {
                 step.rulesOut();
                 if (board.scout != null) {
@@ -101,20 +106,28 @@ final class StepProof {
         }
     }
 
+    private static boolean asks(StepLand.Node from, StepMap.Step step) {
+        return StepDirect.asks(from, step) || from.hangs() && step.springs.isEmpty() && step.doors.isEmpty() && !step.swims && !step.beside && (step.to.stands() || step.to.hangs());
+    }
+
     boolean isKnown(StepMap.Step step) {
         Optional<Shared> now = like != null ? like.shared : shared;
         StepLand.Node from = now == null || !now.isPresent() || now.get().known.isEmpty() ? null : board.direct.from(board.start, step);
-        return from != null && StepDirect.asks(from, step) && now.get().known.getOrDefault(key(from, step.to), 0) == JumpProof.NEVER;
+        return from != null && asks(from, step) && now.get().known.getOrDefault(key(from, step.to), 0) == JumpProof.NEVER;
     }
 
     private List<Object> key(StepLand.Node from, StepLand.Node to) {
         int all = floors.computeIfAbsent(from.part, part -> part(from).stream().filter(StepLand.Node::stands).mapToInt(node -> 31 * Arrays.deepHashCode(node.rects) + Double.hashCode(node.height)).sum());
-        return Arrays.<Object>asList(all, Arrays.hashCode(to.region), to.height, to.kind);
+        return from.hangs() ? Arrays.<Object>asList(Arrays.hashCode(from.region), from.height, Arrays.hashCode(to.region), to.height, to.kind) : Arrays.<Object>asList(all, Arrays.hashCode(to.region), to.height, to.kind);
     }
 
     boolean neverLands(StepMap.Step step) {
+        return neverLands(step, step.spent() > DEEP_NANOS ? DEEP_PARTS : MOST_PARTS);
+    }
+
+    private boolean neverLands(StepMap.Step step, int parts) {
         StepLand.Node from = board.direct.from(board.start, step);
-        if (from == null || !StepDirect.asks(from, step)) {
+        if (from == null || !asks(from, step)) {
             return false;
         }
         Shared shared = shared();
@@ -124,7 +137,6 @@ final class StepProof {
         Map<List<Object>, Integer> known = shared.known;
         List<Object> key = key(from, step.to);
         int out = known.getOrDefault(key, 0);
-        int parts = step.spent() > DEEP_NANOS ? DEEP_PARTS : MOST_PARTS;
         if (out < parts) {
             if (waits()) {
                 return false;
@@ -141,6 +153,10 @@ final class StepProof {
     }
 
     private boolean neverLands(JumpProof proof, StepLand.Node from, StepLand.Node to, int parts) {
+        if (from.hangs()) {
+            double[] cell = from.rects[0];
+            return proof.leastTicks((int) Math.floor((cell[0] + cell[1]) / 2.0), (int) Math.floor(from.height), (int) Math.floor((cell[2] + cell[3]) / 2.0), to.rects, to.height, to.hangs(), parts) == JumpProof.NEVER;
+        }
         Map<Double, List<double[]>> levels = new TreeMap<Double, List<double[]>>();
         for (StepLand.Node node : part(from)) {
             if (node.slime) {
