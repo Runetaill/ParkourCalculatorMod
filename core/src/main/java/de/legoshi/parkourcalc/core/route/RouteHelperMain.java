@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 
@@ -17,6 +18,7 @@ public final class RouteHelperMain {
 
     private static final int MOST_SILENT = 60;
     private static final long BEAT_MILLIS = 1000L;
+    private static final long STILL_MILLIS = 2500L;
 
     private final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16));
     private volatile RouteJob job;
@@ -50,15 +52,36 @@ public final class RouteHelperMain {
     }
 
     private void beat() {
+        long at = System.nanoTime();
+        long cleaned = HeapFloor.cleaning();
         while (silent++ < MOST_SILENT) {
             try {
                 Thread.sleep(BEAT_MILLIS);
             } catch (InterruptedException e) {
                 break;
             }
-            send(RouteWire.ALIVE, 0, null);
+            long gap = (System.nanoTime() - at) / 1_000_000L;
+            long cleaning = HeapFloor.cleaning();
+            send(RouteWire.ALIVE, 0, state());
+            if (gap > STILL_MILLIS) System.out.println("[PKC-ROUTE] own process stood still for " + gap + " ms, cleaned its memory for " + (cleaning - cleaned) + " ms of it, " + state());
+            at = System.nanoTime();
+            cleaned = cleaning;
         }
         Runtime.getRuntime().halt(0);
+    }
+
+    private void runs(RouteJob next) {
+        next.run();
+        synchronized (this) {
+            if (job != next) return;
+            job = null;
+        }
+        System.gc();
+    }
+
+    private static String state() {
+        Runtime own = Runtime.getRuntime();
+        return (own.totalMemory() - own.freeMemory() >> 20) + " of " + (own.maxMemory() >> 20) + " MB in use, " + HeapFloor.cleaning() + " ms of cleaning since its start";
     }
 
     private void read(DataInputStream in) throws IOException {
@@ -89,8 +112,10 @@ public final class RouteHelperMain {
                         send(RouteWire.SIGHT, run, sight);
                     }
                 });
-                job = next;
-                new Thread(next::run, "pkc-route").start();
+                synchronized (this) {
+                    job = next;
+                }
+                new Thread(() -> runs(next), "pkc-route").start();
             } else if (type == RouteWire.STOP && now != null) {
                 now.stop();
             } else if (type == RouteWire.HURRY && now != null) {

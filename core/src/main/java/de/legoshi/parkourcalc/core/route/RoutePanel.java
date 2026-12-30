@@ -211,7 +211,7 @@ public final class RoutePanel {
             return runtime(closest(search.sight() != null && search.sight().offMap ? panel.text(NO_WAY) : panel));
         }
         if (end == End.BROKEN) {
-            return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure)));
+            return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure) + ". " + (span.running() == Run.SEARCH ? "Your rows are unchanged." : unchanged())));
         }
         if (end == End.UNCHANGED && span.smooths()) return runtime(new Panel(Tone.PLAIN, "Nothing smoother found").text(unchanged()));
         if (end == End.UNCHANGED) {

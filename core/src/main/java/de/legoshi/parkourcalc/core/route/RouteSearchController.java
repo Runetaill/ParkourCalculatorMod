@@ -49,7 +49,7 @@ public final class RouteSearchController {
     private static final double SETTLED_SECONDS = 4.0;
     private static final int MOST_KNOWN = 60;
     private static final double HINT_SPAN = 16.0;
-    private static final long HELPER_NANOS = 3_000_000_000L;
+    private static final long HELPER_NANOS = 25_000_000_000L;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
 
@@ -96,6 +96,7 @@ public final class RouteSearchController {
     private double searchedAt;
     private double firstAt;
     private long waitsUntil;
+    private boolean inGame;
     private boolean edited;
     private boolean searched;
     private int written;
@@ -252,10 +253,13 @@ public final class RouteSearchController {
             return;
         }
         if (had != null) ask.known = had.rows.subList(had.lead, had.rows.size());
-        RouteHelper helper = RouteHelper.ready();
-        Sines.follow(mc::sineAndCosine);
-        if (helper == null && RouteHelper.isStarting() && Sines.kind() != Sines.Kind.ASKED) waitsUntil = startedAt + HELPER_NANOS;
-        else begin(helper);
+        begin();
+    }
+
+    private void begin() {
+        RouteHelper.triesAgain();
+        waitsUntil = System.nanoTime() + HELPER_NANOS;
+        waitForHelper();
     }
 
     private void waitForHelper() {
@@ -265,8 +269,16 @@ public final class RouteSearchController {
             endedByEdit();
             return;
         }
+        Sines.follow(mc::sineAndCosine);
         RouteHelper helper = RouteHelper.ready();
-        if (helper == null && RouteHelper.isStarting() && System.nanoTime() < waitsUntil) return;
+        if (helper == null && inGame && Sines.kind() != Sines.Kind.ASKED) {
+            RouteHelper.wanted(this::rules, memory.getAsLong());
+            boolean lost = RouteHelper.isLost();
+            if (!lost && System.nanoTime() < waitsUntil) return;
+            waitsUntil = 0L;
+            fail(lost ? "Route search failed: Its own process does not start" : "Route search failed: Its own process is not ready yet", false);
+            return;
+        }
         waitsUntil = 0L;
         begin(helper);
     }
@@ -278,7 +290,6 @@ public final class RouteSearchController {
     }
 
     private void begin(RouteHelper helper) {
-        Sines.follow(mc::sineAndCosine);
         Path ways = waysFile.get();
         ask.ways = ways == null ? null : ways.toString();
         run = RouteRun.begin(ask, mc, Sines.kind() == Sines.Kind.ASKED ? null : helper);
@@ -469,11 +480,11 @@ public final class RouteSearchController {
 
     private void goOn() {
         known.remove(key);
-        RouteHelper helper = RouteHelper.ready();
         searched = false;
         overAt = 0L;
         run.forget();
-        begin(helper);
+        run = null;
+        begin();
     }
 
     void take(Route route) {
@@ -598,6 +609,7 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
+        inGame = true;
         if (mc.isReady() && !solving) RouteHelper.wanted(this::rules, memory.getAsLong());
     }
 
