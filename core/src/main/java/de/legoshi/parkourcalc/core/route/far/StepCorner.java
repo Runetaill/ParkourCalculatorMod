@@ -617,7 +617,7 @@ final class StepCorner {
                 used = nearest < StepMap.NEVER ? Math.min(closest + 1, used) : used;
                 return true;
             }
-            if (p.onGround || p.motionY < 0.0 && p.posY < height - BELOW) {
+            if (!hangs && (p.onGround || p.motionY < 0.0 && p.posY < height)) {
                 StepLand.Node node = p.onGround ? board.ground.under(p, worlds.at(from.tick + used - 1)) : null;
                 if (!last && bounced && (node == null || node.part != between.get(k).part)) {
                     how.meets = true;
