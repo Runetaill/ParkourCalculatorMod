@@ -64,6 +64,8 @@ final class StepScout {
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
     static final int LEAP_LEVELS = 3;
+    private static final long EVEN_PARTS = 2L;
+    private static final long STRONG_PARTS = 8L;
     private static final int SPRUNG = 2;
     private static final double DETOUR = 20.0;
     private static final double WEAKER = 0.03;
@@ -986,6 +988,13 @@ final class StepScout {
         return Math.min(LEAP_LEVELS, ahead.level) + (StepBounces.springs(ahead.step.from) ? SPRUNG : 0);
     }
 
+    private boolean strongest(StepMap.Step step, StepArrival from) {
+        double bounce = bounces(step, from.player.motionY);
+        synchronized (board) {
+            return StepBounces.springs(step.to) && board.there(step.to).stream().noneMatch(at -> at.player.motionY + StepMap.STRONGER >= bounce);
+        }
+    }
+
     private boolean goesOn(StepSearch steps, Ahead ahead, StepArrival from, StepMap.Step onward, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
         landings.addAll(board.leaps.solves(from, step, onward, PAIR_NANOS << level(ahead)));
@@ -1000,11 +1009,17 @@ final class StepScout {
         StepMap.Step step = ahead.step;
         steps.stronger(from, step);
         StepMap.Step onward = onward(step, from.player.motionY);
-        if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
-            return;
+        boolean strongest = onward != null && strongest(step, from);
+        if (onward != null && StepLeaps.asks(step)) {
+            board.leaps.allows(Math.min(LEAP_LEVELS, ahead.level), strongest ? STRONG_PARTS : EVEN_PARTS);
+            if (goesOn(steps, ahead, from, onward, landings)) {
+                return;
+            }
+            board.leaps.allows(Math.min(LEAP_LEVELS, ahead.level), EVEN_PARTS);
         }
-        if (onward != null && ahead.level < STRONGER && from.fails(step, onward)) {
-            if (from.notes().vain.contains(step.to.id)) {
+        boolean vain = from.notes().vain.contains(step.to.id);
+        if (onward != null && ahead.level < STRONGER && from.fails(step, onward) && (vain || !strongest)) {
+            if (vain) {
                 steps.landsAnew(from, step, landings);
             }
             return;
