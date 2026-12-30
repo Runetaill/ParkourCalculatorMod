@@ -93,6 +93,7 @@ final class StepRoad {
     private static final int ALL = 4;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
+    private static final int SOON = 8;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final double SHORT = 60.0;
@@ -252,6 +253,7 @@ final class StepRoad {
     private final Map<Long, Double> falls = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
     private final Set<Long> doubtful = new HashSet<Long>();
+    private final Set<Long> fromRest = new HashSet<Long>();
     private final Set<Isle> planned = new HashSet<Isle>();
     private final Set<Integer> judged = new HashSet<Integer>();
     private final Queue<StepMap.Step> leaving = new ConcurrentLinkedQueue<StepMap.Step>();
@@ -538,8 +540,14 @@ final class StepRoad {
                 long since = System.nanoTime();
                 StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
                 answers(never == null ? asked : Collections.singletonList(never), never == null ? checks(asked) : StepAsks.Answer.NEVER, since);
-                if (asked.size() == 1 && asks.needsRunUp(asked.get(0)) && !isLanded(key(asked.get(0)))) {
-                    runsUp(asked.get(0));
+                spends(0, since);
+                continue;
+            }
+            StepMap.Step soon = soon();
+            if (soon != null) {
+                long since = System.nanoTime();
+                if (asks.needsRunUp(soon) && !isLanded(key(soon))) {
+                    runsUp(soon);
                 }
                 spends(0, since);
                 continue;
@@ -585,6 +593,15 @@ final class StepRoad {
         StepAsks.Answer out = asks.lands(asked);
         if (kept != null && !over()) {
             kept.checks(asked, out);
+        }
+        return out;
+    }
+
+    private synchronized StepMap.Step soon() {
+        Place front = known == null || hands > FEW && real.busy == 0 ? null : front(real, true);
+        StepMap.Step out = front == null ? null : line(front, null).stream().limit(SOON).filter(step -> !isLanded(key(step)) && !fromRest.contains(key(step))).findFirst().orElse(null);
+        if (out != null) {
+            fromRest.add(key(out));
         }
         return out;
     }
