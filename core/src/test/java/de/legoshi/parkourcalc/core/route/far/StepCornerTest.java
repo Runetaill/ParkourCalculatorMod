@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -174,6 +175,33 @@ public class StepCornerTest {
         StepArrival got = sliced(corner);
         assertSame(block, got.node);
         replays(board, got);
+    }
+
+    @Test
+    public void theQuickCheckAsksTheClimbOffALadderBeforeItDoubtsTheJump() {
+        for (int y = 0; y <= 3; y++) {
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, 0, LADDER);
+        }
+        world.set(3, 0, 0, STONE);
+        StepBoard board = board(0.5, 5.0, 3, 1.0);
+        StepLand.Node ladder = board.map.nodes.stream().filter(node -> node.hangs() && node.height == 2.0).findFirst().get();
+        StepMap.Step step = board.steps.from(ladder).stream().filter(one -> one.to.stands() && one.to.height == 1.0 && one.to.x > 2.0 && !one.beside).findFirst().get();
+        for (int y = 0; y <= 6; y++) {
+            for (int z = -6; z <= 6; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        List<StepArrival> from = new ArrayList<StepArrival>();
+        assertNotEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false), step));
+        assertEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false).climbing((via, off) -> from.add(via)), step));
+        assertTrue(from.get(0).node.hangs());
+        assertTrue(StepCorners.asks(from.get(0), step));
+    }
+
+    private static StepAsks.Answer checks(StepAsks asks, StepMap.Step step) {
+        StepAsks.Answer first = asks.lands(Collections.singletonList(step));
+        return first == StepAsks.Answer.MAYBE ? asks.lands(Collections.singletonList(step)) : first;
     }
 
     private StepBoard lowCatch() {
