@@ -135,6 +135,7 @@ final class RouteJob {
     private Path raw;
     private volatile int ticks;
     private volatile int hands;
+    private volatile BooleanSupplier lost = () -> false;
     private int quickFor;
     private volatile int calmings;
     private volatile long gainedAt;
@@ -549,9 +550,13 @@ final class RouteJob {
         return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
     }
 
+    private boolean restsFromPressing() {
+        return ticks == 0 && isLate() && lost.getAsBoolean() && !presser.hasClimbed() && (System.nanoTime() - began) / TURN_NANOS % 2 == 1;
+    }
+
     private boolean pressIsOver() {
         try {
-            while ((waitsForMap() || late && !pressesNow()) && !over()) {
+            while ((waitsForMap() || late && !pressesNow() || restsFromPressing()) && !over()) {
                 Thread.sleep(LOOK_MILLIS);
             }
         } catch (InterruptedException e) {
@@ -668,7 +673,8 @@ final class RouteJob {
 
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
         RouteSteps blocks = new RouteSteps(alone, ends, ways);
-        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        lost = blocks::isLost;
+        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {

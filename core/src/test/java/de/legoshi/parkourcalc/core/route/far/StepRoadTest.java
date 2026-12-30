@@ -81,25 +81,6 @@ public class StepRoadTest {
     }
 
     @Test
-    public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
-        StepBoard board = board(1);
-        StepRoad road = new StepRoad(board);
-        road.renews();
-        StepRoad.Start ahead = road.recalls(stands(APART + 0.5), stone(board, 1));
-        road.recalls(ahead, new StepArrival(stone(board, 25), stands(25 * APART + 0.5)), false);
-        road.renews();
-        StepRoad.Job job = road.target(new StepRoad.Place(road.real.starts.get(0), new StepArrival(board.map.start, board.task.origin()), 0.0));
-        assertEquals(APART + 0.5, job.to.x, 0.5);
-        for (int i = 1; i < job.line.size(); i++) {
-            assertTrue(job.line.get(i).x - job.line.get(i - 1).x < 3 * APART);
-        }
-    }
-
-    private static StepLand.Node stone(StepBoard board, int stone) {
-        return board.map.nodes.stream().filter(node -> node != board.map.start && Math.abs(node.x - APART * stone - 0.5) < 0.5).findFirst().get();
-    }
-
-    @Test
     public void aPlayerWhoWouldSlideOffTheBlockStillStops() {
         FastPlayer from = stands(0.95);
         from.motionX = 0.25;
@@ -125,6 +106,25 @@ public class StepRoadTest {
         FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
         assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), 1.0e-4);
         assertTrue(StepPark.rests(ends));
+    }
+
+    @Test
+    public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board);
+        road.renews();
+        StepRoad.Start ahead = road.recalls(stands(APART + 0.5), stone(board, 1));
+        road.recalls(ahead, new StepArrival(stone(board, 25), stands(25 * APART + 0.5)), false);
+        road.renews();
+        StepRoad.Job job = road.target(new StepRoad.Place(road.real.starts.get(0), new StepArrival(board.map.start, board.task.origin()), 0.0));
+        assertEquals(APART + 0.5, job.to.x, 0.5);
+        for (int i = 1; i < job.line.size(); i++) {
+            assertTrue(job.line.get(i).x - job.line.get(i - 1).x < 3 * APART);
+        }
+    }
+
+    private static StepLand.Node stone(StepBoard board, int stone) {
+        return board.map.nodes.stream().filter(node -> node != board.map.start && Math.abs(node.x - APART * stone - 0.5) < 0.5).findFirst().get();
     }
 
     private StepBoard board(int threads) {
