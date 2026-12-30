@@ -27,6 +27,7 @@ public final class RouteSteps implements RouteEngine {
     private final BooleanSupplier over;
     private final KnownWays ways;
     private volatile boolean leads;
+    private volatile boolean lost;
 
     public RouteSteps() {
         this(() -> false, () -> true);
@@ -219,8 +220,13 @@ public final class RouteSteps implements RouteEngine {
         return leads;
     }
 
+    public boolean isLost() {
+        return lost;
+    }
+
     private boolean runs(StepBoard board) {
         leads = board.map.leads();
+        lost = !leads;
         Crew crew = crew(board, over, onlyAhead);
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
