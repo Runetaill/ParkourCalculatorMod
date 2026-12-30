@@ -530,7 +530,10 @@ final class StepSearch implements HeapFloor.Eased {
         if (!StepBounces.springs(from.node) || !unreached(step) || board.weigh.unseen(step, from)) {
             return false;
         }
-        landings.addAll(bouncesWhole(from, step));
+        landings.addAll(board.back.sprungSoon(from, step.to, board.back.goal(step.to)).landings);
+        if (landings.isEmpty()) {
+            landings.addAll(bouncesWhole(from, step));
+        }
         if (landings.isEmpty()) {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
@@ -612,7 +615,10 @@ final class StepSearch implements HeapFloor.Eased {
             landings.add(both);
             return keeps(step, landings);
         }
-        boolean swaysFirst = springs && !board.weigh.unseen(step, from) && board.swayed.containsKey(swayed(step));
+        if (springs && !board.weigh.unseen(step, from)) {
+            landings.addAll(board.back.sprungSoon(from, step.to, board.back.goal(step.to)).landings);
+        }
+        boolean swaysFirst = landings.isEmpty() && springs && !board.weigh.unseen(step, from) && board.swayed.containsKey(swayed(step));
         if (swaysFirst) {
             sways(from, step, landings);
         }
