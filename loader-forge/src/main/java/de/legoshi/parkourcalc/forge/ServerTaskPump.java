@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.forge;
 
 import de.legoshi.parkourcalc.forge.sim.ForgeSimulator;
-import de.legoshi.parkourcalc.forge.sim.ServerChunks;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Util;
 import org.apache.logging.log4j.LogManager;
@@ -31,14 +30,10 @@ public final class ServerTaskPump {
         if (t != null) LockSupport.unpark(t);
     }
 
-    private static boolean isWanted() {
-        return ForgeSimulator.needsServerThread() || ServerChunks.areWanted();
-    }
-
     public static void serverTickStart() {
         long due = nextDueMillis;
         nextDueMillis = 0L;
-        if (!isWanted() || ReplayLockstep.isEngaged()) return;
+        if (!ForgeSimulator.needsServerThread() || ReplayLockstep.isEngaged()) return;
         MinecraftServer server = net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
         if (server == null) return;
         long now = System.currentTimeMillis();
@@ -52,7 +47,7 @@ public final class ServerTaskPump {
         parkedServerThread = Thread.currentThread();
         try {
             while (now < due && server.isServerRunning()
-                    && isWanted() && !ReplayLockstep.isEngaged()) {
+                    && ForgeSimulator.needsServerThread() && !ReplayLockstep.isEngaged()) {
                 pumpFutureTasks(server);
                 long remainingNanos = (due - now) * 1_000_000L;
                 if (remainingNanos > 0L) {
