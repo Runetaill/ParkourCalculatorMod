@@ -540,6 +540,27 @@ public class StepRoadTest {
         assertEquals(StepOdds.missed(jump, 1), road.prices().getOrDefault(StepRoad.key(jump), 0.0), 1.0e-9);
     }
 
+    @Test
+    public void aJumpThatNeedsARunUpAndLandedOnlyFromBesideGetsDearAlthoughTheQuickCheckSaidYes() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step rested = jump(board, stone(board, 4), stone(board, 5));
+        StepMap.Step rushed = jump(board, stone(board, 8), stone(board, 9));
+        StepMap.Step late = jump(board, stone(board, 12), stone(board, 13));
+        for (StepMap.Step step : Arrays.asList(rested, rushed, late)) {
+            road.answers(Collections.singletonList(step), StepAsks.Answer.YES, System.nanoTime());
+        }
+        road.landsBeside(rested);
+        road.runsUp(rushed);
+        road.landsBeside(rushed);
+        road.landsBeside(late);
+        road.runsUp(late);
+        assertEquals(0.0, road.prices().getOrDefault(StepRoad.key(rested), 0.0), 0.0);
+        assertTrue(road.prices().getOrDefault(StepRoad.key(rushed), 0.0) >= 600.0);
+        assertTrue(road.prices().getOrDefault(StepRoad.key(late), 0.0) >= 600.0);
+    }
+
     private static StepMap.Step jump(StepBoard board, StepLand.Node from, StepLand.Node to) {
         return board.steps.from(from).stream().filter(step -> step.to.part == to.part).findFirst().get();
     }

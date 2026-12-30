@@ -277,6 +277,8 @@ final class StepRoad {
     private final Set<Long> unrested = new HashSet<Long>();
     private final Queue<StepMap.Step> unsure = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
+    private final Set<Long> notFromRest = new HashSet<Long>();
+    private final Set<Long> onlyFromBeside = new HashSet<Long>();
     private final Set<Long> sure = ConcurrentHashMap.newKeySet();
     private final Set<Long> untouched = ConcurrentHashMap.newKeySet();
     private final Set<Integer> looked = new HashSet<Integer>();
@@ -719,10 +721,25 @@ final class StepRoad {
         return nextLine;
     }
 
-    private synchronized void runsUp(StepMap.Step step) {
+    synchronized void runsUp(StepMap.Step step) {
+        notFromRest.add(key(step));
+        closesUnreached(step);
         if (doubtful.add(key(step))) {
             leaps.lands(step);
             says("ROAD lands %s > %s only with a run-up", at(step.from), at(step.to));
+        }
+    }
+
+    synchronized void landsBeside(StepMap.Step step) {
+        onlyFromBeside.add(key(step));
+        closesUnreached(step);
+    }
+
+    private void closesUnreached(StepMap.Step step) {
+        if (notFromRest.contains(key(step)) && onlyFromBeside.contains(key(step)) && !needsSpeed.contains(key(step)) && !landed.contains(key(step))) {
+            distrusts(step);
+            closes(step, UNKNOWN);
+            says("ROAD prices %s > %s, no run-up found and landed only from beside", at(step.from), at(step.to));
         }
     }
 
@@ -769,6 +786,7 @@ final class StepRoad {
                 dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
             }
             closes(leap, UNKNOWN);
+            landsBeside(leap);
             closesBeside(leap, from);
         } else if (!from.isEmpty()) {
             opens(leap);
