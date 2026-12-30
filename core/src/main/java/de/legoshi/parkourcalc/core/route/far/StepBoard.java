@@ -71,7 +71,12 @@ final class StepBoard {
     private static final double BOUNCES = 0.6;
     private static final long LOOK_MILLIS = 100L;
     private static final long WILD_QUIET = 2_000_000_000L;
-    private static final double LOST_SHARE = 4.0;
+    private static final double DOUBTED = 200.0;
+    private static final long GUESS_NANOS = 2_000_000_000L;
+    private static final int GUESSES = 12;
+    private static final int GUESS_RESTS = 40;
+    private static final long STANDS_NANOS = 20_000_000_000L;
+    private static final double LOST_SHARE = 1.5;
     static final double ALIKE = 0.005;
     private static final double UNTRIED_SHARE = 0.4;
     private static final double UNTRIED_TICKS = 0.05;
@@ -221,6 +226,8 @@ final class StepBoard {
     private int narrowing;
     private int straying;
     private long strayed;
+    private long guessed;
+    private long pauses;
     private long gained;
     private volatile int renewed;
     private int trying;
@@ -294,7 +301,7 @@ final class StepBoard {
     }
 
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (!map.leads() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (presses == null && map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (presses == null && map.scope.tight() || scout.lost()));
     }
 
     synchronized void takesOver(StepBoard old) {
@@ -462,6 +469,21 @@ final class StepBoard {
         return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4;
     }
 
+    private void explores() {
+        long now = worked + strayed;
+        if (!map.isOpen() && !map.isDoubted() || best < Integer.MAX_VALUE || now - guessed < Math.max(GUESS_NANOS, pauses)) {
+            return;
+        }
+        long began = System.nanoTime();
+        boolean more = map.guesses(at.keySet(), GUESSES, node -> steps.left(node) - steps.plain(node) > DOUBTED / 2.0 ? StepMap.NEVER : steps.left(node));
+        guessed = now;
+        if (more) {
+            rebuilds();
+            ready.clear();
+        }
+        pauses = GUESS_RESTS * (System.nanoTime() - began);
+    }
+
     synchronized void done(Job job) {
         active--;
         narrowing -= job.window == null ? 0 : 1;
@@ -470,6 +492,7 @@ final class StepBoard {
         if (job.wild()) {
             straying--;
             strayed += nanos;
+            explores();
             notifyAll();
             return;
         }
@@ -486,6 +509,13 @@ final class StepBoard {
         }
         worked += nanos;
         steps.worked(worked);
+        if (map.isOpen()) {
+            explores();
+            steps.respread();
+        } else if (map.isDoubted() || best == Integer.MAX_VALUE && steps.failed() > DOUBTED && worked - newest > STANDS_NANOS) {
+            map.doubts();
+            explores();
+        }
         if (job.step != null) {
             job.step.ends();
         }
@@ -522,7 +552,7 @@ final class StepBoard {
         if (run != null) {
             return run;
         }
-        if (presses == null && strays()) {
+        if ((presses == null || map.isOpen()) && strays()) {
             return new Job();
         }
         boolean narrow = last != null && narrowing * 2 < active + turns++ % 2;
@@ -542,7 +572,7 @@ final class StepBoard {
     }
 
     private boolean strays() {
-        boolean lost = best == Integer.MAX_VALUE && !map.leads();
+        boolean lost = best == Integer.MAX_VALUE && map.isOpen();
         return worked > WILD_AFTER && strayed < (lost ? LOST_SHARE : stuck() ? STUCK_SHARE : WILD_SHARE) * worked && (lost || straying * 2 < Math.max(2, workers));
     }
 
@@ -1291,6 +1321,10 @@ final class StepBoard {
         }
         there.add(next);
         arrivals.add(next);
+        map.sees(next.node);
+        if (next.before != null && StepLand.guessed(next.before.node, next.node)) {
+            quirks.put(next.node, next.before.node);
+        }
         if (hears != null) {
             hears.hears(next);
         }
@@ -1338,11 +1372,13 @@ final class StepBoard {
         return turns(last) && finishes(last);
     }
 
-    synchronized void joins(StepLand.Node from, StepLand.Node to, int ticks) {
-        if (best < Integer.MAX_VALUE || steps.left(to) < StepMap.NEVER) {
+    synchronized void joins(List<StepArrival> all) {
+        all.removeIf(next -> best < Integer.MAX_VALUE || steps.left(next.node) < StepMap.NEVER && !map.beyond(next.node) || next.before.node.hops.containsKey(next.node));
+        if (all.isEmpty()) {
             return;
         }
-        quirks(from, to, ticks);
+        all.forEach(next -> connects(next.before.node, next.node, next.keys.length));
+        rebuilds();
         ready.clear();
         for (StepArrival known : arrivals) {
             known.notes().levels.remove(AIM);
@@ -1351,11 +1387,20 @@ final class StepBoard {
     }
 
     private void quirks(StepLand.Node from, StepLand.Node to, int ticks) {
+        connects(from, to, ticks);
+        rebuilds();
+    }
+
+    private void connects(StepLand.Node from, StepLand.Node to, int ticks) {
         if (map.overlooked(from, to, ticks)) {
             quirks.put(to, from);
         }
-        map.joins(from, to, ticks, task::over);
-        steps = new StepMap(map, task.goal.region());
+        map.joins(from, to, ticks);
+    }
+
+    private void rebuilds() {
+        map.joined(task::over);
+        steps = new StepMap(map, task.goal.region(), steps);
         bounces = new StepBounces(steps, map.pace);
         ground = new StepGround(map, false);
         if (scout != null) {

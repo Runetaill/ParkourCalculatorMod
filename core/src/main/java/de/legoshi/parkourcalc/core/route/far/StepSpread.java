@@ -140,8 +140,8 @@ final class StepSpread {
         Heap open = new Heap();
         for (StepLand.Node aim : aims) {
             if (still == null || still[aim.id]) {
-                out.left[aim.id] = 0.0;
-                open.add(0.0, aim.id);
+                out.left[aim.id] = aim.off;
+                open.add(aim.off, aim.id);
             }
         }
         double most = Double.MAX_VALUE;
