@@ -27,11 +27,16 @@ final class StepAsks {
     private final BooleanSupplier over;
     private final HopScenes scenes = HopScenes.narrow();
     private final Set<List<Long>> asked = new HashSet<List<Long>>();
+    private final Set<Long> landed = new HashSet<Long>();
 
     StepAsks(FastWorld world, FastPlayer like, BooleanSupplier over) {
         this.world = world;
         this.like = like;
         this.over = over;
+    }
+
+    void lands(long key) {
+        landed.add(key);
     }
 
     List<StepMap.Step> next(List<StepMap.Step> plan) {
@@ -44,7 +49,7 @@ final class StepAsks {
                 run.clear();
             }
             run.add(step);
-            if (!step.to.slime && known(run) && asked.add(keys(run))) {
+            if (!step.to.slime && known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run))) {
                 return new ArrayList<StepMap.Step>(run);
             }
         }

@@ -148,6 +148,7 @@ final class StepRoadPiece {
     private void knows(StepBoard next) {
         priced = road.priced();
         Map<Long, Double> dear = road.prices();
+        dear.remove(job.free);
         boolean any = false;
         for (StepLand.Node to : dear.isEmpty() ? new ArrayList<StepLand.Node>() : next.map.nodes) {
             for (StepMap.Step step : next.steps.into(to)) {

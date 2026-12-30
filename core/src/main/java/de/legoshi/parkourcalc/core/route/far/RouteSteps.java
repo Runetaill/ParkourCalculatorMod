@@ -56,7 +56,7 @@ public final class RouteSteps implements RouteEngine {
 
     private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
-            if (isLong(wider.now()) && new StepRoad(wider.widest()).run()) {
+            if (isLong(wider.now()) && new StepRoad(wider.widest(), ways).run()) {
                 return true;
             }
             do {

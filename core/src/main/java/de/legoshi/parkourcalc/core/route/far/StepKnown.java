@@ -57,6 +57,7 @@ final class StepKnown {
     final Set<List<Object>> landed = new HashSet<List<Object>>();
     final Map<List<Object>, KnownHop> asked = new HashMap<List<Object>, KnownHop>();
     private final StepLand map;
+    private StepGround ground;
     private final StepWorlds worlds;
     private final FastWorld world;
     private final Map<List<Object>, StepLand.Node> nodes = new HashMap<List<Object>, StepLand.Node>();
@@ -84,12 +85,23 @@ final class StepKnown {
     }
 
     private Root root(KnownLeg leg) {
-        StepLand.Node node = nodes.get(key(leg.place));
         FastPlayer p = leg.start();
-        if (node == null || !world.contains((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ))) {
+        if (!world.contains((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ))) {
+            return null;
+        }
+        StepLand.Node node = nodes.get(key(leg.place));
+        node = node == null ? under(p, world) : node;
+        if (node == null) {
             return null;
         }
         return new Root(leg, node, new StepArrival(node, p));
+    }
+
+    private synchronized StepLand.Node under(FastPlayer p, FastWorld now) {
+        if (ground == null) {
+            ground = new StepGround(map, true);
+        }
+        return ground.under(p, now);
     }
 
     private List<StepArrival> plays(Root root) {
@@ -125,11 +137,11 @@ final class StepKnown {
         return Arrays.<Object>asList(place[0], place[1], place[2], place[3], place[4]);
     }
 
-    private static double[] at(StepLand.Node node) {
+    static double[] at(StepLand.Node node) {
         return new double[]{node.x, node.height, node.z};
     }
 
-    private static int doors(StepMap.Step step) {
+    static int doors(StepMap.Step step) {
         return step.doors.stream().mapToInt(door -> Arrays.hashCode(door.at)).sum();
     }
 
@@ -149,7 +161,11 @@ final class StepKnown {
         }
         StepWorlds after = seen.clicked(from.tick, leg.keys.length + SHUTS, clicks);
         FastPlayer p = after.plays(from, leg.keys, leg.yaws);
-        if (node == null || !leg.ends(p)) {
+        if (!leg.ends(p)) {
+            return null;
+        }
+        node = node == null ? under(p, after.at(from.tick + leg.keys.length)) : node;
+        if (node == null) {
             return null;
         }
         StepArrival out = new StepArrival(from, node, p, leg.keys, leg.yaws);
