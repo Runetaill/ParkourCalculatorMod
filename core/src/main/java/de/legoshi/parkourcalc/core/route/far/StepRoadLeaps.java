@@ -356,6 +356,7 @@ final class StepRoadLeaps {
                 }
             }
         } finally {
+            ends(now);
             synchronized (this) {
                 took.put(StepRoad.key(step), Math.max(1L, StepClock.nanos() - since));
                 if (landed > 0) {
