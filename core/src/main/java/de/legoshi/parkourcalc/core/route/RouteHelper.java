@@ -31,7 +31,6 @@ final class RouteHelper {
     private static final int CORES = Runtime.getRuntime().availableProcessors();
     private static final boolean MANY_CORES = CORES >= 8;
     private static final long FULL_MEMORY = full(CORES);
-    private static final long MOST_MEMORY = 5000L;
     private static final int WIDE_CORES = 16;
     private static final int MOST_THREADS = 16;
     private static final long LEAST_MEMORY = 512L;
@@ -54,6 +53,7 @@ final class RouteHelper {
 
     private final Process process;
     private final long memory;
+    private final long most;
     private final DataOutputStream out;
     private final ExecutorService sends = Executors.newSingleThreadExecutor(r -> daemon("pkc-route-helper-send", r));
     private volatile boolean ready;
@@ -63,9 +63,10 @@ final class RouteHelper {
     private volatile int runs;
     private volatile int silent;
 
-    private RouteHelper(Process process, long memory) {
+    private RouteHelper(Process process, long memory, long most) {
         this.process = process;
         this.memory = memory;
+        this.most = most;
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
     }
 
@@ -78,15 +79,19 @@ final class RouteHelper {
         return starting;
     }
 
-    static synchronized void wanted(Supplier<String> rules) {
+    static synchronized void wanted(Supplier<String> rules, long most) {
         long now = System.nanoTime();
         wantedAt = now;
+        if (current != null && !current.over && current.most != most && current.rests() && now - startedAt > START_AGAIN_NANOS) {
+            current.close();
+            starts = 0;
+        }
         if (current != null && !current.over || starts >= MOST_STARTS || starts > 0 && now - startedAt < START_AGAIN_NANOS) return;
         starts++;
         startedAt = now;
         starting = true;
         String version = rules.get();
-        daemon("pkc-route-helper-start", () -> start(version)).start();
+        daemon("pkc-route-helper-start", () -> start(version, most)).start();
     }
 
     private static Thread daemon(String name, Runnable body) {
@@ -95,9 +100,9 @@ final class RouteHelper {
         return t;
     }
 
-    private static void start(String version) {
+    private static void start(String version, long most) {
         try {
-            long memory = memory(CORES, megabytes("getTotalPhysicalMemorySize"), megabytes("getFreePhysicalMemorySize"), careful);
+            long memory = memory(CORES, megabytes("getTotalPhysicalMemorySize"), megabytes("getFreePhysicalMemorySize"), careful ? 0L : most);
             if (!isWorthIt(memory, roomHere())) {
                 System.out.println("[PKC-ROUTE] own process not started, it would get " + memory + " MB");
                 starting = false;
@@ -105,7 +110,7 @@ final class RouteHelper {
             }
             ProcessBuilder builder = new ProcessBuilder(command(memory, version)).directory(new File(System.getProperty("java.io.tmpdir")));
             builder.environment().keySet().removeAll(FOREIGN_FLAGS);
-            RouteHelper h = new RouteHelper(builder.start(), memory);
+            RouteHelper h = new RouteHelper(builder.start(), memory, most);
             daemon("pkc-route-helper-out", h::read).start();
             daemon("pkc-route-helper-err", h::errors).start();
             daemon("pkc-route-helper-watch", h::watch).start();
@@ -132,9 +137,9 @@ final class RouteHelper {
         return cores >= 8 ? 2500L : 900L;
     }
 
-    static long memory(int cores, long total, long free, boolean careful) {
+    static long memory(int cores, long total, long free, long most) {
         long usual = Math.min(full(cores), Math.min(total / 5L, free / 2L));
-        return careful || cores < WIDE_CORES ? usual : Math.max(usual, Math.min(MOST_MEMORY, Math.min(total / 5L, free / 3L)));
+        return cores < WIDE_CORES ? usual : Math.max(usual, Math.min(most, Math.min(total / 5L, free / 4L)));
     }
 
     static boolean isWorthIt(long memory, long roomHere) {
@@ -183,6 +188,11 @@ final class RouteHelper {
         else if (at.endsWith(entry)) at = at.substring(0, at.length() - entry.length());
         if (!at.startsWith("file:")) throw new IOException("not a plain file: " + url);
         return new File(URLDecoder.decode(at.substring(5).replace("+", "%2B"), "UTF-8")).getPath();
+    }
+
+    private boolean rests() {
+        RouteRun now = run;
+        return now == null || now.progress().over;
     }
 
     boolean isOver() {
@@ -271,8 +281,7 @@ final class RouteHelper {
                 close();
             }
             send(() -> RouteWire.send(out, RouteWire.ALIVE, 0, null));
-            RouteRun now = run;
-            boolean rests = now == null || now.progress().over;
+            boolean rests = rests();
             silent = rests ? 0 : silent + 1;
             if (rests && System.nanoTime() - wantedAt > REST_NANOS) {
                 synchronized (RouteHelper.class) {
