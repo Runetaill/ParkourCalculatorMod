@@ -74,6 +74,9 @@ final class StepScout {
     private static final int SPOTS = 6;
     private static final int SPOTS_EACH = 2;
     private static final long PRESS_NANOS = 250_000_000L;
+    private static final long ELSEWHERE_NANOS = 100_000_000L;
+    private static final int MOST_ELSEWHERE = 12;
+    private static final double SAME_SPOT = 0.1;
     static final int PAIR = 2;
 
     static final class Look {
@@ -1042,8 +1045,45 @@ final class StepScout {
         return !landings.isEmpty();
     }
 
+    private boolean elsewhere(Ahead ahead, StepArrival from, List<StepArrival> landings) {
+        StepMap.Step step = ahead.step;
+        List<StepArrival> all = new ArrayList<StepArrival>(Collections.singletonList(from));
+        synchronized (board) {
+            for (StepArrival at : board.there(step.from)) {
+                boolean open = at.before != null && !at.slips && step.carried(at.player.motionY) && !step.weighed.closes(at.player.motionY) && !at.notes().vain.contains(step.to.id);
+                if (open && all.size() < MOST_ELSEWHERE && all.stream().noneMatch(other -> same(other.player, at.player))) {
+                    all.add(at);
+                }
+            }
+        }
+        for (StepArrival at : all) {
+            StepMap.Step onward = onward(step, at.player.motionY);
+            double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), STRONG * bounces(step, at.player.motionY));
+            List<StepArrival> quick = onward == null ? new ArrayList<StepArrival>() : board.leaps.solves(at, step, onward, ELSEWHERE_NANOS);
+            if (quick.isEmpty() && (onward == null || ahead.level >= STRONGER || !at.fails(step, onward))) {
+                quick = board.leaps.solves(at, step, springs, ELSEWHERE_NANOS);
+            }
+            if (!quick.isEmpty()) {
+                quick.forEach(landing -> landing.asks(at, step));
+                landings.addAll(quick);
+                return true;
+            }
+            if (board.task.over()) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    private static boolean same(FastPlayer one, FastPlayer other) {
+        return Math.abs(one.posX - other.posX) + Math.abs(one.posZ - other.posZ) + Math.abs(one.motionX - other.motionX) + Math.abs(one.motionZ - other.motionZ) + Math.abs(one.motionY - other.motionY) < SAME_SPOT;
+    }
+
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
+        if (StepBounces.springs(step.from) && from.before != null && StepLeaps.asks(step) && (elsewhere(ahead, from, landings) || ahead.level == 0)) {
+            return;
+        }
         steps.stronger(from, step);
         StepMap.Step onward = onward(step, from.player.motionY);
         boolean strongest = onward != null && strongest(step, from);
