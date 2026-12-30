@@ -79,7 +79,7 @@ final class StepAsks {
                     return true;
                 }
                 if (ends.getAsBoolean()) {
-                    return over.getAsBoolean();
+                    return true;
                 }
             }
         }
