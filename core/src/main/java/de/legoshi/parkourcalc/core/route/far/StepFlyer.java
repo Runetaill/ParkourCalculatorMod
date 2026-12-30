@@ -106,11 +106,14 @@ final class StepFlyer {
                 return true;
             }
         }
+        if (before.size() < size - 2 || beside.isEmpty()) {
+            StepRoad.says("ROAD chain of %d, %s > %s, not asked, the piece's map has %d of %d places before it and %d ways over it", size, StepRoad.at(from), StepRoad.at(to), before.size(), size - 2, beside.size());
+        }
         return false;
     }
 
     private static boolean like(StepLand.Node one, StepLand.Node node) {
-        return one.kind == node.kind && !one.aim && (one == node || apart(one, node) == 0.0 || (node.swims() || node.dips()) && one.height == node.height && apart(one, node) <= BESIDE);
+        return one.kind == node.kind && (one == node || apart(one, node) == 0.0 || (node.swims() || node.dips()) && one.height == node.height && apart(one, node) <= BESIDE);
     }
 
     private static double apart(StepLand.Node one, StepLand.Node node) {
