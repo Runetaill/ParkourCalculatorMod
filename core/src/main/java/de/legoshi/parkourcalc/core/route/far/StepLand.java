@@ -73,6 +73,7 @@ final class StepLand {
         private volatile int[] beside;
         private volatile double soaked = Double.NEGATIVE_INFINITY;
         volatile int[] box;
+        volatile BitSet pressed;
 
         private Node(Kind kind, double height, double[][] rects, double[] region) {
             this.kind = kind;
