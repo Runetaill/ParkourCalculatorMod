@@ -22,6 +22,7 @@ final class StepBeam {
     private static final int MOST = 6_000;
     private static final int FIRST = 6;
     private static final int LATER = 2;
+    private static final int NARROW = 8;
     private static final double ROOM = 0.5;
 
     private final FastWorld world;
@@ -62,7 +63,7 @@ final class StepBeam {
         FastPlayer like = players.get(0);
         Map<List<Long>, StepArrival> got = new HashMap<List<Long>, StepArrival>();
         long seed = starts.get(0).tick * 7919L + most + Double.doubleToLongBits(like.posX);
-        new StepToss(world, like, from, to).from(players, seed).toward(next).gathers(most, most * patience, over, (start, end, keys, yaws) -> {
+        new StepToss(world, like, from, to).from(players, seed).toward(next).gathers(most, most * patience, next == null ? most * patience : most * NARROW, over, (start, end, keys, yaws) -> {
             StepArrival before = starts.get(start);
             int tick = before.tick + keys.length;
             List<Long> place = place(end);
@@ -82,7 +83,7 @@ final class StepBeam {
     private static double worth(FastPlayer p, int tick, StepLand.Node at, StepLand.Node next) {
         double late = StepToss.LATE * tick;
         if (next == null) {
-            return -late;
+            return ROOM - late;
         }
         return Math.min(ROOM, StepToss.spare(p, at, next)) - late;
     }

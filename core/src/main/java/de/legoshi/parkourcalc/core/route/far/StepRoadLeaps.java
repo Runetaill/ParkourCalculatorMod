@@ -603,7 +603,7 @@ final class StepRoadLeaps {
 
     private boolean throwsFrom(StepMap.Step step, FastPlayer rest, long seed, BooleanSupplier ends, Lands lands) {
         boolean[] landed = {false};
-        new StepToss(world, like, step.edge, step.to).from(Collections.singletonList(rest), seed).gathers(THROWS_PER_SPOT, THROWS_PER_SPOT, ends, (start, end, keys, yaws) -> {
+        new StepToss(world, like, step.edge, step.to).from(Collections.singletonList(rest), seed).gathers(THROWS_PER_SPOT, THROWS_PER_SPOT, THROWS_PER_SPOT, ends, (start, end, keys, yaws) -> {
             StepArrival flown = flown(step.from, rest, step.to, keys, yaws);
             if (flown == null) {
                 return 0.0;
