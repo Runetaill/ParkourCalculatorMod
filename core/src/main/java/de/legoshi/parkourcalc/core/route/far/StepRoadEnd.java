@@ -18,7 +18,7 @@ final class StepRoadEnd {
 
     boolean lands(StepRoad.Place end) {
         StepArrival last = arrival(end);
-        return StepWorlds.on(last.worlds.plays(board.start, last.allKeys(), last.allYaws()), board.task.goal) && board.closes(last);
+        return StepWorlds.on(last.worlds.plays(board.start, last.allKeys(), last.allYaws()), board.task.goal) && (board.best() <= last.tick || board.closes(last));
     }
 
     StepRoad.Place broken(StepRoad.Place end) {
