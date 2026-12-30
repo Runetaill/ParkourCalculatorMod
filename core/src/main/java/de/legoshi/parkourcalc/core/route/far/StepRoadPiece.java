@@ -25,8 +25,8 @@ final class StepRoadPiece {
     private static final long LONGEST = 4_000_000_000L;
     private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
-    private static final long CHAINS = 5_000_000_000L;
-    private static final long MOST_CHAINS = 6_000_000_000L;
+    private static final long CHAINS = 800_000_000L;
+    private static final long MOST_CHAINS = 1_200_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;

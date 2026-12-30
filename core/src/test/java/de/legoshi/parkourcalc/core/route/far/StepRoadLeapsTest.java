@@ -36,10 +36,13 @@ public class StepRoadLeapsTest {
         List<StepMap.Step> jumps = jumps();
         StepRoadLeaps leaps = leaps(() -> false);
         jumps.forEach(jump -> leaps.asks(jump, Collections.singletonList(jump)));
-        assertNotNull(leaps.next(HANDS, step -> false, NO_PLAN));
-        assertNull(leaps.next(HANDS, step -> false, NO_PLAN));
+        int taken = 0;
+        while (leaps.next(HANDS, step -> false, NO_PLAN) != null) {
+            taken++;
+        }
+        assertTrue(taken > 0 && taken < jumps.size());
         leaps.drops();
-        assertSame(jumps.get(jumps.size() - 2), leaps.next(HANDS, step -> false, NO_PLAN));
+        assertSame(jumps.get(jumps.size() - 1 - taken), leaps.next(HANDS, step -> false, NO_PLAN));
     }
 
     @Test

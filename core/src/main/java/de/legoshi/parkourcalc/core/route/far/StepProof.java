@@ -169,7 +169,7 @@ final class StepProof {
         return leaves(step) && besides(step).allMatch(this::leaves);
     }
 
-    private Stream<StepMap.Step> besides(StepMap.Step step) {
+    Stream<StepMap.Step> besides(StepMap.Step step) {
         return part(step.from).stream().flatMap(from -> board.steps.known(from).stream())
                 .filter(other -> other != step && other.to.part == step.to.part && !other.beside)
                 .sorted(Comparator.comparingDouble(StepMap.Step::untriedCost));
