@@ -301,6 +301,11 @@ final class StepScout {
         return null;
     }
 
+    boolean opensNext() {
+        StepMap.Step next = plan.isEmpty() ? null : plan.get(0);
+        return next != null && !next.landed() && next.look != null && !next.look.busy && next.look.lands.isEmpty() && next.look.level < STRONGER;
+    }
+
     boolean asks(StepMap.Step step) {
         return step.look != null && (step.look.busy || step.look.level > 0);
     }
