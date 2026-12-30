@@ -607,9 +607,18 @@ final class StepScout {
         if (known.isEmpty()) {
             return null;
         }
-        StepArrival out = Collections.min(known, Comparator.<StepArrival>comparingInt(at -> look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> last(at.player, step)));
+        StepArrival out = Collections.min(known, Comparator.<StepArrival>comparingInt(at -> StepBounces.springs(step.from) ? asked(look, at) : look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> last(at.player, step)));
         look.asked.merge(out, 1, Integer::sum);
         return out;
+    }
+
+    private static int asked(Look look, StepArrival at) {
+        return look.asked.entrySet().stream().filter(asked -> alike(asked.getKey(), at)).mapToInt(Map.Entry::getValue).sum();
+    }
+
+    private static boolean alike(StepArrival one, StepArrival other) {
+        boolean same = one.before == null || other.before == null ? one.before == other.before : one.before.node == other.before.node;
+        return same && Math.abs(one.player.motionY - other.player.motionY) <= StepBoard.ALIKE;
     }
 
     private Ahead running(Ahead ahead, Look before) {

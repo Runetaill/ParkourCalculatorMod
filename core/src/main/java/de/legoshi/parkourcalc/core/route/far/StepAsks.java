@@ -123,7 +123,7 @@ final class StepAsks {
     }
 
     private Answer lands(List<StepMap.Step> run, boolean glances) {
-        long until = System.nanoTime() + (glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1);
+        StepClock until = StepClock.after((glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1));
         StepLand.Node edge = run.get(0).edge;
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
@@ -131,18 +131,17 @@ final class StepAsks {
         List<double[]> spots = spots(edge, run.get(0).to);
         boolean whole = true;
         for (double[] one : tries(edge, spots.size())) {
-            long now = System.nanoTime();
-            if (now > until) {
+            if (until.over()) {
                 return over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : searches(run, spots.get(0), false);
             }
             double[] spot = spots.get((int) one[2]);
             boolean longer = one[3] > 0.0;
-            long ends = Math.min(until, now + (longer ? LONGER_NANOS : SHORT_NANOS));
+            StepClock ends = StepClock.after(longer ? LONGER_NANOS : SHORT_NANOS);
             FastPlayer from = begins(edge, spot, heading(run, spot) + Math.toRadians(one[1]), one[0]);
-            if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || System.nanoTime() > ends, (keys, yaws, line) -> true, longer ? HopChain.ROUNDS : 1)) {
+            if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || ends.over() || until.over(), (keys, yaws, line) -> true, longer ? HopChain.ROUNDS : 1)) {
                 return Answer.YES;
             }
-            whole &= !longer || System.nanoTime() <= ends;
+            whole &= !longer || !ends.over() && !until.over();
         }
         return glances ? Answer.MAYBE : searches(run, spots.get(0), whole);
     }
@@ -178,16 +177,16 @@ final class StepAsks {
     private Answer searches(List<StepMap.Step> run, double[] spot, boolean whole) {
         StepLand.Node edge = run.get(0).edge;
         for (double speed : run.size() > 1 || edge.hangs() ? new double[0] : SEARCHED) {
-            long until = System.nanoTime() + SEARCH_NANOS;
+            StepClock until = StepClock.after(SEARCH_NANOS);
             boolean[] lands = {false};
-            BooleanSupplier ends = () -> lands[0] || over.getAsBoolean() || System.nanoTime() > until;
+            BooleanSupplier ends = () -> lands[0] || over.getAsBoolean() || until.over();
             HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, begins(edge, spot, heading(run, spot), speed), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = true);
             search.shorterThan(MOST_TICKS);
             search.run(ends);
             if (lands[0]) {
                 return Answer.YES;
             }
-            whole &= System.nanoTime() <= until;
+            whole &= !until.over();
         }
         return whole && !over.getAsBoolean() ? Answer.NO : Answer.UNKNOWN;
     }
