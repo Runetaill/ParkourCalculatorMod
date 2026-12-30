@@ -533,14 +533,14 @@ final class StepLand {
     }
 
     private void shares() {
-        Map<Leap, Leap> known = new HashMap<Leap, Leap>();
-        for (Node node : nodes) {
-            for (Hop hop : node.hops.values()) {
+        Map<Leap, Leap> known = new ConcurrentHashMap<Leap, Leap>();
+        crew.each(nodes.size(), i -> {
+            for (Hop hop : nodes.get(i).hops.values()) {
                 Leap same = known.putIfAbsent(hop.by, hop.by);
                 hop.by = same == null ? hop.by : same;
                 hop.by.shared = true;
             }
-        }
+        });
     }
 
     StepLand(StepLand whole, FastPlayer origin, AABB goal, Predicate<Node> keeps, BooleanSupplier stopped) {

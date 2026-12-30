@@ -68,11 +68,20 @@ public final class PressedBlocks {
     }
 
     public static List<PressedBlocks> findSwitches(FastWorld world, int[] low, int[] high) {
-        return find(world, low, high, press -> isButton(kind(world, press.button)) || isLever(kind(world, press.button)));
+        return find(world, low, high, press -> isSwitch(world, press));
+    }
+
+    public static boolean isSwitch(FastWorld world, PressedBlocks press) {
+        BlockKind k = kind(world, press.button);
+        return isButton(k) || isLever(k);
     }
 
     public static List<PressedBlocks> findByHand(FastWorld world, int[] low, int[] high) {
         return find(world, low, high, PressedBlocks::byHand);
+    }
+
+    public static List<PressedBlocks> findAll(FastWorld world, int[] low, int[] high) {
+        return find(world, low, high, press -> true);
     }
 
     private static List<PressedBlocks> find(FastWorld world, int[] low, int[] high, Predicate<PressedBlocks> wanted) {
