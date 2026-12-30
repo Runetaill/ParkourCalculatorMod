@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class StepProbe {
 
     static final double FAILS = 3000.0;
+    static final double UNKNOWN = 100.0;
     private static final int SURE = 2;
     private static final int LANDED = 100;
     private static final long QUICK_NANOS = 60_000_000L;
@@ -38,6 +39,7 @@ final class StepProbe {
 
     private final StepBoard board;
     private final Map<Long, Integer> misses = new ConcurrentHashMap<Long, Integer>();
+    private final Set<Long> unanswered = ConcurrentHashMap.newKeySet();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
@@ -62,7 +64,7 @@ final class StepProbe {
             synchronized (board) {
                 checking.remove(step);
                 if (lands ? missed > 0 : !step.landed()) {
-                    step.refuses(lands ? 0.0 : FAILS);
+                    step.refuses(lands ? 0.0 : price(step));
                     board.scout.learns();
                 }
                 if (board.why != null) {
@@ -72,6 +74,10 @@ final class StepProbe {
             board.steps.respread();
         }
         return true;
+    }
+
+    double price(StepMap.Step step) {
+        return unanswered.contains(key(step)) ? UNKNOWN : FAILS;
     }
 
     private StepMap.Step next() {
@@ -123,9 +129,11 @@ final class StepProbe {
         List<double[]> spots = spots(from, to);
         FastWorld world = board.worlds.at(0);
         long began = StepClock.nanos();
+        boolean open = false;
         for (int round = 0; round < 2; round++) {
             long until = began + (round == 0 ? FIRST_NANOS : MOST_NANOS)[missed];
             boolean late = false;
+            open = false;
             for (double speed : from.hangs() ? SPEEDS_ON_LADDERS : SPEEDS) {
                 for (double turn : TURNS) {
                     if (late || speed <= SLOW && turn != 0.0) {
@@ -142,9 +150,16 @@ final class StepProbe {
                         if (HopChain.lands(board.scenes, world, p, places, () -> ends.over() || board.task.over(), (keys, yaws, end) -> sure(step, p, keys, yaws, end), round == 0 ? 1 : HopChain.ROUNDS)) {
                             return true;
                         }
+                        open |= ends.over();
                     }
                 }
             }
+            open |= late;
+        }
+        if (open) {
+            unanswered.add(key(step));
+        } else {
+            unanswered.remove(key(step));
         }
         return board.task.over();
     }

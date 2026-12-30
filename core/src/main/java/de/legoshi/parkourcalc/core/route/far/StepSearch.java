@@ -840,6 +840,9 @@ final class StepSearch implements HeapFloor.Eased {
                 step.lands(ticks);
             } else {
                 step.misses(possible, level, via.player.motionY);
+                if (board.scout != null) {
+                    board.scout.misses(via, step);
+                }
             }
         }
     }

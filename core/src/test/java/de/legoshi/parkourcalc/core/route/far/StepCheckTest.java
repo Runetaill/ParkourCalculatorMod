@@ -84,6 +84,7 @@ public class StepCheckTest {
         assertFalse(probe.lands(step));
         assertTrue(probe.fails(step));
         assertTrue(probe.asks(step));
+        assertEquals(StepProbe.UNKNOWN, probe.price(step), 0.0);
         assertFalse(probe.lands(step));
         assertFalse(probe.asks(step));
     }
@@ -109,6 +110,12 @@ public class StepCheckTest {
         }
         assertTrue(missed.landed());
         assertSame(missed.sure, missed.look.lands.get(0));
+        for (int i = 0; i < 3; i++) {
+            assertTrue(missed.landed());
+            board.scout.misses(board.start, missed);
+        }
+        assertFalse(missed.landed());
+        assertTrue(missed.look.lands.isEmpty());
     }
 
     @Test(timeout = 60000)

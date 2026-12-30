@@ -23,6 +23,7 @@ final class StepScout {
     private static final double[] SECONDS = {0.3, 0.5, 0.8, 0.8, 2.5};
     private static final int ASKS = 3;
     private static final int MOST_LOST = 12;
+    private static final int DISTRUSTS = 3;
     private static final double[] DOUBTS = {100.0, 1000.0, 10000.0};
     private static final double LOST = 30000.0;
     private static final int NEAR = 40;
@@ -350,6 +351,13 @@ final class StepScout {
         Ahead out = new Ahead(step, from, look, Math.max(look.won, look.asked.merge(from, 1, Integer::sum) - 1), true);
         out.landed = step.from.stands() && !StepBounces.springs(step.from) ? look.lands.stream().filter(landing -> landing.before != null && landing.before.before == null).findFirst().orElse(null) : null;
         return out;
+    }
+
+    void misses(StepArrival via, StepMap.Step step) {
+        Look look = step.look;
+        if (look != null && look.trusts && !via.guessed && look.lands.size() == 1 && look.lands.get(0) == step.sure && ++look.lost >= DISTRUSTS) {
+            unlands(step, look, via.player.motionY);
+        }
     }
 
     private void unlands(StepMap.Step step, Look look, double speed) {
