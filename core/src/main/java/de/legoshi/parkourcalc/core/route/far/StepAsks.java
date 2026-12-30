@@ -19,14 +19,15 @@ import java.util.function.BooleanSupplier;
 
 final class StepAsks {
 
-    private static final long LONGEST = 2_000_000_000L;
+    private static final long LONGEST = 800_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
     private static final int SPOTS = 7;
-    private static final long[] ROUND_NANOS = {120_000_000L, 500_000_000L};
-    private static final int[] ROUNDS = {1, HopChain.ROUNDS};
+    private static final long SHORT_NANOS = 120_000_000L;
+    private static final long LONGER_NANOS = 500_000_000L;
+    private static final int FIRST_SPOTS = 1;
     private static final double[] SEARCHED = {0.2, 0.32};
-    private static final long SEARCH_NANOS = 700_000_000L;
+    private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
@@ -68,10 +69,20 @@ final class StepAsks {
         return null;
     }
 
+    List<StepMap.Step> one(StepMap.Step step) {
+        List<StepMap.Step> run = Collections.singletonList(step);
+        return !step.from.slime && !step.to.slime && step.from.part != step.to.part && known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run)) ? run : null;
+    }
+
     private boolean known(List<StepMap.Step> run) {
         StepLand.Node edge = run.get(0).edge;
-        return !run.get(0).from.slime && (edge.stands() || edge.hangs()) && !edge.slime
-                && run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips() && !climbs(step.to));
+        boolean dry = run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips() && !climbs(step.to));
+        return !run.get(0).from.slime && (edge.stands() || edge.hangs()) && !edge.slime && (dry || enters(run));
+    }
+
+    private static boolean enters(List<StepMap.Step> run) {
+        StepMap.Step step = run.get(0);
+        return run.size() == 1 && step.doors.isEmpty() && (step.to.swims() || step.to.dips());
     }
 
     private boolean climbs(StepLand.Node to) {
@@ -101,25 +112,45 @@ final class StepAsks {
         run.forEach(step -> places.add(goal(step.to)));
         List<double[]> spots = spots(edge, run.get(0).to);
         boolean whole = true;
-        for (int round = 0; round < ROUND_NANOS.length; round++) {
-            for (double speed : edge.hangs() ? new double[]{0.0} : SPEEDS) {
-                for (int turn : edge.hangs() ? new int[]{0} : TURNS) {
-                    for (double[] spot : spots) {
-                        long now = System.nanoTime();
-                        if (now > until) {
-                            return over.getAsBoolean() ? Answer.UNKNOWN : searches(run, spots.get(0), false);
-                        }
-                        long ends = Math.min(until, now + ROUND_NANOS[round]);
-                        FastPlayer from = begins(edge, spot, heading(run, spot) + Math.toRadians(turn), speed);
-                        if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || System.nanoTime() > ends, (keys, yaws, line) -> true, ROUNDS[round])) {
-                            return Answer.YES;
-                        }
-                        whole &= round + 1 < ROUND_NANOS.length || System.nanoTime() <= ends;
-                    }
+        for (double[] one : tries(edge, spots.size())) {
+            long now = System.nanoTime();
+            if (now > until) {
+                return over.getAsBoolean() ? Answer.UNKNOWN : searches(run, spots.get(0), false);
+            }
+            double[] spot = spots.get((int) one[2]);
+            boolean longer = one[3] > 0.0;
+            long ends = Math.min(until, now + (longer ? LONGER_NANOS : SHORT_NANOS));
+            FastPlayer from = begins(edge, spot, heading(run, spot) + Math.toRadians(one[1]), one[0]);
+            if (HopChain.lands(scenes, world, from, places, () -> over.getAsBoolean() || System.nanoTime() > ends, (keys, yaws, line) -> true, longer ? HopChain.ROUNDS : 1)) {
+                return Answer.YES;
+            }
+            whole &= !longer || System.nanoTime() <= ends;
+        }
+        return searches(run, spots.get(0), whole);
+    }
+
+    private static List<double[]> tries(StepLand.Node edge, int spots) {
+        List<double[]> out = new ArrayList<double[]>();
+        double[] speeds = edge.hangs() ? new double[]{0.0} : SPEEDS;
+        int[] turns = edge.hangs() ? new int[]{0} : TURNS;
+        for (int turn : turns) {
+            for (int spot = 0; spot < spots; spot++) {
+                for (double speed : speeds) {
+                    out.add(new double[]{speed, turn, spot, 0.0});
                 }
             }
         }
-        return searches(run, spots.get(0), whole);
+        List<double[]> longer = new ArrayList<double[]>();
+        for (int spot = 0; spot < spots; spot++) {
+            longer.add(new double[]{0.0, 0.0, spot, 1.0});
+        }
+        out.addAll(Math.min(speeds.length * Math.min(FIRST_SPOTS, spots), out.size()), longer);
+        for (double[] one : new ArrayList<double[]>(out)) {
+            if (one[0] > 0.0) {
+                out.add(new double[]{one[0], one[1], one[2], 1.0});
+            }
+        }
+        return out;
     }
 
     private static double heading(List<StepMap.Step> run, double[] spot) {

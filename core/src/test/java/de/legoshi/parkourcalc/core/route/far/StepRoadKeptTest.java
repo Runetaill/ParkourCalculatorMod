@@ -45,7 +45,7 @@ public class StepRoadKeptTest {
             world.set(x, 0, 0, STONE);
         }
         ways = KnownWays.open(KnownWays.file(folder.getRoot().toPath(), "road"), world, start(0.5));
-        assertTrue(road(0.5, MOST_NANOS).run());
+        assertTrue(runs(0.5, MOST_NANOS));
     }
 
     private FastPlayer start(double x) {
@@ -55,40 +55,45 @@ public class StepRoadKeptTest {
         return player.following();
     }
 
-    private StepRoad road(double x, long nanos) {
+    private boolean runs(double x, long nanos) {
+        StepBoard board = board(x, nanos);
+        return StepRoadTest.runs(new StepRoad(board, ways, true), board);
+    }
+
+    private StepBoard board(double x, long nanos) {
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, LAST - 0.3, LAST + 1.3, true, true),
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
         AtomicLong until = new AtomicLong(Long.MAX_VALUE);
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(x), goal, 2, () -> 0, () -> System.nanoTime() > until.get(), Thread::new);
         StepBoard board = RouteSteps.board(task, (keys, yaws) -> true);
         until.set(System.nanoTime() + nanos);
-        return new StepRoad(board, ways);
+        return board;
     }
 
     @Test
     public void theNextPressHasTheWholeWayWithoutASearch() {
-        assertTrue(road(0.5, 0L).run());
+        assertTrue(runs(0.5, 0L));
     }
 
     @Test
     public void aSecondPressAddsNothingTwice() {
         assertTrue(ways.all().size() > 5);
-        assertTrue(road(0.5, 0L).run());
+        assertTrue(runs(0.5, 0L));
         int size = ways.all().size();
         for (int i = 0; i < 5; i++) {
-            assertTrue(road(0.5, 0L).run());
+            assertTrue(runs(0.5, 0L));
         }
         assertEquals(size, ways.all().size());
     }
 
     @Test
     public void anotherStartGoesOnWithTheKeptPieces() {
-        assertTrue(road(-0.7, MOST_NANOS).run());
+        assertTrue(runs(-0.7, MOST_NANOS));
     }
 
     @Test
     public void aMissingBlockStopsTheKeptWayThere() {
         world.set(GAP, 0, 0, BlockKind.EMPTY);
-        assertFalse(road(0.5, 0L).run());
+        assertFalse(runs(0.5, 0L));
     }
 }
