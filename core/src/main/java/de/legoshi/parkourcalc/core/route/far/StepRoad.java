@@ -1284,6 +1284,10 @@ final class StepRoad {
         if (job.to.aim || isle(job.to.part) == null || !piece.searched() || over()) {
             return;
         }
+        StepMap.Step stuck = stuck(job.from, line(job.from, null), piece);
+        if (stuck == null || stuck.to.part != job.to.part) {
+            return;
+        }
         int misses = vain.merge(job.to.part, 1, Integer::sum);
         if (misses >= MOST_VAIN) {
             rooted.put(job.to.part, Math.min(DEAREST, ROOT * (1 << Math.min(8, misses - MOST_VAIN))));
@@ -1309,15 +1313,8 @@ final class StepRoad {
             return;
         }
         from.fails += piece.isVain() ? VAIN : 0;
-        StepMap.Step stuck = null;
         List<StepMap.Step> plan = line(from, null);
-        for (StepMap.Step step : plan) {
-            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
-            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
-                stuck = step;
-                break;
-            }
-        }
+        StepMap.Step stuck = stuck(from, plan, piece);
         if (stuck == null) {
             return;
         }
@@ -1354,6 +1351,16 @@ final class StepRoad {
         pricesColumn(stuck, more);
         priced++;
         stale = true;
+    }
+
+    private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
+        for (StepMap.Step step : plan) {
+            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
+            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
+                return step;
+            }
+        }
+        return null;
     }
 
     private void pricesColumn(StepMap.Step stuck, double more) {
