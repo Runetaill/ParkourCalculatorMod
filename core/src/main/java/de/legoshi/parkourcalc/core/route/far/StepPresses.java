@@ -126,6 +126,19 @@ final class StepPresses {
         return round >= asks.size() ? null : pressed(from, step, asks.get(round), null, PATIENT, LONGER_NANOS);
     }
 
+    StepArrival landsPatient(StepArrival from, StepMap.Step step, long nanos) {
+        List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, board.worlds(from).at(from.tick));
+        long until = StepClock.nanos() + nanos;
+        for (int i = 0; i < asks.size(); i++) {
+            long left = (until - StepClock.nanos()) / (asks.size() - i);
+            StepArrival out = left <= 0L ? null : pressed(from, step, asks.get(i), null, PATIENT << MOST_LONGER, left);
+            if (out != null) {
+                return out;
+            }
+        }
+        return null;
+    }
+
     StepArrival landsPast(StepArrival from, StepArrival via, StepMap.Step step, int turn, int round) {
         long nanos = PAST_NANOS << 2 * round;
         List<List<PressedBlocks>> known = new ArrayList<List<PressedBlocks>>();

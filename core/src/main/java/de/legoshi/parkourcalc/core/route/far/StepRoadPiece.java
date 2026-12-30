@@ -105,7 +105,7 @@ final class StepRoadPiece {
         StepFlyer flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
             rest = StepClock.after(StepFlyer.MOST_BESIDE * CHAINS);
-            if (!flyer.chains(job.chain, CHAINS)) {
+            if (!(job.clicks ? flyer.presses(job.chain, CHAINS) : flyer.chains(job.chain, CHAINS))) {
                 return;
             }
             rest = StepClock.after(LONGEST);
