@@ -150,6 +150,7 @@ final class RouteJob {
     private volatile boolean mapped;
     private volatile RoutePresser.Pressed walked;
     private volatile int stops;
+    private volatile boolean full;
     private volatile boolean hurries;
     private volatile Played current;
 
@@ -245,7 +246,7 @@ final class RouteJob {
         synchronized (this) {
             searchedUntil = System.nanoTime();
             progress.searched = stops == 0 && progress.failure == null;
-            RouteWhy.says("SEARCH OVER with %d ticks because %s", ticks, progress.failure != null ? progress.failure : stops > 0 ? "it was stopped" : spent() ? "its time was spent" : "nothing was left to try");
+            RouteWhy.says("SEARCH OVER with %d ticks because %s", ticks, progress.failure != null ? progress.failure : stops > 0 ? "it was stopped" : full ? "the memory is full" : spent() ? "its time was spent" : "nothing was left to try");
             told.progress(progress);
             RouteTimes.says("of the whole search");
             notifyAll();
@@ -315,19 +316,29 @@ final class RouteJob {
     }
 
     private void watch() {
-        HeapFloor heap = new HeapFloor();
-        while (!heap.isFull()) {
-            try {
-                Thread.sleep(LOOK_MILLIS);
-            } catch (InterruptedException e) {
-                return;
-            }
-            RouteWhy.looks();
+        if (!fills()) return;
+        if (ticks > 0) {
+            RouteWhy.says("MEMORY IS FULL, the search ends with %d ticks", ticks);
+            full = true;
+            if (!fills()) return;
         }
         RouteWhy.says("OUT OF MEMORY");
         progress.failure = FULL;
         stops = Math.max(1, stops);
         group.halt();
+    }
+
+    private static boolean fills() {
+        HeapFloor heap = new HeapFloor();
+        while (!heap.isFull()) {
+            try {
+                Thread.sleep(LOOK_MILLIS);
+            } catch (InterruptedException e) {
+                return false;
+            }
+            RouteWhy.looks();
+        }
+        return true;
     }
 
     private boolean views() {
@@ -382,7 +393,7 @@ final class RouteJob {
     }
 
     private boolean over() {
-        return stops > 0 || pressEnds || hurries && ticks > 0 || spent();
+        return stops > 0 || full || pressEnds || hurries && ticks > 0 || spent();
     }
 
     private int bound() {
