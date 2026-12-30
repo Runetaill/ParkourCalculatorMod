@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -15,6 +16,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,6 +32,7 @@ final class StepRoad {
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
     private static final int MOST_AGAINS = 3;
+    private static final int CHAINED = 2;
     private static final int MOST_BEHIND = 8;
     private static final int MOST_UNBROKEN = 4;
     private static final double STRETCH = 150.0;
@@ -134,6 +137,7 @@ final class StepRoad {
         private Isle isle;
         StepLand.Node to;
         long free;
+        List<StepLand.Node> chain = Collections.emptyList();
         boolean refused;
 
         private Job(Place from) {
@@ -145,10 +149,12 @@ final class StepRoad {
     private static final class Again {
         private final Place from;
         private final StepMap.Step stuck;
+        private final List<StepLand.Node> chain;
 
-        private Again(Place from, StepMap.Step stuck) {
+        private Again(Place from, StepMap.Step stuck, List<StepLand.Node> chain) {
             this.from = from;
             this.stuck = stuck;
+            this.chain = chain;
         }
     }
 
@@ -784,6 +790,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.chain = next.chain;
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
@@ -811,13 +818,24 @@ final class StepRoad {
             return;
         }
         int asked = agained.getOrDefault(key(stuck), 0);
-        Place behind = asked < MOST_AGAINS ? behind(from, stuck, asked + 1) : null;
+        boolean soaks = (stuck.from.swims() || stuck.from.dips()) && stuck.doors.isEmpty() && !stuck.to.aim && stuck.from.part == from.at.node.part;
+        Place behind = asked < MOST_AGAINS ? behind(from, stuck, Math.max(asked + 1, soaks ? CHAINED : 1)) : null;
         if (behind != null) {
             agained.put(key(stuck), asked + 1);
-            agains.add(new Again(behind, stuck));
+            agains.add(new Again(behind, stuck, soaks ? chain(behind, from, stuck) : Collections.<StepLand.Node>emptyList()));
         } else if (asked == 0) {
-            alone.put(key(stuck), new Again(from, stuck));
+            alone.put(key(stuck), new Again(from, stuck, Collections.<StepLand.Node>emptyList()));
         }
+    }
+
+    private static List<StepLand.Node> chain(Place behind, Place from, StepMap.Step stuck) {
+        LinkedList<StepLand.Node> out = new LinkedList<StepLand.Node>(Arrays.asList(stuck.from, stuck.to));
+        for (Place next = before(from); next != null && next != behind; next = before(next)) {
+            if (next.at.node.part != stuck.from.part) {
+                out.addFirst(next.at.node);
+            }
+        }
+        return out;
     }
 
     private static Place behind(Place from, StepMap.Step stuck, int back) {

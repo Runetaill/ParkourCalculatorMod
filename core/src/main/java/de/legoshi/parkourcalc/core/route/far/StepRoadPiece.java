@@ -21,6 +21,7 @@ final class StepRoadPiece {
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
+    private static final long CHAINS = 12_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -86,6 +87,7 @@ final class StepRoadPiece {
         }
         if (worlds == null) {
             next.direct.shares(road.first.direct);
+            next.back.shares(road.first.back);
         }
         knows(next);
         if (road.deepens(next.map.nodes, next.steps)) {
@@ -96,7 +98,11 @@ final class StepRoadPiece {
         if (rung != null && rung.hangs()) {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
-        new StepFlyer(next, this::over).flies();
+        StepFlyer flyer = new StepFlyer(next, this::over);
+        if (!job.chain.isEmpty()) {
+            flyer.chains(job.chain, CHAINS);
+        }
+        flyer.flies();
         flown = System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
