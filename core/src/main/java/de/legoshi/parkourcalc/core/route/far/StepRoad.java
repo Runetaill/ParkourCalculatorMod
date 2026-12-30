@@ -1252,6 +1252,17 @@ final class StepRoad {
         }
     }
 
+    boolean bouncesTooWeakly(StepArrival at, StepMap.Step stuck) {
+        double up = at.player.motionY;
+        if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
+            return false;
+        }
+        weak.put(key(stuck), up);
+        stale = true;
+        says("ROAD bounces too weakly at %s > %s with %.2f up", at(stuck.from), at(stuck.to), up);
+        return true;
+    }
+
     private void fails(Place from, StepRoadPiece piece) {
         from.fails++;
         if (!piece.searched() && from.fails <= MOST_AGAINS) {
@@ -1285,11 +1296,7 @@ final class StepRoad {
         if (from.from.isle == real && !stuck.from.slime && !stuck.from.aim && exited.add(stuck.from.part)) {
             exits.add(stuck.from);
         }
-        double up = from.at.player.motionY;
-        if (stuck.from.part == from.at.node.part && StepBounces.springs(stuck.from) && !isWeak(stuck, up)) {
-            weak.put(key(stuck), up);
-            stale = true;
-            says("ROAD bounces too weakly at %s > %s with %.2f up", at(stuck.from), at(stuck.to), up);
+        if (bouncesTooWeakly(from.at, stuck)) {
             asksAgain(from, stuck);
             return;
         }
