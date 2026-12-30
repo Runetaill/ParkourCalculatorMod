@@ -36,7 +36,7 @@ final class StepFlyer {
     private static final long SOON = 400_000_000L;
     private static final long PER_LINE = 700_000_000L;
     private static final int MOST_LINED = 3;
-    private static final int MOST_BACK = 4;
+    private static final int MOST_BACK = 2;
     private static final int MOST_SLIMES = 2;
     private static final long PER_JUMP = 300_000_000L;
     private static final long BOUNCING = 1_200_000_000L;
