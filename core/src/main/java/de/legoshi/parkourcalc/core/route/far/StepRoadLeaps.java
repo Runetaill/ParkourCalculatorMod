@@ -31,6 +31,7 @@ final class StepRoadLeaps {
     private static final int NOWHERE = Integer.MIN_VALUE;
     private static final int PER_LEAP = 8;
     private static final long PER_START = 700_000_000L;
+    private static final long PER_SPOT = 200_000_000L;
     private static final long FIRST = 15_000_000_000L;
     private static final int SHARE = 8;
     private static final long MOST_NANOS = 10_000_000_000L;
@@ -117,7 +118,15 @@ final class StepRoadLeaps {
         try {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
-            List<List<StepMap.Step>> lines = lines(steps, step, after);
+            StepArrival still = after.isEmpty() && begins(step.from, step.to) ? still(scenes, step) : null;
+            if (still != null) {
+                landed++;
+                joined = reached.test(step.from.part);
+                tries++;
+                StepRoad.says("ROAD still start at %.3f %.3f lands on %s", still.before.player.posX, still.before.player.posZ, StepRoad.at(still.node));
+                lands.lands(step.from, still.before.player, still);
+            }
+            List<List<StepMap.Step>> lines = still != null ? new ArrayList<List<StepMap.Step>>() : lines(steps, step, after);
             lines.sort(Comparator.comparing(line -> !reached.test(line.get(0).from.part)));
             for (int i = 0; i < lines.size() + Math.min(MOST_STARTS, lines.size()); i++) {
                 boolean hasty = i < lines.size();
@@ -165,12 +174,45 @@ final class StepRoadLeaps {
         return begun.add(Arrays.<Number>asList(from.part, to.part));
     }
 
-    private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
-        StepArrival glided = StepAsks.glides(world, new StepArrival(from, rest), to);
-        if (glided != null) {
-            return flown(from, rest, to, glided.keys, glided.yaws);
+    private StepArrival still(HopScenes scenes, StepMap.Step step) {
+        if (!step.from.stands() || step.from.slime || step.from.moved()) {
+            return null;
         }
-        StepClock clock = StepClock.after(PER_START);
+        List<FastPlayer> rests = new ArrayList<FastPlayer>();
+        for (double[] spot : StepAsks.spots(world, step.edge, step.to)) {
+            FastPlayer rest = StepPark.rests(world, step.edge, like, spot);
+            StepLand.Node under = rest == null ? null : ground.under(rest, world);
+            if (under != null && under.part == step.from.part) {
+                rests.add(rest);
+            }
+        }
+        for (FastPlayer rest : rests) {
+            StepArrival at = over.getAsBoolean() ? null : glides(step.from, rest, step.to);
+            if (at != null) {
+                return at;
+            }
+        }
+        for (FastPlayer rest : rests) {
+            StepArrival at = over.getAsBoolean() ? null : hops(scenes, step.from, rest, step.to, PER_SPOT);
+            if (at != null) {
+                return at;
+            }
+        }
+        return null;
+    }
+
+    private StepArrival leaps(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
+        StepArrival glided = glides(from, rest, to);
+        return glided != null ? glided : hops(scenes, from, rest, to, PER_START);
+    }
+
+    private StepArrival glides(StepLand.Node from, FastPlayer rest, StepLand.Node to) {
+        StepArrival at = StepAsks.glides(world, new StepArrival(from, rest), to);
+        return at == null ? null : flown(from, rest, to, at.keys, at.yaws);
+    }
+
+    private StepArrival hops(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to, long nanos) {
+        StepClock clock = StepClock.after(nanos);
         StepArrival[] out = {null};
         BooleanSupplier ends = () -> out[0] != null || over.getAsBoolean() || clock.over();
         HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, rest.copy(), StepAsks.goal(to), ends, (keys, yaws, line) -> {
@@ -289,7 +331,7 @@ final class StepRoadLeaps {
         }
     }
 
-    private StepArrival flown(StepLand.Node from, FastPlayer rest, StepLand.Node to, int[] keys, float[] yaws) {
+    StepArrival flown(StepLand.Node from, FastPlayer rest, StepLand.Node to, int[] keys, float[] yaws) {
         FastPlayer player = rest.copy();
         Movement189 movement = Movement189.on(world);
         for (int i = 0; i < keys.length; i++) {
