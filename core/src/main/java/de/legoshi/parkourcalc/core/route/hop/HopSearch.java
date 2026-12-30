@@ -69,6 +69,7 @@ public final class HopSearch {
     private static final double PRIOR = 20.0;
     static final int MOST = 100;
     private static final long CROWDED = Math.min(300_000L, Runtime.getRuntime().maxMemory() / 8_000L);
+    private static final int COUNTED = 64;
     private static final int STRIKES = 2;
     private static final double LINGERS = 16.0;
     private static final double HUNG = 16.0;
@@ -271,6 +272,7 @@ public final class HopSearch {
     private final Map<List<Integer>, Integer> placed = new HashMap<List<Integer>, Integer>();
     private final Set<List<Integer>> placing = new HashSet<List<Integer>>();
     private final Random luck = new Random(0L);
+    private final HopCrowd.Member crowd = HopCrowd.member();
     private volatile int size;
     public long grown;
     public long checked;
@@ -477,6 +479,10 @@ public final class HopSearch {
         return root != null && strict.aims() && strict.left(root) >= HopGuide.NEVER;
     }
 
+    boolean isCrowded() {
+        return crowd.isTooLarge(size);
+    }
+
     public int size() {
         return size;
     }
@@ -661,6 +667,7 @@ public final class HopSearch {
         begin(stopped);
         began = System.nanoTime();
         this.known.times(doors == null ? 0 : 1);
+        crowd.runs(true);
         this.hands = hands;
         first = first == null ? new Hand(() -> doors == null || this.hands.getAsInt() > 0) : first;
         for (int i = 1; i < most; i++) {
@@ -673,6 +680,7 @@ public final class HopSearch {
             over = true;
             others.forEach(HopSearch::join);
             this.known.times(doors == null ? 0 : -1);
+            crowd.runs(false);
             searched += System.nanoTime() - began;
         }
         return spent;
@@ -778,7 +786,7 @@ public final class HopSearch {
             node.shade.rests();
             next.forEach(child -> child.shade.rests());
         }
-        if (doors != null && size > this.known.room(CROWDED)) {
+        if (doors != null && (size > this.known.room(CROWDED) || grown % COUNTED == 0 && isCrowded())) {
             List<HopNode> kept = proven.stream().filter(one -> rounds % AFRESH != AFRESH - 1 && !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
             doors.forgives();
@@ -791,6 +799,7 @@ public final class HopSearch {
                 anchored(one).add(one);
                 line(one);
             }
+            isCrowded();
         }
     }
 
