@@ -266,6 +266,7 @@ final class StepRoad {
     private final Queue<StepMap.Step> unsure = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
     private final Set<Long> sure = ConcurrentHashMap.newKeySet();
+    private final Set<Long> untouched = ConcurrentHashMap.newKeySet();
     private final Set<Integer> looked = new HashSet<Integer>();
     private final Queue<StepMap.Step> around = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
@@ -1088,6 +1089,9 @@ final class StepRoad {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = answer != StepAsks.Answer.NEVER && first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
+            if (answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO) {
+                untouched.remove(key);
+            }
             double price = answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
             said.merge(key, price, Math::max);
             costs(key, price, Math::max);
@@ -1764,7 +1768,7 @@ final class StepRoad {
 
     private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
-        double root = (rooted.isEmpty() || step.from.part == step.to.part || sure.contains(key) && !dear.containsKey(key) ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
+        double root = (rooted.isEmpty() || step.from.part == step.to.part || untouched.contains(key) ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
         if (!marked[mark(key)]) {
             return root;
         }
@@ -2238,6 +2242,7 @@ final class StepRoad {
         List<StepMap.Step> all = steps.into(to).stream().filter(step -> !step.beside && step.doors.isEmpty() && step.from.part != to.part && left(step.from, null) > left(to, null) && !sure.contains(key(step)) && !landed.contains(key(step)) && dear.getOrDefault(key(step), 0.0) < NO)
                 .sorted(Comparator.comparing((StepMap.Step step) -> !reaches(step.from.part)).thenComparingDouble(step -> step.ticks)).filter(step -> from.add(step.from.part)).limit(MOST_AROUND).collect(Collectors.toList());
         around.addAll(all);
+        all.forEach(step -> untouched.add(key(step)));
         says("ROAD looks around %s, %d more sides", at(to), all.size());
     }
 
@@ -2313,6 +2318,10 @@ final class StepRoad {
         }
         if (from.from.isle == real && !stuck.from.slime && !stuck.from.aim && exited.add(stuck.from.part)) {
             exits.add(stuck.from);
+        }
+        untouched.remove(key(stuck));
+        if (!stuck.to.aim && !sure.contains(key(stuck))) {
+            looksAround(stuck.to);
         }
         if (bouncesTooWeakly(from.at, stuck)) {
             asksAgain(from, stuck);
