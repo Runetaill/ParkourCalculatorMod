@@ -349,7 +349,7 @@ public final class PressSearch implements RoutePresser {
         PressTimes times = new PressTimes(start, task.goal, near, this::limit, false, way -> landed(end, way)).on(scenes).on(spots).tells(sight);
         List<Thread> crew = new ArrayList<Thread>();
         PressCannons cannons = new PressCannons(start, task.goal, near, scenes, this::limit, way -> landed(end, way));
-        int shooters = old == null && cannons.helps() ? Math.max(1, task.threads / 2) : 0;
+        int shooters = old == null && cannons.helps() ? Math.max(1, task.threads * 3 / 4) : 0;
         for (int i = 0; i < shooters; i++) {
             crew.add(task.beside(() -> {
                 shoots(cannons);

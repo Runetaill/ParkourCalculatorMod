@@ -47,9 +47,9 @@ final class RouteAsk {
     List<Constraint> between;
     List<List<Constraint>> held = new ArrayList<List<Constraint>>();
     double surface;
-    List<BlockOverride> blocks;
-    List<BlockOverride> blocksNow;
-    List<BlockOverride> blocksLater;
+    List<BlockOverride> blocks = new ArrayList<BlockOverride>();
+    List<BlockOverride> blocksNow = new ArrayList<BlockOverride>();
+    List<BlockOverride> blocksLater = new ArrayList<BlockOverride>();
     List<ButtonHint> hints = new ArrayList<ButtonHint>();
     List<InputRow> known;
     String ways;

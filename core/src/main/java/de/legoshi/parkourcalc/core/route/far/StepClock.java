@@ -19,7 +19,7 @@ public final class StepClock {
         return new StepClock(budget);
     }
 
-    static long nanos() {
+    public static long nanos() {
         return THREADS.getCurrentThreadCpuTime();
     }
 

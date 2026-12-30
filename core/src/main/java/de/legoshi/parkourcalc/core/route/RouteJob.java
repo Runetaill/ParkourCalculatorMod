@@ -172,16 +172,16 @@ final class RouteJob {
         this.told = told;
         goal = ask.goal();
         presser = new PressSearch(ask.threads - 1, ask.hints);
-        worlds = ModelReplay.until(RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : seen.search.timeline(), Math.min(RouteAsk.MOST_TICKS - 1, Math.max(ask.most, ask.old.size()) + 1));
+        worlds = ModelReplay.until(RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : PistonMove.launched(seen.search.timeline(), ask.blocks, ask.first), Math.min(RouteAsk.MOST_TICKS - 1, Math.max(ask.most, ask.old.size()) + 1));
         origin = ask.start.player(worlds[0], ask.template).following();
         viewer = new RouteViewer(goal.region(), origin, worlds[0]);
         if (!views()) viewer.ends();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         spins = ask.shortens || ask.smooths || isKnownWithClicks() ? FacingTurn.spins(origin.yaw, RouteRows.play(ask.old, origin, worlds).yaws) : new int[0];
-        later = seen.later == null ? null : seen.later.timeline();
+        later = seen.later == null ? null : PistonMove.launched(seen.later.timeline(), ask.blocksLater, ask.next());
         clicks = RowsClicks.of(ask, origin, worlds);
-        back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline(), clicks);
+        back = later == null ? null : new RowsBack(ask, goal, origin, PistonMove.launched(seen.now.timeline(), ask.blocksNow, ask.next()), clicks);
     }
 
     private long mostNanos() {

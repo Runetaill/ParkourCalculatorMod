@@ -158,9 +158,12 @@ public final class PistonMove {
         return !o.player && same >= 2 && (o.startTick == piston.startTick || o.startTick == piston.endTick + 1);
     }
 
-    public static FastWorld[] moving(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+    public static FastWorld[] launched(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+        return launched(worlds, rows, first, new ArrayList<BlockOverride>());
+    }
+
+    private static FastWorld[] launched(FastWorld[] worlds, List<BlockOverride> rows, int first, List<BlockOverride> cannons) {
         FastWorld[] out = worlds;
-        List<BlockOverride> cannons = new ArrayList<BlockOverride>();
         for (BlockOverride piston : rows) {
             FastWorld[] launched = PressedBlocks.isPiston(piston.block) && !piston.waits() ? launching(out, piston, piston.startTick - OUT - first) : null;
             if (launched != null) {
@@ -168,6 +171,12 @@ public final class PistonMove {
                 out = launched;
             }
         }
+        return out;
+    }
+
+    public static FastWorld[] moving(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+        List<BlockOverride> cannons = new ArrayList<BlockOverride>();
+        FastWorld[] out = launched(worlds, rows, first, cannons);
         for (BlockOverride piston : rows) {
             boolean launches = cannons.stream().anyMatch(cannon -> cannon.startTick == piston.startTick && movesWith(cannon, piston));
             for (BlockOverride o : PressedBlocks.isPiston(piston.block) && !piston.waits() ? rows : Collections.<BlockOverride>emptyList()) {
