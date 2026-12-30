@@ -55,6 +55,7 @@ public final class HopChain {
     private static final int MOST_ROOMS = 6;
     private static final int MOST_OPEN = 100_000;
     private static final int MOST_KEPT = 4_000;
+    private static final long HEAP_PER_NODE = 20_000L;
     private static final int NEVER = 1_000_000;
     private static final int[] MOST_GROWN = {1_500, 25_000, 25_000, 100_000};
     public static final int ROUNDS = MOST_GROWN.length;
@@ -437,10 +438,16 @@ public final class HopChain {
                     continue;
                 }
                 chain = chain == null ? new HopChain(scenes, world, from, places, round) : chain;
-                chain.over = over;
+                HopChain now = chain;
+                chain.over = () -> over.getAsBoolean() || now.isFull();
                 chain.most = most;
                 if (chain.lands(landed)) {
                     return true;
+                }
+                if (chain.isFull()) {
+                    chain = null;
+                    round = rounds;
+                    return false;
                 }
                 if (over.getAsBoolean()) {
                     return false;
@@ -469,6 +476,10 @@ public final class HopChain {
             out.add(new double[]{place.box[1], place.height, place.box[3]});
         }
         return out.toArray(new double[0][]);
+    }
+
+    private boolean isFull() {
+        return kept > Runtime.getRuntime().maxMemory() / HEAP_PER_NODE;
     }
 
     private boolean lands(HopLine.Landed landed) {

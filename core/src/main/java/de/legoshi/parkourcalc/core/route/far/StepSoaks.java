@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.hop.JumpProof;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
 import java.util.List;
@@ -96,6 +97,10 @@ final class StepSoaks {
         return to.height > from.height + apex ? enters(from, nodes) : 0.0;
     }
 
+    boolean blips(double height, double goal) {
+        return goal - height > apex && goal - height <= apex + 2.0 * MovementRules.STEP_HEIGHT;
+    }
+
     boolean never(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes, BooleanSupplier over) {
         if (!from.stands() || StepBounces.springs(from)) {
             return false;
@@ -103,7 +108,7 @@ final class StepSoaks {
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
         double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return asks(over).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        return !blips(high, low) && asks(over).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
