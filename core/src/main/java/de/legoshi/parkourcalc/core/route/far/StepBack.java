@@ -221,8 +221,8 @@ final class StepBack implements HeapFloor.Eased {
         int calls;
         long flown;
         final List<Way> ways = new ArrayList<Way>();
-        final List<Way> near = new ArrayList<Way>();
         final List<Way> quick = new ArrayList<Way>();
+        final List<Way> fresh = new ArrayList<Way>();
         final List<Way> late = new ArrayList<Way>();
         final Set<List<Object>> waysKnown = new HashSet<List<Object>>();
         final Map<Long, Sprung> sprung = new HashMap<Long, Sprung>();
@@ -584,8 +584,8 @@ final class StepBack implements HeapFloor.Eased {
             Way way;
             boolean quick;
             synchronized (jump) {
-                quick = !jump.near.isEmpty();
-                way = quick ? jump.near.remove(0) : jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
+                quick = !jump.quick.isEmpty();
+                way = quick ? jump.quick.remove(0) : jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
             }
             if (way == null) {
                 break;
@@ -714,9 +714,9 @@ final class StepBack implements HeapFloor.Eased {
             for (Way way : found) {
                 if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
                     jump.ways.add(way);
-                    jump.quick.add(way);
+                    jump.fresh.add(way);
                     if (way.over.size() == 1) {
-                        jump.near.add(way);
+                        jump.quick.add(way);
                     }
                 }
             }
@@ -738,8 +738,8 @@ final class StepBack implements HeapFloor.Eased {
             Way way;
             boolean again;
             synchronized (jump) {
-                again = jump.quick.isEmpty();
-                List<Way> from = again ? jump.late : jump.quick;
+                again = jump.fresh.isEmpty();
+                List<Way> from = again ? jump.late : jump.fresh;
                 way = from.isEmpty() ? null : from.remove(0);
             }
             if (way == null) {

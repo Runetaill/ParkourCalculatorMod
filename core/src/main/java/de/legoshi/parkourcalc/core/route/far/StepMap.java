@@ -123,9 +123,9 @@ final class StepMap {
         StepScout.Look look;
         private volatile Tried tried = Tried.NOTHING;
         private volatile double beyond;
-        volatile StepArrival sure;
         private double doubts;
         private double refused;
+        volatile StepArrival sure;
         private int id = -1;
         private volatile Step later;
         StepWeigh.Known weighed = StepWeigh.Known.NOTHING;
