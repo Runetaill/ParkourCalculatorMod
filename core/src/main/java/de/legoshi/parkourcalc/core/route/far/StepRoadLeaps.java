@@ -37,6 +37,7 @@ final class StepRoadLeaps {
     private static final int MOST_LINES = 40;
     private static final int NOWHERE = Integer.MIN_VALUE;
     private static final int PER_LEAP = 3;
+    private static final int FIRST_LOOKS = 2;
     private static final long PER_START = 700_000_000L;
     private static final long PER_SPOT = 500_000_000L;
     private static final long PER_CHAIN = 100_000_000L;
@@ -161,6 +162,10 @@ final class StepRoadLeaps {
     synchronized StepMap.Step next(int hands, Predicate<StepMap.Step> landed, List<Long> ahead) {
         long most = FIRST + (System.nanoTime() - began) / SHARE * hands;
         StepMap.Step urgent = busy >= Math.max(1, hands / PER_LEAP) + 1 ? null : planned(open, ahead.subList(0, Math.min(URGENT, ahead.size())));
+        if (urgent == null && busy < Math.max(FIRST_LOOKS, hands / 2) && spent <= MOST_AHEAD * most) {
+            urgent = planned(open.stream().filter(step -> !solved.contains(StepRoad.key(step)) && !landed.test(step) && round(step) == 0 && took(step) == 0L).collect(Collectors.toCollection(ArrayDeque::new)), ahead);
+            open.remove(urgent);
+        }
         if (urgent == null && (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most)) {
             return null;
         }
