@@ -513,6 +513,20 @@ public class StepBounceTest {
     }
 
     @Test
+    public void afterAMissedBounceTheSlimeIsLandedOnAgainFirst() {
+        StepBoard board = stairs();
+        StepLand.Node slime = at(board.map, 24.0);
+        StepArrival before = lands(board.start, at(board.map, 30.0), 30, 1.0);
+        board.takes(before);
+        StepArrival landing = lands(before, slime, 30, 1.09);
+        board.takes(landing);
+        board.relands(landing, step(board.steps, slime, at(board.map, 11.0)));
+        StepBoard.Job job = board.next();
+        assertSame(before, job.from);
+        assertSame(slime, job.step.to);
+    }
+
+    @Test
     public void aJumpOutOfReachDoesNotReplaceTheMissedOneThatCanBeReached() {
         StepBoard board = stairs();
         StepLand.Node slime = at(board.map, 24.0);

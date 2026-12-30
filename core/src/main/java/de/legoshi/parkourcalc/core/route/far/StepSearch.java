@@ -135,6 +135,9 @@ final class StepSearch implements HeapFloor.Eased {
         int next = level + 1;
         try {
             next = !step.doors.isEmpty() ? presses(via, step, level) : level >= StepBoard.FIRST_PART ? part(via, step, level) : hops(via, step, level);
+            if (level < StepBoard.FIRST_PART && via.before != null && StepBounces.springs(via.node) && unreached(step)) {
+                board.relands(via, step);
+            }
         } finally {
             synchronized (board) {
                 via.notes().busy.remove(slot);

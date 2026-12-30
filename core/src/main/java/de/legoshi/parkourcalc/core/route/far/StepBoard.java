@@ -108,6 +108,8 @@ final class StepBoard {
     private static final int SAME_SHARE = 4;
     private static final double AROUND = 40.0;
     private static final int FIRSTS = 4;
+    private static final int RELANDS = 4;
+    private static final long RELANDS_AFTER = 1_000_000_000L;
     private static final double REFUTED = 100.0;
     private static final long WILD_AFTER = 50_000_000L;
     private static final double WILD_SHARE = 0.5;
@@ -128,6 +130,7 @@ final class StepBoard {
         private boolean untried;
         private boolean runs;
         private boolean first;
+        private boolean relands;
         StepLand.Node walks;
         StepMap.Step proves;
         boolean asks;
@@ -286,6 +289,8 @@ final class StepBoard {
     private volatile int idled;
     private int trying;
     private int firsts;
+    private int relanding;
+    private long relanded;
     private final Set<StepMap.Step> touched = new HashSet<StepMap.Step>();
     private long triedNew;
     private long nothingNew;
@@ -518,6 +523,7 @@ final class StepBoard {
                 } else {
                     trying += job.untried ? 1 : 0;
                     running += job.runs ? 1 : 0;
+                    relanding += job.relands ? 1 : 0;
                     job.step.begins();
                     job.from.notes().busy.add(slot(job.step));
                     job.from.tried += job.from.notes().levels.getOrDefault(slot(job.step), 0) < StepSearch.QUICK ? 0 : 1;
@@ -651,6 +657,10 @@ final class StepBoard {
             job.step.ends();
         }
         running -= job.runs ? 1 : 0;
+        if (job.relands) {
+            relanding--;
+            relanded += nanos;
+        }
         if (job.untried) {
             trying--;
             triedNew += nanos;
@@ -736,6 +746,10 @@ final class StepBoard {
         Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers || touching * TOUCHING > worked + scouted + TOUCHES * TOUCHING ? null : first();
         if (first != null) {
             return first;
+        }
+        Job again = !spreads || best < Integer.MAX_VALUE || relanding > 0 || relanded * RELANDS > worked + scouted + RELANDS_AFTER ? null : overdue(job -> job.relands);
+        if (again != null) {
+            return again;
         }
         Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > worked + scouted || !scout.leads() ? null : webs();
         if (web != null) {
@@ -1398,6 +1412,11 @@ final class StepBoard {
 
     synchronized void needsParts(StepArrival from, StepMap.Step step) {
         wantsParts(from, step, true);
+    }
+
+    synchronized void relands(StepArrival from, StepMap.Step step) {
+        wantsParts(from, step, true);
+        due.stream().filter(job -> job.from == from.askedFrom && job.step == from.asked).forEach(job -> job.relands = true);
     }
 
     private void wantsParts(StepArrival from, StepMap.Step step, boolean needed) {
