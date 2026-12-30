@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -71,6 +72,22 @@ public class StepOnTheRunTest {
         List<StepArrival> landings = new ArrayList<>();
         assertTrue(board.scout.runs(new StepSearch(board), via, step, landings));
         assertEquals(-0.5, landings.get(0).before.before.player.posX, 1.0);
+    }
+
+    @Test
+    public void onlyTheFirstLooksFromStandstillStopAtAJumpTheQuickCheckDoubts() {
+        StepBoard board = board(37);
+        StepMap.Step step = board.step(top(board, 5), top(board, 10));
+        StepArrival rests = StepArrival.guess(step.from, stands(5.5), 0);
+        StepArrival real = new StepArrival(rests, step.from, stands(5.5), new int[0], new float[0]);
+        board.probed.put(StepProbe.key(step), 1);
+        assertFalse(board.scout.refuses(step, rests, 0));
+        assertTrue(board.scout.refuses(step, rests, 1));
+        assertTrue(board.scout.refuses(step, rests, 2));
+        assertFalse(board.scout.refuses(step, rests, 3));
+        assertFalse(board.scout.refuses(step, real, 1));
+        board.probed.put(StepProbe.key(step), StepProbe.LANDED);
+        assertFalse(board.scout.refuses(step, rests, 1));
     }
 
     @Test

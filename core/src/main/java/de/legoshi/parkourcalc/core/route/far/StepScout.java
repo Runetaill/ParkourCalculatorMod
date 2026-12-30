@@ -817,6 +817,9 @@ final class StepScout {
 
     boolean runs(StepSearch steps, StepArrival via, StepMap.Step step, List<StepArrival> landings) {
         StepArrival from = via.before;
+        while (from != null && from.node == via.node && from.before != null) {
+            from = from.before;
+        }
         if (from == null) {
             return false;
         }
@@ -1366,7 +1369,7 @@ final class StepScout {
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
         double chased = steps.bouncesQuick(running, step, null, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
-        if (hopeless || landings.isEmpty() && (runs(steps, running, step, landings) || refuses(ahead))) {
+        if (hopeless || landings.isEmpty() && (runs(steps, running, step, landings) || refuses(step, from, ahead.level))) {
             return;
         }
         if (landings.isEmpty() && (closest < OFF || springy || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
@@ -1435,11 +1438,11 @@ final class StepScout {
         }
     }
 
-    private boolean refuses(Ahead ahead) {
-        if (ahead.level < STANDING || ahead.level > STRONGER || ahead.from.before != null) {
+    boolean refuses(StepMap.Step step, StepArrival from, int level) {
+        if (level < STANDING || level > STRONGER || from.before != null) {
             return false;
         }
-        return checks.fails(ahead.step) || checks.asks(ahead.step) && !checks.lands(ahead.step);
+        return checks.fails(step) || checks.asks(step) && !checks.lands(step);
     }
 
     private void catches(StepArrival landing, StepMap.Step asked) {
