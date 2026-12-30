@@ -60,9 +60,9 @@ public final class StepWays {
     private static final long IDLE_MILLIS = 20L;
 
     public static final class Way {
-        final int[] keys;
-        final float[] yaws;
-        final FastPlayer[] states;
+        public final int[] keys;
+        public final float[] yaws;
+        public final FastPlayer[] states;
 
         public Way(int[] keys, float[] yaws, FastPlayer[] states) {
             this.keys = keys;

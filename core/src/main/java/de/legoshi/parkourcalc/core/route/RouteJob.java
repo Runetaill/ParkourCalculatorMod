@@ -709,7 +709,9 @@ final class RouteJob {
         Played old = RouteRows.play(rows, origin, worlds);
         cut = parts;
         long patience = Math.max(SHORTEN_ENDS_NANOS, patience(rows.size()));
-        BooleanSupplier over = () -> over() || parts.isThrough() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
+        BooleanSupplier quiet = () -> parts.isThrough() || parts.settled() && quiet(SHORTEN_QUIET_NANOS, 2L, SHORTEN_MOST_QUIET_NANOS) || quiet(patience, 0L, Long.MAX_VALUE);
+        BooleanSupplier over = () -> over() || quiet.getAsBoolean() && parts.isSkipped();
+        parts.skips(() -> now(old), task(ask.threads, over), quiet, this::lands);
         Thread cuts = task(1, over).beside(() -> {
             for (Played way = old; way != null && cuts(way, over); way = now(old)) {
             }
