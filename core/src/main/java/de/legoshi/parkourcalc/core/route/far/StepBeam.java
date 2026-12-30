@@ -22,9 +22,7 @@ final class StepBeam {
     private static final int MOST = 6_000;
     private static final int FIRST = 6;
     private static final int LATER = 2;
-    private static final double PER_TICK = 0.02;
-    private static final double GLIDES = 7.0;
-    private static final double BOUNCES = 3.0;
+    private static final double ROOM = 0.5;
 
     private final FastWorld world;
     private final BooleanSupplier over;
@@ -64,7 +62,7 @@ final class StepBeam {
         FastPlayer like = players.get(0);
         Map<List<Long>, StepArrival> got = new HashMap<List<Long>, StepArrival>();
         long seed = starts.get(0).tick * 7919L + most + Double.doubleToLongBits(like.posX);
-        new StepToss(world, like, from, to).from(players, seed).gathers(most, most * patience, over, (start, end, keys, yaws) -> {
+        new StepToss(world, like, from, to).from(players, seed).toward(next).gathers(most, most * patience, over, (start, end, keys, yaws) -> {
             StepArrival before = starts.get(start);
             int tick = before.tick + keys.length;
             List<Long> place = place(end);
@@ -72,7 +70,7 @@ final class StepBeam {
             if (old == null ? got.size() < MOST : tick < old.tick) {
                 got.put(place, new StepArrival(before, to, end.copy(), keys, yaws));
             }
-            return worth(end, tick, to, next);
+            return worth(end, tick - starts.get(0).tick, to, next);
         });
         return best(new ArrayList<StepArrival>(got.values()), to, next);
     }
@@ -82,11 +80,11 @@ final class StepBeam {
     }
 
     private static double worth(FastPlayer p, int tick, StepLand.Node at, StepLand.Node next) {
-        double late = PER_TICK * tick;
+        double late = StepToss.LATE * tick;
         if (next == null) {
             return -late;
         }
-        return (at.bounce > 0.0 ? BOUNCES * p.motionY : 0.0) - late - Math.hypot(next.x - p.posX - GLIDES * p.motionX, next.z - p.posZ - GLIDES * p.motionZ);
+        return Math.min(ROOM, StepToss.spare(p, at, next)) - late;
     }
 
     private static List<StepArrival> best(List<StepArrival> all, StepLand.Node at, StepLand.Node next) {
