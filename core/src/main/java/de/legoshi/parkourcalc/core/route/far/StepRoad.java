@@ -64,6 +64,7 @@ final class StepRoad {
     private static final double LEAST_GAP = 20.0;
     private static final long LEAST_SPENT = 1_000_000_000L;
     private static final long WAIT_NANOS = 30_000_000L;
+    private static final int MOST_BESIDE = 4;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
@@ -708,7 +709,22 @@ final class StepRoad {
             }
         }
         later = later == null ? front : later;
-        return later == null ? null : job(later, beside);
+        return later == null ? beside(on, beside) : job(later, beside);
+    }
+
+    private Job beside(List<Isle> on, Plan beside) {
+        if (hands <= FEW) {
+            return null;
+        }
+        List<Isle> shared = isles.stream().filter(isle -> isle.end == null && isle.busy > 0 && isle.busy < MOST_BESIDE && !handsOver(isle))
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> isle.busy)).collect(Collectors.toList());
+        for (Isle isle : shared) {
+            Place place = front(isle, false);
+            if (place != null) {
+                return job(place, beside);
+            }
+        }
+        return null;
     }
 
     private double effort(Isle isle, List<Isle> on) {
