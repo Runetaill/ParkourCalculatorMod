@@ -56,7 +56,7 @@ final class StepToss {
     private static final double EDGE = 1.0e-3;
     private static final double LANDED = 1.0e3;
     static final double LATE = 0.02;
-    private static final double BLOCKED = 1.0;
+    private static final double BLOCKED = 0.1;
     private static final double BELOW = 0.7;
     private static final double NEARBY = 0.4;
     private static final double BESIDE = 0.4;
@@ -192,7 +192,7 @@ final class StepToss {
     private boolean strays;
     private int webbed;
     private boolean within;
-    private boolean shakes = true;
+    private boolean shakes;
     private double onward = Double.NaN;
     private double pullX;
     private double pullZ;
@@ -292,6 +292,7 @@ final class StepToss {
             if (round % ASKS == 0 && over.getAsBoolean()) {
                 return false;
             }
+            shakes = round > most / 2;
             int slot = random.nextInt(LINES);
             boolean fresh = round < FRESH || best[slot] == null || random.nextInt(4) == 0;
             Line line = fresh ? fresh(spots.get(random.nextInt(spots.size())), slot) : changed(best[slot]);
