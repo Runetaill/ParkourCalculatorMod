@@ -1127,9 +1127,7 @@ final class StepRoad {
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
         says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
-        if (!refuses(stuck)) {
-            asksAgain(from, stuck);
-        }
+        asksAgain(from, stuck);
         costs(key(stuck), Math.max(old, Math.min(MOST, 2.0 * old + more)), (before, now) -> now);
         priced++;
         stale = true;

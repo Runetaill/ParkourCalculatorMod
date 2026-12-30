@@ -20,12 +20,12 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 2500.0;
+    private static final double WHOLE_WAY = 2100.0;
     private static final double FAR_TICKS = 60.0;
     private static final double NEARER = 5.0;
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
-    private static final long ALL_NANOS = 25_000_000_000L;
+    private static final long ALL_NANOS = 15_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -358,7 +358,7 @@ public final class RouteSteps implements RouteEngine {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
                 }
-                while (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand)) {
+                while (!stops.getAsBoolean() && (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand))) {
                 }
                 if (stops.getAsBoolean()) {
                     return true;
