@@ -36,10 +36,27 @@ public class StepRoadLeapsTest {
         List<StepMap.Step> jumps = jumps();
         StepRoadLeaps leaps = leaps(() -> false);
         jumps.forEach(jump -> leaps.asks(jump, Collections.singletonList(jump)));
-        assertNotNull(leaps.next(HANDS, step -> false, NO_PLAN));
-        assertNull(leaps.next(HANDS, step -> false, NO_PLAN));
+        int taken = 0;
+        while (leaps.next(HANDS, step -> false, NO_PLAN) != null) {
+            taken++;
+        }
+        assertTrue(taken > 0 && taken < jumps.size());
         leaps.drops();
-        assertSame(jumps.get(jumps.size() - 2), leaps.next(HANDS, step -> false, NO_PLAN));
+        assertSame(jumps.get(jumps.size() - 1 - taken), leaps.next(HANDS, step -> false, NO_PLAN));
+    }
+
+    @Test
+    public void aJumpThatIsBeingAskedIsNotGivenToASecondThread() {
+        List<StepMap.Step> jumps = jumps();
+        StepMap.Step jump = jumps.get(0);
+        List<Long> plan = Collections.singletonList(StepRoad.key(jump));
+        StepRoadLeaps leaps = leaps(() -> false);
+        leaps.asks(jump, Collections.singletonList(jump));
+        assertSame(jump, leaps.next(4 * HANDS, step -> false, plan));
+        leaps.asks(jump, Collections.singletonList(jump));
+        assertNull(leaps.next(4 * HANDS, step -> false, plan));
+        leaps.drops();
+        assertSame(jump, leaps.next(4 * HANDS, step -> false, plan));
     }
 
     @Test

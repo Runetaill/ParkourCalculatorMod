@@ -375,12 +375,12 @@ public class StepRoadTest {
         road.renews();
         road.knows(7L, 3000.0);
         road.forgets();
-        assertFalse(road.prices().containsKey(7L));
+        assertEquals(1500.0, road.prices().get(7L), 0.0);
         road.knows(7L, 3000.0);
         road.knows(8L, 600.0);
         road.forgets();
         assertEquals(3000.0, road.prices().get(7L), 0.0);
-        assertFalse(road.prices().containsKey(8L));
+        assertEquals(300.0, road.prices().get(8L), 0.0);
     }
 
     @Test

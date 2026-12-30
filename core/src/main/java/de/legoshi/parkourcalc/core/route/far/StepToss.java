@@ -73,6 +73,7 @@ final class StepToss {
     private static final double MOST_FIT = 45.0;
     private static final int FITS = 5;
     private static final double CLOSE = 0.02;
+    private static final double STEP_UP = 0.6;
     private static final double[] CARRY = new double[LONGEST_FALL + 1];
     private static final double[] PUSH = new double[LONGEST_FALL + 1];
     private static final double[] KEEPS = new double[LONGEST_FALL + 1];
@@ -706,7 +707,7 @@ final class StepToss {
             if (to.hangs() ? flies && holds() : player.onGround && (aloft || line.walks || flies) && stands()) {
                 return true;
             }
-            if (hops > 0 && player.onGround && aloft && Math.abs(player.posY - from.height) < EDGE) {
+            if (hops > 0 && player.onGround && aloft && player.posY > from.height - EDGE && player.posY < from.height + STEP_UP) {
                 hops--;
                 landed = ticks;
                 flies = false;

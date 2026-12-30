@@ -68,16 +68,19 @@ public final class StepDoors {
     }
 
     public static StepDoors in(FastWorld world, int[] low, int[] high) {
-        List<PressedBlocks> out = PressedBlocks.findSwitches(world, low, high);
-        out.addAll(PressedBlocks.findByHand(world, low, high));
-        return new StepDoors(world, out);
+        return in(world, PressedBlocks.findAll(world, low, high), new ArrayList<ButtonHint>());
     }
 
     static StepDoors in(FastWorld world, List<ButtonHint> hints) {
         int[] low = {world.minX(), world.minY(), world.minZ()};
         int[] high = {world.maxX(), world.maxY(), world.maxZ()};
-        List<PressedBlocks> out = PressedBlocks.hinted(world, PressedBlocks.findSwitches(world, low, high), hints);
-        out.addAll(PressedBlocks.findByHand(world, low, high));
+        return in(world, PressedBlocks.findAll(world, low, high), hints);
+    }
+
+    private static StepDoors in(FastWorld world, List<PressedBlocks> all, List<ButtonHint> hints) {
+        List<PressedBlocks> switches = all.stream().filter(press -> PressedBlocks.isSwitch(world, press)).collect(Collectors.toList());
+        List<PressedBlocks> out = PressedBlocks.hinted(world, switches, hints);
+        all.stream().filter(PressedBlocks::byHand).forEach(out::add);
         return new StepDoors(world, out);
     }
 

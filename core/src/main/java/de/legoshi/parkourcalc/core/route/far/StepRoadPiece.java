@@ -26,7 +26,8 @@ final class StepRoadPiece {
     private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
-    private static final long DRY_CHAINS = 4_000_000_000L;
+    private static final long DRY_CHAINS = 6_000_000_000L;
+    private static final long FIRST_CHAIN = 700_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -44,6 +45,7 @@ final class StepRoadPiece {
     private final StepRoad.Start start;
     private final long patience;
     private final long flight;
+    private StepFlyer flyer;
     private final Map<Long, double[]> told = new HashMap<Long, double[]>();
     private final Set<StepArrival> seen = new HashSet<StepArrival>();
     final Set<Integer> reached = new HashSet<Integer>();
@@ -109,12 +111,14 @@ final class StepRoadPiece {
         if (rung != null && rung.hangs()) {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
-        StepFlyer flyer = new StepFlyer(next, this::over);
+        flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
-            boolean wet = takeoff.swims() || takeoff.dips();
-            rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * CHAINS : wet ? CHAINS : DRY_CHAINS + DRY_CHAINS / 2);
-            if (!(job.clicks ? flyer.presses(job.chain, CHAINS) : flyer.chains(job.chain, wet ? CHAINS : DRY_CHAINS))) {
+            boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
+            long most = wet ? CHAINS : DRY_CHAINS;
+            long asked = job.clicks ? CHAINS : Math.min(most, FIRST_CHAIN << 2 * (wet ? job.chained + 1 : job.chained));
+            rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * CHAINS : Math.min(most, StepFlyer.MOST_BESIDE * asked));
+            if (!(job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked))) {
                 return;
             }
             rest = StepClock.after(flight);
@@ -297,6 +301,10 @@ final class StepRoadPiece {
 
     String ending() {
         return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean tried(StepMap.Step step) {
+        return told.containsKey(StepRoad.key(step)) || flyer != null && flyer.tried(step);
     }
 
     boolean isLetGo() {
