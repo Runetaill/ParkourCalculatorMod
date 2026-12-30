@@ -36,7 +36,7 @@ final class StepRoadLeaps {
     private static final int MOST_STARTS = 10;
     private static final int MOST_LINES = 40;
     private static final int NOWHERE = Integer.MIN_VALUE;
-    private static final int PER_LEAP = 8;
+    private static final int PER_LEAP = 3;
     private static final long PER_START = 700_000_000L;
     private static final long PER_SPOT = 500_000_000L;
     private static final long PER_CHAIN = 100_000_000L;
@@ -46,13 +46,13 @@ final class StepRoadLeaps {
     private static final double SIDE_NEAR = 4.5;
     private static final double SIDE_PER_TICK = 1.5;
     private static final long PER_SIDE = 80_000_000L;
-    private static final long MOST_ASIDE = 3_000_000_000L;
+    private static final long MOST_ASIDE = 5_000_000_000L;
     private static final long FIRST_SLICE = 100_000_000L;
     private static final int SPOTS = 3;
     private static final int DEEPEST = 2;
     private static final long MOST_GROWN = Math.min(50_000L, Runtime.getRuntime().maxMemory() / 48_000L);
     private static final long FIRST = 15_000_000_000L;
-    private static final int SHARE = 8;
+    private static final int SHARE = 4;
     private static final int MOST_AHEAD = 2;
     private static final int NEXT = 3;
     private static final long MOST_NANOS = 10_000_000_000L;
@@ -158,7 +158,8 @@ final class StepRoadLeaps {
         out = out == null ? planned(later, ahead.subList(0, Math.min(NEXT, ahead.size()))) : out;
         if (out == null && spent <= most) {
             boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
-            out = waits ? planned(later, ahead) : open.pollLast();
+            out = planned(waits ? later : open, ahead);
+            out = out == null && !waits ? open.pollLast() : out;
             out = out == null ? later.pollFirst() : out;
         }
         StepMap.Step begun = out == null ? null : begunBeside(out);
@@ -329,13 +330,14 @@ final class StepRoadLeaps {
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
+                    StepRoad.says("ROAD single start from %s lands on %s, %d ticks", StepRoad.at(from), StepRoad.at(at.node), at.tick);
                     lands.lands(from, rest, at);
                 }
             }
         } finally {
             ends(now);
             synchronized (this) {
-                took.put(StepRoad.key(step), StepClock.nanos() - since);
+                took.put(StepRoad.key(step), Math.max(1L, StepClock.nanos() - since));
                 if (landed > 0) {
                     solved.add(StepRoad.key(step));
                 }
@@ -505,7 +507,7 @@ final class StepRoadLeaps {
                 best.merge(from.part, from, (x, y) -> steps.left(x) <= steps.left(y) ? x : y);
             }
         }
-        return best.values().stream().sorted(Comparator.comparingDouble(steps::left)).limit(MOST_SIDES).collect(Collectors.toList());
+        return best.values().stream().sorted(Comparator.comparingDouble(steps::left)).limit(MOST_SIDES).sorted(Comparator.comparingDouble(from -> StepReachNeed.of(from, to))).collect(Collectors.toList());
     }
 
     private synchronized long looks(StepMap.Step step, long more) {
@@ -763,6 +765,22 @@ final class StepRoadLeaps {
         StepLand.Node under = ground.under(player, world);
         boolean slips = to.hangs() && !StepWorlds.holds(new FastWorld[]{world}, player);
         return slips || under == null || under.part != to.part ? null : new StepArrival(new StepArrival(from, rest), to, player, keys, yaws);
+    }
+
+    boolean passes(FastPlayer rest, StepArrival at, int part) {
+        FastPlayer player = rest.copy();
+        Movement189 movement = Movement189.on(world);
+        int[] keys = at.allKeys();
+        float[] yaws = at.allYaws();
+        for (int i = 0; i < keys.length; i++) {
+            player.yaw = yaws[i];
+            movement.tick(player, keys[i]);
+            StepLand.Node under = player.onGround ? ground.under(player, world) : null;
+            if (under != null && under.part == part) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<StepLand.Node> starts(StepMap steps, StepMap.Step step) {

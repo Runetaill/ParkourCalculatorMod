@@ -48,7 +48,7 @@ final class StepAsks {
     private static final double ALONG = 0.26;
     private static final double RESTING = -0.0784000015258789;
 
-    enum Answer { YES, MAYBE, NO, UNKNOWN }
+    enum Answer { YES, MAYBE, NO, NEVER, UNKNOWN }
 
     private final FastWorld world;
     private final FastPlayer like;
@@ -112,7 +112,7 @@ final class StepAsks {
 
     private boolean known(List<StepMap.Step> run) {
         StepLand.Node edge = run.get(0).edge;
-        boolean dry = run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips() && !climbs(step.to));
+        boolean dry = run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips());
         return !run.get(0).from.slime && (edge.stands() || edge.hangs()) && !edge.slime && (dry || enters(run));
     }
 
@@ -178,7 +178,8 @@ final class StepAsks {
         if (glances && out == Answer.MAYBE) {
             open.add(keys(run));
         }
-        return glances && out == Answer.MAYBE && near.contains(keys(run)) ? lands(run, false) : out;
+        out = glances && out == Answer.MAYBE && near.contains(keys(run)) ? lands(run, false) : out;
+        return out != Answer.YES && run.stream().anyMatch(step -> climbs(step.to)) ? Answer.MAYBE : out;
     }
 
     private Answer lands(List<StepMap.Step> run, boolean glances) {

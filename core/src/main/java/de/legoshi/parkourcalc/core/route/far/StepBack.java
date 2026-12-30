@@ -17,6 +17,7 @@ import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -77,6 +78,12 @@ final class StepBack implements HeapFloor.Eased {
     private static final int WAY_ROUNDS = 1;
     private static final long QUICK_WAY_NANOS = 250_000_000L;
     private static final long OWN_FLOOR_NANOS = 600_000_000L;
+    private static final double STEP_UP = 0.6;
+    private static final double STEP_ALONG = 2.0;
+    private static final int STEPPED = 2;
+    private static final int MOST_STEPPED = 4;
+    private static final int STEPPED_ROUNDS = 2;
+    private static final long STEPPED_NANOS = 3_000_000_000L;
     private static final int LONGER = 2;
     private static final double SPRUNG = 0.3;
     private static final double SPRUNG_STEP = 0.025;
@@ -231,6 +238,7 @@ final class StepBack implements HeapFloor.Eased {
         int longer;
         int chained;
         int calls;
+        int stepped;
         long flown;
         final List<Way> ways = new ArrayList<Way>();
         final List<Way> quick = new ArrayList<Way>();
@@ -461,6 +469,9 @@ final class StepBack implements HeapFloor.Eased {
         }
         if (via != null && via.player.onGround && at != null && at.stands()) {
             near.add(new Way(via, Collections.singletonList(at), false, true));
+            for (StepLand.Node side : steppedTo(board, at)) {
+                near.add(new Way(via, Arrays.asList(side, at), false, true));
+            }
         }
         List<Way> out = new ArrayList<Way>();
         for (int i = 0; i < Math.max(Math.max(near.size(), sides.size()), Math.max(far.size(), loops.size())); i++) {
@@ -471,6 +482,21 @@ final class StepBack implements HeapFloor.Eased {
             }
         }
         return out;
+    }
+
+    private static List<StepLand.Node> steppedTo(StepBoard board, StepLand.Node at) {
+        List<StepLand.Node> out = new ArrayList<StepLand.Node>();
+        synchronized (board) {
+            for (StepMap.Step step : board.steps.into(at)) {
+                StepLand.Node side = step.from;
+                boolean close = side != at && side.stands() && !side.slime && step.doors.isEmpty() && Math.abs(side.height - at.height) <= STEP_UP && Math.hypot(side.x - at.x, side.z - at.z) <= STEP_ALONG;
+                if (close && !out.contains(side) && board.step(at, side) != null) {
+                    out.add(side);
+                }
+            }
+        }
+        out.sort(Comparator.comparingDouble(side -> Math.hypot(side.x - at.x, side.z - at.z)));
+        return out.subList(0, Math.min(STEPPED, out.size()));
     }
 
     private static double[] toward(StepLand.Node from, StepLand.Node to) {
@@ -607,7 +633,7 @@ final class StepBack implements HeapFloor.Eased {
                 break;
             }
             long began = StepClock.nanos();
-            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : way.onOwnFloor ? chained(way.from, way.over, to, goal, WAY_ROUNDS, OWN_FLOOR_NANOS) : flown(way.from, way.over, to, goal, quick);
+            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : way.onOwnFloor ? runsUp(way, to, goal) : flown(way.from, way.over, to, goal, quick);
             synchronized (jump) {
                 jump.flown += quick ? 0L : StepClock.nanos() - began;
             }
@@ -714,6 +740,11 @@ final class StepBack implements HeapFloor.Eased {
         return new Answer(Collections.<StepArrival>emptyList(), Math.min(round.back, DEEPEST), round.miss);
     }
 
+    private List<StepArrival> runsUp(Way way, StepLand.Node to, HopGoal goal) {
+        boolean steps = way.over.size() > 1;
+        return chained(way.from, way.over, to, goal, steps ? STEPPED_ROUNDS : WAY_ROUNDS, steps ? STEPPED_NANOS : OWN_FLOOR_NANOS);
+    }
+
     HopGoal goal(StepLand.Node node) {
         return goals.apply(node);
     }
@@ -729,7 +760,9 @@ final class StepBack implements HeapFloor.Eased {
         synchronized (jump) {
             for (Way way : found) {
                 if (way.onOwnFloor) {
-                    if (jump.waysKnown.add(way.key())) {
+                    boolean asks = way.over.size() == 1 || jump.stepped < MOST_STEPPED;
+                    if (asks && jump.waysKnown.add(way.key())) {
+                        jump.stepped += way.over.size() - 1;
                         jump.quick.add(way);
                     }
                 } else if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {

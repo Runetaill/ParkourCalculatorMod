@@ -9,11 +9,12 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotEquals;
 
 public class StepAsksTest {
 
@@ -35,7 +36,9 @@ public class StepAsksTest {
         StepAsks asks = new StepAsks(world, start(), () -> false);
         StepLand.Node stone = at(land, 4.5);
         assertNotNull(asks.next(Collections.singletonList(step(map, at(land, 0.5), stone))));
-        assertNull(asks.next(Collections.singletonList(step(map, stone, at(land, 8.5)))));
+        List<StepMap.Step> onto = asks.next(Collections.singletonList(step(map, stone, at(land, 8.5))));
+        assertNotEquals(StepAsks.Answer.NO, asks.lands(onto));
+        assertNotEquals(StepAsks.Answer.UNKNOWN, asks.lands(onto));
     }
 
     @Test

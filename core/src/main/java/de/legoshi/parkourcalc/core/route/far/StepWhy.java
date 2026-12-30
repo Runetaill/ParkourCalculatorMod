@@ -305,6 +305,10 @@ final class StepWhy {
         RouteWhy.says("WEIGHED %s to %s with %.3f up lands %d in %d ms, needs %.3f", where(step.from), where(step.to), speed, lands, nanos / 1000000L, step.weakest());
     }
 
+    void proved(StepMap.Step step, String answer, long nanos) {
+        RouteWhy.says("PROOF %s to %s %s in %d ms", where(step.from), where(step.to), answer, nanos / 1000000L);
+    }
+
     void helped(String tool, int level, StepMap.Step step, long nanos, int kept, boolean first) {
         RouteWhy.says("HELP %s level %d %d ms %d kept%s %s", tool, level, nanos / 1000000L, kept, first ? " first" : "", step == null ? "" : where(step.from) + " to " + where(step.to));
     }
