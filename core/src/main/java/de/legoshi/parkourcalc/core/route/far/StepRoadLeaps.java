@@ -37,7 +37,8 @@ final class StepRoadLeaps {
     private static final long MOST_NANOS = 10_000_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
-    private static final long PER_LINE = 1_500_000_000L;
+    private static final long PER_LINE = 500_000_000L;
+    private static final long PER_CHAIN = 1_000_000_000L;
     private static final double FARTHEST_LINE = 80.0;
     private static final int MOST_LEGS = 6;
     private static final int MOST_LOOSE = 2;
@@ -225,9 +226,10 @@ final class StepRoadLeaps {
     }
 
     private StepArrival lines(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line, boolean hasty) {
-        int haste = hasty ? HASTE : 1;
-        StepClock clock = StepClock.after(PER_LINE / haste);
-        StepArrival at = new StepRoadLine(scenes, world, line, haste, () -> over.getAsBoolean() || clock.over()).lands(new StepArrival(line.get(0).from, rest));
+        StepArrival from = new StepArrival(line.get(0).from, rest);
+        StepClock clock = StepClock.after(hasty ? PER_LINE : PER_CHAIN);
+        BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
+        StepArrival at = hasty ? new StepRoadLine(scenes, world, line, HASTE, ends).lands(from) : new StepRoadChain(ground, scenes, world, line, ends).lands(from);
         return at == null ? null : flown(line.get(0).from, rest, line.get(line.size() - 1).to, at.allKeys(), at.allYaws());
     }
 
