@@ -22,7 +22,7 @@ final class RouteWorld {
     private static final long[] MOST_CELLS = {40_000_000L, 40_000_000L, 40_000_000L, 40_000_000L, 12_000_000L, 8_000_000L, 32_000_000L};
     private static final int MOST_SIDE = 1024;
     private static final int NEAR_MARGIN = 80;
-    private static final double FAR = 48.0;
+    private static final double FAR = 32.0;
 
     static final AABB EVERYWHERE = new AABB(new Vec3dCore(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             new Vec3dCore(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
