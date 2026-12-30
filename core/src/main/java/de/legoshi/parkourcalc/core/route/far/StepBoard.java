@@ -87,6 +87,7 @@ final class StepBoard {
     private static final double LEAST_BOUNCE = 0.1;
     private static final double BOUNCES = 0.6;
     private static final long LOOK_MILLIS = 100L;
+    private static final int MOST_IDLED = 10;
     private static final long WILD_QUIET = 2_000_000_000L;
     private static final double DOUBTED = 200.0;
     private static final long GUESS_NANOS = 2_000_000_000L;
@@ -270,6 +271,7 @@ final class StepBoard {
     private long quietUntil = System.nanoTime();
     private long gained;
     private volatile int renewed;
+    private volatile int idled;
     private int trying;
     private int firsts;
     private final Set<StepMap.Step> touched = new HashSet<StepMap.Step>();
@@ -460,6 +462,10 @@ final class StepBoard {
         return Math.min(MOST_RENEWED, renewed);
     }
 
+    boolean isIdle() {
+        return idled >= MOST_IDLED;
+    }
+
     synchronized Job next() {
         while (!task.over() && !rests.getAsBoolean() && (presses == null || best == Integer.MAX_VALUE)) {
             follows();
@@ -509,6 +515,7 @@ final class StepBoard {
                 active++;
                 return strays(new Job());
             }
+            idled += active == 0 ? 1 : 0;
             try {
                 wait(LOOK_MILLIS);
             } catch (InterruptedException e) {
