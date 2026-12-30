@@ -13,6 +13,7 @@ public class JumpProofTest {
 
     private static final int NODES = 1000;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
 
@@ -35,6 +36,15 @@ public class JumpProofTest {
         world.set(3, 2, 2, STONE);
         assertEquals(9, ticks(tops(-9, 0), top(3, 1, 0), 2.0));
         assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(3, 2, 2), 3.0));
+    }
+
+    @Test
+    public void aLandingBesideASlabStepsOntoItInTheSameTick() {
+        floor(-9, 0);
+        world.set(4, 2, 0, SLAB);
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(4, 2, 0), 2.5));
+        world.set(3, 1, 0, STONE);
+        assertEquals(ticks(tops(-9, 0), top(3, 1, 0), 2.0), ticks(tops(-9, 0), top(4, 2, 0), 2.5));
     }
 
     @Test

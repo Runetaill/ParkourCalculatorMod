@@ -66,6 +66,7 @@ final class StepLand {
         volatile double off;
         private double away;
         private int seen;
+        private int offered;
         int[] sides = new int[0];
         boolean kicks;
         StepSoak soak;
@@ -412,7 +413,9 @@ final class StepLand {
     private static final double MOST_LACKS = 2.0;
     private static final double LACKS = 8.0;
     private static final int PER_PLACE = 3;
+    private static final double OFFERED = 20.0;
     private static final int MOST_SEEN = 20;
+    private static final double MORE = 1.1;
 
     List<Node> aims;
     private volatile boolean doubted;
@@ -624,7 +627,14 @@ final class StepLand {
     }
 
     boolean leadsFurtherThan(StepLand other) {
-        return leads() && (!other.leads() || way() < other.way() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count());
+        if (!leads()) {
+            return !other.leads() && reaches() > MORE * other.reaches();
+        }
+        return !other.leads() || way() < other.way() || nodes.stream().filter(node -> node.near).count() > other.nodes.stream().filter(node -> node.near).count();
+    }
+
+    private long reaches() {
+        return nodes.stream().filter(node -> node.there < Double.POSITIVE_INFINITY).count();
     }
 
     private double way() {
@@ -1279,7 +1289,7 @@ final class StepLand {
             if ((to.stands() || to.hangs()) && to != start && !reached.contains(to)) {
                 double away = led ? left.applyAsDouble(to) : away(to, region) + (to.there < Double.POSITIVE_INFINITY ? KNOWN : 0.0);
                 if (away < StepMap.NEVER) {
-                    worth.put(to, away);
+                    worth.put(to, away + OFFERED * to.offered);
                 }
             }
         }
@@ -1316,6 +1326,7 @@ final class StepLand {
             }
             given.merge(from, 1, Integer::sum);
             given.merge(to, 1, Integer::sum);
+            to.offered++;
             hop(from, to, Math.max(1, StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) + REST), false, 0.0);
             Hop hop = from.hops.get(to);
             if (hop != null) {

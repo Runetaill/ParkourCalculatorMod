@@ -125,6 +125,8 @@ final class StepScout {
     private final Map<List<Object>, List<Integer>> vain = new HashMap<List<Object>, List<Integer>>();
     private boolean idle;
     private boolean changed = true;
+    private StepSides sides;
+    private boolean strays;
 
     StepScout(StepBoard board) {
         this.board = board;
@@ -190,6 +192,7 @@ final class StepScout {
         changed = true;
         idle = false;
         reach = null;
+        sides = null;
         board.steps.respread();
     }
 
@@ -610,7 +613,24 @@ final class StepScout {
 
     private void plans() {
         plansAhead();
+        strays = !strays && strays();
         stuck = plan.stream().filter(step -> !step.landed() && look(step).level > 0).map(step -> step.from).findFirst().orElse(null);
+    }
+
+    private boolean strays() {
+        StepMap.Step first = plan.isEmpty() ? null : plan.get(0);
+        if (first == null || first.landed() || !first.from.stands() || StepBounces.springs(first.from) || first.cost() < StepSides.STUBBORN || look(first).level < STRONGER) {
+            return false;
+        }
+        sides = sides == null ? new StepSides(board.steps) : sides;
+        List<StepMap.Step> way = sides.way(first, board.there(first.from), node -> !board.there(node).isEmpty(), this::risks);
+        if (way.isEmpty()) {
+            return false;
+        }
+        front = Collections.max(board.there(way.get(0).from), Comparator.comparingDouble(at -> at.player.motionY));
+        way.addAll(plan);
+        plan = way;
+        return true;
     }
 
     private double detour(StepMap.Step step, StepSpread.Reach hull) {
