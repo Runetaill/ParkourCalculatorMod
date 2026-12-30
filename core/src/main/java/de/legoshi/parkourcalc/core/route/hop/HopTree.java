@@ -116,6 +116,10 @@ final class HopTree {
                     grows(inside, inside.scene, out);
                 }
             }
+            if (shut.isEmpty()) {
+                grows(node, scene, out);
+                return;
+            }
             for (HopNode clear : beside(node, shut)) {
                 grows(clear, scene, out);
             }
@@ -138,6 +142,10 @@ final class HopTree {
                     step.go(HopWater.settled(node.vy + flow[1]) + rises * HopWater.LIFT, HopNode.Kind.SWIM, out);
                 }
             }
+        }
+        if (pools.isEmpty()) {
+            walks(node, scene, out);
+            return;
         }
         for (HopNode dry : beside(node, pools)) {
             walks(dry, scene, out);
@@ -552,7 +560,7 @@ final class HopTree {
             boolean leaves = rung != null && rung.spans(y) && !HopRects.inside(after.box(), rung.cell());
             if ((rung == null || !rung.spans(y) || leaves) && node.bumps < MOST_BUMPS) {
                 double[][] walls = scene.body(node.ground ? node.y + MovementRules.STEP_HEIGHT : ground ? y + MovementRules.STEP_HEIGHT : y);
-                double[] passed = HopRects.hull(new double[][]{from.box(), after.box()});
+                double[] passed = HopRects.hull(from.box(), after.box());
                 for (double[] rect : walls) {
                     for (int side = 0; side < 4 && HopRects.touch(rect, passed); side++) {
                         bumps(next, from, after, room, rect, side, out);
@@ -578,15 +586,8 @@ final class HopTree {
             if (axis == 0 && (here[3] < rect[2] || here[2] > rect[3])) {
                 return;
             }
-            double[] over = NO_WALL.clone();
-            over[axis * 2 + (up ? 1 : 0)] = up ? wall + INSIDE : wall - INSIDE;
-            double[] into = NO_WALL.clone();
-            into[axis * 2] = wall - 1.0;
-            into[axis * 2 + 1] = wall + 1.0;
-            double[] beside = axis == 0 ? over : into;
-            beside[2 - axis * 2] = rect[2 - axis * 2];
-            beside[3 - axis * 2] = rect[3 - axis * 2];
-            if (!HopRects.touch(here, over)) {
+            double edge = up ? wall + INSIDE : wall - INSIDE;
+            if (up ? here[axis * 2] > edge : here[axis * 2 + 1] < edge) {
                 return;
             }
             boolean must = (up ? there[axis * 2] >= wall : there[axis * 2 + 1] <= wall) && HopRects.within(axis == 0 ? here : there, rect, 1 - axis);
@@ -595,6 +596,14 @@ final class HopTree {
                 out.owes(after, then -> bumps(like, from, after, room, rect, side, then));
                 return;
             }
+            double[] over = NO_WALL.clone();
+            over[axis * 2 + (up ? 1 : 0)] = edge;
+            double[] into = NO_WALL.clone();
+            into[axis * 2] = wall - 1.0;
+            into[axis * 2 + 1] = wall + 1.0;
+            double[] beside = axis == 0 ? over : into;
+            beside[2 - axis * 2] = rect[2 - axis * 2];
+            beside[3 - axis * 2] = rect[3 - axis * 2];
             HopShade cut = after.within(axis == 0 ? NO_WALL : beside);
             double[][] ends = cut == null ? null : like.into == null ? new double[][]{into} : HopRects.meet(like.into, into);
             if (ends != null && rung != null && rung.spans(like.y)) {
