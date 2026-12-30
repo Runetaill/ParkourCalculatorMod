@@ -34,7 +34,14 @@ final class StepRoadLine {
     private final List<StepMap.Step> line;
     private final BooleanSupplier over;
 
+    private final int haste;
+
     StepRoadLine(HopScenes scenes, FastWorld world, List<StepMap.Step> line, BooleanSupplier over) {
+        this(scenes, world, line, 1, over);
+    }
+
+    StepRoadLine(HopScenes scenes, FastWorld world, List<StepMap.Step> line, int haste, BooleanSupplier over) {
+        this.haste = haste;
         this.scenes = scenes;
         this.world = world;
         this.line = line;
@@ -69,7 +76,7 @@ final class StepRoadLine {
             goal = goal.rising(StepScout.STRONG * StepScout.bounces(step, from.player.motionY));
         }
         List<StepArrival> out = new ArrayList<StepArrival>();
-        StepArrival first = asks(from, step, goal, FIRST_NANOS);
+        StepArrival first = asks(from, step, goal, FIRST_NANOS / haste);
         if (first == null) {
             return out;
         }
@@ -108,7 +115,7 @@ final class StepRoadLine {
         for (int i = 0; i < HALVES && most - least > CLOSE && !over.getAsBoolean(); i++) {
             double wants = (least + most) / 2.0;
             HopCarry carry = new HopCarry(far, wants, pad, best.posX < (pad[0] + pad[1]) / 2.0, best.posZ < (pad[2] + pad[3]) / 2.0);
-            StepArrival at = asks(from, line.get(leg), goal.carrying(carry), NEARER_NANOS);
+            StepArrival at = asks(from, line.get(leg), goal.carrying(carry), NEARER_NANOS / haste);
             if (at == null) {
                 least = wants;
                 continue;
