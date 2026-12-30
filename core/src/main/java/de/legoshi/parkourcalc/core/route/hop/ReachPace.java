@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 public final class ReachPace {
 
@@ -24,6 +25,8 @@ public final class ReachPace {
     private static final int WIDE = 8;
     private static final int SIDES = 5;
     private static final int LONGEST = 40;
+    private static final int GROUNDED = 3;
+    private static final double SPARE_PACE = 0.05;
     private static final int ROUNDS = 200;
     private static final double SPARE = 0.005;
     private static final double APART = 4.0;
@@ -76,6 +79,7 @@ public final class ReachPace {
     private final double top;
     private final int depth;
     private double plain;
+    double fastest;
     private final double[] quickest = new double[LONGEST + 1];
     private Top[] fast = new Top[0];
     private final double[] begin;
@@ -153,9 +157,21 @@ public final class ReachPace {
             }
             most = Math.max(most, top.pace[0][0]);
         }
+        fastest = Math.max(most, leaps(most, worst[0])) + SPARE_PACE;
         for (int k = 0; k <= LONGEST; k++) {
             quickest[k] = flown(leaps(most, worst[0]), k);
         }
+    }
+
+    double farthest(int ticks) {
+        double by = fastest;
+        double out = 0.0;
+        for (int k = 0; k < ticks; k++) {
+            double push = k < GROUNDED ? walk(0.6F) + MovementRules.SPRINT_JUMP_PUSH * TABLE : AIR_PUSH;
+            out += by + push;
+            by = Math.min(fastest, (by + push) * AIR);
+        }
+        return out;
     }
 
     private Fade fades(double m) {
@@ -454,8 +470,13 @@ public final class ReachPace {
     }
 
     public double[] motion(double[][] rects, double height, int depth) {
+        return motion(rects, height, depth, () -> false);
+    }
+
+    double[] motion(double[][] rects, double height, int depth, BooleanSupplier over) {
         double[] out = new double[SIDES];
         for (double[] rect : rects) {
+            ReachStop.asks(over);
             out = most(out, motion(rect, height, depth));
         }
         return out;
@@ -745,7 +766,7 @@ public final class ReachPace {
     }
 
     private Top[] column(int x, int z) {
-        long key = (long) x << 32 ^ z & 0xffffffffL;
+        long key = ReachCells.key(x, z);
         Top[] known = columns.get(key);
         if (known != null) {
             return known;

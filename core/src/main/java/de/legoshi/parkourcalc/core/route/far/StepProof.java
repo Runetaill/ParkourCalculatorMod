@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,9 @@ final class StepProof {
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
+    private static final long LONGEST_NANOS = 1_000_000_000L;
+    private static final long QUICK_NANOS = 200_000_000L;
+    static final int MOST_LEAVING = 64;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
     private static final double PACES = 0.05;
@@ -107,8 +111,10 @@ final class StepProof {
         }
         stood.add(key);
         Stream<StepLand.Node> floor = node.stands() ? part(node).stream().filter(StepLand.Node::stands) : Stream.of(node);
+        Set<Integer> places = new HashSet<Integer>();
         floor.flatMap(from -> board.steps.known(from).stream()).filter(step -> isNew(step, MOST_PARTS) && board.steps.left(step.to) < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to))).forEach(leaving::add);
+                .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to)))
+                .filter(step -> places.contains(step.to.id) || places.size() < MOST_LEAVING && places.add(step.to.id)).forEach(leaving::add);
     }
 
     boolean isLeaving() {
@@ -246,7 +252,7 @@ final class StepProof {
                 return false;
             }
             long began = StepClock.nanos();
-            out = neverLands(shared.proof, from, step.to, parts) ? JumpProof.NEVER : parts;
+            out = neverLands(until(shared, parts < DEEP_PARTS ? QUICK_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
             if (board.task.over()) {
                 return false;
             }
@@ -254,6 +260,11 @@ final class StepProof {
             tells(step, out == JumpProof.NEVER ? "never" : "open " + parts, began, plans);
         }
         return out == JumpProof.NEVER;
+    }
+
+    private JumpProof until(Shared shared, long most) {
+        long end = StepClock.nanos() + most;
+        return shared.proof.until(() -> board.task.over() || StepClock.nanos() > end);
     }
 
     private boolean neverLands(JumpProof proof, StepLand.Node from, StepLand.Node to, int parts) {
@@ -308,7 +319,7 @@ final class StepProof {
         }
         long began = StepClock.nanos();
         double[][] slime = part(step.from).stream().filter(node -> node.slime && node.height == step.from.height).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
-        double out = Math.min(step.from.bounce, shared.proof.leastBounce(slime, step.from.height, step.from.bounce, step.to.rects, step.to.height, step.to.hangs(), MOST_PARTS));
+        double out = Math.min(step.from.bounce, until(shared, LONGEST_NANOS).leastBounce(slime, step.from.height, step.from.bounce, step.to.rects, step.to.height, step.to.hangs(), MOST_PARTS));
         tells(step, "not below " + out, began);
         return out;
     }
@@ -320,7 +331,7 @@ final class StepProof {
         }
         Shared shared = shared();
         long began = StepClock.nanos();
-        boolean out = shared != null && shared.proof.leastTicksFrom(p, step.to.rects, step.to.height, step.to.hangs(), ARRIVAL_PARTS) == JumpProof.NEVER;
+        boolean out = shared != null && until(shared, LONGEST_NANOS).leastTicksFrom(p, step.to.rects, step.to.height, step.to.hangs(), ARRIVAL_PARTS) == JumpProof.NEVER;
         tells(step, out ? "not from this arrival" : "open from this arrival", began);
         return out;
     }

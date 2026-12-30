@@ -545,7 +545,7 @@ public final class HopChain {
     private Stop stop(int place, HopNode at, int extra) {
         Object high = !isSoft(at) ? (Object) at.y : (Object) Math.round(at.y / (at.kind == HopNode.Kind.PRESS ? NEAR_KICK : NEAR_Y));
         Object fast = !isSoft(at) ? (Object) at.vy : (Object) Math.round(at.vy / NEAR_VY);
-        Object kind = Arrays.<Object>asList(place, at.kind, at.pad == null ? -1 : at.pad.id, high, fast, at.hits, at.slow, at.caught, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null || at.over == null ? null : pool(at));
+        Object kind = Arrays.<Object>asList(place, at.kind, floor(at), high, fast, at.hits, at.slow, at.caught, at.kind == HopNode.Kind.PRESS ? at.side + at.wall : isSoft(at) ? fastest(at) : 0.0, at.rung == null ? -1 : at.rung.id, at.left == null ? -1 : at.left.id, at.flow == null || at.over == null ? null : pool(at));
         Stop known = stops.get(kind);
         if (known != null && extra < known.extra) {
             known.starts(extra);
@@ -621,7 +621,7 @@ public final class HopChain {
         boolean lands = way.leg.tail.end().ground;
         for (int i = 0; way.node == null && same && lands && i < SHORT_STAY && !over.getAsBoolean(); i++) {
             HopNode stood = from;
-            from = nexts(stood).stream().filter(next -> next.kind == HopNode.Kind.LAND && next.ground && next.pad == stood.pad && next.y == stood.y && next.vy == stood.vy).findFirst().orElse(null);
+            from = nexts(stood).stream().filter(next -> next.kind == HopNode.Kind.LAND && next.ground && isSame(next.pad, stood.pad) && next.y == stood.y && next.vy == stood.vy).findFirst().orElse(null);
             if (from == null || from.tick + way.leg.soonest() > most.getAsInt()) {
                 break;
             }
@@ -868,7 +868,7 @@ public final class HopChain {
                 if (follows(at, next, part.from)) {
                     next.bumps = 0;
                     next.home = next.home();
-                    Object kind = Arrays.<Object>asList(next.kind, next.side, next.y, next.vy, next.flow != null, next.caught, next.pad == null ? -1 : next.pad.id, next.rung == null ? -1 : next.rung.id, next.jumps);
+                    Object kind = Arrays.<Object>asList(next.kind, next.side, next.y, next.vy, next.flow != null, next.caught, floor(next), next.rung == null ? -1 : next.rung.id, next.jumps);
                     alike.computeIfAbsent(kind, key -> new LinkedHashMap<Object, HopNode>()).putIfAbsent(Arrays.hashCode(next.shade.box()), next);
                 }
             });
@@ -898,7 +898,7 @@ public final class HopChain {
         if (at.caught != next.caught && (at.ground || !next.ground) && !part.from.crosses(next, alike)) {
             return;
         }
-        if (at.ground && next.ground && next.kind == HopNode.Kind.LAND && next.pad == at.pad && next.y == at.y && next.vy <= 0.0) {
+        if (at.ground && next.ground && next.kind == HopNode.Kind.LAND && isSame(next.pad, at.pad) && next.y == at.y && next.vy <= 0.0) {
             if (part.stay < STAY) {
                 opens(new Part(part.from, nodes, part.stay + 1, 0));
                 runs(part, nodes);
@@ -1044,6 +1044,14 @@ public final class HopChain {
 
     private static boolean isSoft(HopNode node) {
         return node.flow != null || node.rung != null;
+    }
+
+    private static int floor(HopNode node) {
+        return node.pad == null ? -1 : 2 * node.pad.id + (node.pad.past == null ? 0 : 1);
+    }
+
+    private static boolean isSame(HopPad a, HopPad b) {
+        return a == b || a != null && b != null && a.id == b.id && a.id != HopPad.NONE;
     }
 
     private static int order(HopNode node) {

@@ -1,11 +1,13 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
@@ -38,9 +40,10 @@ public class StepDoorsTest {
     }
 
     @Test
-    public void aTrapdoorUnderAnotherShutOneHasNoRoomToStandOn() {
-        assertTrue(standsOnTheLowOne(false));
-        assertFalse(standsOnTheLowOne(true));
+    public void aTrapdoorUnderAnotherShutOneIsStoodOnOnlyWhereTheButtonOfThatOneIsInReach() {
+        assertTrue(standsOnTheLowOne(0));
+        assertTrue(standsOnTheLowOne(1));
+        assertFalse(standsOnTheLowOne(9));
     }
 
     @Test
@@ -65,7 +68,7 @@ public class StepDoorsTest {
         return doors.runUps(land.nodes.stream().filter(node -> node.stands() && node.height == 1.0 && node.x == away + 0.5).findFirst().get(), world);
     }
 
-    private static boolean standsOnTheLowOne(boolean another) {
+    private static boolean standsOnTheLowOne(int another) {
         FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
         world.set(0, 0, 0, STONE);
         for (int y = 1; y < 4; y++) {
@@ -73,12 +76,15 @@ public class StepDoorsTest {
         }
         world.set(1, 2, -1, BlockKind.of("minecraft:wooden_button", 1, 0.6F, new double[0]));
         world.set(0, 2, 0, SHUT);
-        if (another) {
-            world.set(1, 3, -1, BlockKind.of("minecraft:wooden_button", 1, 0.6F, new double[0]));
+        List<ButtonHint> hints = new ArrayList<>();
+        if (another > 0) {
+            world.set(another, 3, -1, BlockKind.of("minecraft:wooden_button", 1, 0.6F, new double[0]));
+            world.set(another - 1, 3, -1, STONE);
             world.set(0, 3, 0, SHUT);
+            hints.add(new ButtonHint(new BlockOverride(1, 30, 0, 3, 0, "minecraft:air", "minecraft:trapdoor").withButton(new int[]{another, 3, -1}), BlockKind.EMPTY));
         }
-        StepDoors doors = StepDoors.in(world, new ArrayList<>());
-        assertEquals(another ? 2 : 1, doors.all.size());
+        StepDoors doors = StepDoors.in(world, hints);
+        assertEquals(another > 0 ? 2 : 1, doors.all.size());
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
         start.onGround = true;
