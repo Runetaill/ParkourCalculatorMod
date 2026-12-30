@@ -72,7 +72,6 @@ final class StepMap {
         private final Alike rung;
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
-        private final Way way;
         List<Step> legs = Collections.emptyList();
         StepScout.Look look;
         private volatile double carrying = Double.MAX_VALUE;
@@ -97,7 +96,6 @@ final class StepMap {
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
             this.beside = beside;
-            this.way = way;
             this.from = from;
             this.to = to;
             this.ticks = Math.max(1, (int) way.ticks);
@@ -115,14 +113,14 @@ final class StepMap {
         }
 
         Step opened() {
-            return new Step(from, to, new Way(way), new Alike(), beside);
+            return new Step(from, to, new Way(this), new Alike(), beside);
         }
 
         private double strongest(StepLand.Node from, StepLand.Node to, boolean swims) {
             double out = 0.0;
             for (StepLand.Hop hop : to.back) {
                 if (hop.from == from || alongside(hop.from, from)) {
-                    out = Math.max(out, hop.bounce);
+                    out = Math.max(out, hop.by.bounce);
                 }
             }
             return Math.min(out, to.bounce);
@@ -245,7 +243,7 @@ final class StepMap {
 
         int flies(double speed) {
             StepLand.Hop hop = springs.isEmpty() ? null : springs.get(0);
-            return hop == null || hop.to.height - hop.from.height < StepFlight.apex(StepLand.JUMP) ? 0 : ticks - hop.ticks + StepLand.flies(speed, hop);
+            return hop == null || hop.to.height - hop.from.height < StepFlight.apex(StepLand.JUMP) ? 0 : ticks - hop.by.ticks + StepLand.flies(speed, hop);
         }
 
         double cost() {
@@ -428,30 +426,30 @@ final class StepMap {
             this.left = false;
         }
 
-        private Way(Way shut) {
+        private Way(Step shut) {
             this.doors = Collections.emptyList();
             this.ticks = shut.ticks;
-            this.at = shut.at;
+            this.at = shut.to;
             this.swims = shut.swims;
             this.springs = shut.springs;
             this.rises = shut.rises;
             this.weaker = shut.weaker;
             this.rushed = shut.rushed;
             this.edge = shut.edge;
-            this.left = shut.left;
+            this.left = false;
         }
 
         private Way(Way before, StepLand.Hop hop) {
-            this.ticks = before.ticks + hop.ticks;
+            this.ticks = before.ticks + hop.by.ticks;
             this.at = hop.to;
-            this.swims = before.swims || hop.swims;
-            this.doors = joined(before.doors, hop.doors);
+            this.swims = before.swims || hop.by.swims;
+            this.doors = joined(before.doors, hop.by.doors);
             this.edge = before.left ? before.edge : hop.from;
             this.left = before.left || !alongside(hop.from, hop.to);
-            this.rises = before.at.bounce > 0.0 && hop.swims ? Math.max(before.rises, hop.soaked - hop.from.height) : before.rises;
-            this.weaker = before.at.bounce > 0.0 && hop.swims ? Math.max(before.weaker, hop.weaker) : before.weaker;
-            this.rushed = before.rushed || hop.rushed;
-            if (before.at.bounce > 0.0 && !hop.swims) {
+            this.rises = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.rises, hop.by.soaked - hop.from.height) : before.rises;
+            this.weaker = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.weaker, hop.by.weaker) : before.weaker;
+            this.rushed = before.rushed || hop.by.rushed;
+            if (before.at.bounce > 0.0 && !hop.by.swims) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
             } else {
@@ -831,10 +829,10 @@ final class StepMap {
                 continue;
             }
             for (StepLand.Hop hop : at.hops.values()) {
-                if (!opened && !hop.doors.isEmpty()) {
+                if (!opened && !hop.by.doors.isEmpty()) {
                     continue;
                 }
-                double ticks = way.ticks + hop.ticks;
+                double ticks = way.ticks + hop.by.ticks;
                 if (ticks <= WIDEST && hop.to != map.start && ticks < known.ticks(hop.to)) {
                     known.puts(hop.to, ticks, null);
                     open.add(new Way(way, hop));
