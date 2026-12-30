@@ -35,6 +35,7 @@ final class WayLines {
     private static final int[] GUESSES = {9, 0, 8, 4, 7, 3, 1, 2, 5, 6};
     private static final int MOST_GUESSES = 3;
     private static final double[] FASTER = {0.02, 0.04, 0.06, 0.09, 0.13};
+    private static final double FASTER_SHARE = 2.0;
     private static final double SLOWEST = 0.05;
     private static final double EDGE = 0.01;
     private static final double SLIME_EDGE = 0.31;
@@ -257,7 +258,7 @@ final class WayLines {
         List<StepArrival> found = new ArrayList<StepArrival>();
         guess(edge, kind < FASTER.length ? faster(edge, like, FASTER[kind]) : invented(edge, like, kind - FASTER.length), seconds, found);
         for (int i = kind + 1; i < FASTER.length && !found.isEmpty(); i++) {
-            guess(edge, faster(edge, like, FASTER[i]), seconds, found);
+            guess(edge, faster(edge, like, FASTER[i]), FASTER_SHARE * seconds, found);
         }
         if (found.isEmpty()) {
             return false;
