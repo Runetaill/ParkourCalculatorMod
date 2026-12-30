@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 final class StepBeam {
 
@@ -23,18 +25,23 @@ final class StepBeam {
     private static final int FIRST = 6;
     private static final int LATER = 2;
     private static final int STAGES = 3;
-    private static final double PER_TICK = 0.02;
-    private static final double GLIDES = 7.0;
-    private static final double BOUNCES = 3.0;
+    private static final int DEEPEST = 3;
+    private static final long PER_NEAR = 100_000_000L;
     private static final double ROOM = 0.5;
 
     private final FastWorld world;
     private final BooleanSupplier over;
+    private final StepCloser closer;
     final List<List<StepArrival>> levels = new ArrayList<List<StepArrival>>();
 
     StepBeam(FastWorld world, BooleanSupplier over) {
+        this(world, over, null);
+    }
+
+    StepBeam(FastWorld world, BooleanSupplier over, Function<StepLand.Node, HopGoal> goals) {
         this.world = world;
         this.over = over;
+        this.closer = goals == null ? null : new StepCloser(world, goals, over);
     }
 
     static boolean asks(StepLand.Node from, StepLand.Node to) {
@@ -70,7 +77,8 @@ final class StepBeam {
             Map<List<Long>, StepArrival> got = new HashMap<List<Long>, StepArrival>();
             Map<List<Long>, StepArrival> side = new HashMap<List<Long>, StepArrival>();
             long seed = (here.get(0).tick * 7919L + most) * STAGES + stage + Double.doubleToLongBits(like.posX);
-            new StepToss(world, like, from, to).from(players, seed).toward(next).gathers(most, most * patience / STAGES, over, new StepToss.Taker() {
+            StepToss toss = new StepToss(world, like, from, to).from(players, seed).toward(next);
+            toss.gathers(most, most * patience / STAGES, over, new StepToss.Taker() {
                 @Override
                 public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
                     keeps(got, here.get(start), to, end, keys, yaws);
@@ -82,6 +90,12 @@ final class StepBeam {
                     keeps(side, here.get(start), from, end, keys, yaws);
                 }
             });
+            if (got.isEmpty() && closer != null) {
+                StepArrival closed = closer.closes(toss, here, to, most > THROWS ? DEEPEST : DEEPEST - 1, most > THROWS ? 2L * PER_NEAR : PER_NEAR);
+                if (closed != null) {
+                    return new ArrayList<StepArrival>(Collections.singletonList(closed));
+                }
+            }
             if (got.isEmpty() && stage < STAGES && from.stands()) {
                 new StepToss(world, like, from, from).from(players, seed).toward(to).gathers(most, most, over, new StepToss.Taker() {
                     @Override
@@ -111,11 +125,11 @@ final class StepBeam {
         }
     }
 
-    private static List<Long> place(FastPlayer p) {
+    static List<Long> place(FastPlayer p) {
         return Arrays.asList(Math.round(p.posX * 10.0), Math.round(p.posZ * 10.0), Math.round(p.motionX * 20.0), Math.round(p.motionZ * 20.0), Math.round(p.motionY * 10.0));
     }
 
-    private static double worth(FastPlayer p, int tick, StepLand.Node at, StepLand.Node next) {
+    static double worth(FastPlayer p, int tick, StepLand.Node at, StepLand.Node next) {
         double late = StepToss.LATE * tick;
         if (next == null) {
             return -late;

@@ -206,7 +206,7 @@ final class StepFlyer {
             return;
         }
         long began = StepClock.nanos();
-        StepBeam beam = new StepBeam(board.worlds(from).at(from.tick), over);
+        StepBeam beam = new StepBeam(board.worlds(from).at(from.tick), over, node -> StepVoyage.goal(board, node));
         beam.flies(from, way, StepBeam.THROWS);
         throwing += StepClock.nanos() - began;
         thrown++;

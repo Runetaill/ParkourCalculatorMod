@@ -20,7 +20,10 @@ final class StepVoyagePlan {
 
     static final int NEVER = 1 << 28;
     private static final int REFUSED = 3000;
-    private static final int[] DOUBTED = {0, 60, 300};
+    private static final int[] DOUBTED = {0, 3_000, 9_000, 15_000};
+    private static final int PAIR = 800;
+    private static final int HOPES = 200_000;
+    private static final int HOPED = 12;
     private static final int PER_MISS = 40;
     private static final int PER_MISS_FROM = 40;
     private static final int MOST_MISSED = 300;
@@ -139,6 +142,10 @@ final class StepVoyagePlan {
     private volatile Left left;
     private final AtomicInteger dropped = new AtomicInteger();
     private final Map<Long, Integer> doubted = new ConcurrentHashMap<Long, Integer>();
+    private final Map<Long, Integer> paired = new ConcurrentHashMap<Long, Integer>();
+    private final Map<Long, Integer> times = new ConcurrentHashMap<Long, Integer>();
+    private final AtomicInteger noes = new AtomicInteger();
+    private final AtomicInteger hoped = new AtomicInteger();
     private final Map<Integer, List<Integer>> parts = new HashMap<Integer, List<Integer>>();
 
     StepVoyagePlan(StepBoard board) {
@@ -251,8 +258,47 @@ final class StepVoyagePlan {
     }
 
     void raises(StepMap.Step step) {
+        noes.incrementAndGet();
         doubted.merge(asked(step), 1, Integer::sum);
         reprices(step);
+    }
+
+    Integer paired(StepMap.Step first, StepMap.Step next) {
+        return paired.get(key(first.from.id, next.from.id, next.to.id));
+    }
+
+    void pairs(StepMap.Step first, StepMap.Step next, boolean lands) {
+        long key = key(first.from.id, next.from.id, next.to.id);
+        Integer had = paired.get(key);
+        paired.put(key, lands ? 0 : 1 + (had == null ? 0 : had));
+        if (!lands) {
+            noes.incrementAndGet();
+            marked.add(next.from.id);
+        }
+        if (!lands || had != null) {
+            version.incrementAndGet();
+        }
+        if (lands && had != null && had > 0) {
+            drops();
+        }
+    }
+
+    boolean wantsHope() {
+        int had = hoped.get();
+        int now = noes.get();
+        return now - had >= HOPED && hoped.compareAndSet(had, now);
+    }
+
+    static long paired(int before, StepMap.Step step) {
+        return key(before, step.from.id, step.to.id);
+    }
+
+    StepMap.Step step(StepLand.Node from, StepLand.Node to) {
+        return Arrays.stream(steps[from.id]).filter(step -> step.to == to && step.doors.isEmpty()).findFirst().orElse(null);
+    }
+
+    int times(StepMap.Step step) {
+        return times.getOrDefault(key(step.from.id, step.to.id), 0);
     }
 
     void lands(StepArrival at) {
@@ -307,6 +353,7 @@ final class StepVoyagePlan {
     void misses(int before, StepMap.Step step, long nanos) {
         long key = key(step.from.id, step.to.id);
         double seconds = Math.max(LEAST_MISS, nanos / SECOND);
+        times.merge(key, 1, Integer::sum);
         double missed = misses.merge(key, seconds, Double::sum);
         missesFrom.merge(key(before, step.from.id, step.to.id), seconds, Double::sum);
         marked.add(step.from.id);
@@ -343,8 +390,9 @@ final class StepVoyagePlan {
         if (!marked.contains(step.from.id)) {
             return 0;
         }
-        double missed = missesFrom.getOrDefault(key(before, step.from.id, step.to.id), 0.0);
-        return (int) Math.min(MOST_MISSED, PER_MISS_FROM * missed * missed);
+        long key = key(before, step.from.id, step.to.id);
+        double missed = missesFrom.getOrDefault(key, 0.0);
+        return (int) Math.min(MOST_MISSED, PER_MISS_FROM * missed * missed) + PAIR * paired.getOrDefault(key, 0);
     }
 
     int version() {
@@ -492,6 +540,42 @@ final class StepVoyagePlan {
             }
         }
         return out == null || out.isEmpty() ? null : out;
+    }
+
+    List<StepMap.Step> hopes(StepArrival at) {
+        PriorityQueue<Way> open = new PriorityQueue<Way>(256, (a, b) -> Long.compare(a.whole, b.whole));
+        Seen seen = new Seen();
+        Way first = new Way();
+        first.node = at.node;
+        first.speed = at.player.motionY;
+        open.add(first);
+        for (int looks = 0; !open.isEmpty() && looks < HOPES; looks++) {
+            Way next = open.poll();
+            if (next.node.aim && next.by != null) {
+                return way(next);
+            }
+            int before = next.by == null ? before(at) : next.by.node.id;
+            boolean mark = marked.contains(next.node.id);
+            long grade = next.node.bounce > 0.0 ? Math.round(next.speed / GRADE * 2.5) & 0xFFL : 0L;
+            if (!seen.add(((long) next.node.id << 8 | grade) << 22 | (mark ? before + 1 : 0))) {
+                continue;
+            }
+            for (StepMap.Step step : steps[next.node.id]) {
+                if (springs(next.node) && !step.carried(next.speed)) {
+                    continue;
+                }
+                Way to = new Way();
+                to.node = step.to;
+                to.speed = lands(step, next.speed);
+                boolean freed = mark && paired.getOrDefault(key(before, step.from.id, step.to.id), 0) == 1;
+                to.ticks = next.ticks + price(step) - (doubts(step) == 1 ? DOUBTED[1] : 0) + (mark ? after(before, step) : 0) - (freed ? PAIR : 0);
+                to.whole = to.ticks;
+                to.by = next;
+                to.step = step;
+                open.add(to);
+            }
+        }
+        return Collections.emptyList();
     }
 
     private List<StepMap.Step> way(StepArrival at, Left known, double width, int most) {
