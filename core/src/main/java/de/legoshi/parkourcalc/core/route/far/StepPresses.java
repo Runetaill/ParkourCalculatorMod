@@ -94,8 +94,9 @@ final class StepPresses {
     }
 
     boolean runsUpOnPlan(List<StepArrival> arrivals) {
-        StepArrival via = arrivals.stream().filter(at -> at.player.onGround && at.node.stands() && !at.guessed).min(Comparator.comparingDouble(at -> board.steps.left(at.node))).orElse(null);
-        StepMap.Step step = via == null ? null : board.steps.from(via.node).stream().filter(next -> next.doors.isEmpty() && next.from.part != next.to.part && !next.landed())
+        StepArrival via = arrivals.stream().filter(at -> at.player.onGround && !at.guessed).min(Comparator.comparingDouble(at -> board.steps.left(at.node))).orElse(null);
+        StepLand.Node on = via == null ? null : via.node.stands() ? via.node : new StepGround(board.map, true).under(via.player, board.worlds(via).at(via.tick));
+        StepMap.Step step = on == null || !on.stands() ? null : board.steps.from(on).stream().filter(next -> next.doors.isEmpty() && next.from.part != next.to.part && !next.landed())
                 .min(Comparator.comparingDouble(next -> next.cost() + board.steps.left(next.to))).orElse(null);
         StepArrival landing = step == null ? null : runsUp(via, step);
         if (landing == null) {

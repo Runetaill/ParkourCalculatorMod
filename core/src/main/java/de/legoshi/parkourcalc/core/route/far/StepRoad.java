@@ -93,7 +93,7 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final int MARKS = 16;
-    private static final long FORGIVES = Long.getLong("forgives", 200L) * 1_000_000_000L;
+    private static final long FORGIVES = 200_000_000_000L;
     private static final double HEADWAY = 20.0;
 
     static final class Start {
