@@ -19,6 +19,7 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.SplittableRandom;
@@ -26,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.ToDoubleFunction;
 import java.util.function.BooleanSupplier;
 
@@ -571,6 +574,7 @@ final class StepDarts implements HeapFloor.Eased {
     private static final int MOST_KEPT = (int) Math.min(1_000_000L, Runtime.getRuntime().maxMemory() / 10_000L);
     private static final int LOOKS = 4096;
     private static final double SPARED = 0.75;
+    private static final long LOOKS_PER_THROW = 40L;
 
     static final double[] ALONG_X = new double[DIRECTIONS];
     static final double[] ALONG_Z = new double[DIRECTIONS];
@@ -588,6 +592,11 @@ final class StepDarts implements HeapFloor.Eased {
     private final Taker taker;
     private final GoalReach goal;
     private final Place[] places;
+    private final Place[] nearestFirst;
+    private final ReentrantLock ranking = new ReentrantLock();
+    private final LongAdder threw = new LongAdder();
+    private volatile boolean outdated;
+    private volatile long ranksAt;
     private final Map<Long, Place> beside = new ConcurrentHashMap<Long, Place>();
     private final List<Place> begun = new CopyOnWriteArrayList<Place>();
     final Queue<Map<FastWorld, StepMend>> desks = new ConcurrentLinkedQueue<Map<FastWorld, StepMend>>();
@@ -622,11 +631,10 @@ final class StepDarts implements HeapFloor.Eased {
                 place.aims = aims(place, map.known(node));
             }
         }
+        nearestFirst = Arrays.stream(places).filter(Objects::nonNull).sorted(Comparator.comparingDouble((Place place) -> place.left)).toArray(Place[]::new);
         spreads();
-        for (Place place : places) {
-            if (place != null) {
-                place.first = place.now;
-            }
+        for (Place place : nearestFirst) {
+            place.first = place.now;
         }
         StepLand.Node under = ground.under(start, ModelReplay.at(worlds, 0));
         Place first = under == null ? null : places[under.id];
@@ -826,6 +834,8 @@ final class StepDarts implements HeapFloor.Eased {
                 return;
             }
             quiet += all * THROWS;
+            threw.add(all * THROWS);
+            ranksOnceDue();
             boolean mends = quiet > QUIET || best < Integer.MAX_VALUE;
             for (int i = 0; i < all; i++) {
                 for (int n = 0; n < THROWS; n++) {
@@ -837,18 +847,12 @@ final class StepDarts implements HeapFloor.Eased {
                             mends(aims[i][n], desk, slice, over);
                         }
                         if (aims[i][n].lost() != aims[i][n].lost) {
-                            loses(aims[i][n]);
+                            aims[i][n].lost = aims[i][n].lost();
+                            outdated = true;
                         }
                     }
                 }
             }
-        }
-    }
-
-    private void loses(Aim aim) {
-        synchronized (beside) {
-            aim.lost = aim.lost();
-            ranks();
         }
     }
 
@@ -859,16 +863,31 @@ final class StepDarts implements HeapFloor.Eased {
                 next.by.onward = next.by.onward == null ? new BitSet() : next.by.onward;
                 more |= next.place.carries(next.at.player, next.by.onward);
             }
-            if (more) {
-                ranks();
+            outdated |= more;
+        }
+        ranksOnceDue();
+    }
+
+    private void ranksOnceDue() {
+        if (!outdated || threw.sum() < ranksAt || !ranking.tryLock()) {
+            return;
+        }
+        try {
+            outdated = false;
+            long looks;
+            synchronized (beside) {
+                looks = ranks();
             }
+            ranksAt = threw.sum() + looks / LOOKS_PER_THROW;
+        } finally {
+            ranking.unlock();
         }
     }
 
-    private void ranks() {
-        spreads();
-        for (Place place : places) {
-            if (place != null && place.now < LOST) {
+    private long ranks() {
+        long looks = spreads();
+        for (Place place : nearestFirst) {
+            if (place.now < LOST) {
                 place.extra = place.now - place.first;
                 for (Aim one : place.aims) {
                     one.weight = Aim.weight(place.now, one.value, place.aims.length);
@@ -885,22 +904,22 @@ final class StepDarts implements HeapFloor.Eased {
                 place.weighs();
             }
         }
+        return looks;
     }
 
-    private void spreads() {
-        for (Place place : places) {
-            if (place != null) {
-                place.now = place.node.aim || place.aims.length == 0 ? place.left : Double.POSITIVE_INFINITY;
-                for (Aim aim : place.aims) {
-                    aim.value = Double.POSITIVE_INFINITY;
-                }
+    private long spreads() {
+        for (Place place : nearestFirst) {
+            place.now = place.node.aim || place.aims.length == 0 ? place.left : Double.POSITIVE_INFINITY;
+            for (Aim aim : place.aims) {
+                aim.value = Double.POSITIVE_INFINITY;
             }
         }
+        long looks = 0L;
         for (boolean changed = true; changed; ) {
             changed = false;
-            for (Place place : places) {
-                for (int i = 0; place != null && i < place.aims.length; i++) {
-                    Aim aim = place.aims[i];
+            for (Place place : nearestFirst) {
+                looks += place.aims.length;
+                for (Aim aim : place.aims) {
                     double after = aim.after();
                     changed |= after < aim.value;
                     aim.value = Math.min(aim.value, after);
@@ -908,6 +927,7 @@ final class StepDarts implements HeapFloor.Eased {
                 }
             }
         }
+        return looks;
     }
 
     private int picks(SplittableRandom random, Held[][] picked, Aim[][] aims) {
