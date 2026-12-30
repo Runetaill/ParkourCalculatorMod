@@ -114,7 +114,7 @@ final class StepRoadPiece {
         flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
-            boolean wet = takeoff.swims() || takeoff.dips();
+            boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
             long most = wet ? CHAINS : DRY_CHAINS;
             long asked = job.clicks ? CHAINS : Math.min(most, FIRST_CHAIN << 2 * (wet ? job.chained + 1 : job.chained));
             rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * CHAINS : Math.min(most, StepFlyer.MOST_BESIDE * asked));

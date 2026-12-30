@@ -80,6 +80,7 @@ final class StepRoadLeaps {
     private static final int MOST_HARD = 10_000_000;
     private static final long STARTING = 2_000_000_000L;
     private static final long RUNNING_IN = 2_500_000_000L;
+    private static final long BOUNCING_IN = 4_000_000_000L;
     private static final int MOST_RUNS_IN = 2;
     private static final int MOST_RUN_LEGS = 4;
     private static final double RUN_ROOM = 1.5;
@@ -335,7 +336,7 @@ final class StepRoadLeaps {
             }
             boolean begins = still == null && after.isEmpty() && since == now;
             boolean own = quick && still == null && after.isEmpty() && asksOwn(steps, step, reached);
-            first = own || begins && !quick ? new Deep(steps, step, reached, own ? OWN_FIRST : MOST_NANOS << 1, own) : takes(step);
+            first = own || begins && !quick ? new Deep(steps, step, reached, own ? OWN_FIRST : MOST_NANOS, own) : takes(step);
             boolean soon = still == null && first != null && !first.hadItsTurn() && first.lands(now, PER_TURN, lands);
             boolean goesOn = !soon && first != null && !first.hadItsTurn();
             long lined = since + looks(step, begins || still != null || soon || goesOn ? StepClock.nanos() - now : 0L);
@@ -489,16 +490,16 @@ final class StepRoadLeaps {
             if (begun.size() >= MOST_RUNS_IN || over.getAsBoolean()) {
                 return false;
             }
-            if (line.size() < 2 || line.size() > MOST_RUN_LEGS || begun.contains(from.part) || straight(from, step) < RUN_ASIDE) {
+            if (line.size() < 2 || line.size() > MOST_RUN_LEGS || begun.contains(from.part) || !step.from.slime && straight(from, step) < RUN_ASIDE) {
                 continue;
             }
-            FastPlayer rest = furthestBack(from, step);
+            FastPlayer rest = furthestBack(from, step.from.slime ? line.get(0) : step, step.from.slime ? 0.0 : RUN_ROOM);
             if (rest == null) {
                 continue;
             }
             begun.add(from.part);
             long since = StepClock.nanos();
-            StepArrival at = chains(HopScenes.narrow(), rest, line, RUNNING_IN);
+            StepArrival at = chains(HopScenes.narrow(), rest, line, step.from.slime ? BOUNCING_IN : RUNNING_IN);
             StepRoad.says("ROAD runs in from %s over %d jumps to %s, %s after %.1f s", StepRoad.at(from), line.size(), StepRoad.at(step.to), at == null ? "misses" : "lands", (StepClock.nanos() - since) / 1.0e9);
             if (at != null) {
                 lands.lands(from, rest, at);
@@ -508,7 +509,7 @@ final class StepRoadLeaps {
         return false;
     }
 
-    private FastPlayer furthestBack(StepLand.Node from, StepMap.Step step) {
+    private FastPlayer furthestBack(StepLand.Node from, StepMap.Step step, double room) {
         double far = Math.hypot(step.to.x - step.from.x, step.to.z - step.from.z);
         if (far == 0.0) {
             return null;
@@ -529,7 +530,7 @@ final class StepRoadLeaps {
         }
         spots.sort(Comparator.comparingDouble(spot -> spot[3]));
         for (double[] spot : spots) {
-            FastPlayer rest = nearest - spot[2] < RUN_ROOM ? null : StepPark.rests(world, from, like, new double[]{spot[0], spot[1]});
+            FastPlayer rest = nearest - spot[2] < room ? null : StepPark.rests(world, from, like, new double[]{spot[0], spot[1]});
             StepLand.Node under = rest == null ? null : ground.under(rest, world);
             if (under != null && under.part == from.part) {
                 return rest;
@@ -544,7 +545,7 @@ final class StepRoadLeaps {
         Deep open = takes(step);
         boolean landed = false;
         try {
-            open = open == null ? new Deep(steps, step, reached, MOST_NANOS << round, false) : open;
+            open = open == null ? new Deep(steps, step, reached, MOST_NANOS, false) : open;
             landed = open.lands(now, PER_TURN, lands);
         } finally {
             ends(now);
