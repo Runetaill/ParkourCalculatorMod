@@ -120,14 +120,28 @@ public class StepRoadTest {
         stopsAt(from, stands(0.5));
     }
 
+    @Test
+    public void aSpotAtTheVeryEdgeIsReachedWithoutFallingOff() {
+        for (int i = 0; i < 12; i++) {
+            FastPlayer from = stands(0.1 * i - 0.1);
+            from.motionX = 0.2 * Math.cos(i);
+            from.motionZ = 0.2 * Math.sin(i);
+            stopsAt(from, stands(i % 2 == 0 ? 1.259 : -0.259), 1.0e-3);
+        }
+    }
+
     private void stopsAt(FastPlayer from, FastPlayer spot) {
+        stopsAt(from, spot, 1.0e-4);
+    }
+
+    private void stopsAt(FastPlayer from, FastPlayer spot, double off) {
         StepBoard board = board(1);
         StepArrival at = new StepArrival(board.map.start, from);
         StepWorlds worlds = new StepWorlds(board.task);
         StepPark.Stop stop = StepPark.onto(worlds, at, spot);
         assertNotNull(stop);
         FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
-        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), 1.0e-4);
+        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), off);
         assertTrue(StepPark.rests(ends));
     }
 
