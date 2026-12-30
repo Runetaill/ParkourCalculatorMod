@@ -285,7 +285,7 @@ public final class RouteSteps implements RouteEngine {
                 road.helps(helps == whole);
             }
             long since = System.nanoTime();
-            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : ALL_NANOS))) {
+            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : ALL_NANOS, StepRoad.scale(crew.board.task)))) {
                 return;
             }
         }
@@ -324,7 +324,7 @@ public final class RouteSteps implements RouteEngine {
             return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
         }
 
-        private synchronized boolean stands(long since, long most) {
+        private synchronized boolean stands(long since, long most, double scale) {
             long now = System.nanoTime();
             if (now - lookedAt > LOOK_NANOS) {
                 lookedAt = now;
@@ -334,7 +334,7 @@ public final class RouteSteps implements RouteEngine {
                     nearedAt = now;
                 }
             }
-            return now - Math.max(since, nearedAt) > most;
+            return now - Math.max(since, nearedAt) > most * scale;
         }
 
         private boolean work(BooleanSupplier stops) {

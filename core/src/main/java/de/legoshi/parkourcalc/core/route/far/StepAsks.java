@@ -15,11 +15,13 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 final class StepAsks {
 
-    private static final long LONGEST = 2_000_000_000L;
+    private static final long GLANCE = 200_000_000L;
+    private static final long LONGEST = 800_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
     private static final int SPOTS = 7;
@@ -27,19 +29,21 @@ final class StepAsks {
     private static final long LONGER_NANOS = 500_000_000L;
     private static final int FIRST_SPOTS = 1;
     private static final double[] SEARCHED = {0.2, 0.32};
-    private static final long SEARCH_NANOS = 700_000_000L;
+    private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
 
-    enum Answer { YES, NO, UNKNOWN }
+    enum Answer { YES, MAYBE, NO, UNKNOWN }
 
     private final FastWorld world;
     private final FastPlayer like;
     private final BooleanSupplier over;
     private final HopScenes scenes = HopScenes.narrow();
     private final Set<List<Long>> asked = new HashSet<List<Long>>();
+    private final Set<List<Long>> open = ConcurrentHashMap.newKeySet();
+    private final Set<List<Long>> closed = new HashSet<List<Long>>();
     private final Set<Long> landed = new HashSet<Long>();
 
     StepAsks(FastWorld world, FastPlayer like, BooleanSupplier over) {
@@ -53,6 +57,11 @@ final class StepAsks {
     }
 
     List<StepMap.Step> next(List<StepMap.Step> plan) {
+        List<StepMap.Step> first = next(plan, false);
+        return first == null ? next(plan, true) : first;
+    }
+
+    private List<StepMap.Step> next(List<StepMap.Step> plan, boolean longer) {
         List<StepMap.Step> run = new ArrayList<StepMap.Step>();
         for (StepMap.Step step : plan) {
             if (step.from.part == step.to.part && !step.from.slime) {
@@ -62,11 +71,16 @@ final class StepAsks {
                 run.clear();
             }
             run.add(step);
-            if (known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run))) {
+            if (known(run) && !landed.containsAll(keys(run)) && (longer ? open.contains(keys(run)) && closed.add(keys(run)) : asked.add(keys(run)))) {
                 return new ArrayList<StepMap.Step>(run);
             }
         }
         return null;
+    }
+
+    List<StepMap.Step> one(StepMap.Step step) {
+        List<StepMap.Step> run = Collections.singletonList(step);
+        return !step.from.slime && !step.to.slime && step.from.part != step.to.part && known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run)) ? run : null;
     }
 
     private boolean known(List<StepMap.Step> run) {
@@ -100,7 +114,16 @@ final class StepAsks {
     }
 
     Answer lands(List<StepMap.Step> run) {
-        long until = System.nanoTime() + LONGEST * (run.size() == 1 ? 1 : run.size() + 1);
+        boolean glances = !open.contains(keys(run));
+        Answer out = lands(run, glances);
+        if (glances && out == Answer.MAYBE) {
+            open.add(keys(run));
+        }
+        return out;
+    }
+
+    private Answer lands(List<StepMap.Step> run, boolean glances) {
+        long until = System.nanoTime() + (glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1);
         StepLand.Node edge = run.get(0).edge;
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
@@ -110,7 +133,7 @@ final class StepAsks {
         for (double[] one : tries(edge, spots.size())) {
             long now = System.nanoTime();
             if (now > until) {
-                return over.getAsBoolean() ? Answer.UNKNOWN : searches(run, spots.get(0), false);
+                return over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : searches(run, spots.get(0), false);
             }
             double[] spot = spots.get((int) one[2]);
             boolean longer = one[3] > 0.0;
@@ -121,7 +144,7 @@ final class StepAsks {
             }
             whole &= !longer || System.nanoTime() <= ends;
         }
-        return searches(run, spots.get(0), whole);
+        return glances ? Answer.MAYBE : searches(run, spots.get(0), whole);
     }
 
     private static List<double[]> tries(StepLand.Node edge, int spots) {
