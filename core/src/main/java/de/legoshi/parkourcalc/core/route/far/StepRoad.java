@@ -223,6 +223,9 @@ final class StepRoad {
             try {
                 thread.join();
             } catch (InterruptedException e) {
+                if (kept != null) {
+                    keeps();
+                }
                 Thread.currentThread().interrupt();
                 return false;
             }
@@ -247,10 +250,10 @@ final class StepRoad {
 
     private void begins() {
         says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), first.steps.left(first.map.start));
-        gained = System.nanoTime();
         if (kept != null) {
             recalls();
         }
+        gained = System.nanoTime();
     }
 
     private void ends() {
@@ -949,6 +952,11 @@ final class StepRoad {
             return;
         }
         Start start = isle.starts.get(0);
+        Place known = kept == null ? null : kept.onto(start, into);
+        if (known != null) {
+            joins(into, isle, start, known, null);
+            return;
+        }
         List<StepArrival> all = new ArrayList<StepArrival>(join.place.others);
         all.add(0, join.place.at);
         for (StepArrival at : all) {
@@ -969,13 +977,17 @@ final class StepRoad {
     private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop) {
         start.before = place;
         start.stop = stop;
-        renews(isle, start, null);
+        start.running = running(place, stop == null ? 0 : stop.keys.length);
+        start.renewed = true;
+        if (stop != null || !start.running.isEmpty()) {
+            renews(isle, start, null);
+        }
         for (Start one : isle.starts) {
             one.isle = into;
             into.starts.add(one);
         }
         isle.places.forEach(into.places::putIfAbsent);
-        joinsOn(isle);
+        joinsOn(into);
         into.end = into.end == null ? isle.end : into.end;
         into.busy += isle.busy;
         isle.into = into;

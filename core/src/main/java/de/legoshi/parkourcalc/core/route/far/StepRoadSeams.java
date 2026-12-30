@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 final class StepRoadSeams {
 
@@ -158,14 +159,19 @@ final class StepRoadSeams {
     static StepArrival plays(RouteEngine.Task task, StepRoad.Place place, FastPlayer player, List<StepPresser.Click> running) {
         StepArrival at = place.at;
         StepArrival from = new StepArrival(place.from.node, player);
+        List<StepPresser.Click> own = at.clicks.stream().filter(click -> running.stream().noneMatch(before -> repeats(before, click))).collect(Collectors.toList());
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>(running);
-        clicks.addAll(at.clicks);
+        clicks.addAll(own);
         FastPlayer real = new StepWorlds(task).clicked(0, at.tick + 1, clicks).plays(from, at.keys, at.yaws);
         if (!StepRoad.near(real, at.player)) {
             return null;
         }
         StepArrival out = at.keys.length == 0 ? from : new StepArrival(from, at.node, real, at.keys, at.yaws);
-        out.clicks = at.clicks;
+        out.clicks = own;
         return out;
+    }
+
+    private static boolean repeats(StepPresser.Click before, StepPresser.Click click) {
+        return click.blocks.byHand() && before.blocks.byHand() && Arrays.equals(click.blocks.button, before.blocks.button) && click.blocks.opens() == before.blocks.opens();
     }
 }

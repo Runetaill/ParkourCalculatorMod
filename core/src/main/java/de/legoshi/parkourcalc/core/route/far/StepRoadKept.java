@@ -27,10 +27,12 @@ final class StepRoadKept {
     private static final class Way {
         private final StepRoad.Start from;
         private final StepArrival at;
+        private final String since;
 
         private Way(StepRoad.Start from, StepArrival at) {
             this.from = from;
             this.at = at;
+            this.since = from.player.describe();
         }
     }
 
@@ -38,6 +40,7 @@ final class StepRoadKept {
     private final KnownWays ways;
     private final StepBoard board;
     private final Map<KnownLeg, List<KnownLeg>> behind = new IdentityHashMap<KnownLeg, List<KnownLeg>>();
+    private final Map<StepRoad.Start, List<Way>> ontos = new IdentityHashMap<StepRoad.Start, List<Way>>();
     private final Map<String, StepRoad.Start> starts = new HashMap<String, StepRoad.Start>();
     private final Map<StepRoad.Start, KnownLeg> legs = new IdentityHashMap<StepRoad.Start, KnownLeg>();
 
@@ -77,6 +80,16 @@ final class StepRoadKept {
         roots.forEach(this::begins);
     }
 
+    StepRoad.Place onto(StepRoad.Start start, StepRoad.Isle into) {
+        for (Way way : ontos.getOrDefault(start, Collections.<Way>emptyList())) {
+            boolean stands = way.from.isle == into && way.from.running.isEmpty() && way.from.player.describe().equals(way.since) && start.player.describe().equals(way.at.player.describe());
+            if (stands) {
+                return new StepRoad.Place(way.from, way.at, 0.0);
+            }
+        }
+        return null;
+    }
+
     private static double price(double seconds) {
         return PER_FAILURE * (Math.pow(2.0, seconds / DOUBLES) - 1.0);
     }
@@ -101,6 +114,9 @@ final class StepRoadKept {
             boolean plain = StepRoad.running(clicks(at), at.tick).isEmpty();
             StepRoad.Start rest = plain ? isle(at) : null;
             if (rest != null) {
+                if (way != null && way.from != rest) {
+                    ontos.computeIfAbsent(rest, k -> new ArrayList<Way>()).add(way);
+                }
                 way = new Way(rest, new StepArrival(rest.node, rest.player));
             }
             if (way != null) {
