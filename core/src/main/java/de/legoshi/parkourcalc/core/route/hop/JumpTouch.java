@@ -23,6 +23,7 @@ public final class JumpTouch {
     private static final double BELOW = 1.3;
     private static final double NEAR = 1.0e-3;
     private static final double CLIMB = 0.1176;
+    private static final double ROOM = 6.0;
     private static final int MOST_SITES = 400;
     private static final double SAME = 1.0e-6;
 
@@ -160,6 +161,10 @@ public final class JumpTouch {
             return a.hangs && b.height > a.height ? (b.height - a.height) / CLIMB / 2.0 : 1.0;
         }
         return least(a, b);
+    }
+
+    static double falls(double from, double to) {
+        return ROOM + Math.sqrt(2.0 * Math.max(0.0, from - to) / MovementRules.GRAVITY);
     }
 
     private double least(Site a, Site b) {
