@@ -25,6 +25,7 @@ final class StepPark {
     private static final int STEERS = 200;
     private static final int TAPS = 460;
     private static final int SETTLES = 14;
+    private static final int SNEAKS = 10;
     private static final int HEADINGS = 16;
     private static final int TAP_HEADINGS = 720;
     private static final int ROUNDS = 6;
@@ -338,7 +339,7 @@ final class StepPark {
 
     private void taps(FastPlayer at, int from, float yaw, boolean real) {
         for (int i = 0; i < SETTLES; i++) {
-            int key = i == 0 ? FastMovement.W | FastMovement.SNEAK : 0;
+            int key = i == 0 ? FastMovement.W | FastMovement.SNEAK : i < SNEAKS ? FastMovement.SNEAK : 0;
             if (real) {
                 tick(key, yaw);
             } else {
@@ -379,6 +380,11 @@ final class StepPark {
             }
         }
         least = off(out[0], out[1]);
+        double other = off(out[1], out[0]);
+        if (other < least) {
+            least = other;
+            out = new float[]{out[1], out[0]};
+        }
         for (float turn = FULL_TURN / TAP_HEADINGS; turn > LEAST_TURN; turn *= 0.5F) {
             for (int[] way : TURNS) {
                 float[] next = {out[0] + turn * way[0], out[1] + turn * way[1]};

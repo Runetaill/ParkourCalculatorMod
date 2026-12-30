@@ -194,9 +194,35 @@ public class StepCornerTest {
         }
         List<StepArrival> from = new ArrayList<StepArrival>();
         assertNotEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false), step));
-        assertEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false).climbing((via, off) -> from.add(via)), step));
+        assertEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false).turning((via, run, nanos) -> from.add(via)), step));
         assertTrue(from.get(0).node.hangs());
         assertTrue(StepCorners.asks(from.get(0), step));
+    }
+
+    @Test
+    public void theQuickCheckAlsoJumpsFromLandingsThatWentPastTheEdgeInMotion() {
+        for (int x = -4; x <= 4; x += 4) {
+            world.set(x, 0, 0, STONE);
+        }
+        StepBoard board = board(-3.5, 1.0, 4, 1.0);
+        StepLand.Node middle = board.map.nodes.stream().filter(node -> node.stands() && node.x > 0.0 && node.x < 1.0).findFirst().get();
+        StepMap.Step step = board.steps.from(middle).stream().filter(one -> one.to.x > 3.0 && !one.beside).findFirst().get();
+        for (int y = 0; y <= 6; y++) {
+            for (int z = -6; z <= 6; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        List<StepArrival> from = new ArrayList<StepArrival>();
+        StepAsks asks = new StepAsks(world, board.start.player, () -> false).turning((via, run, nanos) -> {
+            if (from.size() < 1000) {
+                from.add(via);
+            }
+            return false;
+        }).into(node -> board.steps.into(node));
+        assertNotEquals(StepAsks.Answer.YES, checks(asks, step));
+        double edge = middle.rects[0][1];
+        assertTrue(from.stream().anyMatch(via -> via.player.posX > edge + 0.1 && Math.hypot(via.player.motionX, via.player.motionZ) >= 0.2));
+        assertTrue(from.stream().allMatch(via -> via.player.posX <= edge + 0.3));
     }
 
     private static StepAsks.Answer checks(StepAsks asks, StepMap.Step step) {

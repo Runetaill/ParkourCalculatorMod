@@ -57,7 +57,7 @@ final class StepRoadPiece {
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
-    private volatile boolean held;
+    private volatile boolean passed;
     private boolean vain;
     StepArrival end;
 
@@ -157,8 +157,8 @@ final class StepRoadPiece {
                 learns();
             }
             harvests();
-            held |= !ends && road.passes(job);
-            ends |= held;
+            passed |= road.passes(job);
+            ends |= passed;
         }
         return rest.over() || board != null && board.isIdle();
     }
@@ -254,8 +254,8 @@ final class StepRoadPiece {
         return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
     }
 
-    boolean isHeld() {
-        return held;
+    boolean isLetGo() {
+        return passed && end == null;
     }
 
     boolean isVain() {

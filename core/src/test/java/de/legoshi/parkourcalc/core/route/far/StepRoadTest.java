@@ -12,12 +12,14 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
@@ -118,14 +120,28 @@ public class StepRoadTest {
         stopsAt(from, stands(0.5));
     }
 
+    @Test
+    public void aSpotAtTheVeryEdgeIsReachedWithoutFallingOff() {
+        for (int i = 0; i < 12; i++) {
+            FastPlayer from = stands(0.1 * i - 0.1);
+            from.motionX = 0.2 * Math.cos(i);
+            from.motionZ = 0.2 * Math.sin(i);
+            stopsAt(from, stands(i % 2 == 0 ? 1.259 : -0.259), 1.0e-3);
+        }
+    }
+
     private void stopsAt(FastPlayer from, FastPlayer spot) {
+        stopsAt(from, spot, 1.0e-4);
+    }
+
+    private void stopsAt(FastPlayer from, FastPlayer spot, double off) {
         StepBoard board = board(1);
         StepArrival at = new StepArrival(board.map.start, from);
         StepWorlds worlds = new StepWorlds(board.task);
         StepPark.Stop stop = StepPark.onto(worlds, at, spot);
         assertNotNull(stop);
         FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
-        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), 1.0e-4);
+        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), off);
         assertTrue(StepPark.rests(ends));
     }
 
@@ -184,6 +200,49 @@ public class StepRoadTest {
         assertNotNull(road.failure);
         assertTrue(road.over());
         road.ends();
+    }
+
+    @Test
+    public void aPieceStoppedBecauseItsTargetIsAlreadyReachedDoesNotCountAsMissed() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        road.lands(start, waits(board, 4, 10));
+        road.lands(start, waits(board, 5, 20));
+        StepRoad.Place from = road.real.places.get(stone(board, 5).part);
+        StepRoad.Job job = road.target(from);
+        StepRoad.Start other = new StepRoad.Start(stands(job.to.x), job.to, false);
+        other.isle = road.real;
+        road.real.starts.add(other);
+        road.lands(other, new StepArrival(job.to, stands(job.to.x)));
+        assertTrue(road.passes(job));
+        road.works(job);
+        assertEquals(1, from.fails);
+        assertNull(road.again());
+        assertTrue(road.prices().isEmpty());
+    }
+
+    @Test
+    public void aJumpThatWasLandedOnceIsNotPricedAsDoubtfulLater() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step hop = board.steps.from(stone(board, 3)).get(0);
+        StepMap.Step other = board.steps.from(stone(board, 5)).get(0);
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.YES, System.nanoTime());
+        road.closes(hop, 600.0);
+        road.answers(Collections.singletonList(hop), StepAsks.Answer.UNKNOWN, System.nanoTime());
+        assertTrue(road.prices().isEmpty());
+        road.closes(other, 600.0);
+        assertEquals(Collections.singleton(StepRoad.key(other)), road.prices().keySet());
+        road.closes(hop, 3000.0);
+        assertEquals(2, road.prices().size());
+    }
+
+    private StepArrival waits(StepBoard board, int stone, int ticks) {
+        StepLand.Node node = stone(board, stone);
+        return new StepArrival(new StepArrival(board.map.start, board.task.origin()), node, stands(node.x), new int[ticks], new float[ticks]);
     }
 
     private StepArrival bounces(StepLand.Node slime, double up) {
