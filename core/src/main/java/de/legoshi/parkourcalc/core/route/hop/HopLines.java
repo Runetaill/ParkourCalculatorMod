@@ -7,7 +7,6 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
@@ -77,7 +76,6 @@ final class HopLines {
     private final double[][] spots;
     final List<Integer> landings;
     final LineShape shape;
-    private final ConcurrentLinkedQueue<LineDesk> desks = new ConcurrentLinkedQueue<LineDesk>();
     private final ArrayDeque<Ask> asks = new ArrayDeque<Ask>();
     private final List<Shifted> best = new ArrayList<Shifted>();
     private final Set<List<Integer>> seen = new HashSet<List<Integer>>();
@@ -172,15 +170,8 @@ final class HopLines {
     }
 
     private Shifted fits(int[] shift, LineDesk.Fit from, double[][] guide, double slack, int most) {
-        LineDesk desk = desk();
-        LineDesk.Fit fit = desk.fit(shape, shift, from, guide, slack, most);
-        desks.add(desk);
+        LineDesk.Fit fit = LineDesk.fits(shape, shift, from, guide, slack, most);
         return fit == null ? null : new Shifted(fit, shift);
-    }
-
-    private LineDesk desk() {
-        LineDesk desk = desks.poll();
-        return desk == null ? new LineDesk() : desk;
     }
 
     Line exact(int[] shift, LineDesk.Fit fit, BooleanSupplier over) {
@@ -203,11 +194,11 @@ final class HopLines {
         if (tail == null) {
             return null;
         }
-        LineDesk desk = desk();
+        LineDesk desk = LineDesk.takes();
         if (desk.fit(shape, line.shift, line.fit, null, line.fit.miss + SLACK, MOST_STEPS) != null) {
             desk.tells(tail);
         }
-        desks.add(desk);
+        desk.rests();
         HopPath path = new HopPath(tail.start, tail.goal, over);
         path.cap = MOST_SOLVES;
         path.told = true;

@@ -17,6 +17,7 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -99,6 +100,31 @@ public class HopLinesTest {
     @Test
     public void theSolverFindsKnownWaysWhoseEndIsHeld() {
         findsKnownWays(true);
+    }
+
+    @Test
+    public void aUsedDeskGivesItsMemoryBackAndSolvesLikeANewOne() {
+        LineDesk used = new LineDesk();
+        int most = 0;
+        int solved = 0;
+        for (String name : RouteCourseFile.names()) {
+            HopTail tail = known(name, played(name));
+            LineShape shape = tail == null || !tail.works() ? null : LineShape.of(tail, landings(tail), 0);
+            if (shape != null) {
+                int[] none = new int[landings(tail).size()];
+                LineDesk.Fit fresh = new LineDesk().fit(shape, none, null, null, 1.0, COLD_STEPS);
+                LineDesk.Fit again = used.fit(shape, none, null, null, 1.0, COLD_STEPS);
+                assertEquals(name, fresh == null, again == null);
+                if (fresh != null) {
+                    assertEquals(name, fresh.miss, again.miss, 0.0);
+                    assertArrayEquals(name, fresh.inputs, again.inputs, 0.0);
+                }
+                most = Math.max(most, used.spare() * shape.ticks(none));
+                solved++;
+            }
+        }
+        assertTrue("only " + solved + " ways have a shape", solved > 20);
+        assertTrue("it holds places for " + most + " ticks", most <= 8_000);
     }
 
     private void findsKnownWays(boolean held) {

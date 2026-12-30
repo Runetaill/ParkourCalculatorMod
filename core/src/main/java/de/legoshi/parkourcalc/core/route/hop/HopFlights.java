@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 
 public final class HopFlights {
@@ -101,7 +100,6 @@ public final class HopFlights {
     private final double[] leaves;
     private final double fastest;
     private final LineDesk desk = new LineDesk();
-    private final ConcurrentLinkedQueue<LineDesk> desks = new ConcurrentLinkedQueue<LineDesk>();
     private final List<HopNode> ends = new ArrayList<HopNode>();
     private final List<Line> kept = new ArrayList<Line>();
     private List<HopNode> now;
@@ -212,12 +210,11 @@ public final class HopFlights {
         if (lands(from, over, landed)) {
             return Answer.LANDS;
         }
-        LineDesk own = desks.poll();
-        own = own == null ? new LineDesk() : own;
+        LineDesk own = LineDesk.takes();
         try {
             return asks(own, from, over, landed);
         } finally {
-            desks.add(own);
+            own.rests();
         }
     }
 
