@@ -65,6 +65,8 @@ final class RowsParts {
     private static final long PRESS_MILLIS = 6000L;
     private static final int LOOP_PASSES = 8;
     private static final int LOOP_TRIES = 3;
+    private static final int[] CROSSES = {8, 3, 1};
+    private static final int CROSS_PASSES = 12;
     private static final int BEFORE_LOOP = 60;
     private static final int BEHIND_LOOP = 200;
 
@@ -179,6 +181,19 @@ final class RowsParts {
         }
     }
 
+    private static final class Crossing {
+        private final Played other;
+        private final List<RowsCross.Match> matches;
+        private final RowsCross.Swap swap;
+        private int shift;
+
+        private Crossing(Played other, List<RowsCross.Match> matches, RowsCross.Swap swap) {
+            this.other = other;
+            this.matches = matches;
+            this.swap = swap;
+        }
+    }
+
     interface Maker {
         Part part(int from, int to);
     }
@@ -201,6 +216,7 @@ final class RowsParts {
         private boolean busy;
         private boolean apart;
         private boolean steers;
+        private Crossing crossing;
 
         Part(Whole whole, int from, int to, RouteGoal goal) {
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
@@ -363,6 +379,10 @@ final class RowsParts {
             new RowsLoops(worlds[0], () -> task.over() || refused >= REFUSALS, this::takes).cuts(now.way);
         }
 
+        private void crosses(RouteEngine.Task task) {
+            RowsCross.takes(worlds[0], now.way, crossing.shift, crossing.other, crossing.matches, crossing.swap, () -> task.over() || refused >= REFUSALS, this::takes);
+        }
+
         void webs(RouteEngine.Task task) {
             new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
         }
@@ -413,6 +433,7 @@ final class RowsParts {
     private long shared;
     private final Map<List<Object>, Integer> webbed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> looped = new HashMap<List<Object>, Integer>();
+    private final Set<List<Object>> crossed = new HashSet<List<Object>>();
     private final double[] saved = new double[2];
     private final double[] spent = new double[2];
 
@@ -448,7 +469,7 @@ final class RowsParts {
 
     private void looks() {
         if (detours == null) return;
-        detours.looks(whole, steady(), (from, to) -> part(from, to));
+        detours.looks(whole, steady(whole), (from, to) -> part(from, to));
     }
 
     private int aside() {
@@ -496,23 +517,67 @@ final class RowsParts {
     private List<Part> loops() {
         List<Part> out = new ArrayList<Part>();
         List<int[]> taken = new ArrayList<int[]>();
-        TreeSet<Integer> events = events();
+        TreeSet<Integer> events = events(whole);
         FastPlayer[] states = whole.played.states;
         for (int[] loop : RowsLoops.longest(states, events)) {
-            Integer before = events.floor(loop[0]);
-            Integer after = events.higher(loop[0]);
-            int least = before == null ? 0 : before + 1;
-            int most = after == null ? whole.rows.size() : after;
-            int from = whole.lands(Math.max(least, loop[0] - BEFORE_LOOP), least);
-            int to = Math.min(most, loop[1] + BEHIND_LOOP);
-            while (to < most && !lands(to)) to++;
-            int end = to;
-            if (from > loop[0] || taken.stream().anyMatch(other -> from < other[1] && end > other[0])) continue;
+            int[] window = window(loop[0], loop[1], events);
+            if (window == null || taken.stream().anyMatch(other -> window[0] < other[1] && window[1] > other[0])) continue;
             if (looped.merge(web(states[loop[1]], states[loop[1]]), 1, Integer::sum) > LOOP_TRIES) continue;
-            taken.add(new int[]{from, to});
-            Part part = part(from, to);
-            part.steers = true;
-            out.add(part);
+            taken.add(window);
+            out.add(steering(window));
+        }
+        return out;
+    }
+
+    private int[] window(int first, int last, TreeSet<Integer> events) {
+        Integer before = events.floor(first);
+        Integer after = events.higher(first);
+        int least = before == null ? 0 : before + 1;
+        int most = after == null ? whole.rows.size() : after;
+        int from = whole.lands(Math.max(least, first - BEFORE_LOOP), least);
+        int to = Math.min(most, last + BEHIND_LOOP);
+        while (to < most && !lands(to)) to++;
+        return from > first || last > most ? null : new int[]{from, to};
+    }
+
+    private Part steering(int[] window) {
+        Part part = part(window[0], window[1]);
+        part.steers = true;
+        return part;
+    }
+
+    void crosses(RouteEngine.Task task, Whole other) {
+        crossed.clear();
+        for (int least : CROSSES) {
+            for (int pass = 0; pass < CROSS_PASSES && !task.over(); pass++) {
+                begins(crossings(other, least));
+                if (parts.isEmpty()) break;
+                crew(task, Math.min(task.threads, parts.size()), () -> false, () -> {
+                    for (Part part = next(); part != null && !task.over(); part = next()) part.crosses(task);
+                });
+            }
+        }
+    }
+
+    private List<Part> crossings(Whole other, int least) {
+        List<Part> out = new ArrayList<Part>();
+        TreeSet<Integer> events = events(whole);
+        for (int[] own : steady(whole)) {
+            for (int[] span : steady(other)) {
+                if (ModelReplay.at(whole.worlds, own[0]) != ModelReplay.at(other.worlds, span[0])) continue;
+                List<RowsCross.Match> matches = RowsCross.matches(whole.played.states, own[0], own[1], other.played.states, span[0], span[1]);
+                for (RowsCross.Swap swap : RowsCross.swaps(matches, least)) {
+                    RowsCross.Match in = matches.get(swap.first);
+                    RowsCross.Match back = matches.get(swap.last);
+                    int[] window = window(in.own, back.own, events);
+                    if (window == null || out.stream().anyMatch(part -> window[0] < part.from + part.size && window[1] > part.from)) continue;
+                    if (!crossed.add(web(whole.played.states[in.own], whole.played.states[back.own]))) continue;
+                    Part part = steering(window);
+                    part.crossing = new Crossing(other.played, matches, swap);
+                    part.crossing.shift = part.from;
+                    out.add(part);
+                }
+            }
         }
         return out;
     }
@@ -530,7 +595,7 @@ final class RowsParts {
         FastPlayer[] states = whole.played.states;
         int n = whole.rows.size();
         int at = 0;
-        TreeSet<Integer> events = events();
+        TreeSet<Integer> events = events(whole);
         for (int in = 1; in < n; in++) {
             if (!states[in].inWeb) continue;
             int last = in;
@@ -733,7 +798,7 @@ final class RowsParts {
 
     private List<int[]> spans(int ticks) {
         List<int[]> out = new ArrayList<int[]>();
-        for (int event : events()) {
+        for (int event : events(whole)) {
             int[] last = out.isEmpty() ? null : out.get(out.size() - 1);
             if (last != null && event - last[1] <= 2 * ticks) last[1] = event;
             else out.add(new int[]{event, event});
@@ -741,7 +806,7 @@ final class RowsParts {
         return out;
     }
 
-    private TreeSet<Integer> events() {
+    private static TreeSet<Integer> events(Whole whole) {
         TreeSet<Integer> out = new TreeSet<Integer>();
         Arrays.stream(whole.clicks).forEach(out::add);
         IntStream.range(1, whole.rows.size()).filter(i -> ModelReplay.at(whole.worlds, i) != ModelReplay.at(whole.worlds, i - 1)).forEach(out::add);
@@ -761,11 +826,11 @@ final class RowsParts {
         return new Part(whole, from, to, to == whole.rows.size() ? goal : new NearGoal(p.posX, p.posY, p.posZ, SAME));
     }
 
-    private List<int[]> steady() {
+    private static List<int[]> steady(Whole whole) {
         List<int[]> out = new ArrayList<int[]>();
         Set<Integer> clicks = new HashSet<Integer>();
         Arrays.stream(whole.clicks).forEach(clicks::add);
-        TreeSet<Integer> events = events();
+        TreeSet<Integer> events = events(whole);
         events.add(whole.rows.size());
         int from = 0;
         for (int event : events) {
@@ -780,7 +845,7 @@ final class RowsParts {
         int n = whole.rows.size();
         Set<Integer> clicks = new HashSet<Integer>();
         Arrays.stream(whole.clicks).forEach(clicks::add);
-        TreeSet<Integer> events = events();
+        TreeSet<Integer> events = events(whole);
         events.add(n);
         int from = 0;
         for (int event : events) {
