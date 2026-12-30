@@ -30,6 +30,7 @@ final class StepRoad {
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
     private static final int MOST_AGAINS = 3;
+    private static final int MOST_BEHIND = 8;
     private static final int MOST_UNBROKEN = 4;
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
@@ -189,6 +190,7 @@ final class StepRoad {
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Set<Long> denied = new HashSet<Long>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
+    private final Map<Long, Again> alone = new LinkedHashMap<Long, Again>();
     private final Map<Long, Integer> agained = new HashMap<Long, Integer>();
     private final Deque<Join> joins = new ArrayDeque<Join>();
     private volatile Plan known;
@@ -671,14 +673,36 @@ final class StepRoad {
         if (from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part) {
             return;
         }
-        int back = agained.merge(key(stuck), 1, Integer::sum);
-        Place before = back > MOST_AGAINS ? null : before(from);
-        for (Place next = before; next != null && back > 1; back--) {
-            next = before(next);
-            before = next == null ? before : next;
+        int asked = agained.getOrDefault(key(stuck), 0);
+        Place behind = asked < MOST_AGAINS ? behind(from, stuck, asked + 1) : null;
+        if (behind != null) {
+            agained.put(key(stuck), asked + 1);
+            agains.add(new Again(behind, stuck));
+        } else if (asked == 0) {
+            alone.put(key(stuck), new Again(from, stuck));
         }
-        if (before != null && before.at.node.part != stuck.from.part) {
-            agains.add(new Again(before, stuck));
+    }
+
+    private static Place behind(Place from, StepMap.Step stuck, int back) {
+        Place out = null;
+        Place next = from;
+        for (int i = 0; i < MOST_BEHIND && back > 0 && next != null; i++) {
+            next = before(next);
+            if (next != null && next.at.node.part != stuck.from.part) {
+                out = next;
+                back--;
+            }
+        }
+        return out;
+    }
+
+    private void asksJoined(Isle into) {
+        for (Again again : new ArrayList<Again>(alone.values())) {
+            Place now = again.from.from.isle == into ? into.places.get(again.from.at.node.part) : null;
+            if (now != null && !landed.contains(key(again.stuck)) && behind(now, again.stuck, 1) != null) {
+                alone.remove(key(again.stuck));
+                asksAgain(now, again.stuck);
+            }
         }
     }
 
@@ -1193,6 +1217,7 @@ final class StepRoad {
         isles.remove(isle);
         gained = System.nanoTime();
         says("ROAD joins at %s, %d clicks still run, %d parts left", at(start.node), start.running.size(), isles.size());
+        asksJoined(into);
         stale = true;
     }
 
