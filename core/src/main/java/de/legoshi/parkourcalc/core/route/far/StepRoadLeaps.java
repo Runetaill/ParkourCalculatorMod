@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayDeque;
@@ -39,6 +40,7 @@ final class StepRoadLeaps {
     private static final long FIRST_SLICE = 100_000_000L;
     private static final int SPOTS = 3;
     private static final int DEEPEST = 2;
+    private static final long MOST_GROWN = Math.min(100_000L, Runtime.getRuntime().maxMemory() / 24_000L);
     private static final long PER_CHAIN = 100_000_000L;
     private static final long MOST_CHAINS = 3_000_000_000L;
     private static final int MOST_RESTS = 4;
@@ -258,7 +260,7 @@ final class StepRoadLeaps {
                 if (over.getAsBoolean() || StepClock.nanos() - since > most) {
                     return 0;
                 }
-                now.runs(slice);
+                now.runs(slice, HeapFloor.room(MOST_GROWN) / open.size());
                 if (now.landing != null) {
                     lands.lands(now.from, now.rest, now.landing);
                     return 1;
@@ -291,6 +293,7 @@ final class StepRoadLeaps {
         private HopSearch search;
         private StepArrival landing;
         private StepClock clock = StepClock.after(0L);
+        private long most;
         private boolean ended;
 
         private Try(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
@@ -310,13 +313,18 @@ final class StepRoadLeaps {
         }
 
         private boolean rests() {
-            return landing != null || over.getAsBoolean() || clock.over();
+            return landing != null || over.getAsBoolean() || clock.over() || isFull();
         }
 
-        private void runs(long nanos) {
+        private boolean isFull() {
+            return search != null && search.grown > most;
+        }
+
+        private void runs(long nanos, long mostGrown) {
+            most = mostGrown;
             clock = StepClock.after(nanos);
             search = search == null ? begins() : search;
-            ended = landing != null || search.run(this::rests);
+            ended = landing != null || search.run(this::rests) || isFull();
         }
     }
 
