@@ -1,11 +1,120 @@
 # Changelog
 
-## [1.19.1](https://github.com/Runetaill/ParkourCalculatorMod/compare/v1.19.0...v1.19.1) (2026-12-26)
+## [1.20.0](https://github.com/Runetaill/ParkourCalculatorMod/compare/v1.19.0...v1.20.0) (2026-12-30)
+
+
+### Features
+
+* **playback:** Lockstep replay is on by default ([2b6bee8](https://github.com/Runetaill/ParkourCalculatorMod/commit/2b6bee8054253714145b593dc539508fe6dde4f0))
+* **route:** a glowing preview shows what the search is doing ([6e8dbe3](https://github.com/Runetaill/ParkourCalculatorMod/commit/6e8dbe3abc3e756e19eb11acb97503d027c81a38))
+* **route:** a setting keeps what Route found out about a world for the next search, off by default ([9ea18c5](https://github.com/Runetaill/ParkourCalculatorMod/commit/9ea18c51c5367a02a64adef480186d77ce8a71b1))
+* **route:** found routes turn more calmly ([7a346ff](https://github.com/Runetaill/ParkourCalculatorMod/commit/7a346ffd6830225e55e9d3fbdce4e2b035f82805))
+* **route:** Improve and Search make long routes shorter sooner ([3480894](https://github.com/Runetaill/ParkourCalculatorMod/commit/3480894fd6439c8591d51c2d1e526e6557c49ba2))
+* **route:** Improve crosses open floors with several sprint jumps in a row ([32c51fa](https://github.com/Runetaill/ParkourCalculatorMod/commit/32c51faed9d40ce84b47f4336a3b64a89322184b))
+* **route:** Improve finds most of its savings in the first seconds ([9b74abc](https://github.com/Runetaill/ParkourCalculatorMod/commit/9b74abc8cb03278ea07861b779535c9de02cd98a))
+* **route:** Improve moves clicks together with the jumps around them ([5e0604d](https://github.com/Runetaill/ParkourCalculatorMod/commit/5e0604d43b3e79e3a96ff94ce7ad963cfd05e1a4))
+* **route:** Improve solves several jumps over other blocks together ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** Improve swaps slow pieces of a route for one sprint or jump ([83e4098](https://github.com/Runetaill/ParkourCalculatorMod/commit/83e4098e71fc711530b1ac7b098e914f89dc5a18))
+* **route:** Improve works on ranges with clicks ([8ca14e6](https://github.com/Runetaill/ParkourCalculatorMod/commit/8ca14e6bd98c40a9c96a221e6757973012d2177e))
+* **route:** one press of Improve looks for ways over other blocks all along a route over 350 ticks ([3480894](https://github.com/Runetaill/ParkourCalculatorMod/commit/3480894fd6439c8591d51c2d1e526e6557c49ba2))
+* **route:** Route climbs onto trapdoors that have shut and presses again from there ([42f7c05](https://github.com/Runetaill/ParkourCalculatorMod/commit/42f7c0524f4d3d009b851237f78392a36817c1cf))
+* **route:** Route finds movement quirks with random runs ([7e836fa](https://github.com/Runetaill/ParkourCalculatorMod/commit/7e836fa6b68269f52aed298b5c0f17a30040b5e5))
+* **route:** Route may use up to 5,000 MB on PCs with 16 or more logical cores, with a limit in Preferences ([9ea18c5](https://github.com/Runetaill/ParkourCalculatorMod/commit/9ea18c51c5367a02a64adef480186d77ce8a71b1))
+* **route:** Route says when blocks changed during the search and its route no longer fits ([edfb678](https://github.com/Runetaill/ParkourCalculatorMod/commit/edfb678ec3014af860f57281fc231117ff25a294))
+* **route:** Route solves courses with several timed buttons ([9784148](https://github.com/Runetaill/ParkourCalculatorMod/commit/978414877e288c2e6deaf198c4dc39bf87dad1c4))
+* **route:** Route walks over blocks that a button moves with pistons ([5b4b32b](https://github.com/Runetaill/ParkourCalculatorMod/commit/5b4b32b93299a716b77bd8a1dd44068a76168eac))
+* **route:** Search aims jumps from water to water and tries bounces off slime one after the other ([b4d6a44](https://github.com/Runetaill/ParkourCalculatorMod/commit/b4d6a445461432265bda2c4a8a485cf00e31bbc6))
+* **route:** Search and Improve work through all parts of a long route ([ee1e16c](https://github.com/Runetaill/ParkourCalculatorMod/commit/ee1e16cea62b7e0accbb24cdabc5167414c6cda0))
+* **route:** Search checks whether a jump of its plan can land at all and plans around the ones that cannot ([9ea18c5](https://github.com/Runetaill/ParkourCalculatorMod/commit/9ea18c51c5367a02a64adef480186d77ce8a71b1))
+* **route:** Search crosses two floating waters behind a run-up ([f73914d](https://github.com/Runetaill/ParkourCalculatorMod/commit/f73914dc13832308b4a6b8d5f40f954ae6d79239))
+* **route:** Search finds jumps that brush a wall or grab a ladder at the last moment ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** Search finds long courses of slimes with the exact strength of every bounce ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** Search finds long routes past slime bounces, high water, pistons and trapdoors that shut around the player ([ad2d5fa](https://github.com/Runetaill/ParkourCalculatorMod/commit/ad2d5fa76272480aeaac21091021f590d7d1d686))
+* **route:** Search gets past more hard jumps, because its aimed jumps learn from every exact landing ([f3e1401](https://github.com/Runetaill/ParkourCalculatorMod/commit/f3e140189656515c486634560440d1fb931070ef))
+* **route:** Search plans a road over ranges of several thousand ticks and solves its pieces from wherever it stands ([f73914d](https://github.com/Runetaill/ParkourCalculatorMod/commit/f73914dc13832308b4a6b8d5f40f954ae6d79239))
+* **route:** Search presses buttons and levers that move pistons through redstone wire on 1.8.9 ([f3e1401](https://github.com/Runetaill/ParkourCalculatorMod/commit/f3e140189656515c486634560440d1fb931070ef))
+* **route:** Search reads a larger area when the way leaves the usual one ([9ea18c5](https://github.com/Runetaill/ParkourCalculatorMod/commit/9ea18c51c5367a02a64adef480186d77ce8a71b1))
+* **route:** Search solves several pieces of a long range at once and joins them ([c781c04](https://github.com/Runetaill/ParkourCalculatorMod/commit/c781c0434035522cd2b97437509d2ffcd35b0a10))
+* **route:** Search solves the jumps before a hard jump again so that it lands, also over other run-up blocks ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** Search tries a hard jump from every spot of the floor before it looks for a way around ([f73914d](https://github.com/Runetaill/ParkourCalculatorMod/commit/f73914dc13832308b4a6b8d5f40f954ae6d79239))
+* **route:** Smooth works on ranges with clicks ([84b738d](https://github.com/Runetaill/ParkourCalculatorMod/commit/84b738d3b36b7f29e1c7ef4a40a4b9c520ef7cb5))
+* **route:** the preview shows which clicks the search is trying ([2564d8b](https://github.com/Runetaill/ParkourCalculatorMod/commit/2564d8bdba02e5f30f44be267753eb77e3d95cee))
+* **route:** the Route window has a button each for Search, Improve and Smooth ([d73a84b](https://github.com/Runetaill/ParkourCalculatorMod/commit/d73a84bc77aac1200dd40c073dc302af680de454))
 
 
 ### Bug Fixes
 
+* **overrides:** a trapdoor that shuts on its last tick no longer counts as not placed in a replay ([dd3f5b9](https://github.com/Runetaill/ParkourCalculatorMod/commit/dd3f5b9e31681ac6b5b6f3f2dd6085ae13f11abf))
+* **overrides:** deleting the rows of a trapdoor puts it back the way it was in the world ([68bcd7d](https://github.com/Runetaill/ParkourCalculatorMod/commit/68bcd7dcd6e72f00d4a30dbb78b004070d9d3c38))
+* **replay:** a replay that starts in a cobweb no longer goes wrong ([0af3248](https://github.com/Runetaill/ParkourCalculatorMod/commit/0af32485a4a17dbd8d547697ab1d85737b048de3))
+* **route:** a failed search says when it left buttons alone because Clicks is None ([edfb678](https://github.com/Runetaill/ParkourCalculatorMod/commit/edfb678ec3014af860f57281fc231117ff25a294))
+* **route:** a jump that keeps missing gets dearer after three seconds, so Search leaves it sooner ([f73914d](https://github.com/Runetaill/ParkourCalculatorMod/commit/f73914dc13832308b4a6b8d5f40f954ae6d79239))
 * **route:** a long button search no longer fills the memory and freezes the game ([#753](https://github.com/Runetaill/ParkourCalculatorMod/issues/753)) ([c3499ed](https://github.com/Runetaill/ParkourCalculatorMod/commit/c3499edf48656c30656076df7d1f43896ac5694f))
+* **route:** a route with a new button, or its undo, no longer resimulates the whole TAS ([edfb678](https://github.com/Runetaill/ParkourCalculatorMod/commit/edfb678ec3014af860f57281fc231117ff25a294))
+* **route:** a search never runs inside the game any more and waits longer for a slow process of its own ([edfb678](https://github.com/Runetaill/ParkourCalculatorMod/commit/edfb678ec3014af860f57281fc231117ff25a294))
+* **route:** find routes that need speed from a small step before a far jump ([#752](https://github.com/Runetaill/ParkourCalculatorMod/issues/752)) ([602fbd7](https://github.com/Runetaill/ParkourCalculatorMod/commit/602fbd7d0b86d940b2c775c010ce281d680df53b))
+* **route:** Improve no longer hangs on some routes and needs less memory ([3480894](https://github.com/Runetaill/ParkourCalculatorMod/commit/3480894fd6439c8591d51c2d1e526e6557c49ba2))
+* **route:** Improve no longer throws away shorter ways because the camera turned the other way around ([9ea18c5](https://github.com/Runetaill/ParkourCalculatorMod/commit/9ea18c51c5367a02a64adef480186d77ce8a71b1))
+* **route:** Improve no longer turns down shorter ways that work, nor drops what it finds in the middle of a long route ([3480894](https://github.com/Runetaill/ParkourCalculatorMod/commit/3480894fd6439c8591d51c2d1e526e6557c49ba2))
+* **route:** long searches stay within Route's memory and go on instead of ending with an error ([c781c04](https://github.com/Runetaill/ParkourCalculatorMod/commit/c781c0434035522cd2b97437509d2ffcd35b0a10))
+* **route:** Route finds jumps that hang on a ladder until the player touches it ([5e51b39](https://github.com/Runetaill/ParkourCalculatorMod/commit/5e51b390eea645e299ee31a6dbd4e5dd5683364a))
+* **route:** Route finds jumps that need a run-up under a low ceiling ([1a138bf](https://github.com/Runetaill/ParkourCalculatorMod/commit/1a138bf51cb9bc67621b67e346e8507f6ef2873b))
+* **route:** Route finds landings on blocks made of several pieces ([e0bb444](https://github.com/Runetaill/ParkourCalculatorMod/commit/e0bb444df84671c51daeec61019802ecec4c0fb1))
+* **route:** Route finds ways through cobwebs ([069799e](https://github.com/Runetaill/ParkourCalculatorMod/commit/069799e51cd67f9c32702135367afe145e928b65))
+* **route:** Route finds ways through floating water ([a39e0cc](https://github.com/Runetaill/ParkourCalculatorMod/commit/a39e0cc670e45ae846e78acefd63468bf8af3283))
+* **route:** Route keeps the half of a trapdoor and the direction of a fence gate on Fabric ([0a4517e](https://github.com/Runetaill/ParkourCalculatorMod/commit/0a4517e803d2fa70b17aef60e2597e11212a251b))
+* **route:** Route stays within its memory limit and gives the memory back after a search ([edfb678](https://github.com/Runetaill/ParkourCalculatorMod/commit/edfb678ec3014af860f57281fc231117ff25a294))
+* **route:** Route uses the full speed of a landing that slides off soul sand ([bcee790](https://github.com/Runetaill/ParkourCalculatorMod/commit/bcee790f69e0f4e7d3f45c9df8c1d094cc601552))
+* **route:** Search also goes on from landings that come later but are faster or further along ([965cf58](https://github.com/Runetaill/ParkourCalculatorMod/commit/965cf5891d1cb52b9d4e746f12300d4859bd7f29))
+* **route:** Search asks for a jump from other places around it when it is stuck there ([9ea18c5](https://github.com/Runetaill/ParkourCalculatorMod/commit/9ea18c51c5367a02a64adef480186d77ce8a71b1))
+* **route:** Search asks for the part of a slime from which the next jump works ([2452461](https://github.com/Runetaill/ParkourCalculatorMod/commit/24524616337e253d4721eae227479f31242d8a7c))
+* **route:** Search finds courses with many slimes in a row far more often, also with many threads ([da846ee](https://github.com/Runetaill/ParkourCalculatorMod/commit/da846ee273046925301da0d06cb73fce7ee090eb))
+* **route:** Search finds jumps into a cobweb that only just reach the block beside it ([80d953a](https://github.com/Runetaill/ParkourCalculatorMod/commit/80d953afac16c12f2a1e2aed44d48ce82b94d94a))
+* **route:** Search finds jumps that bounce off a slime onto a ladder ([617bb6a](https://github.com/Runetaill/ParkourCalculatorMod/commit/617bb6a0f0a49929da223c9fee47363391e19623))
+* **route:** Search finds more ways through cobwebs and through water that hangs in the air ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** Search keeps landings that need a click in the air ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** Search lands on slime with enough speed for the jump behind it ([f0dcbb5](https://github.com/Runetaill/ParkourCalculatorMod/commit/f0dcbb50a01c1bf2f65dcdf69808389949b199fd))
+* **route:** Search lands on slime with the speed the next bounce needs ([b4d6a44](https://github.com/Runetaill/ParkourCalculatorMod/commit/b4d6a445461432265bda2c4a8a485cf00e31bbc6))
+* **route:** Search looks further out when the way leaves the area around start and goal ([f00b4af](https://github.com/Runetaill/ParkourCalculatorMod/commit/f00b4af8eadb71f84ba036cbc410489846afe6ed))
+* **route:** Search no longer rules out some jumps that work ([05a876b](https://github.com/Runetaill/ParkourCalculatorMod/commit/05a876bcec2ae9477c9de6ee822706b9b964a50a))
+* **route:** Search no longer stops with an error after a near miss on a ladder or a slide off slime into water ([ad2d5fa](https://github.com/Runetaill/ParkourCalculatorMod/commit/ad2d5fa76272480aeaac21091021f590d7d1d686))
+* **route:** Search no longer stops with an error at a block just out of reach of a jump ([bebb795](https://github.com/Runetaill/ParkourCalculatorMod/commit/bebb795a3a45eb6d69ab208020ee2e92850154cf))
+* **route:** Search presses a button late enough to still use its block for the next jump ([f3e1401](https://github.com/Runetaill/ParkourCalculatorMod/commit/f3e140189656515c486634560440d1fb931070ef))
+* **route:** Search takes a path at once when its last click is what makes the goal ([f3e1401](https://github.com/Runetaill/ParkourCalculatorMod/commit/f3e140189656515c486634560440d1fb931070ef))
+* **route:** Search tells apart which side of a ladder is climbed and at which height it is caught ([c781c04](https://github.com/Runetaill/ParkourCalculatorMod/commit/c781c0434035522cd2b97437509d2ffcd35b0a10))
+* **route:** Search tries every jump once before it repeats one, and not with all threads at the same time ([82bf588](https://github.com/Runetaill/ParkourCalculatorMod/commit/82bf588bbffb8ba3e95dfaa662f3a8ea79d865af))
+* **route:** Search with clicks shortens a found way as Improve does ([7954613](https://github.com/Runetaill/ParkourCalculatorMod/commit/79546135e24f6eb7ea73a0195b799619b268b849))
+* **route:** Search works out which slime to bounce to next, one bounce per slime ([956f465](https://github.com/Runetaill/ParkourCalculatorMod/commit/956f465ab3edd2e0b72bc518952b211a53db208e))
+* **route:** Smooth calms routes further and also works on short stretches ([80e7fe0](https://github.com/Runetaill/ParkourCalculatorMod/commit/80e7fe01c0b4ac3e53130071ae1dd9477444e673))
+* **route:** Smooth flicks to a 45 strafe on a jump where the path bends a little, not a wide swing ([4d37b25](https://github.com/Runetaill/ParkourCalculatorMod/commit/4d37b2508ed527af29c892b3ddae3f7e3c3604c7))
+* **route:** Smooth no longer leaves routes shaky that bounce off a single slime block ([943ca81](https://github.com/Runetaill/ParkourCalculatorMod/commit/943ca813c6bfc5a81ef69fb1b93683bbe5784820))
+* **route:** Smooth no longer leaves some routes rough ([265c61c](https://github.com/Runetaill/ParkourCalculatorMod/commit/265c61c274d38162b7684d23f9597e462de4e08e))
+* **route:** Smooth no longer turns back and forth by a hair ([b8f39b0](https://github.com/Runetaill/ParkourCalculatorMod/commit/b8f39b07ffa825c7bdd0f3345e777e535362dd73))
+* **route:** smoothing keeps the rows and constraints behind End in place ([63f629b](https://github.com/Runetaill/ParkourCalculatorMod/commit/63f629b181a2ef69a071413dc8da77655c82eca2))
+* **route:** the ticks of a route stay visible while Route works on it ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** trapdoors and pistons opened before Start go back on time after a new route ([05a876b](https://github.com/Runetaill/ParkourCalculatorMod/commit/05a876bcec2ae9477c9de6ee822706b9b964a50a))
+* **sim:** a resimulation no longer clips into the ladder or wall the player touches ([b5b0d80](https://github.com/Runetaill/ParkourCalculatorMod/commit/b5b0d80d2d56d714e796b8de48f22201b5e4ea0a))
+* **sim:** anvils on 1.8.9 keep the right hitbox in every resimulation and replay ([34acbb6](https://github.com/Runetaill/ParkourCalculatorMod/commit/34acbb644f5ce04e9282056bcf859e153ef9ea67))
+* **simulation:** joining a world with a TAS open no longer crashes on 1.8.9 and 1.12.2 ([edfb678](https://github.com/Runetaill/ParkourCalculatorMod/commit/edfb678ec3014af860f57281fc231117ff25a294))
+
+
+### Performance Improvements
+
+* **route:** Improve moves single ground ticks from one landing to another along the whole route ([ad2d5fa](https://github.com/Runetaill/ParkourCalculatorMod/commit/ad2d5fa76272480aeaac21091021f590d7d1d686))
+* **route:** Search shortens its way with clicks as Improve does ([05a876b](https://github.com/Runetaill/ParkourCalculatorMod/commit/05a876bcec2ae9477c9de6ee822706b9b964a50a))
+* **route:** Search takes about a third less memory on long ranges ([8c089bd](https://github.com/Runetaill/ParkourCalculatorMod/commit/8c089bdcb5e413f3fd7d645d8fd325b67815d62b))
+* **route:** the block map of a long route is ready in seconds ([f73914d](https://github.com/Runetaill/ParkourCalculatorMod/commit/f73914dc13832308b4a6b8d5f40f954ae6d79239))
+* **route:** the block map of a long route is worked out on all cores and takes less memory ([c781c04](https://github.com/Runetaill/ParkourCalculatorMod/commit/c781c0434035522cd2b97437509d2ffcd35b0a10))
+
+
+### Documentation
+
+* **route:** how Route is built ([cdc7181](https://github.com/Runetaill/ParkourCalculatorMod/commit/cdc7181abae7ce6443f9f3632755f75475c8735b))
+
+
+### Continuous Integration
+
+* **route:** the Route tests run in five parts, and the guide names the search over long ranges ([8ffa7e3](https://github.com/Runetaill/ParkourCalculatorMod/commit/8ffa7e385175ac574c052629d1bbad7718c9672e))
 
 ## [1.19.0](https://github.com/Runetaill/ParkourCalculatorMod/compare/v1.18.0...v1.19.0) (2026-12-25)
 
