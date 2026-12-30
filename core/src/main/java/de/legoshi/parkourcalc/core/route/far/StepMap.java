@@ -85,6 +85,7 @@ final class StepMap {
         private int starts;
         private int least;
         private volatile double beyond;
+        volatile StepArrival sure;
         private volatile double after;
         private int falseBounces;
         private boolean bounced;

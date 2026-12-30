@@ -12,7 +12,9 @@ import org.junit.Test;
 
 import java.util.Arrays;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepProbeTest {
@@ -20,7 +22,8 @@ public class StepProbeTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
 
-    private final FastWorld world = new FastWorld(-40, -10, -40, 40, 40, 40);
+    private final FastWorld world = new FastWorld(-40, -10, -40, 90, 40, 40);
+    private boolean over;
 
     private StepBoard board(int far) {
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, far - 0.3, far + 1.3, true, true),
@@ -28,7 +31,7 @@ public class StepProbeTest {
         FastPlayer start = new FastPlayer();
         Movement189.on(world).reset(start, -3.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
         start.onGround = true;
-        RouteEngine.Task task = new RouteEngine.Task(world, null, start.following(), goal, 1, () -> 0, () -> false, Thread::new);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start.following(), goal, 1, () -> 0, () -> over, Thread::new);
         return RouteSteps.board(task, (keys, yaws) -> true);
     }
 
@@ -42,12 +45,16 @@ public class StepProbeTest {
     }
 
     private StepBoard gap(BlockKind takeoff, int far) {
+        return gap(takeoff, far, far);
+    }
+
+    private StepBoard gap(BlockKind takeoff, int far, int goal) {
         for (int x = -4; x <= 1; x++) {
             world.set(x, 0, 0, STONE);
         }
         world.set(2, 0, 0, takeoff);
         world.set(far, 0, 0, STONE);
-        return board(far);
+        return board(goal);
     }
 
     @Test(timeout = 60000)
@@ -59,6 +66,9 @@ public class StepProbeTest {
         assertTrue(probe.lands(step));
         assertFalse(probe.fails(step));
         assertFalse(probe.asks(step));
+        assertSame(step.to, step.sure.node);
+        assertTrue(step.sure.player.onGround);
+        assertEquals(1.0, step.sure.player.posY, 0.0);
     }
 
     @Test(timeout = 60000)
@@ -76,6 +86,29 @@ public class StepProbeTest {
         assertTrue(probe.asks(step));
         assertFalse(probe.lands(step));
         assertFalse(probe.asks(step));
+    }
+
+    @Test(timeout = 60000)
+    public void aJumpTheQuickCheckLandedCountsWhenTheLookAheadMissesIt() {
+        for (int x = 11; x <= 80; x += 4) {
+            world.set(x, 0, 0, STONE);
+        }
+        StepBoard board = gap(STONE, 7, 79);
+        StepSearch steps = new StepSearch(board);
+        StepMap.Step missed = null;
+        for (int i = 0; i < 20 && missed == null; i++) {
+            StepBoard.Job job = board.next();
+            if (job.ahead != null) {
+                missed = job.ahead.step;
+                assertTrue(new StepProbe(board).lands(missed));
+                over = true;
+                board.scout.search(steps, job.ahead);
+                over = false;
+            }
+            board.done(job);
+        }
+        assertTrue(missed.landed());
+        assertSame(missed.sure, missed.look.lands.get(0));
     }
 
     @Test(timeout = 60000)

@@ -139,7 +139,7 @@ final class StepProbe {
                         double heading = Math.atan2(to.z - spot[1], to.x - spot[0]) + Math.toRadians(turn);
                         FastPlayer p = starts(world, from, spot, speed * Math.cos(heading), speed * Math.sin(heading));
                         StepClock ends = StepClock.after(round == 0 ? QUICK_NANOS : LONG_NANOS[missed]);
-                        if (HopChain.lands(board.scenes, world, p, places, () -> ends.over() || board.task.over(), (keys, yaws, end) -> true, round == 0 ? 1 : HopChain.ROUNDS)) {
+                        if (HopChain.lands(board.scenes, world, p, places, () -> ends.over() || board.task.over(), (keys, yaws, end) -> sure(step, p, keys, yaws, end), round == 0 ? 1 : HopChain.ROUNDS)) {
                             return true;
                         }
                     }
@@ -147,6 +147,11 @@ final class StepProbe {
             }
         }
         return board.task.over();
+    }
+
+    private static boolean sure(StepMap.Step step, FastPlayer from, int[] keys, float[] yaws, FastPlayer end) {
+        step.sure = new StepArrival(StepArrival.guess(step.from, from.copy(), 0), step.to, end.copy(), keys, yaws);
+        return true;
     }
 
     private FastPlayer starts(FastWorld world, StepLand.Node from, double[] spot, double vx, double vz) {

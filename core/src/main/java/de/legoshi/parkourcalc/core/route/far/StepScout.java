@@ -74,6 +74,7 @@ final class StepScout {
         private int tries;
         private double speed;
         private boolean busy;
+        private boolean trusts;
         private int won;
         private int more;
         private int lost;
@@ -961,6 +962,13 @@ final class StepScout {
         if (!look.lands.isEmpty()) {
             look.level++;
             springs(ahead.step, look);
+            return;
+        }
+        if (ahead.step.sure != null && !look.trusts) {
+            look.trusts = true;
+            look.lands.add(ahead.step.sure);
+            look.level = Math.max(1, look.level);
+            ahead.step.lands(look.least());
             return;
         }
         if (ahead.step.swims || !ahead.step.doors.isEmpty()) {
