@@ -58,7 +58,7 @@ final class StepFlyer {
     }
 
     private static final double BESIDE = 3.0;
-    private static final int MOST_BESIDE = 3;
+    static final int MOST_BESIDE = 3;
     private static final int DRY = 4;
     private static final int MOST_ELSE = 4;
     private static final int MOST_THROWN = 14;

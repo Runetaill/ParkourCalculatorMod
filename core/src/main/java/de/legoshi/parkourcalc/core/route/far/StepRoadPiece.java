@@ -37,6 +37,7 @@ final class StepRoadPiece {
     private static final int ABOVE = 16;
     private static final double BETTER = 3.0;
     private static final double APART = 5.0;
+    private static final BlockKind WALL = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0.0, 0.0, 0.0, 1.0, 1.0, 1.0});
 
     private final StepRoad road;
     private final StepRoad.Job job;
@@ -357,14 +358,18 @@ final class StepRoadPiece {
                 high[i] = Math.max(high[i], at[i]);
             }
         }
-        int margin = MARGIN + WIDER * Math.min(MOST_WIDER, job.from.fails);
-        int[] box = {(int) Math.max(world.minX(), low[0] - margin), (int) Math.max(world.minY(), low[1] - margin), (int) Math.max(world.minZ(), low[2] - margin),
-                (int) Math.min(world.maxX(), high[0] + margin), (int) Math.min(world.maxY(), high[1] + ABOVE), (int) Math.min(world.maxZ(), high[2] + margin)};
-        FastWorld out = new FastWorld(box[0], box[1], box[2], box[3], box[4], box[5]);
-        for (int x = box[0]; x <= box[3]; x++) {
-            for (int y = box[1]; y <= box[4]; y++) {
-                for (int z = box[2]; z <= box[5]; z++) {
-                    BlockKind kind = world.at(x, y, z);
+        return cut(world, low, high, MARGIN + WIDER * Math.min(MOST_WIDER, job.from.fails));
+    }
+
+    static FastWorld cut(FastWorld world, double[] low, double[] high, int margin) {
+        int[] from = {(int) Math.max(world.minX(), low[0] - margin), (int) Math.max(world.minY(), low[1] - margin), (int) Math.max(world.minZ(), low[2] - margin)};
+        int[] to = {(int) Math.min(world.maxX(), high[0] + margin), (int) Math.min(world.maxY(), high[1] + ABOVE), (int) Math.min(world.maxZ(), high[2] + margin)};
+        FastWorld out = new FastWorld(from[0], from[1], from[2], to[0], to[1], to[2]).play(world.rules());
+        for (int x = from[0]; x <= to[0]; x++) {
+            for (int y = from[1]; y <= to[1]; y++) {
+                for (int z = from[2]; z <= to[2]; z++) {
+                    boolean goesOn = x == from[0] && x > world.minX() || x == to[0] && x < world.maxX() || z == from[2] && z > world.minZ() || z == to[2] && z < world.maxZ() || y == to[1] && y < world.maxY();
+                    BlockKind kind = goesOn ? WALL : world.at(x, y, z);
                     if (kind != null && kind != BlockKind.EMPTY) {
                         out.set(x, y, z, kind);
                     }
