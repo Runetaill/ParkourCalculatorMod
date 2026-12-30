@@ -40,6 +40,19 @@ final class StepWalls {
             this.south = Math.min(grid.rows - 1, StepPatch.last(rect[2], rect[3], grid.north, true));
         }
 
+        Box(int y, double low, double high, Box same, int door) {
+            this.door = door;
+            this.y = y;
+            this.low = low;
+            this.high = high;
+            this.rect = same.rect;
+            this.seen = same.seen;
+            this.west = same.west;
+            this.east = same.east;
+            this.north = same.north;
+            this.south = same.south;
+        }
+
         boolean stands(double from, double to) {
             return high > from && low < to;
         }
