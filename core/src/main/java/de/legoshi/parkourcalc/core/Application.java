@@ -812,7 +812,7 @@ public final class Application {
     }
 
     private Path waysFile() {
-        FileSystemSaveStore saveStore = saveController.getSaveStore();
+        FileSystemSaveStore saveStore = settings.routeRemembers ? saveController.getSaveStore() : null;
         WorldDescriptor world = saveStore == null ? null : saveStore.getWorldDescriptor();
         return world == null ? null : KnownWays.file(saveStore.getSaveDir(), WorldDescriptor.nameOf(world));
     }

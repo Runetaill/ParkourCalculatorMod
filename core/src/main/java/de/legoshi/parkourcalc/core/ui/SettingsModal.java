@@ -57,6 +57,8 @@ public final class SettingsModal {
     private static final String TT_COL_CLOSE_INVENTORY = "Adds a per-tick column that closes the open inventory or container screen on that tick during playback, like pressing Esc in it.";
     private static final String TT_YAW_TURN_RATE = "Caps how fast the macro rotates the camera during playback (deg per second).";
     private static final String TT_PATH_DIST = "Maximum world distance for the simulated path overlay.";
+    private static final String TT_ROUTE_REMEMBERS =
+            "Route keeps what a search found in this world and the next search starts from it, so pressing Search again on a long range gets further. It writes one file per world into the saves folder.";
     private static final String TT_ROUTE_MEMORY = "The most memory a Route search may take, outside of the game's own memory. It only takes more than 2,500 MB when four times that much is free, and it gives the memory back when it rests. Long ranges are found sooner with more. A change counts from the next search on.";
     private static final String TT_DIM_OUTSIDE = "Dims the ticks outside the chosen range while the Route or Angle Solver window is open: Start to End in Route, Start to the goal tick in the Angle Solver. 0% turns it off.";
     private static final String TT_PATH_UNLIMITED = "Disables the distance cap. Heavy on long TASes.";
@@ -381,6 +383,13 @@ public final class SettingsModal {
                 }
                 if (ImGui.isItemDeactivatedAfterEdit()) onChanged.run();
                 tooltipForLastItem(TT_ROUTE_MEMORY);
+            });
+            row("Build on earlier searches", () -> {
+                if (Controls.checkbox("##route_remembers", settings.routeRemembers)) {
+                    settings.routeRemembers = !settings.routeRemembers;
+                    onChanged.run();
+                }
+                tooltipForLastItem(TT_ROUTE_REMEMBERS);
             });
             ThemeManager.endStandardFormTable();
         }
