@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -448,9 +449,10 @@ public final class RouteSearchController {
             if (!mc.runOnServerThread(check::step)) return;
             Route tried = check.route;
             boolean holds = check.holds;
+            String ended = check.ended;
             check = null;
             if (holds) take(tried);
-            else System.out.println("[PKC-ROUTE] the game refuses a route of " + tried.ticks() + " ticks");
+            else System.out.println("[PKC-ROUTE] the game refuses a route of " + tried.ticks() + " ticks from tick " + ask.first + ", in the game it ended " + ended);
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
@@ -506,6 +508,7 @@ public final class RouteSearchController {
         private Checkpoint at;
         private int tick;
         private boolean holds;
+        private String ended = "before its first tick";
 
         private Check(Route route) {
             this.route = route;
@@ -523,7 +526,10 @@ public final class RouteSearchController {
             simulator.restoreCheckpoint(at);
             try {
                 while (tick < route.rows.size()) {
-                    if (route.lead > 0 && tick == route.lead && !new ConstraintGoal(ask.between).reached(RouteProbe.read(simulator))) return true;
+                    if (route.lead > 0 && tick == route.lead && !new ConstraintGoal(ask.between).reached(RouteProbe.read(simulator))) {
+                        ended = ended();
+                        return true;
+                    }
                     tick(route.rows.get(tick), blocks.patchesAtRow(ask.first - route.lead + tick));
                     tick++;
                     if (tick < route.rows.size() && System.nanoTime() >= until) {
@@ -535,7 +541,13 @@ public final class RouteSearchController {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
             holds = new ConstraintGoal(ask.goal).reached(RouteProbe.read(simulator));
+            ended = ended();
             return true;
+        }
+
+        private String ended() {
+            RouteProbe p = RouteProbe.read(simulator);
+            return String.format(Locale.ROOT, "after %d ticks at %.3f %.3f %.3f, %s", tick - route.lead, p.position.x, p.position.y, p.position.z, p.onGround ? "on the ground" : "in the air");
         }
     }
 
