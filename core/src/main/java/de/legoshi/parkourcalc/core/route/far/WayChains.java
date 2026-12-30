@@ -17,9 +17,11 @@ import java.util.stream.Collectors;
 
 final class WayChains {
 
-    private static final double QUIET = 3.0;
+    private static final double QUIET = 1.0;
+    private static final double EARLY = 3.0;
+    private static final double EARLY_SHARE = 0.4;
     private static final double SOON = 0.5;
-    private static final double SHARE = 0.6;
+    private static final double SHARE = 0.85;
     private static final double SECONDS = 0.25;
     private static final double MOVED_SECONDS = 0.4;
     private static final double PAUSE = 0.2;
@@ -37,6 +39,9 @@ final class WayChains {
     private static final int MOST_LATER = 8;
     private static final int MOST_SOONER = 3;
     private static final int MOST_LANDED = 3;
+    private static final int LONGER = 4;
+    private static final double AGAIN = 0.3;
+    private static final double OWN = 0.01;
 
     static final class Chain {
         final StepArrival root;
@@ -46,6 +51,7 @@ final class WayChains {
         final int later;
         private final int sooner;
         boolean isSwapped;
+        private boolean isAgain;
 
         private Chain(StepArrival root, List<StepLand.Node> nodes, int most, double worth, int later, int sooner) {
             this.root = root;
@@ -64,8 +70,15 @@ final class WayChains {
             return nodes.get(nodes.size() - 1);
         }
 
-        private double seconds() {
-            return later + sooner > 0 ? MOVED_SECONDS : SECONDS;
+        private Chain again() {
+            Chain out = new Chain(root, nodes, most, worth * AGAIN, later, sooner);
+            out.isSwapped = isSwapped;
+            out.isAgain = true;
+            return out;
+        }
+
+        double seconds() {
+            return (later + sooner > 0 ? MOVED_SECONDS : SECONDS) * (isAgain ? LONGER : 1);
         }
     }
 
@@ -153,14 +166,14 @@ final class WayChains {
             before = solved;
             paused = 0.0;
         }
-        if (now < Math.max(quiet, paused) || solved - before > SHARE * (now - quiet)) {
+        if (now < Math.max(quiet, paused) || solved - before > share(now - quiet)) {
             return null;
         }
         long began = StepClock.nanos();
         List<Chain> all = planned();
         all.addAll(waiting);
-        if (all.isEmpty()) {
-            all = along();
+        if (all.stream().allMatch(chain -> chain.isAgain)) {
+            all.addAll(along());
         }
         Chain out = all.stream().max(Comparator.comparingDouble((Chain chain) -> chain.worth)).orElse(null);
         solved += (StepClock.nanos() - began) / 1.0e9;
@@ -172,6 +185,10 @@ final class WayChains {
         tried.put(out.mark(), out.most);
         solved += SECONDS;
         return out;
+    }
+
+    private static double share(double seconds) {
+        return EARLY_SHARE * Math.min(seconds, EARLY) + SHARE * Math.max(0.0, seconds - EARLY);
     }
 
     private List<Chain> planned() {
@@ -210,7 +227,7 @@ final class WayChains {
             nodes.add(root.node);
             for (StepArrival landing : new TreeMap<Integer, StepArrival>(ways.landings).tailMap(root.tick, false).values()) {
                 nodes.add(landing.node);
-                Chain chain = new Chain(root, new ArrayList<StepLand.Node>(nodes), landing.tick - root.tick - 1, 1.0 / nodes.size(), 0, 0);
+                Chain chain = new Chain(root, new ArrayList<StepLand.Node>(nodes), landing.tick - root.tick - 1, OWN * nodes.size(), 0, 0);
                 if (nodes.size() > 2 && isNew(chain)) {
                     out.add(chain);
                 }
@@ -254,11 +271,13 @@ final class WayChains {
     void solves(Chain chain) {
         long began = StepClock.nanos();
         StepLand.Node end = chain.end();
+        StepWays.Way at;
         WayEnds rest;
         Integer known;
         StepClock clock = StepClock.after((long) (chain.seconds() * 1.0e9));
         synchronized (ways) {
             ways.looks();
+            at = way;
             rest = ways.ends;
             known = end.aim ? null : ways.line.get(end);
         }
@@ -280,6 +299,9 @@ final class WayChains {
         }, 1, () -> most[0]);
         synchronized (ways) {
             solved += (StepClock.nanos() - began) / 1.0e9 - SECONDS;
+            if (landed[0] == 0 && way == at) {
+                misses(chain, clock.over());
+            }
             for (int i = 1; !joined[0] && i < chain.nodes.size(); i++) {
                 if (best[0] == null ? i > 1 : isBack(chain.nodes, i)) {
                     failed.merge(pair(chain.nodes, i), 1, Integer::sum);
@@ -288,6 +310,12 @@ final class WayChains {
         }
         if (best[0] != null && !joined[0]) {
             goesOn(chain, ways.lands(best[0]), miss[0]);
+        }
+    }
+
+    void misses(Chain chain, boolean isCut) {
+        if (isCut && !chain.isAgain) {
+            waiting.add(chain.again());
         }
     }
 
