@@ -8,6 +8,8 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -62,6 +64,34 @@ public class StepSpringsTest {
         }
         assertEquals(0.0, StepSprings.off(pads, pads[0][0], pads[0][2]), 0.0);
         assertTrue(StepSprings.off(pads, pads[0][0], -9.0) > 1.0);
+    }
+
+    @Test
+    public void theNextBounceOnlyWorksUnderTheGapInTheRoof() {
+        FastWorld high = new FastWorld(-20, -10, -20, 30, 50, 20);
+        high.set(-1, 29, 0, STONE);
+        high.set(3, 0, 0, SLIME);
+        high.set(6, 9, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(high).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(5.7, 10.0, -0.3), new Vec3dCore(7.3, 10.0, 1.3));
+        StepLand land = new StepLand(high, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepMap.Step fall = land.nodes.stream().filter(node -> node.height == 30.0).flatMap(node -> map.from(node).stream()).filter(step -> !step.beside && step.to.height == SLIME_TOP).findFirst().get();
+        StepMap.Step bounce = map.from(fall.to).stream().filter(step -> step.to.height == 10.0).findFirst().get();
+        for (int x = -3; x <= 9; x++) {
+            for (int z = -4; z <= 4; z++) {
+                high.set(x, 5, z, STONE);
+            }
+        }
+        high.set(3, 5, 0, BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 0.25, 1, 1}));
+        high.set(4, 5, 0, BlockKind.of("minecraft:stone_slab", 1, 0.6F, new double[]{0.1, 0, 0, 1, 1, 1}));
+        double[][] pads = new StepSprings(board).pads(new StepWorlds(high, null, 0), 0, fall, bounce, StepLeaps.pads(bounce.to), 1.6);
+        assertTrue(pads.length > 0);
+        for (double[] pad : pads) {
+            assertTrue(pad[0] > 3.2 && pad[1] < 3.8);
+        }
     }
 
     @Test

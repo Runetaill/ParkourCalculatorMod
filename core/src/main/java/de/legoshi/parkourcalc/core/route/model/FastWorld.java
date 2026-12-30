@@ -210,6 +210,11 @@ public final class FastWorld {
         out.adds(lookup[last], cells);
     }
 
+    public boolean shares(FastWorld other, int y) {
+        boolean here = x0 == other.x0 && y0 == other.y0 && z0 == other.z0 && sx == other.sx && sy == other.sy && sz == other.sz;
+        return here && (y < y0 || y >= y0 + sy || layers[y - y0] == other.layers[y - y0]);
+    }
+
     public BlockKind at(int x, int y, int z) {
         int dx = x - x0, dy = y - y0, dz = z - z0;
         if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return BlockKind.EMPTY;

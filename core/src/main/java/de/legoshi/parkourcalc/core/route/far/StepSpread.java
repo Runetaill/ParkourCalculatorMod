@@ -6,6 +6,9 @@ import java.util.function.ToDoubleFunction;
 
 final class StepSpread {
 
+    private static final double PROVEN = 10.0;
+    private static final int[] NOTHING = new int[0];
+
     static final class Reach {
         final double[] left;
         final double[] beyond;
@@ -129,6 +132,10 @@ final class StepSpread {
     }
 
     Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around) {
+        return reach(still, more, wanted, around, null);
+    }
+
+    Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around, int[][] proven) {
         Reach out = new Reach(springs.length, all.length);
         Heap open = new Heap();
         for (StepLand.Node aim : aims) {
@@ -151,6 +158,12 @@ final class StepSpread {
             }
             if (tick > out.left[at] || springs[at]) {
                 continue;
+            }
+            for (int start : proven == null || proven[at] == null ? NOTHING : proven[at]) {
+                if (tick + PROVEN < out.left[start]) {
+                    out.left[start] = tick + PROVEN;
+                    open.add(tick + PROVEN, start);
+                }
             }
             if (wanted != null && wanted[at]) {
                 most = Math.min(most, tick + around);

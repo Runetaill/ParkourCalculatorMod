@@ -33,6 +33,7 @@ public class HopChainTest {
     private static final BlockKind VINE = BlockKind.of("minecraft:vine", 4, 0.6F, new double[0]);
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind UPPER_SLAB = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0.5, 0, 1, 1, 1});
+    private static final BlockKind NORTH_LADDER = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 40, 30, 10);
@@ -326,6 +327,26 @@ public class HopChainTest {
         block(4, 6, 0, STONE);
         assertFalse(lands(on(0, 0, 0), top(0, 0, 0), top(4, 6, 0)));
         assertFalse("the time ran out", over.getAsBoolean());
+    }
+
+    @Test
+    public void aFallIntoALadderIsNotLostBehindShorterWaysIntoIt() {
+        floor(0, "............", "........#...", "............", "............", "....##......", "...#..#.....", "...#..##....", "..##..##....", "..##..##....");
+        for (int y = 1; y < 3; y++) {
+            floor(y, "....######..", "....######..", "............", "............", "....##......", "...#..#.....", "..##..##....", "..##..##....", "..##..##....");
+        }
+        for (int y = 3; y < 6; y++) {
+            floor(y, "...###......", "...#.#...#..", "............", "............", "....##......", "...#..#.....", "...#..###...", "..##..##....", "..##..##....");
+        }
+        block(2, 0, 5, STONE);
+        block(4, 1, 3, NORTH_LADDER);
+        block(8, 1, 2, VINE);
+        block(8, 2, 2, VINE);
+        FastPlayer from = on(2, 0, 5);
+        Movement189.on(world).setPosition(from, 2.3627, 1.0, 5.1312);
+        from.motionX = 0.1479;
+        from.motionZ = -0.1196;
+        assertTrue(lands(1, from, top(2, 0, 5), HopGoal.stand(4.0 - OVER, 5.0 + OVER, 3.875 - OVER, 4.0 + OVER, 2.0), HopGoal.ladder(8, 1, 2)));
     }
 
     private void floor(int y, String... rows) {

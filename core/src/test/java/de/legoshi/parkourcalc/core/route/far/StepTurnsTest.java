@@ -184,6 +184,18 @@ public class StepTurnsTest {
     }
 
     @Test
+    public void aLargerMapKeepsWhatWasReachedAfterAStopBesideTheBlock() {
+        StepBoard old = board(1);
+        StepArrival beside = new StepArrival(old.start, old.start.node, stands(-30.0), new int[5], new float[5]);
+        assertTrue(old.takes(new StepArrival(beside, old.start.node, stands(-1.0), new int[5], new float[5])));
+        StepBoard next = board(1);
+        int before = next.arrivals().size();
+        next.takesOver(old);
+        assertEquals(before + 1, next.arrivals().size());
+        assertSame(next.start.node, next.arrivals().get(before).before.node);
+    }
+
+    @Test
     public void runsInAllDirectionsStartOncePerBlock() {
         StepBoard board = board(1);
         assertTrue(board.fans(board.start.node));

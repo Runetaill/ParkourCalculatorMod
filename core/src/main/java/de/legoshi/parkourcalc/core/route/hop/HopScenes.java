@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
-public final class HopScenes {
+public final class HopScenes implements HeapFloor.Eased {
 
     private static final double WIDE = 6.0;
     private static final double DEEP = 3.0;
@@ -98,6 +98,7 @@ public final class HopScenes {
     private HopScenes(int widest, boolean seesRare) {
         this.widest = widest;
         this.seesRare = seesRare;
+        HeapFloor.eases(this);
     }
 
     public static HopScenes withClicks() {
@@ -118,9 +119,19 @@ public final class HopScenes {
     }
 
     public synchronized void forgets() {
-        scenes.clear();
-        guides.clear();
+        eases();
+    }
+
+    @Override
+    public void eases() {
+        synchronized (scenes) {
+            scenes.clear();
+        }
+        synchronized (guides) {
+            guides.clear();
+        }
         leaps.clear();
+        joins.forgets();
     }
 
     public void until(BooleanSupplier over) {

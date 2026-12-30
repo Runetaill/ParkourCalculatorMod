@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 
 final class StepWhy {
 
+    private static final double FALSELY = 100.0;
     private static final long EVERY_NANOS = 5_000_000_000L;
     private static final int TIMED = 6;
     private static final int NEXT = 4;
@@ -196,6 +197,7 @@ final class StepWhy {
     void ends() {
         RouteWhy.reports(null);
         says("END OF THIS MAP");
+        doubted();
         List<Map.Entry<StepMap.Step, Tries>> most;
         synchronized (this) {
             most = new ArrayList<Map.Entry<StepMap.Step, Tries>>(tries.entrySet());
@@ -204,6 +206,17 @@ final class StepWhy {
         most.sort(Comparator.comparingLong(entry -> -entry.getValue().nanos));
         for (Map.Entry<StepMap.Step, Tries> entry : most.subList(0, Math.min(MOST_COSTS, most.size()))) {
             RouteWhy.says("NEVER LANDED %s", name(entry.getKey()));
+        }
+    }
+
+    private void doubted() {
+        for (int i = 0; i + 1 < known.size(); i++) {
+            Known from = known.get(i);
+            StepLand.Node to = known.get(i + 1).node;
+            List<StepMap.Step> steps = board.steps.known(from.node).stream().filter(step -> step.to == to).collect(Collectors.toList());
+            if (!steps.isEmpty() && steps.stream().allMatch(step -> step.cost() - step.ticks >= FALSELY)) {
+                RouteWhy.says("DOUBTED KNOWN JUMP row %d %s", from.row, steps.stream().map(this::name).collect(Collectors.joining(" | ")));
+            }
         }
     }
 
@@ -279,6 +292,14 @@ final class StepWhy {
         StepMap.Step step = job.ahead != null ? job.ahead.step : job.step;
         String at = step != null ? " " + name(step.from) + " to " + name(step.to) : job.from != null ? " " + name(job.from.node) : "";
         RouteWhy.says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
+    }
+
+    void helped(String tool, int level, StepMap.Step step, long nanos, int kept, boolean first) {
+        RouteWhy.says("HELP %s level %d %d ms %d kept%s %s", tool, level, nanos / 1000000L, kept, first ? " first" : "", step == null ? "" : where(step.from) + " to " + where(step.to));
+    }
+
+    private static String where(StepLand.Node node) {
+        return String.format(Locale.ROOT, "%s(%.1f %.2f %.1f)", node.aim ? "GOAL" : node.kind, node.x, node.height, node.z);
     }
 
     private static String name(StepArrival at) {

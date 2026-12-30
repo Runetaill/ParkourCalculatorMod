@@ -862,7 +862,7 @@ final class StepLeap {
             double keptZ = Math.abs(speedZ[n]) < cut ? 0.0 : speedZ[n];
             double pushX = freeX ? dx - keptX : 0.0;
             double pushZ = freeZ ? dz - keptZ : 0.0;
-            if (freeX != freeZ) {
+            if (freeX != freeZ && walked + n < MOST) {
                 int key = keys[walked + n];
                 double turn = yaws[walked + n] / DEG;
                 double sin = Math.sin(turn);

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
@@ -8,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -17,9 +19,12 @@ public final class RouteSteps implements RouteEngine {
     private static final long KEPT_MEGABYTES = 150L;
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
+    private static final double LONG_WAY = 1800.0;
+    private static final double FAR_TICKS = 300.0;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
+    private final KnownWays ways;
     private volatile boolean leads;
 
     public RouteSteps() {
@@ -27,14 +32,19 @@ public final class RouteSteps implements RouteEngine {
     }
 
     public RouteSteps(BooleanSupplier onlyAhead, BooleanSupplier over) {
+        this(onlyAhead, over, null);
+    }
+
+    public RouteSteps(BooleanSupplier onlyAhead, BooleanSupplier over, KnownWays ways) {
         this.onlyAhead = onlyAhead;
         this.over = over;
+        this.ways = ways;
     }
 
     @Override
     public boolean search(Task task, Found found) {
         StepWider wider = new StepWider(task, (now, scope, than) -> board(now, found, scope, than));
-        return search(task, wider, wider.next(null), task.tries.least() > 0.0, this::runs);
+        return wider.begins() && search(task, wider, task.tries.least() > 0.0, ways, this::runs);
     }
 
     public static void throwsAhead(Task task, Found found) {
@@ -44,9 +54,17 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
-    private static boolean search(Task task, StepWider wider, StepBoard first, boolean shows, Predicate<StepBoard> runs) {
+    private static boolean search(Task task, StepWider wider, boolean shows, KnownWays ways, Predicate<StepBoard> runs) {
         try {
-            for (StepBoard board = first; board != null; board = wider.next(board)) {
+            boolean pieced = false;
+            do {
+                if (!pieced && isLong(wider.now())) {
+                    pieced = true;
+                    if (new StepRoad(wider.widest()).run()) {
+                        return true;
+                    }
+                }
+                StepBoard board = wider.now();
                 if (shows) {
                     task.tries.blocks(new StepSight(board));
                 }
@@ -54,7 +72,15 @@ public final class RouteSteps implements RouteEngine {
                 if (board.why != null) {
                     board.why.begins();
                 }
-                boolean lands = runs.test(board);
+                StepKnown known = StepKnown.starts(ways, board);
+                boolean lands;
+                try {
+                    lands = runs.test(board);
+                } finally {
+                    if (known != null) {
+                        known.keeps(board);
+                    }
+                }
                 if (board.why != null) {
                     board.why.ends();
                 }
@@ -62,14 +88,22 @@ public final class RouteSteps implements RouteEngine {
                 if (lands) {
                     return true;
                 }
-            }
+            } while (wider.goesOn());
             return false;
         } finally {
             task.tries.blocks(null);
         }
     }
 
-    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, RoutePresser.Found found) {
+    private static boolean isLong(StepBoard board) {
+        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
+    }
+
+    private static boolean isStill(Task task) {
+        return task.worlds == null || Arrays.stream(task.worlds).allMatch(world -> world == task.world);
+    }
+
+    public static Doors doors(Task task, StepPresser presser, List<ButtonHint> hints, float pitch, boolean goesOn, KnownWays ways, RoutePresser.Found found) {
         StepDoors doors = StepDoors.in(task.world, hints);
         if (doors.all.isEmpty() || WayOut.caught(task.origin())) {
             return null;
@@ -86,25 +120,24 @@ public final class RouteSteps implements RouteEngine {
             board.presses = new StepPresses(board, presser, pitch, goesOn, found);
             return board;
         });
-        StepBoard first = wider.next(null);
-        return first == null || !StepScout.far(first.steps, first.map) ? null : new Doors(task, wider, first);
+        return !wider.begins() || !StepScout.far(wider.now().steps, wider.now().map) ? null : new Doors(task, wider, ways);
     }
 
     public static final class Doors {
         public final double left;
         private final Task task;
         private final StepWider wider;
-        private final StepBoard first;
+        private final KnownWays ways;
 
-        private Doors(Task task, StepWider wider, StepBoard first) {
-            this.left = first.steps.left(first.map.start);
+        private Doors(Task task, StepWider wider, KnownWays ways) {
+            this.left = wider.now().steps.left(wider.now().map.start);
             this.task = task;
             this.wider = wider;
-            this.first = first;
+            this.ways = ways;
         }
 
         public void run() {
-            RouteSteps.search(task, wider, first, true, board -> RouteSteps.run(crew(board, task::over, () -> false)));
+            RouteSteps.search(task, wider, true, ways, board -> RouteSteps.run(crew(board, task::over, () -> false)));
         }
     }
 
@@ -158,7 +191,7 @@ public final class RouteSteps implements RouteEngine {
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
+        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, StepDoors.NOTHING, new StepCrew(task), task::over);
         return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
     }
 
@@ -231,6 +264,9 @@ public final class RouteSteps implements RouteEngine {
         private final StepSwims swims;
         private final StepKicks kicks;
         private StepAhead ahead;
+        private final StepProbe probe;
+        private final boolean far;
+        private int hands;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -240,9 +276,19 @@ public final class RouteSteps implements RouteEngine {
             this.walks = new StepWalks(board);
             this.swims = new StepSwims(board);
             this.kicks = new StepKicks(board);
+            this.probe = new StepProbe(board);
+            this.far = board.map.leads() && board.steps.plain(board.map.start) >= FAR_TICKS;
+        }
+
+        private boolean checks(int hand) {
+            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
         }
 
         private void work() {
+            int hand;
+            synchronized (this) {
+                hand = hands++;
+            }
             for (StepBoard.Job job = next(); job != null; job = next()) {
                 long began = System.nanoTime();
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
@@ -258,6 +304,8 @@ public final class RouteSteps implements RouteEngine {
                     if (ahead != null) {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
+                }
+                while (checks(hand)) {
                 }
             }
         }

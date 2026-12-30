@@ -289,7 +289,7 @@ public final class HopRunup {
             this.soonest.set(most, soonest = soonest(most));
         }
         int out = NEVER;
-        for (int speed = 0; speed < speeds; speed++) {
+        for (int speed = 0; speed < speeds && out > 0; speed++) {
             int place = Math.min(places - 1, (int) Math.floor(OVER - (need - lead * (speed - fast) * SPEED) / PLACE + SAME));
             out = place < 0 ? out : Math.min(out, soonest[place * speeds + speed]);
         }

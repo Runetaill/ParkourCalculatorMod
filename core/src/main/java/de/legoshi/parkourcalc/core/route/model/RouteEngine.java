@@ -125,6 +125,10 @@ public interface RouteEngine {
             return new Task(world, worlds, origin, goal, threads, best, stopped, crew, tries);
         }
 
+        public Thread made(Runnable work) {
+            return crew.apply(work);
+        }
+
         public Thread beside(Runnable work) {
             Thread t = crew.apply(work);
             t.start();

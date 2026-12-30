@@ -1,0 +1,111 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+public class StepRoadTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final int STONES = 36;
+    private static final int APART = 4;
+    private static final long LONGEST = 40_000_000_000L;
+
+    private final FastWorld world = new FastWorld(-20, -10, -20, APART * STONES + 20, 30, 20);
+    private int[] keys;
+    private float[] yaws;
+
+    @Test
+    public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
+        StepBoard board = board(3);
+        assertTrue(new StepRoad(board).run());
+        FastPlayer player = board.task.origin();
+        Movement189 movement = new Movement189(world);
+        for (int i = 0; i < keys.length; i++) {
+            player.yaw = yaws[i];
+            movement.tick(player, keys[i]);
+        }
+        assertTrue(player.onGround);
+        assertEquals(1.0, player.posY, 0.0);
+        assertEquals(APART * (STONES - 1) + 0.5, player.posX, 0.8);
+    }
+
+    @Test
+    public void aMapCutOutOfALargeOneKeepsTheHopsBetweenItsPlaces() {
+        StepLand whole = board(1).map;
+        StepLand part = new StepLand(whole, stands(10 * APART + 0.5), goal(14).region(), node -> node.x > 9 * APART && node.x < 15 * APART, () -> false);
+        assertTrue(part.leads());
+        int checked = 0;
+        for (StepLand.Node node : part.nodes) {
+            StepLand.Node like = whole.nodes.stream().filter(one -> one != whole.start && one.part == node.part && one.x == node.x && one.z == node.z).findFirst().orElse(null);
+            if (node == part.start || like == null) {
+                continue;
+            }
+            List<Double> kept = like.hops.values().stream().filter(hop -> part.nodes.stream().anyMatch(one -> one != part.start && one.part == hop.to.part)).map(hop -> (double) hop.by.ticks).sorted().collect(Collectors.toList());
+            assertEquals(kept, node.hops.values().stream().map(hop -> (double) hop.by.ticks).sorted().collect(Collectors.toList()));
+            checked += kept.size();
+        }
+        assertTrue(checked > 5);
+    }
+
+    @Test
+    public void aMovingPlayerStopsExactlyOnTheSpot() {
+        FastPlayer spot = stands(0.5);
+        FastPlayer from = stands(0.2);
+        from.motionX = 0.12;
+        from.motionZ = -0.05;
+        StepBoard board = board(1);
+        StepArrival at = new StepArrival(board.map.start, from);
+        StepWorlds worlds = new StepWorlds(board.task);
+        StepPark.Stop stop = StepPark.onto(worlds, at, spot);
+        assertNotNull(stop);
+        FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
+        assertEquals(spot.posX, ends.posX, 1.0e-4);
+        assertEquals(spot.posZ, ends.posZ, 1.0e-4);
+        assertEquals(0.0, Math.hypot(ends.motionX, ends.motionZ), 0.0);
+        assertTrue(ends.onGround);
+    }
+
+    private StepBoard board(int threads) {
+        for (int i = 0; i < STONES; i++) {
+            world.set(APART * i, 0, 0, STONE);
+        }
+        RouteGoal goal = goal(STONES - 1);
+        FastPlayer start = stands(0.5);
+        long until = System.nanoTime() + LONGEST;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start, goal, threads, () -> 0, () -> System.nanoTime() > until, Thread::new).with(() -> threads);
+        return new StepBoard(task, (keys, yaws) -> {
+            this.keys = keys.clone();
+            this.yaws = yaws.clone();
+            return true;
+        }, new StepLand(world, null, start, goal.region(), task::over), null, StepSearch.MOST_LEVELS, threads);
+    }
+
+    private FastPlayer stands(double x) {
+        FastPlayer out = new FastPlayer();
+        new Movement189(world).setPosition(out, x, 1.0, 0.5);
+        out.onGround = true;
+        out.motionY = -0.0784000015258789;
+        return out;
+    }
+
+    private static RouteGoal goal(int stone) {
+        double x = APART * stone;
+        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, false, false),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, false, false), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0)), 1.0);
+    }
+}

@@ -21,15 +21,34 @@ final class StepWider {
         this.maker = maker;
     }
 
-    StepBoard next(StepBoard old) {
-        StepBoard next = old == null ? maker.board(task.until(() -> wider != null), StepScope.FIRST, null) : wider;
-        if (old != null && next != null) {
-            next.takesOver(old);
+    StepBoard now() {
+        return now;
+    }
+
+    boolean begins() {
+        now = maker.board(task.until(() -> wider != null), StepScope.FIRST, null);
+        return now != null;
+    }
+
+    boolean goesOn() {
+        if (wider == null) {
+            return false;
         }
+        wider.takesOver(now);
+        now = wider;
         wider = null;
         over = false;
-        now = next;
-        return next;
+        return true;
+    }
+
+    StepBoard widest() {
+        StepScope scope = now.map.scope;
+        while (scope.tight() && scope.wider() != null) {
+            scope = scope.wider();
+        }
+        StepBoard next = scope == now.map.scope ? null : maker.board(task, scope, null);
+        now = next == null ? now : next;
+        return now;
     }
 
     void looks() {

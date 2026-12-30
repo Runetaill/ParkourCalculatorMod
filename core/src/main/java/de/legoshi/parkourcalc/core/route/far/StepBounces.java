@@ -63,7 +63,7 @@ final class StepBounces {
     private final ToDoubleFunction<StepMap.Step> risks;
     private final ToDoubleFunction<StepLand.Node> rest;
     private final boolean once;
-    private final double[] reaches = new double[LONGEST + 1];
+    private final double[][] reaches = new double[LONGEST + 1][];
     private final Map<StepLand.Node, List<Bounce>> near = new HashMap<StepLand.Node, List<Bounce>>();
     private final Map<StepLand.Node, Map<Long, Way>> known = new HashMap<StepLand.Node, Map<Long, Way>>();
 
@@ -78,7 +78,7 @@ final class StepBounces {
         this.rest = rest;
         this.once = once;
         for (int ticks = 0; ticks <= LONGEST; ticks++) {
-            reaches[ticks] = StepGoals.reach(ticks, pace);
+            reaches[ticks] = StepFlight.offSlime(ticks, pace);
         }
     }
 
@@ -135,9 +135,10 @@ final class StepBounces {
             speeds[tick] = StepFlight.rests(StepFlight.falling(speeds[tick - 1]));
             top = heights[tick] > heights[top] ? tick : top;
         }
+        double fastest = StepGoals.fastest(vy, pace);
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
-            if (ticks > 0 && vy > bounce.step.springs.get(0).weaker && ticks > bounce.step.springs.get(0).needs && bounce.gap < reaches[ticks]) {
+            if (ticks > 0 && vy > bounce.step.springs.get(0).by.weaker && ticks > bounce.step.springs.get(0).by.needs && bounce.gap < StepGoals.reach(reaches[ticks - 1], fastest)) {
                 adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
         }

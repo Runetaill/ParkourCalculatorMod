@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -25,6 +26,9 @@ public class StepCrewTest {
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private static final BlockKind SHUT = BlockKind.of("minecraft:trapdoor", 1, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
+    private static final BlockKind OPEN = BlockKind.of("minecraft:trapdoor", 5, 0.6F, new double[]{0, 0, 0, 1, 1, 0.1875});
 
     private final FastWorld world = new FastWorld(-20, 0, -20, 20, 20, 20);
 
@@ -44,7 +48,8 @@ public class StepCrewTest {
         List<String> out = new ArrayList<String>();
         for (StepLand.Node node : map.nodes) {
             for (StepLand.Hop hop : node.hops.values()) {
-                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.ticks + " " + hop.swims + " " + hop.bounce + " " + node.near);
+                String shut = hop.by.doors.stream().map(door -> String.valueOf(door.id)).collect(Collectors.joining(","));
+                out.add(node.id + " " + node.kind + " " + hop.to.id + " " + hop.to.kind + " " + hop.by.ticks + " " + hop.by.swims + " " + hop.by.bounce + " " + node.near + " " + node.passes + " " + shut);
             }
         }
         return out;
@@ -71,6 +76,48 @@ public class StepCrewTest {
         assertTrue(alone.size() > 300);
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(), goal, 6, () -> 0, () -> false, Thread::new);
         assertEquals(alone, hops(map(goal, new StepCrew(task))));
+    }
+
+    private static List<String> steps(StepLand land, RouteGoal goal) {
+        StepMap map = new StepMap(land, goal.region());
+        List<String> out = new ArrayList<String>();
+        for (StepLand.Node node : land.nodes) {
+            for (StepMap.Step step : map.known(node)) {
+                String shut = step.doors.stream().map(door -> String.valueOf(door.id)).collect(Collectors.joining(","));
+                out.add(node.id + " " + map.left(node) + " " + step.id() + " " + step.to.id + " " + step.ticks + " " + step.bounce + " " + step.cost() + " " + shut);
+            }
+        }
+        return out;
+    }
+
+    @Test
+    public void severalThreadsMakeTheSameMapWithTrapdoors() {
+        BlockKind[] kinds = {STONE, STONE, STONE, LADDER, WATER, SLIME, SHUT, OPEN};
+        int moved = 0;
+        for (int seed = 0; seed < 6; seed++) {
+            Random random = new Random(seed);
+            FastWorld small = new FastWorld(-9, 0, -9, 9, 18, 9);
+            for (int i = 0; i < 110; i++) {
+                small.set(random.nextInt(19) - 9, random.nextInt(12), random.nextInt(19) - 9, kinds[random.nextInt(kinds.length)]);
+            }
+            small.set(0, 0, 0, STONE);
+            small.set(0, 1, 0, BlockKind.EMPTY);
+            small.set(0, 2, 0, BlockKind.EMPTY);
+            small.set(7, 4, 7, STONE);
+            RouteGoal goal = on(7, 4, 7);
+            RouteEngine.Task task = new RouteEngine.Task(small, null, start(), goal, 6, () -> 0, () -> false, Thread::new);
+            List<List<String>> maps = new ArrayList<List<String>>();
+            for (StepCrew crew : new StepCrew[]{StepCrew.ALONE, new StepCrew(task)}) {
+                StepDoors doors = StepDoors.in(small, new ArrayList<>());
+                StepLand land = new StepLand(small, null, start(), goal.region(), StepScope.FIRST.wider().wider(), doors, crew, () -> false);
+                maps.add(hops(land));
+                maps.add(steps(land, goal));
+            }
+            moved += maps.get(0).stream().filter(hop -> !hop.endsWith(" ")).count();
+            assertEquals(maps.get(0), maps.get(2));
+            assertEquals(maps.get(1), maps.get(3));
+        }
+        assertTrue(moved > 0);
     }
 
     @Test

@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
@@ -26,7 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-final class StepSearch {
+final class StepSearch implements HeapFloor.Eased {
 
     private static final long RUN_UP_NANOS = 2_000_000_000L;
     private static final class Level {
@@ -71,6 +72,14 @@ final class StepSearch {
     StepSearch(StepBoard board) {
         this.board = board;
         this.clings = new StepClings(board);
+        HeapFloor.eases(this);
+    }
+
+    @Override
+    public void eases() {
+        synchronized (board) {
+            rests.clear();
+        }
     }
 
     void search(StepArrival via, StepMap.Step step) {
@@ -138,6 +147,11 @@ final class StepSearch {
     }
 
     private int hops(StepArrival via, StepMap.Step step, int level) {
+        if (StepGoals.outOfReach(step, via.player, board.map.pace)) {
+            told(via, step, 0, 0, level);
+            board.wantsParts(via, StepGoals.easiest(board.steps, step, via.player.motionY, board.map.pace));
+            return StepBoard.DONE;
+        }
         if (level == 0 && board.scout != null && StepLeaps.asks(step)) {
             StepMap.Step onward = board.scout.onward(step, via.player.motionY);
             double springs = StepBounces.springs(step.to) ? StepScout.STRONG * StepScout.bounces(step, via.player.motionY) : Double.NEGATIVE_INFINITY;
@@ -159,6 +173,12 @@ final class StepSearch {
                 told(via, step, landing.keys.length, 0, level);
                 between(via, landing);
                 takes(landing.before, step, landing);
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
+            List<StepArrival> paired = new ArrayList<StepArrival>();
+            if (!StepBounces.springs(via.node) && unreached(step) && landsAnew(via, step, paired)) {
+                told(via, step, paired.get(0).tick - via.tick, 0, level);
+                takes(paired.get(0).before, step, paired.get(0));
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
             if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
@@ -233,7 +253,8 @@ final class StepSearch {
     }
 
     boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
-        if (!StepBounces.springs(from.node) || !step.to.stands() && !step.to.hangs()) {
+        boolean springs = StepBounces.springs(from.node);
+        if (!springs && !from.node.stands() || !step.to.stands() && !step.to.hangs()) {
             return false;
         }
         List<StepLand.Node> over = new ArrayList<StepLand.Node>();
@@ -246,7 +267,7 @@ final class StepSearch {
                 landings.addAll(board.back.chained(at.before, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, ANEW_NANOS));
             }
         }
-        if (landings.isEmpty()) {
+        if (landings.isEmpty() && springs) {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
         if (landings.isEmpty()) {
