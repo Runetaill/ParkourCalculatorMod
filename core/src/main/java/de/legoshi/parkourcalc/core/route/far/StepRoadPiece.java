@@ -115,7 +115,13 @@ final class StepRoadPiece {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
         flyer = new StepFlyer(next, this::over);
-        if (!job.chain.isEmpty()) {
+        if (!job.chain.isEmpty() && !job.clicks && job.chained == 0) {
+            rest = StepClock.after(FIRST_CHAIN);
+            flyer.throwing(worlds == null && !job.to.aim);
+            flyer.flies();
+            flown = System.nanoTime() - flying;
+        }
+        if (!job.chain.isEmpty() && !ends) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
             long most = MOST_CHAIN;
@@ -134,7 +140,7 @@ final class StepRoadPiece {
         if (flyer.thrown > 0) {
             StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
         }
-        flown = System.nanoTime() - flying;
+        flown += System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
         harvests();
