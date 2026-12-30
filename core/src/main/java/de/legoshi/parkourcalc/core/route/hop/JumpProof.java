@@ -23,18 +23,28 @@ public final class JumpProof {
     }
 
     public JumpProof(int depth, FastPlayer start, FastWorld... worlds) {
+        this(depth, start.speed, start.slowness, start.jumpBoost, new double[]{start.posX, start.posY, start.posZ, Math.hypot(start.motionX, start.motionZ)}, worlds);
+    }
+
+    public JumpProof(int depth, int speed, int slowness, int boost, double[] begin, FastWorld... worlds) {
         this.depth = depth;
-        double[] begin = {start.posX, start.posY, start.posZ, Math.hypot(start.motionX, start.motionZ)};
-        pace = worlds[0].rules() != MovementRules.V1_8_9 ? null
-                : new ReachPace(worlds, start.speed, start.slowness, start.jumpBoost, begin, depth);
+        pace = worlds[0].rules() != MovementRules.V1_8_9 ? null : new ReachPace(worlds, speed, slowness, boost, begin, depth);
     }
 
     public int leastTicks(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {
         return pace == null ? 1 : (int) least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::soonest);
     }
 
+    public int leastTicks(int x, int y, int z, double[][] goal, double goalHeight, boolean hangs, int most) {
+        return pace == null ? 1 : new JumpReach(pace, JumpReach.Place.ladder(x, y, z), new JumpReach.Place(goal, goalHeight, hangs), 0.0, most).soonest();
+    }
+
     public int leastTicks(double[][] floor, double height, double[][] goal, double goalHeight, boolean hangs, double carry, int most) {
         return pace == null ? 1 : new JumpReach(pace, new JumpReach.Place(floor, height, false), new JumpReach.Place(goal, goalHeight, hangs), carry, most).soonest();
+    }
+
+    public int leastTicksFrom(FastPlayer at, double[][] goal, double goalHeight, boolean hangs, int most) {
+        return pace == null ? 1 : JumpReach.arrival(pace, new double[]{at.posX, at.posY, at.posZ}, new double[]{at.motionX, at.motionY, at.motionZ}, new JumpReach.Place(goal, goalHeight, hangs), most).soonest();
     }
 
     public double leastBounce(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {
