@@ -162,6 +162,7 @@ final class StepRoad {
         List<StepLand.Node> chain = Collections.emptyList();
         boolean refused;
         boolean clicks;
+        private StepMap.Step again;
 
         private Job(Place from) {
             this.from = from;
@@ -624,7 +625,7 @@ final class StepRoad {
     }
 
     private void misses(StepMap.Step step) {
-        if (step.to.aim || step.to.slime || landed.contains(key(step)) || isles.stream().anyMatch(isle -> isle.places.containsKey(step.to.part))) {
+        if (step.to.aim || step.to.slime || landed.contains(key(step)) || isles.stream().anyMatch(isle -> isle.places.containsKey(step.to.part) && isle.starts.get(0).node.part != step.to.part)) {
             return;
         }
         Set<Integer> from = takeoffs.computeIfAbsent(step.to.part, part -> new HashSet<Integer>());
@@ -652,7 +653,7 @@ final class StepRoad {
         }
     }
 
-    private static boolean isBeside(StepLand.Node one, StepLand.Node other) {
+    static boolean isBeside(StepLand.Node one, StepLand.Node other) {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
     }
 
@@ -1029,7 +1030,12 @@ final class StepRoad {
             return front;
         }
         return isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(place -> place.left + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElse(isle.busy > 0 ? null : front);
+                .sorted(Comparator.comparingDouble(place -> place.left + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElseGet(() -> isle.busy > 0 ? null : saysBack(front));
+    }
+
+    private Place saysBack(Place front) {
+        says("ROAD leads only back from %s, %d places, %.0f left, line %s", at(front.at.node), front.from.isle.places.size(), front.left, line(front, null).stream().limit(8).map(step -> at(step.to) + (front.from.isle.places.containsKey(step.to.part) ? " known" : "") + (isle(step.to.part) == front.from.isle ? " own" : isle(step.to.part) != null ? " part" : "")).collect(Collectors.joining(" > ")));
+        return front;
     }
 
     private boolean returns(Place from) {
@@ -1059,6 +1065,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.again = next.stuck;
             out.clicks = !next.stuck.doors.isEmpty();
             out.chain = next.chain;
             out.line.add(next.stuck.from);
@@ -1222,7 +1229,12 @@ final class StepRoad {
         }
         plan = beside;
         Place best = from.from.isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
-                .min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).orElse(from);
+                .sorted(Comparator.comparingDouble(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElse(null);
+        if (best == null) {
+            plan = known;
+            says("ROAD finds only ways back beside %s", at(from.at.node));
+            return begins(from);
+        }
         Job out = begins(best);
         plan = known;
         return out;
@@ -1591,6 +1603,8 @@ final class StepRoad {
                 roots(job, piece);
             }
             fails(from, start, piece);
+        } else if (piece.end == null && !gains && !over()) {
+            closes(job.again, Math.min(UNKNOWN, dear.getOrDefault(key(job.again), 0.0) + BY_TAKEOFF));
         } else if (piece.end != null) {
             vain.remove(job.to.part);
             stale |= rooted.remove(job.to.part) != null;
