@@ -270,7 +270,7 @@ final class WayLines {
             return;
         }
         WayAsk ask = new WayAsk(world, scenes, new StepArrival(edge.from, from), edge.to, goals.apply(edge.to), found.isEmpty() ? LONGEST : found.get(found.size() - 1).keys.length - 1, over);
-        ask.run(seconds);
+        ask.works(seconds);
         ask.all.stream().min(Comparator.comparingInt((StepArrival one) -> one.keys.length)).ifPresent(found::add);
     }
 

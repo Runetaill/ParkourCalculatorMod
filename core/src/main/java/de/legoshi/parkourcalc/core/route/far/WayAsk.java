@@ -29,6 +29,7 @@ final class WayAsk {
     private final BooleanSupplier over;
     private boolean stopped;
     private long until;
+    private StepClock clock;
     private long looked;
     private long began;
     private long spent;
@@ -55,10 +56,19 @@ final class WayAsk {
     }
 
     boolean run(double seconds) {
+        return run((long) (seconds * 1.0e9), null);
+    }
+
+    boolean works(double seconds) {
+        return run(Long.MAX_VALUE / 2, StepClock.after((long) (seconds * 1.0e9)));
+    }
+
+    private boolean run(long nanos, StepClock work) {
         fresh.clear();
         stopped = false;
         began = System.nanoTime() - spent;
-        until = System.nanoTime() + (long) (seconds * 1.0e9);
+        clock = work;
+        until = System.nanoTime() + nanos;
         boolean out = search.run(this::stops);
         spent = System.nanoTime() - began;
         return out;
@@ -80,7 +90,7 @@ final class WayAsk {
         long time = System.nanoTime();
         if (!stopped && time - looked > LOOK_NANOS) {
             looked = time;
-            stopped = time > until || over.getAsBoolean();
+            stopped = time > until || clock != null && clock.over() || over.getAsBoolean();
         }
         return stopped;
     }

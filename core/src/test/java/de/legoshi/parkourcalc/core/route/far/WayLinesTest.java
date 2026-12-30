@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -90,6 +91,27 @@ public class WayLinesTest {
         }
         assertFalse(edge.shape().shown.isEmpty());
         assertFalse(edge.falls());
+    }
+
+    @Test
+    public void timeSpentWaitingDoesNotUseUpTheTimeOfAGuess() {
+        FastWorld world = shaft();
+        for (int x = -8; x <= 0; x++) {
+            for (int z = -8; z <= 8; z++) {
+                world.set(x, 8, z, STONE);
+            }
+        }
+        StepLand land = land(world);
+        StepGround ground = new StepGround(land, true);
+        StepLand.Node pad = at(land, 1.0);
+        WayAsk ask = new WayAsk(world, new HopScenes(), new StepArrival(land.nodes.get(0), stands(world)), pad, StepTrial.on(ground.goal(pad), pad), 100, () -> {
+            LockSupport.parkNanos(4_000_000L);
+            return false;
+        });
+        long before = StepClock.nanos();
+        boolean ended = ask.works(0.03);
+        double worked = (StepClock.nanos() - before) / 1.0e9;
+        assertTrue("stopped after " + worked + " s of work", ended || !ask.all.isEmpty() || worked >= 0.03);
     }
 
     @Test
