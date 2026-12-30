@@ -931,6 +931,10 @@ final class StepScout {
             }
             if (ahead.step.to.hangs()) {
                 landings.forEach(landing -> landing.slips = !board.worlds(landing).holds(landing.player, landing.tick));
+                StepArrival held = landings.isEmpty() || landings.stream().anyMatch(landing -> !landing.slips) ? null : board.held(landings.get(0));
+                if (held != null) {
+                    landings.add(0, held);
+                }
                 if (landings.stream().anyMatch(landing -> !landing.slips) || ahead.step.to.height >= ahead.step.from.height) {
                     landings.removeIf(landing -> landing.slips);
                 }
