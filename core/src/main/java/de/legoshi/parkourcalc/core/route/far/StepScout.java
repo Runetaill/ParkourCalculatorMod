@@ -965,7 +965,8 @@ final class StepScout {
     private void past(StepSearch steps, Ahead ahead, List<StepArrival> landings) {
         List<StepArrival> real = ahead.from.before != null ? Collections.singletonList(ahead.from) : board.there(ahead.step.from);
         real.stream().filter(at -> at.before != null).limit(MOST_REAL).forEach(at -> {
-            StepArrival past = landings.isEmpty() ? steps.past(at, ahead.step, ahead.level) : null;
+            StepArrival past = landings.isEmpty() ? steps.soaks(at, ahead.step, ahead.level) : null;
+            past = landings.isEmpty() && past == null ? steps.past(at, ahead.step, ahead.level) : past;
             if (past != null) {
                 landings.add(past);
             }
