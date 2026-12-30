@@ -50,6 +50,7 @@ final class StepRoad {
     private static final double LIKE_MISSED = 500.0;
     private static final double BY_TAKEOFF = 150.0;
     private static final double NEAR_BY = 1.6;
+    private static final double LOWEST_RUNG = 4.0;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
     private static final long ASKS = 4_000_000_000L;
@@ -567,6 +568,7 @@ final class StepRoad {
         if (!lands) {
             closes(leap, NO);
             closesBeside(leap);
+            asksLowerRung(leap);
         } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
             if (needsSpeed.contains(key(leap))) {
                 dear.computeIfPresent(key(leap), (key, price) -> Math.min(price, UNKNOWN));
@@ -574,6 +576,17 @@ final class StepRoad {
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
         }
+    }
+
+    private synchronized void asksLowerRung(StepMap.Step leap) {
+        if (!leap.to.hangs()) {
+            return;
+        }
+        steps.from(leap.from).stream().filter(step -> step.to.hangs() && step.to.x == leap.to.x && step.to.z == leap.to.z && step.to.height < leap.to.height && step.to.height > leap.to.height - LOWEST_RUNG && !landed.contains(key(step)))
+                .max(Comparator.comparingDouble(step -> step.to.height)).ifPresent(step -> {
+            says("ROAD asks the lower rung %s from %s", at(step.to), at(step.from));
+            leaps.asks(step, Collections.singletonList(step));
+        });
     }
 
     private synchronized void closesBeside(StepMap.Step leap, Set<Integer> lands) {
