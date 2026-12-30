@@ -197,6 +197,10 @@ final class StepRoadPiece {
         road.learns(costs, lands, start);
     }
 
+    boolean searched() {
+        return board != null;
+    }
+
     long took() {
         return System.nanoTime() - began;
     }
