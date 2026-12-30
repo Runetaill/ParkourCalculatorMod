@@ -602,6 +602,7 @@ final class StepRoad {
                 } else {
                     leaps(leap);
                 }
+                says("ROAD turn %s > %s took %.1f s", at(leap.from), at(leap.to), (System.nanoTime() - began) / 1.0e9);
                 first.proof.works(StepClock.nanos() - busy);
                 spends(1, began);
                 continue;

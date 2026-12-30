@@ -31,7 +31,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long STANDS_NANOS = 10_000_000_000L;
     private static final int STAYING = 4;
     private static final long ALL_NANOS = 15_000_000_000L;
-    private static final long HALF_NANOS = 60_000_000_000L;
+    private static final long HALF_NANOS = 25_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
