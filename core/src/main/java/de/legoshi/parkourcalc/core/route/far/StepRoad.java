@@ -135,6 +135,7 @@ final class StepRoad {
         StepLand.Node to;
         long free;
         boolean refused;
+        boolean clicks;
 
         private Job(Place from) {
             this.from = from;
@@ -763,6 +764,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.clicks = !next.stuck.doors.isEmpty();
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
@@ -889,6 +891,7 @@ final class StepRoad {
             }
             ticks += step.ticks;
             out.line.add(step.to);
+            out.clicks |= !step.doors.isEmpty();
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
                 out.refused |= denies(step);
