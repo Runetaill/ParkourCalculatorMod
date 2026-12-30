@@ -93,6 +93,32 @@ public class PressLegTest {
     }
 
     @Test
+    public void aLowTunnelIsRunUpToFromATrapdoorThatAButtonOpens() {
+        for (int x = 3; x <= 10; x++) {
+            for (int y = 0; y <= 3; y++) {
+                world.set(x, y, -1, STONE);
+                world.set(x, y, 1, STONE);
+            }
+        }
+        for (int x = 1; x <= 10; x++) {
+            world.set(x, 3, 0, STONE);
+        }
+        for (int x : new int[]{3, 4, 7, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25}) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(2, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 3, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(3, 1, 0, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        goal = goal(25.0, 1.0);
+        FastPlayer from = start();
+        new Movement189(world).setPosition(from, 3.5, 1.0, 0.5);
+        long until = System.nanoTime() + 40_000_000_000L;
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        RouteSteps.doors(task, new PressLeg(new HopScenes()), Collections.<ButtonHint>emptyList(), 0.0F, false, null, seen::add).run();
+        assertFalse(seen.isEmpty());
+    }
+
+    @Test
     public void aFlightWithTheJumpKeyHeldLandsReadyForTheNextJump() {
         halls(false);
         for (int x = 2; x < 8; x++) {
