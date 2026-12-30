@@ -11,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 public class RouteStyleTest {
 
     private static double style(double lead, double[] yaws, double[][] place) {
-        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null);
+        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null, null);
     }
 
     private static double style(double lead, double... yaws) {
@@ -23,6 +23,18 @@ public class RouteStyleTest {
     }
 
     @Test
+    public void degreesFollowTheArcTangent() {
+        for (int i = 0; i < 100_000; i++) {
+            double way = i * 0.00006283 - Math.PI;
+            double far = 1.0e-3 + i * 1.0e-4;
+            double y = far * Math.sin(way);
+            double x = far * Math.cos(way);
+            assertEquals(Math.toDegrees(Math.atan2(y, x)), RouteStyle.degrees(y, x), 1.0e-9);
+        }
+        assertEquals(0.0, RouteStyle.degrees(0.0, 0.0), 0.0);
+    }
+
+    @Test
     public void aTurnThatStopsAndGoesCostsMoreThanASteadyOne() {
         assertTrue(turns(5.4, 5.4, 5.4, 5.4, 5.4) < turns(14, 0, 4, 0, 9));
         assertTrue(turns(1, 4, 6, 19) < turns(5, 3, 10, 12));
@@ -30,9 +42,12 @@ public class RouteStyleTest {
     }
 
     @Test
-    public void aCounterTurnNobodySeesCostsNothing() {
-        assertEquals(turns(4, 5, 9, 0, 0, 5), turns(4, 5, 9, -0.04, 0, 5), 1.0e-9);
-        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, 0, 0, 5));
+    public void turningBackByAHairCostsLessThanAWideTurnBackButNeverNothing() {
+        double none = turns(4, 5, 9, 0, 0, 5);
+        assertTrue(turns(4, 5, 9, -0.0005, 0, 5) > none);
+        assertTrue(turns(4, 5, 9, -0.04, 0, 5) > none);
+        assertTrue(turns(4, 5, 9, -3, 0, 5) > turns(4, 5, 9, -0.04, 0, 5));
+        assertTrue(turns(0, 0, 0.001, -0.0002, 0.001, 0) > turns(0, 0, 0, 0, 0, 0));
     }
 
     @Test
@@ -94,19 +109,58 @@ public class RouteStyleTest {
     }
 
     @Test
-    public void aFlickOnANearlyStraightCourseIsMissedByItsBend() {
+    public void aFlickCostsMoreTheMoreTheCourseBendsThere() {
+        double straight = flicked(0.0, null);
+        assertEquals(straight, flicked(12.0, null), 0.5);
+        assertTrue(flicked(18.0, null) > straight + 0.5);
+        assertTrue(flicked(21.0, null) > flicked(18.0, null) + 0.5);
+        assertTrue(flicked(24.0, null) > flicked(21.0, null) + 2.0);
+        double[] bent = new double[1];
+        flicked(18.0, bent);
+        assertTrue(bent[0] > 0.0);
+    }
+
+    @Test
+    public void aFlickInTheMiddleOfATurnCostsMoreThanOneBeforeOrAfterIt() {
+        double before = turningFlick(6, 11);
+        double after = turningFlick(20, 25);
+        double through = turningFlick(9, 14) + turningFlick(16, 21) - turningFlick(0, 0);
+        assertEquals(turningFlick(2, 7), before, 0.5);
+        assertEquals(turningFlick(22, 27), after, 0.5);
+        assertTrue(turned(9, 14, 16, 21) > through + 1.0);
+    }
+
+    private static double turningFlick(int from, int to) {
+        return turned(from, to, 0, 0);
+    }
+
+    private static double turned(int from, int to, int again, int until) {
+        double[] yaws = new double[30];
+        int[] keys = new int[30];
+        double yaw = 0.0;
+        for (int t = 0; t < 30; t++) {
+            yaw += t >= from && t < to || t >= again && t < until ? 6.0 : 0.0;
+            yaws[t] = yaw + (t == 14 ? 45.0 : 0.0);
+        }
+        keys[14] = FastMovement.JUMP;
+        double[][] place = new double[2][31];
+        for (int t = 1; t <= 30; t++) {
+            place[1][t] = place[1][t - 1] + 0.2;
+        }
+        return RouteStyle.near(0.0, 0.0, yaws, keys, place, null, null);
+    }
+
+    private static double flicked(double bends, double[] bent) {
         double[] yaws = new double[30];
         int[] keys = new int[30];
         yaws[14] = 45.0;
         keys[14] = FastMovement.JUMP;
         double[][] place = new double[2][31];
         for (int t = 1; t <= 30; t++) {
-            double way = t <= 14 ? 0.0 : Math.toRadians(16.0);
+            double way = t <= 14 ? 0.0 : Math.toRadians(bends);
             place[0][t] = place[0][t - 1] - 0.2 * Math.sin(way);
             place[1][t] = place[1][t - 1] + 0.2 * Math.cos(way);
         }
-        double[] bent = new double[1];
-        assertTrue(RouteStyle.near(0.0, 0.0, yaws, keys, place, bent) < RouteStyle.near(0.0, 0.0, yaws, keys, place, null));
-        assertTrue(bent[0] > 0.0);
+        return RouteStyle.near(0.0, 0.0, yaws, keys, place, bent, null);
     }
 }

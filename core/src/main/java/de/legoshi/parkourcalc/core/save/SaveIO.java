@@ -8,6 +8,8 @@ import com.google.gson.stream.JsonToken;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
+import de.legoshi.parkourcalc.core.sim.LookedBoxes;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -39,7 +41,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TimeZone;
@@ -77,10 +78,6 @@ public final class SaveIO {
 
     public static SaveFile buildSaveFile(FileSystemSaveStore store, InputData inputData, Vec3dCore startPos, Vec3dCore startVel, float startYaw, float startPitch, StartResumeState resume, AngleSolverState angleSolver, List<TickState> states, boolean fullDebug) {
         return buildFile(store, inputData, startPos, startVel, startYaw, startPitch, resume, angleSolver, states, fullDebug);
-    }
-
-    public static String saveJson(SaveFile file) {
-        return PRETTY_GSON.toJson(file);
     }
 
     public static String snapshotJson(FileSystemSaveStore store, InputData inputData, Vec3dCore startPos,
@@ -191,8 +188,10 @@ public final class SaveIO {
         if (file == null || file.blockOverrides == null) return out;
         for (SaveFile.BlockOverride g : file.blockOverrides) {
             if (g == null) continue;
-            out.add(new BlockOverride(g.startTick, g.endTick, g.x, g.y, g.z, g.block, g.before,
-                    BlockOverride.PLAYER.equals(g.placedBy)));
+            BlockOverride row = new BlockOverride(g.startTick, g.endTick, g.x, g.y, g.z, g.block, g.before,
+                    BlockOverride.PLAYER.equals(g.placedBy));
+            boolean button = BlockOverride.BUTTON.equals(g.placedBy) && g.button != null && g.button.length == 3;
+            out.add(button ? row.withButton(g.button) : row);
         }
         return BlockOverrides.sorted(out);
     }
@@ -209,7 +208,8 @@ public final class SaveIO {
             g.z = b.z;
             g.block = b.block;
             g.before = b.before.isEmpty() ? null : b.before;
-            g.placedBy = b.player ? BlockOverride.PLAYER : null;
+            g.button = b.button();
+            g.placedBy = b.player ? BlockOverride.PLAYER : g.button != null ? BlockOverride.BUTTON : null;
             out.add(g);
         }
         return out;
@@ -367,6 +367,8 @@ public final class SaveIO {
         if (r.stuck != null && r.stuck.length >= 3) {
             resume.stuckMultiplier = new Vec3dCore(r.stuck[0], r.stuck[1], r.stuck[2]);
         }
+        resume.hitbox = Hitbox.of(r.hitbox);
+        resume.lookedBoxes = LookedBoxes.of(r.lookedBoxes);
         if (r.heldLastTick != null) {
             for (String key : r.heldLastTick) {
                 try {
@@ -392,6 +394,8 @@ public final class SaveIO {
         if (resume.stuckMultiplier != null) {
             r.stuck = new double[] { resume.stuckMultiplier.x, resume.stuckMultiplier.y, resume.stuckMultiplier.z };
         }
+        r.hitbox = resume.hitbox == null ? null : resume.hitbox.values();
+        r.lookedBoxes = resume.lookedBoxes.isEmpty() ? null : resume.lookedBoxes.values();
         if (!resume.heldLastTick.isEmpty()) {
             List<String> held = new ArrayList<>(resume.heldLastTick.size());
             for (InputRow.Key key : resume.heldLastTick) held.add(key.name());

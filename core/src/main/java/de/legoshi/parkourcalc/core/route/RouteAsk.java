@@ -2,13 +2,16 @@ package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -18,14 +21,18 @@ import java.util.List;
 
 final class RouteAsk {
 
-    static final int MOST_TICKS = 1000;
+    static final int MOST_TICKS = 60000;
+    static final int BEHIND_TICKS = 1000;
 
     boolean shortens;
+    boolean smooths;
+    boolean alone;
     boolean presses;
     boolean startsInAir;
     int threads;
     int first;
     int most = MOST_TICKS;
+    long budget = 120_000_000_000L;
     int lead;
     float pitch;
     InputRow template;
@@ -38,11 +45,14 @@ final class RouteAsk {
     List<Vec3dCore> places = new ArrayList<Vec3dCore>();
     List<Constraint> goal;
     List<Constraint> between;
+    List<List<Constraint>> held = new ArrayList<List<Constraint>>();
     double surface;
     List<BlockOverride> blocks;
     List<BlockOverride> blocksNow;
     List<BlockOverride> blocksLater;
+    List<ButtonHint> hints = new ArrayList<ButtonHint>();
     List<InputRow> known;
+    String ways;
 
     ConstraintGoal goal() {
         return new ConstraintGoal(goal, surface);
@@ -63,6 +73,10 @@ final class RouteAsk {
             this.velocity = velocity;
             this.yaw = yaw;
             this.resume = resume;
+        }
+
+        static State stands(Vec3dCore position, float yaw) {
+            return new State(position, new Vec3dCore(0.0, 0.0, 0.0), yaw, null);
         }
 
         static State read(Simulator real, Checkpoint at) {
@@ -95,6 +109,16 @@ final class RouteAsk {
             p.prevMoveForward = p.sneaking ? forward * 0.3F : forward;
             p.sprintToggleTimer = r.sprintWindow;
             p.sprintingTicksLeft = r.sprintTicksLeft;
+            Hitbox box = r.hitbox;
+            if (box != null && box.standsAt(p.posX, p.posY, p.posZ)) {
+                p.minX = box.minX;
+                p.minY = box.minY;
+                p.minZ = box.minZ;
+                p.maxX = box.maxX;
+                p.maxY = box.maxY;
+                p.maxZ = box.maxZ;
+                p.lowBox = box.height() < MovementRules.HEIGHT;
+            }
         }
     }
 
@@ -116,6 +140,7 @@ final class RouteAsk {
         boolean smoothing;
         boolean searched;
         boolean nothingToPress;
+        boolean leavesSwitches;
         boolean rough;
         int missed;
         String failure;

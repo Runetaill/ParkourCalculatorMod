@@ -1,12 +1,14 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.SlowSolverTests;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.RouteSpan.Run;
 import de.legoshi.parkourcalc.core.ui.InputRow;
-import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Tone;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -39,36 +41,149 @@ public class RouteKeysTest extends RouteBench {
         selection.selectRows(4, 6);
         span.markStart();
         assertEquals("Route start · T5-T20", lastSaid());
-        assertEquals(Mode.IMPROVE, span.mode());
+        assertTrue(span.isRange());
         span.markEnd();
         assertEquals("Route end · T5-T10", lastSaid());
         assertSpan(4, 9);
-        span.setMode(Mode.RECALCULATE);
-        span.markStart();
-        assertEquals(Mode.RECALCULATE, span.mode());
     }
 
     @Test
-    public void withoutASelectionTheKeysWalkOverTheSeams() {
+    public void withoutASelectionTheKeysMoveStartOverTheSeamsAndEndStays() {
         rows(100);
         seams(20, 20, 50, 30, 80, 10);
         span.markStart();
-        assertEquals("Route improve · T76-T86 · seam 3 of 3", lastSaid());
-        assertSpan(75, 85);
+        assertEquals("Route · T76-T100 · seam 3 of 3", lastSaid());
+        assertSpan(75, 99);
         span.markStart();
-        assertEquals("Route improve · T36-T66 · seam 2 of 3", lastSaid());
+        assertEquals("Route · T36-T100 · seam 2 of 3", lastSaid());
         span.markStart();
         span.markStart();
-        assertEquals("Route improve · T11-T31 · seam 1 of 3 · no earlier one", lastSaid());
+        assertEquals("Route · T11-T100 · seam 1 of 3 · no earlier one", lastSaid());
         span.markEnd();
-        assertEquals("Route improve · T36-T66 · seam 2 of 3", lastSaid());
+        assertEquals("Route · T36-T100 · seam 2 of 3", lastSaid());
         span.markEnd();
         span.markEnd();
-        assertEquals("Route improve · T76-T86 · seam 3 of 3 · no later one", lastSaid());
+        assertEquals("Route · T76-T100 · seam 3 of 3 · no later one", lastSaid());
         span.markStart();
         span.onUndo();
         span.markStart();
-        assertEquals("Route improve · T76-T86 · seam 3 of 3", lastSaid());
+        assertEquals("Route · T76-T100 · seam 3 of 3", lastSaid());
+    }
+
+    @Test
+    public void aChosenEndStaysUntilStartPassesIt() {
+        rows(100);
+        seams(20, 20, 50, 30, 80, 10);
+        selection.selectRows(90, 1);
+        span.markEnd();
+        selection.clear();
+        span.markStart();
+        assertSpan(75, 90);
+        span.markStart();
+        assertSpan(35, 90);
+        selection.selectRows(60, 1);
+        span.markEnd();
+        selection.clear();
+        span.markStart();
+        assertSpan(75, 99);
+    }
+
+    @Test
+    public void theSeamKeysKeepAGoalWithoutARoute() {
+        route(3.0);
+        route(7.0);
+        int goal = mark(12.0);
+        span.markStart();
+        assertTrue(lastSaid(), lastSaid().matches("Route · T\\d+ to the goal · seam 2 of 2"));
+        assertEquals(goal, span.end());
+        assertEquals(Run.SEARCH, span.primary());
+    }
+
+    @Test
+    public void aStartSetByHandStaysWhenTheGoalIsMarked() {
+        route(3.0);
+        route(7.0);
+        int landing = inputs.size() - 1;
+        int start = landing - 5;
+        List<InputRow> kept = new ArrayList<InputRow>(inputs.getRows().subList(0, start));
+        selection.selectRows(start, 1);
+        span.markStart();
+        assertSpan(start, landing);
+        int goal = mark(10.0);
+        span.marked(true, goal);
+        assertEquals("Route goal · T" + (start + 1) + " to the goal", lastSaid());
+        assertSpan(start, goal);
+        assertEquals(Run.SEARCH, span.primary());
+        assertEquals("another block moves the same goal", goal, span.rowForMark(NOTHING, true));
+        state.tickConstraints(goal).getConstraints().clear();
+        state.tickConstraints(goal).getConstraints().add(x(11.0));
+        assertSpan(start, goal);
+        searchToTheEnd();
+        assertEquals(box(), Tone.OK, panel().tone);
+        assertSpan(start, inputs.size() - 1);
+        assertEquals(kept, inputs.getRows().subList(0, start));
+        for (int i = 0; i < inputs.size() - 1; i++) assertTrue("tick " + (i + 1), state.tickConstraints(i).getConstraints().isEmpty());
+        int next = inputs.size() - 1;
+        mark(14.0);
+        assertFalse("the search has used the start", span.isRange());
+        assertEquals(next, span.start());
+    }
+
+    @Test
+    public void aStartSetByHandStaysWhileThePathIsNotSimulatedYet() {
+        route(3.0);
+        int start = inputs.size() - 4;
+        span.setStart(start);
+        simulated = false;
+        int goal = mark(7.0);
+        assertSpan(start, goal);
+        simulated = true;
+        assertSpan(start, goal);
+        assertTrue(span.can(Run.SEARCH));
+    }
+
+    @Test
+    public void aStartSetByHandStaysOnTheBlockTheRouteAlreadyReaches() {
+        route(3.0);
+        int start = inputs.size() - 4;
+        span.setStart(start);
+        int goal = mark(3.0);
+        assertSpan(start, goal);
+        assertEquals(goal, mark(3.0));
+        assertSpan(start, goal);
+        assertTrue(span.can(Run.SEARCH));
+    }
+
+    @Test
+    public void anUndoBringsTheStartBack() {
+        route(3.0);
+        int landing = inputs.size() - 1;
+        int start = landing - 3;
+        span.setStart(start);
+        List<InputRow> before = new ArrayList<InputRow>();
+        for (InputRow row : inputs.getRows()) before.add(row.copy());
+        int goal = mark(7.0);
+        List<InputRow> marked = new ArrayList<InputRow>();
+        for (InputRow row : inputs.getRows()) marked.add(row.copy());
+        searchToTheEnd();
+        assertEquals(box(), Tone.OK, panel().tone);
+        state.clearConstraintsInRange(0, inputs.size() - 1);
+        inputs.clear();
+        inputs.getRows().addAll(marked);
+        state.tickConstraints(landing).getConstraints().add(x(3.0));
+        state.tickConstraints(goal).getConstraints().add(x(7.0));
+        state.setRouteStartTick(start);
+        state.setRouteEndTick(goal);
+        span.onUndo();
+        assertSpan(start, goal);
+        assertEquals(Run.SEARCH, span.primary());
+        state.clearConstraintsInRange(goal, goal);
+        inputs.clear();
+        inputs.getRows().addAll(before);
+        state.setRouteEndTick(landing);
+        span.onUndo();
+        assertSpan(start, landing);
+        assertTrue(span.isRange());
     }
 
     @Test
@@ -76,11 +191,11 @@ public class RouteKeysTest extends RouteBench {
         rows(20);
         span.markStart();
         assertEquals("No tick selected", lastSaid());
-        assertEquals(Mode.EXTEND, span.mode());
+        assertFalse(span.isRange());
         state.setRouteStartTick(0);
         state.setRouteEndTick(19);
         span.markEnd();
-        assertEquals("Route improve · T1-T20", lastSaid());
+        assertEquals("Route · T1-T20", lastSaid());
         assertSpan(0, 19);
     }
 
@@ -90,29 +205,18 @@ public class RouteKeysTest extends RouteBench {
         int goal = mark(12.0);
         selection.selectRows(6, 1);
         span.markStart();
-        assertEquals(Mode.RECALCULATE, span.mode());
-        assertEquals("Route recalculate · T7 to the goal", lastSaid());
+        assertEquals(Run.SEARCH, span.primary());
+        assertEquals("Goal", span.endHint());
+        assertEquals("Route · T7 to the goal", lastSaid());
         assertSpan(6, goal);
         selection.selectRows(4, 1);
         span.markStart();
         assertSpan(4, goal);
-        assertEquals(Mode.RECALCULATE, span.mode());
+        assertEquals(Run.SEARCH, span.primary());
         selection.selectRows(9, 1);
         span.markEnd();
-        assertEquals(Mode.IMPROVE, span.mode());
+        assertEquals(Run.IMPROVE, span.primary());
         assertSpan(4, 9);
-    }
-
-    @Test
-    public void aClickOnRecalculateStaysWhateverIsMarked() {
-        rows(40);
-        seams(20, 10);
-        span.setMode(Mode.RECALCULATE);
-        span.markStart();
-        assertEquals("Route recalculate · T16-T26 · seam 1 of 1", lastSaid());
-        selection.selectRows(30, 1);
-        span.markEnd();
-        assertEquals(Mode.RECALCULATE, span.mode());
     }
 
     @Test
@@ -142,7 +246,7 @@ public class RouteKeysTest extends RouteBench {
     @Test
     public void oneKeyStartsAndStops() {
         walk(20);
-        span.setMode(Mode.IMPROVE);
+        wholeRange();
         keys.press();
         assertTrue(search.isRunning());
         assertEquals("an undo step before the search", 1, stored);
@@ -178,7 +282,7 @@ public class RouteKeysTest extends RouteBench {
         blocker = null;
         inputs.get(5).setKeyActive(InputRow.Key.LEFT_CLICK, true);
         keys.press();
-        assertTrue(lastSaid(), lastSaid().startsWith("Can't search: tick 6 "));
+        assertTrue(lastSaid(), lastSaid().startsWith("Can't improve: tick 6 "));
         inputs.get(5).setKeyActive(InputRow.Key.LEFT_CLICK, false);
         keys.press();
         assertTrue(search.isRunning());
@@ -190,10 +294,10 @@ public class RouteKeysTest extends RouteBench {
     public void aMissedGoalAtTheEndIsAMissedLanding() {
         walk(30);
         double x = stateAt(29).position.x;
-        state.tickConstraints(29).getConstraints().add(x(x - 0.97));
+        state.tickConstraints(29).getConstraints().add(Constraint.range(Constraint.Field.X, x - 1.0e-9, x + 1.0e-9, true, true));
         span.setSpan(2, 24);
         searchToTheEnd();
-        assertEquals(Tone.WARNING, panel().tone);
+        assertEquals(box(), Tone.WARNING, panel().tone);
         assertTrue(box(), box().contains("misses its landing\n"));
         assertTrue(lastSaid(), lastSaid().endsWith("misses its landing"));
     }
@@ -235,9 +339,7 @@ public class RouteKeysTest extends RouteBench {
         int goal = mark(3.0);
         span.marked(true, goal);
         assertEquals("Route goal · next", lastSaid());
-        span.setMode(Mode.RECALCULATE);
-        state.setRouteStartTick(4);
-        state.setRouteEndTick(9);
+        span.setSpan(4, 9);
         span.marked(true, 9);
         assertEquals("Route goal · T5-T10", lastSaid());
         span.marked(false, 6);
@@ -260,7 +362,7 @@ public class RouteKeysTest extends RouteBench {
         assertArrayEquals(new int[]{2, one, seam, two}, state.getRouteSeams());
         assertTrue(box(), box().contains("\nRuntime: "));
         span.markStart();
-        assertEquals(Mode.IMPROVE, span.mode());
+        assertTrue(span.isRange());
         int start = span.start();
         assertTrue(start < seam && span.end() > seam);
         int undo = stored;
@@ -273,23 +375,25 @@ public class RouteKeysTest extends RouteBench {
         span.markStart();
         assertTrue(lastSaid(), lastSaid().endsWith("seam 1 of 2"));
         int rows = inputs.size();
-        assertEquals("B goes on at the end", rows, mark(12.0));
-        assertEquals(Mode.EXTEND, span.mode());
+        int from = span.start();
+        assertEquals(rows, mark(12.0));
+        assertSpan(from, rows);
+        assertEquals("the start of the seam stays", Run.SEARCH, span.primary());
     }
 
     @Test
-    public void bExtendsAfterARecalculateThatIsOver() {
+    public void bExtendsAfterASearchOverARange() {
         route(5.0);
-        span.setMode(Mode.RECALCULATE);
-        state.setRouteStartTick(2);
-        state.setRouteEndTick(inputs.size() - 1);
-        assertEquals("before the search the goal is that of End", inputs.size() - 1, span.rowForMark(NOTHING, true));
-        searchToTheEnd();
+        span.setSpan(2, inputs.size() - 1);
+        now += 10 * SECOND;
+        keys.click(Run.SEARCH);
+        assertFalse(span.improves());
+        untilDone();
         assertTrue(lastSaid(), lastSaid().endsWith(" · same length"));
         assertEquals(Tone.OK, panel().tone);
         int rows = inputs.size();
         assertEquals(rows, span.rowForMark(NOTHING, true));
-        assertEquals(Mode.EXTEND, span.mode());
+        assertFalse(span.isRange());
     }
 
     @Test
@@ -317,9 +421,7 @@ public class RouteKeysTest extends RouteBench {
         walk(16);
         rows(30);
         int id = inputs.get(20).getId();
-        span.setMode(Mode.IMPROVE);
-        span.setStart(2);
-        span.setEnd(15);
+        span.setSpan(2, 15);
         selection.selectRows(20, 1);
         searchToTheEnd();
         assertTrue(lastSaid(), lastSaid().startsWith("Route shortened · "));
@@ -340,7 +442,7 @@ public class RouteKeysTest extends RouteBench {
     @Test
     public void nothingFlashes() {
         walk(20);
-        span.setMode(Mode.IMPROVE);
+        wholeRange();
         String ready = box();
         keys.press();
         assertEquals("the first look stays", ready, keys.panel().toString());
@@ -348,10 +450,10 @@ public class RouteKeysTest extends RouteBench {
         assertNull(keys.status());
         now += SECOND / 5;
         assertTrue(keys.isBusy());
-        assertEquals("Running · Shorten", keys.panel().header);
-        assertTrue(keys.status(), keys.status().startsWith("Shortening route "));
+        assertEquals("Running · Improve", keys.panel().header);
+        assertTrue(keys.status(), keys.status().startsWith("Improving route "));
         assertTrue(keys.panel().clock, keys.panel().clock.matches("[0-9.]+s / [0-9]+s"));
-        assertTrue(keys.panel().stages, keys.panel().stages.startsWith("1. Shorten  "));
+        assertTrue(keys.panel().stages, keys.panel().stages.startsWith("1. Improve  "));
         assertTrue("" + keys.panel().share, keys.panel().share >= 0f && keys.panel().share <= 1f);
         now += SECOND;
         keys.press();
@@ -391,16 +493,16 @@ public class RouteKeysTest extends RouteBench {
             selection.selectRows(1, 1);
             span.markStart();
             selection.clear();
-            assertEquals(Mode.RECALCULATE, span.mode());
+            assertTrue(span.isRange());
             if (undo) {
                 span.onUndo();
-                assertEquals("an undo of something else keeps the start", Mode.RECALCULATE, span.mode());
+                assertEquals("an undo of something else keeps the start", 1, span.start());
                 selection.selectRows(3, 3);
                 span.markStart();
                 selection.clear();
                 state.setRouteStartTick(1);
                 span.onUndo();
-                assertEquals("an undo of the second start keeps the first", Mode.RECALCULATE, span.mode());
+                assertTrue("an undo of the second start keeps the first", span.isRange());
                 state.setRouteStartTick(before);
                 span.onUndo();
             } else {
@@ -408,37 +510,24 @@ public class RouteKeysTest extends RouteBench {
                 state.onRowsRemoved(Collections.singletonList(goal));
                 keys.poll();
             }
-            assertEquals(Mode.EXTEND, span.mode());
+            assertFalse(span.isRange());
             state.tickConstraints(goal).getConstraints().clear();
             while (inputs.size() > rows) inputs.getRows().remove(inputs.size() - 1);
         }
     }
 
     @Test
-    public void aClickOnTheSameModeChoosesItAnew() {
-        route(5.0);
-        span.setMode(Mode.RECALCULATE);
-        span.setSpan(2, inputs.size() - 1);
-        searchToTheEnd();
-        span.setMode(Mode.RECALCULATE);
-        assertEquals(inputs.size() - 1, span.rowForMark(NOTHING, true));
-        assertEquals(Mode.RECALCULATE, span.mode());
-    }
-
-    @Test
     public void namesKeepTheirCapitalInARefusal() {
         rows(20);
-        span.setMode(Mode.IMPROVE);
         span.setSpan(4, 4);
-        keys.press();
-        assertEquals("Can't search: Improve needs at least two ticks from Start to End", lastSaid());
+        keys.click(Run.IMPROVE);
+        assertEquals("Can't improve: Start and End have to be at least two ticks apart", lastSaid());
     }
 
     @Test
     public void aShortCheckAfterEndDoesNotShow() {
         walk(16);
         rows(30);
-        span.setMode(Mode.IMPROVE);
         span.setSpan(2, 15);
         now += SECOND;
         keys.press();
@@ -451,7 +540,7 @@ public class RouteKeysTest extends RouteBench {
             search.poll();
             keys.poll();
         }
-        assertTrue(keys.status(), keys.status().startsWith("Smoothing route"));
+        assertTrue(keys.status(), keys.status().startsWith("Improving route"));
         assertEquals(running, keys.panel().header);
         now += SECOND / 5;
         assertTrue(keys.status(), keys.status().startsWith("Checking route"));
@@ -467,7 +556,7 @@ public class RouteKeysTest extends RouteBench {
         selection.selectRows(5, 1);
         span.markStart();
         assertEquals(0, simulations);
-        span.setMode(Mode.EXTEND);
+        span.onTasReplaced();
         selection.clear();
         mark(12.0);
         simulations = 0;
@@ -477,7 +566,7 @@ public class RouteKeysTest extends RouteBench {
     }
 
     @Test
-    public void aRouteFromAnEarlierTickKeepsItsTicksAndMode() {
+    public void aRouteFromAnEarlierTickKeepsItsTicks() {
         for (boolean ready : new boolean[]{true, false}) {
             int goal = mark(ready ? 5.0 : 9.0);
             selection.selectRows(1, 1);
@@ -487,11 +576,10 @@ public class RouteKeysTest extends RouteBench {
             keys.press();
             simulated = ready;
             untilDone();
-            assertEquals(Mode.RECALCULATE, span.mode());
             assertSpan(1, inputs.size() - 1);
             simulated = true;
             keys.poll();
-            assertEquals(Mode.RECALCULATE, span.mode());
+            assertTrue(span.isRange());
             assertSpan(1, inputs.size() - 1);
         }
     }

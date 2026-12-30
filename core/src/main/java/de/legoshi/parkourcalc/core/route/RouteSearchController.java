@@ -9,6 +9,9 @@ import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
+import de.legoshi.parkourcalc.core.route.model.ButtonHint;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.Sines;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -20,27 +23,34 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 public final class RouteSearchController {
 
     public enum Phase { IDLE, RUNNING, FOUND, FAILED }
 
+    private static final long DEFAULT_BUDGET_MS = 120_000L;
+    private static final long NANOS_PER_MS = 1_000_000L;
     private static final int CORES = Runtime.getRuntime().availableProcessors();
+    private static final int NOWHERE = -5000;
     private static final int THREADS = Math.max(1, Math.min(8, CORES - Math.max(1, CORES / 6)));
     private static final long CHECK_NANOS = 2_500_000L;
     private static final double SETTLED_SECONDS = 4.0;
     private static final int MOST_KNOWN = 60;
     private static final double HINT_SPAN = 16.0;
-    private static final long HELPER_NANOS = 3_000_000_000L;
+    private static final long HELPER_NANOS = 25_000_000_000L;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
 
@@ -75,22 +85,31 @@ public final class RouteSearchController {
     private boolean refused;
     private boolean userStopped;
     private boolean nothingToPress;
+    private boolean leavesSwitches;
     private boolean rough;
+    private boolean outdated;
     private int missed;
     private String failure;
     private long signature;
     private long startedAt;
     private double seconds;
     private double gainedAt;
+    private double takenAt;
     private long overAt;
     private double searchedAt;
-    private double begunAt;
     private double firstAt;
     private long waitsUntil;
+    private boolean inGame;
     private boolean edited;
     private boolean searched;
     private int written;
+    private int runs;
+    private RouteSight sight;
+    private boolean hurried;
+    private LongSupplier budget = () -> DEFAULT_BUDGET_MS;
+    private LongSupplier memory = () -> 0L;
     private IntConsumer onWritten = ticks -> { };
+    private Supplier<Path> waysFile = () -> null;
 
     public RouteSearchController(InputData inputs, AngleSolverState state, Simulator simulator, MinecraftAccess mc,
                                  IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated, IntConsumer onUserChange) {
@@ -111,6 +130,18 @@ public final class RouteSearchController {
     void setPressesButtons(BooleanSupplier pressesButtons, IntFunction<Float> pitchAt) {
         this.pressesButtons = pressesButtons;
         this.pitchAt = pitchAt;
+    }
+
+    void setBudget(LongSupplier budgetMs) {
+        budget = budgetMs;
+    }
+
+    void setMemory(LongSupplier megabytes) {
+        memory = megabytes;
+    }
+
+    public void setWaysFile(Supplier<Path> waysFile) {
+        this.waysFile = waysFile;
     }
 
     public void setWaits(BooleanSupplier waits) {
@@ -173,34 +204,43 @@ public final class RouteSearchController {
     }
 
     void searchSpan(int first, int last) {
-        press(first, last, false, false);
+        press(first, last, Job.SEARCH);
     }
 
     void shortenSpan(int first, int last) {
-        press(first, last, true, true);
+        press(first, last, Job.SHORTEN);
     }
 
     void improvePress(int first, int last) {
-        press(first, last, false, true);
+        press(first, last, Job.SHORTEN_WITH_CLICKS);
     }
 
-    private void press(int first, int last, boolean shortens, boolean fewer) {
+    void smoothSpan(int first, int last) {
+        press(first, last, Job.SMOOTH);
+    }
+
+    private enum Job { SEARCH, SHORTEN, SHORTEN_WITH_CLICKS, SMOOTH }
+
+    private void press(int first, int last, Job job) {
         if (isRunning()) return;
         forget();
+        runs++;
         startedAt = System.nanoTime();
         seconds = 0.0;
-        gainedAt = 0.0;
+        gainedAt = takenAt = 0.0;
         overAt = 0L;
         searchedAt = Double.NaN;
-        begunAt = 0.0;
         firstAt = Double.NaN;
         shown = null;
         ask = null;
         failure = null;
-        userStopped = nothingToPress = edited = searched = rough = false;
+        outdated = false;
+        userStopped = nothingToPress = leavesSwitches = edited = searched = rough = false;
         missed = 0;
-        String refusal = refusal(first, last, shortens);
-        if (refusal == null) refusal = ask(first, last, shortens, fewer);
+        sight = null;
+        hurried = false;
+        String refusal = refusal(first, last, job);
+        if (refusal == null) refusal = ask(first, last, job);
         if (refusal != null) {
             fail(refusal, true);
             return;
@@ -217,10 +257,13 @@ public final class RouteSearchController {
             return;
         }
         if (had != null) ask.known = had.rows.subList(had.lead, had.rows.size());
-        RouteHelper helper = RouteHelper.ready();
-        Sines.follow(mc::sineAndCosine);
-        if (helper == null && RouteHelper.isStarting() && Sines.kind() != Sines.Kind.ASKED) waitsUntil = startedAt + HELPER_NANOS;
-        else begin(helper);
+        begin();
+    }
+
+    private void begin() {
+        RouteHelper.triesAgain();
+        waitsUntil = System.nanoTime() + HELPER_NANOS;
+        waitForHelper();
     }
 
     private void waitForHelper() {
@@ -230,8 +273,16 @@ public final class RouteSearchController {
             endedByEdit();
             return;
         }
+        Sines.follow(mc::sineAndCosine);
         RouteHelper helper = RouteHelper.ready();
-        if (helper == null && RouteHelper.isStarting() && System.nanoTime() < waitsUntil) return;
+        if (helper == null && inGame && Sines.kind() != Sines.Kind.ASKED) {
+            RouteHelper.wanted(this::rules, memory.getAsLong());
+            boolean lost = RouteHelper.isLost();
+            if (!lost && System.nanoTime() < waitsUntil) return;
+            waitsUntil = 0L;
+            fail(lost ? "Route search failed: Its own process does not start" : "Route search failed: Its own process is not ready yet", false);
+            return;
+        }
         waitsUntil = 0L;
         begin(helper);
     }
@@ -243,24 +294,26 @@ public final class RouteSearchController {
     }
 
     private void begin(RouteHelper helper) {
-        begunAt = (System.nanoTime() - startedAt) / 1.0e9;
-        Sines.follow(mc::sineAndCosine);
+        Path ways = waysFile.get();
+        ask.ways = ways == null ? null : ways.toString();
         run = RouteRun.begin(ask, mc, Sines.kind() == Sines.Kind.ASKED ? null : helper);
     }
 
-    private String refusal(int first, int last, boolean shortens) {
+    private String refusal(int first, int last, Job job) {
+        boolean given = job == Job.SHORTEN || job == Job.SMOOTH;
         if (last + 1 >= inputs.size()) return "End has to be a tick after Start";
         for (int i = first; i <= last; i++) {
-            if (isEnd(i)) return shortens ? "There is a goal without a route between Start and End" : "An unsearched goal lies between Start and End";
+            if (isEnd(i)) return given ? "There is a goal without a route between Start and End" : "An unsearched goal lies between Start and End";
         }
-        return tas.refusal(first, last, !shortens && pressesButtons.getAsBoolean());
+        return tas.refusal(first, last, !given && pressesButtons.getAsBoolean(), job == Job.SMOOTH);
     }
 
-    private String ask(int first, int last, boolean shortens, boolean fewer) {
+    private String ask(int first, int last, Job job) {
+        boolean given = job == Job.SHORTEN || job == Job.SMOOTH;
         ensureSimulated.run();
         start = checkpointAt.apply(first);
         if (start == null) return "The simulation does not reach Start yet";
-        RouteAsk a = tas.read(first, last, placeAt);
+        RouteAsk a = tas.read(first, last, job == Job.SMOOTH, placeAt);
         BlockOverrides now = overrides(a.blocksNow);
         RouteProbe[] seen = new RouteProbe[2];
         mc.runOnServerThread(() -> {
@@ -276,24 +329,27 @@ public final class RouteSearchController {
         });
         a.goal = tas.goal(last + 1, seen[1], last >= first);
         if (a.goal == null) {
-            return shortens ? "Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it"
+            return given ? "Your path is in the air at End. Pick a tick on the ground or put X or Z constraints on it"
                     : "End needs X or Z constraints, or rows before it that land there";
         }
         ConstraintGoal goal = new ConstraintGoal(a.goal);
         boolean lands = last >= first && goal.reached(seen[1]);
-        if (shortens && !lands) return "Your rows do not reach the goal at End. Recalculate can search a way there";
+        if (given && !lands) return "Your rows do not reach the goal at End. Search can find a way there";
         Vec3dCore from = seen[0].position;
         if (RouteWorld.box(Collections.singletonList(from), goal.region()) == null) return "The goal is too far away for one search";
         if (!loaded(from.x, from.z)) return "The blocks at Start are not loaded, go closer to them";
         if (!loaded(nearest(from.x, goal.region().min.x, goal.region().max.x), nearest(from.z, goal.region().min.z, goal.region().max.z))) {
             return "The blocks at the goal are not loaded, go closer to them";
         }
-        a.startsInAir = !shortens && !seen[0].onGround && seen[0].medium == Medium.NONE
+        a.startsInAir = !given && !seen[0].onGround && seen[0].medium == Medium.NONE
                 && !mc.isClimbable((int) Math.floor(from.x), (int) Math.floor(from.y), (int) Math.floor(from.z));
         a.surface = surface(goal.region(), from.y);
-        a.shortens = shortens;
-        a.presses = !shortens && pressesButtons.getAsBoolean();
-        a.most = fewer ? a.old.size() - 1 : lands ? a.old.size() : RouteAsk.MOST_TICKS;
+        a.shortens = job == Job.SHORTEN;
+        a.alone = job == Job.SHORTEN || job == Job.SHORTEN_WITH_CLICKS;
+        a.presses = !given && pressesButtons.getAsBoolean();
+        a.hints = a.presses ? mc.runOnServerThread(() -> hints(tas.hints())) : a.hints;
+        a.budget = budget.getAsLong() * NANOS_PER_MS;
+        a.most = a.alone ? a.old.size() - 1 : lands ? a.old.size() : RouteAsk.MOST_TICKS;
         a.threads = THREADS;
         Float pitch = pitchAt.apply(first);
         a.pitch = pitch == null ? 0f : pitch;
@@ -313,6 +369,16 @@ public final class RouteSearchController {
         });
         ask = a;
         return null;
+    }
+
+    private List<ButtonHint> hints(List<BlockOverride> rows) {
+        List<ButtonHint> out = new ArrayList<ButtonHint>();
+        for (BlockOverride o : rows) {
+            FastWorld near = !o.spec().valid() ? null : mc.snapshotFastWorld(o.x - 1, o.y - 1, o.z - 1, o.x + 1, o.y + 1, o.z + 1,
+                    Collections.singletonList(new BlockPatch(o.x, o.y, o.z, o.block, o.before)));
+            if (near != null) out.add(new ButtonHint(o, near.at(o.x, o.y, o.z)));
+        }
+        return out;
     }
 
     private static BlockOverrides overrides(List<BlockOverride> rows) {
@@ -376,6 +442,7 @@ public final class RouteSearchController {
             searched = true;
             searchedAt = seconds;
         }
+        if (shown == null && run.sight() != sight) sees(run.sight());
         if (waits.getAsBoolean()) return;
         if (check == null) {
             Route next = run.take();
@@ -385,9 +452,10 @@ public final class RouteSearchController {
             if (!mc.runOnServerThread(check::step)) return;
             Route tried = check.route;
             boolean holds = check.holds;
+            String ended = check.ended;
             check = null;
             if (holds) take(tried);
-            else System.out.println("[PKC-ROUTE] the game refuses a route of " + tried.ticks() + " ticks");
+            else refuses(tried, ended);
             return;
         }
         if (!isRunning() || !progress.over && !broken) return;
@@ -396,6 +464,7 @@ public final class RouteSearchController {
             return;
         }
         nothingToPress = progress.nothingToPress;
+        leavesSwitches = progress.leavesSwitches;
         rough = progress.rough;
         missed = progress.missed;
         String failed = broken && userStopped ? null : run.failure();
@@ -407,22 +476,28 @@ public final class RouteSearchController {
         phase = Phase.FOUND;
         signature = signature();
         tas.remember();
-        if (failed == null && !rough && !run.known && shown.clicks.length == 0 && !(userStopped && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+        if (failed == null && !rough && !run.known && shown.clicks.length == 0 && !((userStopped || hurried) && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+    }
+
+    private void sees(RouteSight now) {
+        if (sight != null && ((now.closest < sight.closest || Double.isNaN(sight.closest) && now.closest > 0.0) || now.reached > sight.reached || now.clicked > sight.clicked || now.mostClicks > sight.mostClicks)) gainedAt = seconds;
+        sight = now;
     }
 
     private void goOn() {
         known.remove(key);
-        RouteHelper helper = RouteHelper.ready();
         searched = false;
         overAt = 0L;
         run.forget();
-        begin(helper);
+        run = null;
+        begin();
     }
 
     void take(Route route) {
         if (route.ticks() > (shown == null ? ask.most : shown.ticks())) return;
         if (shown == null || route.ticks() < shown.ticks()) gainedAt = seconds;
         if (shown == null) firstAt = seconds;
+        takenAt = seconds;
         shown = route;
         tas.write(route);
         written++;
@@ -437,6 +512,7 @@ public final class RouteSearchController {
         private Checkpoint at;
         private int tick;
         private boolean holds;
+        private String ended = "before its first tick";
 
         private Check(Route route) {
             this.route = route;
@@ -454,7 +530,10 @@ public final class RouteSearchController {
             simulator.restoreCheckpoint(at);
             try {
                 while (tick < route.rows.size()) {
-                    if (route.lead > 0 && tick == route.lead && !new ConstraintGoal(ask.between).reached(RouteProbe.read(simulator))) return true;
+                    if (route.lead > 0 && tick == route.lead && !new ConstraintGoal(ask.between).reached(RouteProbe.read(simulator))) {
+                        ended = ended();
+                        return true;
+                    }
                     tick(route.rows.get(tick), blocks.patchesAtRow(ask.first - route.lead + tick));
                     tick++;
                     if (tick < route.rows.size() && System.nanoTime() >= until) {
@@ -466,8 +545,25 @@ public final class RouteSearchController {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
             holds = new ConstraintGoal(ask.goal).reached(RouteProbe.read(simulator));
+            ended = ended();
             return true;
         }
+
+        private String ended() {
+            RouteProbe p = RouteProbe.read(simulator);
+            return String.format(Locale.ROOT, "after %d ticks at %.3f %.3f %.3f, %s", tick - route.lead, p.position.x, p.position.y, p.position.z, p.onGround ? "on the ground" : "in the air");
+        }
+    }
+
+    private void refuses(Route route, String ended) {
+        String changed = run.changedBlocks(ask, mc);
+        outdated |= changed != null;
+        System.out.println("[PKC-ROUTE] the game refuses a route of " + route.ticks() + " ticks from tick " + (ask.first + 1) + ", in the game it ended " + ended
+                + ", blocks since the search began: " + (changed == null ? "none changed" : changed));
+    }
+
+    boolean isOutdated() {
+        return outdated;
     }
 
     void forgetResult() {
@@ -484,6 +580,32 @@ public final class RouteSearchController {
             waitsUntil = 0L;
             fail("Stopped", false);
         }
+    }
+
+    void smoothNow() {
+        if (!canSmoothNow()) return;
+        hurried = true;
+        run.hurry();
+    }
+
+    boolean canSmoothNow() {
+        return isRunning() && !userStopped && !hurried && !searched && run != null && !run.known && shown != null && shown.clicks.length == 0;
+    }
+
+    double closest() {
+        return sight == null ? Double.NaN : sight.closest;
+    }
+
+    public RouteSight sight() {
+        return shown == null ? sight : null;
+    }
+
+    boolean isHurried() {
+        return hurried;
+    }
+
+    boolean wasStopped() {
+        return userStopped;
     }
 
     boolean isStopping() {
@@ -514,7 +636,16 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (mc.isReady() && !solving) RouteHelper.wanted();
+        inGame = true;
+        if (mc.isReady() && !solving) RouteHelper.wanted(this::rules, memory.getAsLong());
+    }
+
+    private String rules() {
+        Vec3dCore at = mc.getPlayerPosition();
+        int x = (int) Math.floor(at.x);
+        int z = (int) Math.floor(at.z);
+        FastWorld none = mc.snapshotFastWorld(x, NOWHERE, z, x, NOWHERE, z, Collections.<BlockPatch>emptyList());
+        return none == null ? "none" : none.rules().version;
     }
 
     boolean wasEdited() {
@@ -539,9 +670,11 @@ public final class RouteSearchController {
 
     double limitSeconds() {
         if (ask == null) return seconds;
-        double limit = searched ? searchedAt + RouteJob.mostCalmNanos(ask, foundTicks()) / 1.0e9
-                : begunAt + RouteJob.mostSearchNanos(ask, foundTicks(), (long) (Math.max(0.0, gainedAt - begunAt) * 1.0e9)) / 1.0e9;
-        return Math.max(Math.rint(limit), Math.ceil(seconds));
+        return Math.max(ask.budget / 1.0e9, Math.ceil(seconds));
+    }
+
+    int runs() {
+        return runs;
     }
 
     int written() {
@@ -572,6 +705,10 @@ public final class RouteSearchController {
         return seconds;
     }
 
+    double secondsSinceTaken() {
+        return Math.max(0.0, seconds - takenAt);
+    }
+
     double secondsSinceGain() {
         return Math.max(0.0, seconds - gainedAt);
     }
@@ -582,6 +719,10 @@ public final class RouteSearchController {
 
     boolean nothingToPress() {
         return nothingToPress;
+    }
+
+    boolean leavesSwitches() {
+        return leavesSwitches;
     }
 
     boolean rough() {

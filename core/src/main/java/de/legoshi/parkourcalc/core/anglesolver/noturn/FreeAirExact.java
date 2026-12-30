@@ -202,14 +202,6 @@ public final class FreeAirExact {
             return pool == null ? new double[0] : pool.storedValues(combos, sprint);
         }
 
-        public long subtreeTests() {
-            return pool == null ? 0L : pool.subtreeTests;
-        }
-
-        public long subtreeRejects() {
-            return pool == null ? 0L : pool.subtreeRejects;
-        }
-
         public void choose(int segment, int option) {
             if (pool != null) pool.choose(segment, option);
         }

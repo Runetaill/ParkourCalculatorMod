@@ -4,10 +4,12 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -42,6 +44,55 @@ public class StepLandStartTest {
             near |= to.height == 1.0 && to.x < 2.0;
         }
         assertTrue(near);
+    }
+
+    @Test
+    public void nothingFallsPastAWallWhereTheReadBlocksEnd() {
+        FastWorld world = new FastWorld(-6, -10, -6, 8, 30, 6);
+        for (int y = 0; y <= 24; y++) {
+            for (int z = -6; z <= 6; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        for (int x = -2; x < 2; x++) {
+            world.set(x, 20, 0, STONE);
+        }
+        world.set(5, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 21.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(4.7, 1.0, -0.3), new Vec3dCore(6.3, 1.0, 1.3));
+        StepLand map = new StepLand(world, null, start, goal, () -> false);
+        assertFalse(map.leads());
+    }
+
+    @Test
+    public void aFallTakesAsLongAsTheGameTakesForIt() {
+        for (MovementRules rules : new MovementRules[]{MovementRules.V1_8_9, MovementRules.V1_12_2}) {
+            FastWorld world = new FastWorld(-20, -10, -20, 30, 40, 20).play(rules);
+            world.set(0, 19, 0, STONE);
+            world.set(4, 7, 0, SLIME);
+            FastPlayer start = new FastPlayer();
+            Movement189 movement = Movement189.on(world);
+            movement.setPosition(start, 0.5, 20.0, 0.5);
+            start.onGround = true;
+            AABB goal = new AABB(new Vec3dCore(3.7, 8.0, -0.3), new Vec3dCore(5.3, 8.0, 1.3));
+            StepLand map = new StepLand(world, null, start, goal, () -> false);
+            int ticks = 0;
+            double y = 20.0;
+            double vy = 0.42F;
+            while (y > 8.0) {
+                y += vy;
+                vy = StepFlight.falling(vy);
+                vy = Math.abs(vy) < rules.speedCut ? 0.0 : vy;
+                ticks++;
+            }
+            int planned = 0;
+            for (StepLand.Hop hop : map.start.hops.values()) {
+                planned = hop.to.slime ? Math.max(planned, hop.by.ticks) : planned;
+            }
+            assertEquals(rules.toString(), ticks, planned);
+        }
     }
 
     private static boolean reaches(double speed) {

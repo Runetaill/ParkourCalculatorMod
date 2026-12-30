@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -24,6 +25,7 @@ final class StepWalks {
     private static final int STRIDE = 3;
     private static final int LONGEST_HOP = 14;
     private static final int LONGEST = 60;
+    private static final int ENOUGH = 12;
     private static final int MOST_PLACES = 1500;
     private static final double PER_TICK = 0.28;
     private static final double AHEAD = 4.0;
@@ -67,10 +69,32 @@ final class StepWalks {
         List<StepMap.Step> steps = board.leading(from);
         steps = new ArrayList<StepMap.Step>(steps.subList(0, Math.min(MOST_STEPS, steps.size())));
         steps.removeIf(step -> away(step, p) < NEARER);
-        if (steps.isEmpty()) {
-            return;
+        if (!steps.isEmpty()) {
+            walks(from, steps);
         }
-        List<Place> places = spread(from);
+    }
+
+    boolean walks(StepArrival from, StepMap.Step step, StepLand.Node edge) {
+        StepMap.Step onward = board.step(edge, step.to);
+        if (onward == null || !from.node.stands() || !from.player.onGround || from.player.inWater || !known.add(from)) {
+            return false;
+        }
+        List<Place> places = spread(from, edge);
+        Place soonest = places.stream().filter(place -> place.node == edge).min(Comparator.comparingInt(place -> place.ticks)).orElse(null);
+        if (soonest == null) {
+            return false;
+        }
+        Place shortest = places.stream().filter(place -> place.node == edge).min(Comparator.comparingDouble(place -> place.ticks + LONGEST * away(step, place.player))).get();
+        walks(from, soonest, Collections.singleton(onward));
+        if (shortest != soonest) {
+            walks(from, shortest, Collections.singleton(onward));
+        }
+        return true;
+    }
+
+    private boolean walks(StepArrival from, List<StepMap.Step> steps) {
+        FastPlayer p = from.player;
+        List<Place> places = spread(from, null);
         Map<Place, Set<StepMap.Step>> toward = new LinkedHashMap<Place, Set<StepMap.Step>>();
         for (StepMap.Step step : steps) {
             double enough = away(step, p) - NEARER;
@@ -99,6 +123,7 @@ final class StepWalks {
             }
         }
         toward.forEach((place, onward) -> walks(from, place, onward));
+        return !toward.isEmpty();
     }
 
     private static boolean falls(StepArrival from, StepMap.Step step) {
@@ -118,18 +143,20 @@ final class StepWalks {
         return out;
     }
 
-    private List<Place> spread(StepArrival from) {
+    private List<Place> spread(StepArrival from, StepLand.Node edge) {
         List<Place> out = new ArrayList<Place>();
         Map<Long, Integer> seen = new HashMap<Long, Integer>();
         PriorityQueue<Place> open = new PriorityQueue<Place>((a, b) -> Integer.compare(a.ticks, b.ticks));
         open.add(new Place(null, from.node, from.player, 0, 0, 0.0F));
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
-        while (!open.isEmpty() && out.size() < MOST_PLACES && !board.task.over()) {
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
+        int there = 0;
+        while (!open.isEmpty() && there < ENOUGH && out.size() < MOST_PLACES && !board.task.over()) {
             Place at = open.poll();
             if (at.before != null && seen.putIfAbsent(key(at.player), at.ticks) != null) {
                 continue;
             }
             out.add(at);
+            there += at.node == edge ? 1 : 0;
             for (int i = 0; i < StepRuns.HEADINGS; i++) {
                 for (int jumps = 0; jumps < 2; jumps++) {
                     Place next = moves(from, movement, at, StepRuns.heading(i), jumps == 1);
@@ -146,9 +173,9 @@ final class StepWalks {
         FastPlayer p = at.player.copy();
         int keys = jumps ? StepRuns.RUN | FastMovement.JUMP : StepRuns.RUN | FastMovement.A;
         for (int tick = 0; tick < LONGEST_HOP; tick++) {
-            board.worlds.tick(movement, p, from.tick + at.ticks + tick, pressed(keys, tick), faces(keys, heading, tick));
+            board.worlds(from).tick(movement, p, from.tick + at.ticks + tick, pressed(keys, tick), faces(keys, heading, tick));
             if (p.onGround ? jumps || tick + 1 >= STRIDE : !jumps) {
-                StepLand.Node node = p.onGround ? board.ground.under(p, board.worlds.at(from.tick + at.ticks + tick)) : null;
+                StepLand.Node node = p.onGround ? board.ground.under(p, board.worlds(from).at(from.tick + at.ticks + tick)) : null;
                 return node != null && Math.abs(node.height - from.node.height) < LEVEL ? new Place(at, node, p, at.ticks + tick + 1, keys, heading) : null;
             }
         }

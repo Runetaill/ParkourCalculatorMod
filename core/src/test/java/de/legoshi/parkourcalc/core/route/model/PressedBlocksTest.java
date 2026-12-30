@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -21,7 +23,7 @@ public class PressedBlocksTest {
     }
 
     private void set(int x, int y, int z, String name, int meta) {
-        boolean none = name.endsWith("button") || name.equals("lever");
+        boolean none = name.endsWith("button") || name.equals("lever") || name.equals("redstone_wire");
         world.set(x, y, z, kind(name, meta, none ? new double[0] : name.endsWith("door") || name.endsWith("gate")
                 ? PressedBlocks.box(kind(name, meta), false, (meta & 4) != 0) : CUBE));
     }
@@ -104,4 +106,149 @@ public class PressedBlocksTest {
         }
     }
 
+
+    private List<String> pushes(String piston, int... pushed) {
+        set(0, 0, 0, piston, 5);
+        set(-1, 0, 0, "stone", 0);
+        set(-1, 0, 1, "stone_button", 3);
+        for (int i = 0; i < pushed.length; i++) {
+            set(1 + i, 0, 0, "wool", pushed[i]);
+        }
+        PressedBlocks press = at(-1, 0, 1);
+        FastWorld[] still = new FastWorld[60];
+        Arrays.fill(still, world.copy());
+        FastWorld[] line = press.timeline(still, 10);
+        List<String> out = new ArrayList<String>();
+        for (int t : new int[]{10, 11, 14, 15, 28, 29, 32, 33}) {
+            StringBuilder cells = new StringBuilder();
+            for (int x = 0; x < 4; x++) {
+                BlockKind k = line[t].at(x, 0, 0);
+                cells.append(k.id.endsWith("extension") ? "~" : k.id.endsWith("head") ? "H" : k.id.endsWith("wool") ? String.valueOf(k.meta) : k.has(BlockKind.AIR) ? "." : (k.meta & 8) != 0 ? "E" : "P");
+            }
+            out.add(cells.toString());
+        }
+        return out;
+    }
+
+    @Test
+    public void aPistonMovesInItsOwnTimeAndPushesBlocks() {
+        assertEquals(Arrays.asList("P...", "P~..", "P~..", "EH..", "EH..", "~~..", "~~..", "P..."), pushes("piston"));
+        assertEquals(Arrays.asList("P5..", "P~~.", "P~~.", "EH5.", "EH5.", "~~5.", "~~5.", "P.5."), pushes("piston", 5));
+        assertEquals(Arrays.asList("P57.", "P~~~", "P~~~", "EH57", "EH57", "~~57", "~~57", "P.57"), pushes("piston", 5, 7));
+    }
+
+    @Test
+    public void aStickyPistonPullsTheNextBlockBack() {
+        assertEquals(Arrays.asList("P5..", "P~~.", "P~~.", "EH5.", "EH5.", "~~~.", "~~~.", "P5.."), pushes("sticky_piston", 5));
+        assertEquals(Arrays.asList("P57.", "P~~~", "P~~~", "EH57", "EH57", "~~~7", "~~~7", "P5.7"), pushes("sticky_piston", 5, 7));
+    }
+
+    @Test
+    public void aStickyPistonPullsABlockItDidNotPush() {
+        set(2, 0, 0, "wool", 3);
+        assertEquals(Arrays.asList("P.3.", "P~3.", "P~3.", "EH3.", "EH3.", "~~~.", "~~~.", "P3.."), pushes("sticky_piston"));
+    }
+
+    @Test
+    public void aPistonThatCannotPushStaysAndAnUnclearOneIsLeftAlone() {
+        set(2, 0, 0, "obsidian", 0);
+        set(0, 0, 0, "piston", 5);
+        set(1, 0, 0, "wool", 0);
+        set(-1, 0, 0, "stone", 0);
+        set(-1, 0, 1, "stone_button", 3);
+        assertTrue(PressedBlocks.findSwitches(world, new int[]{-1, 0, 1}, new int[]{-1, 0, 1}).isEmpty());
+        world.set(2, 0, 0, BlockKind.EMPTY);
+        set(1, 1, 0, "stone_button", 5);
+        assertTrue(PressedBlocks.findSwitches(world, new int[]{-1, 0, 1}, new int[]{-1, 0, 1}).isEmpty());
+    }
+
+    private List<String> wired(int x, int y, int z) {
+        List<String> out = new ArrayList<String>();
+        for (PressedBlocks press : PressedBlocks.findSwitches(world, new int[]{x, y, z}, new int[]{x, y, z})) {
+            press.pistons.forEach(piston -> out.add(Arrays.toString(piston.base)));
+        }
+        return out;
+    }
+
+    private void wire(int length) {
+        set(-6, 1, 1, "stone_button", 3);
+        set(-6, 1, 0, "stone", 0);
+        for (int x = 0; x < length; x++) {
+            set(x - 6, 0, 0, "redstone_wire", 0);
+            set(x - 6, -1, 0, "stone", 0);
+        }
+    }
+
+    @Test
+    public void aButtonMovesThePistonAtTheEndOfItsWire() {
+        wire(4);
+        set(-2, 0, 0, "sticky_piston", 5);
+        set(-1, 0, 0, "wool", 5);
+        assertEquals(Arrays.asList("[-2, 0, 0]"), wired(-6, 1, 1));
+        FastWorld[] line = at(-6, 1, 1).timeline(forever(), 10);
+        assertEquals("minecraft:wool", line[15].at(0, 0, 0).id);
+        assertEquals("minecraft:wool", line[33].at(-1, 0, 0).id);
+        assertTrue(line[33].at(0, 0, 0).has(BlockKind.AIR));
+    }
+
+    @Test
+    public void aWireOnlyMovesWhatItPointsAt() {
+        wire(4);
+        set(-4, 0, 1, "piston", 3);
+        assertTrue(wired(-6, 1, 1).isEmpty());
+        set(-4, 0, 1, "stone", 0);
+        set(-4, -1, 0, "piston", 3);
+        assertEquals(Arrays.asList("[-4, -1, 0]"), wired(-6, 1, 1));
+        set(-4, -1, 0, "stone", 0);
+        set(-4, -1, 1, "piston", 3);
+        assertEquals(Arrays.asList("[-4, -1, 1]"), wired(-6, 1, 1));
+    }
+
+    @Test
+    public void aWireRunsUpAndDownStepsUntilABlockCutsIt() {
+        wire(3);
+        set(-3, 0, 0, "stone", 0);
+        set(-3, 1, 0, "redstone_wire", 0);
+        set(-2, 1, 0, "piston", 5);
+        assertEquals(Arrays.asList("[-2, 1, 0]"), wired(-6, 1, 1));
+        set(-4, 1, 0, "stone", 0);
+        assertTrue(wired(-6, 1, 1).isEmpty());
+        world.set(-4, 1, 0, BlockKind.EMPTY);
+        world.set(-3, 0, 0, BlockKind.EMPTY);
+        world.set(-3, 1, 0, BlockKind.EMPTY);
+        world.set(-2, 1, 0, BlockKind.EMPTY);
+        set(-3, -1, 0, "redstone_wire", 0);
+        set(-2, -1, 0, "piston", 5);
+        assertEquals(Arrays.asList("[-2, -1, 0]"), wired(-6, 1, 1));
+    }
+
+    @Test
+    public void theSignalOfAWireEndsAfterFifteenBlocks() {
+        FastWorld small = new FastWorld(-1, -1, -1, 18, 2, 2);
+        for (int length : new int[]{15, 16}) {
+            small.set(0, 1, 1, kind("stone_button", 3));
+            small.set(0, 1, 0, kind("stone", 0, CUBE));
+            for (int x = 0; x < length; x++) {
+                small.set(x, -1, 0, kind("stone", 0, CUBE));
+                small.set(x, 0, 0, kind("redstone_wire", 0));
+            }
+            small.set(length, 0, 0, kind("piston", 1, CUBE));
+            assertEquals(length == 15 ? 1 : 0, PressedBlocks.findSwitches(small, new int[]{0, 1, 1}, new int[]{0, 1, 1}).size());
+        }
+    }
+
+    @Test
+    public void rowsOfAPistonReplayWhatTheSearchSaw() {
+        set(1, 0, 0, "wool", 5);
+        set(0, 0, 0, "piston", 5);
+        set(-1, 0, 0, "stone", 0);
+        set(-1, 0, 1, "stone_button", 3);
+        List<String> rows = new ArrayList<String>();
+        for (BlockOverride o : at(-1, 0, 1).pistons.get(0).rows(10, 20)) {
+            rows.add(o.startTick + " " + o.endTick + " " + o.x + " " + o.block + " " + o.before);
+        }
+        assertEquals(Arrays.asList("16 29 0 minecraft:piston[facing=east,extended=true] minecraft:piston[facing=east,extended=false]",
+                "16 29 1 minecraft:piston_head[facing=east,short=false,type=normal] minecraft:wool[meta=5]", "30 0 1 minecraft:air minecraft:wool[meta=5]",
+                "16 0 2 minecraft:wool[meta=5] minecraft:air"), rows);
+    }
 }

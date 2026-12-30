@@ -192,11 +192,6 @@ public final class BoxController {
         return positions.isEmpty() ? null : AABB.ofCenteredXZ(positions.get(0), boxSize);
     }
 
-    public AABB getBox(int index) {
-        if (index < 0 || index >= positions.size()) return null;
-        return AABB.ofCenteredXZ(positions.get(index), boxSize);
-    }
-
     public Vec3dCore getCenter(int index) {
         if (index < 0 || index >= positions.size()) return null;
         Vec3dCore p = positions.get(index);
@@ -611,32 +606,6 @@ public final class BoxController {
         double z0 = (modeZ == INSET_HI) ? maxZ - thickness : minZ;
         double z1 = (modeZ == INSET_LO) ? minZ + thickness : maxZ;
         renderer.drawBox(new AABB(new Vec3dCore(x0, y0, z0), new Vec3dCore(x1, y1, z1)), argb);
-    }
-
-    /** Contiguous in-range tick runs as flattened [start0,end0,start1,end1,...]; {0,size} when maxSq is infinite. */
-    public int[] inRangeRuns(double camX, double camY, double camZ, double maxSq) {
-        int n = positions.size();
-        if (maxSq == Double.POSITIVE_INFINITY) {
-            return new int[]{0, n};
-        }
-        List<Integer> bounds = new ArrayList<Integer>();
-        boolean inRun = false;
-        for (int i = 0; i < n; i++) {
-            boolean in = inRange(i, camX, camY, camZ, maxSq);
-            if (in && !inRun) {
-                bounds.add(i);
-                inRun = true;
-            } else if (!in && inRun) {
-                bounds.add(i);
-                inRun = false;
-            }
-        }
-        if (inRun) bounds.add(n);
-        int[] runs = new int[bounds.size()];
-        for (int i = 0; i < runs.length; i++) {
-            runs[i] = bounds.get(i);
-        }
-        return runs;
     }
 
     private boolean inRange(int i, double camX, double camY, double camZ, double maxSq) {

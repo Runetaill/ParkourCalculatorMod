@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 public final class SimulationRunner {
 
@@ -25,6 +26,9 @@ public final class SimulationRunner {
     private List<BlockOverride> simulatedOverrides = Collections.emptyList();
     private BlockOverrides simulatedTable;
     private int simulatedModCount;
+    private BlockOverrides.WorldBlocks worldBlocks;
+    private Supplier<List<BlockPatch>> leavingBlocks = Collections::emptyList;
+    private List<BlockPatch> leaving = Collections.emptyList();
     private List<InputRow> lastSimulatedRows = Collections.emptyList();
     private BlockOverrides lastSimulatedOverrides;
     private int checkpointStride = 1;
@@ -42,12 +46,21 @@ public final class SimulationRunner {
         this.simulator = simulator;
     }
 
+    public void setWorldBlocks(BlockOverrides.WorldBlocks blocks) {
+        worldBlocks = blocks;
+    }
+
+    public void setLeavingBlocks(Supplier<List<BlockPatch>> blocks) {
+        leavingBlocks = blocks;
+    }
+
     public List<TickState> simulate(InputData inputData) {
         return simulateUpTo(inputData, inputData.size());
     }
 
     public List<TickState> simulateUpTo(InputData inputData, int maxRows) {
         cancelProgressive();
+        leaving = leavingBlocks.get();
         List<InputRow> rows = inputData.getRows();
         int limit = Math.min(rows.size(), Math.max(0, maxRows));
         checkpointStride = limit > SPARSE_THRESHOLD ? SPARSE_STRIDE : 1;
@@ -93,6 +106,7 @@ public final class SimulationRunner {
             return simulateUpTo(inputData, maxRows);
         }
 
+        leaving = leavingBlocks.get();
         List<InputRow> rows = inputData.getRows();
         int limit = Math.min(rows.size(), Math.max(dirtyTick, maxRows));
         restoreToTick(dirtyTick, rows);
@@ -144,11 +158,12 @@ public final class SimulationRunner {
 
     public int firstRowChangedBy(BlockOverrides blockOverrides) {
         if (blockOverrides == simulatedTable && blockOverrides.modCount() == simulatedModCount) return -1;
-        return BlockOverrides.firstChangedRow(simulatedOverrides, blockOverrides.all());
+        return BlockOverrides.firstChangedRow(simulatedOverrides, blockOverrides.all(), simulatedTable == null ? null : worldBlocks);
     }
 
     public int beginProgressive(int dirtyTick, InputData inputData, int firstChunk) {
         cancelProgressive();
+        leaving = leavingBlocks.get();
         List<InputRow> rows = inputData.getRows();
         BlockOverrides blockOverrides = inputData.getBlockOverrides();
         int total = rows.size();
@@ -280,7 +295,12 @@ public final class SimulationRunner {
     }
 
     private void stepRow(InputRow row, int rowIndex, BlockOverrides blockOverrides) {
-        if (blockOverrides != null && !blockOverrides.isEmpty()) {
+        boolean overridden = blockOverrides != null && !blockOverrides.isEmpty();
+        if (!leaving.isEmpty()) {
+            List<BlockPatch> patches = new ArrayList<>(leaving);
+            if (overridden) patches.addAll(blockOverrides.patchesAtRow(rowIndex));
+            simulator.setBlockPatches(patches);
+        } else if (overridden) {
             simulator.setBlockPatches(blockOverrides.patchesAtRow(rowIndex));
         }
         if (row.isTeleportEnabled()) {

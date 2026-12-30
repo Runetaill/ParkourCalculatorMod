@@ -41,6 +41,7 @@ public final class BlockOverrideWorld {
     private Map<BlockOverride, String> simProblems = Collections.emptyMap();
     private int[] preview;
     private int previewArgb;
+    private BlockOverride previewButton;
     private BlockOverride selected;
     private int appliedRow = Integer.MIN_VALUE;
     private int appliedModCount = -1;
@@ -74,6 +75,11 @@ public final class BlockOverrideWorld {
         List<AABB> result = (boxes == null || boxes.isEmpty()) ? Collections.singletonList(FULL_CUBE) : boxes;
         if (shapeCache.size() < 2048) shapeCache.put(spec, result);
         return result;
+    }
+
+    public List<AABB> shapeAt(int x, int y, int z) {
+        String spec = reader == null ? null : reader.blockAt(x, y, z);
+        return spec == null ? Collections.singletonList(FULL_CUBE) : shape(spec);
     }
 
     public interface DesyncListener {
@@ -115,6 +121,14 @@ public final class BlockOverrideWorld {
     public void setPreview(int[] pos, int argb) {
         preview = pos == null ? null : pos.clone();
         previewArgb = argb;
+    }
+
+    public void setPreviewButton(BlockOverride row) {
+        previewButton = row;
+    }
+
+    public BlockOverride previewButton() {
+        return previewButton;
     }
 
     public int[] preview() {
@@ -239,23 +253,37 @@ public final class BlockOverrideWorld {
             BlockOverride.Spec want = BlockOverride.Spec.parse(e.getValue().block);
             if (!want.valid() || changedByTheServer(want) && row + 1 < b.startTick + SERVER_CHANGE_TICKS) continue;
             String actual = reader.blockAt(b.x, b.y, b.z);
-            if (actual == null || matches(want, BlockOverride.Spec.parse(actual))) continue;
+            if (actual == null || want.fits(actual)) continue;
+            if (row + 1 > b.startTick && alreadyAsInTheNextTick(b, actual)) continue;
             boolean expectedPlaced = b.activeAtRow(row);
             replayProblems.put(BlockPatch.posKey(b.x, b.y, b.z), (expectedPlaced ? "Not placed at tick " : "Still there at tick ") + (row + 1));
             onDesync.desync(b, row + 1, expectedPlaced);
         }
     }
 
+    private boolean alreadyAsInTheNextTick(BlockOverride b, String actual) {
+        BlockPatch next = inputData.getBlockOverrides().blockAtRow(b.x, b.y, b.z, replayRow);
+        return next != null && BlockOverride.Spec.parse(next.block).fits(actual);
+    }
+
     private static boolean changedByTheServer(BlockOverride.Spec want) {
         return want.id.endsWith("lever") || want.id.endsWith("_button");
     }
 
-    static boolean matches(BlockOverride.Spec want, BlockOverride.Spec have) {
-        if (!have.valid() || !want.id.equals(have.id)) return false;
-        for (Map.Entry<String, String> e : want.properties.entrySet()) {
-            if (!e.getValue().equals(have.properties.get(e.getKey()))) return false;
+    public String restingBlockAt(int x, int y, int z) {
+        String[] applied = appliedBefore.get(BlockPatch.posKey(x, y, z));
+        if (applied != null) return applied[0];
+        return reader == null ? null : reader.blockAt(x, y, z);
+    }
+
+    public List<BlockPatch> leavingBlocks() {
+        if (appliedBefore.isEmpty()) return Collections.emptyList();
+        Map<Long, BlockOverride> bases = inputData.getBlockOverrides().basesByPosition();
+        List<BlockPatch> out = new ArrayList<BlockPatch>();
+        for (Map.Entry<Long, String[]> e : appliedBefore.entrySet()) {
+            if (!bases.containsKey(e.getKey())) out.add(unpack(e.getKey(), e.getValue()));
         }
-        return true;
+        return out;
     }
 
     public void refresh(boolean force) {

@@ -14,9 +14,12 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Assume;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.io.File;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -25,6 +28,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -35,6 +39,7 @@ import static org.junit.Assert.assertTrue;
 @Category(SlowSolverTests.class)
 public class RouteSearchTest {
 
+    private static final File KILL = new File("/bin/kill");
     private static final double[] PLATFORM = {5.001, 6.999, -0.999, 0.999, 1.0};
     private static final double[] OUT_OF_REACH = {29.0, 30.0, 0.0, 1.0, 9.0};
 
@@ -263,10 +268,95 @@ public class RouteSearchTest {
         }
     }
 
+    @Test
+    public void aRouteThatNoLongerFitsBecauseBlocksChangedIsToldFromNoRoute() throws Exception {
+        Rig rig = new Rig(1);
+        rig.search.setBudget(() -> 2_000L);
+        rig.goal(PLATFORM);
+        rig.press();
+        assertFalse(rig.search.isOutdated());
+        Thread.sleep(6_000L);
+        ArrayWorldAccess.fill(rig.world, 2, 0, -8, 3, 6, 8);
+        rig.finish();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        assertTrue(rig.search.isOutdated());
+    }
+
+    @Test
+    public void aProcessThatStandsStillForAWhileKeepsItsSearch() throws Exception {
+        Assume.assumeTrue(KILL.canExecute());
+        RouteHelper helper = ready();
+        Rig rig = new Rig(1);
+        rig.goal(PLATFORM);
+        rig.press();
+        assertFalse(rig.search.isLocal());
+        signal(helper, "-STOP");
+        rig.polls(8_000L);
+        assertFalse("eight silent seconds are no reason to close it", helper.isOver());
+        signal(helper, "-CONT");
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+        assertSame(helper, RouteHelper.ready());
+    }
+
+    @Test
+    public void stopEndsASearchWhoseProcessStandsStillAndTheNextOneGetsANewProcess() throws Exception {
+        Assume.assumeTrue(KILL.canExecute());
+        RouteHelper helper = ready();
+        Rig rig = new Rig(1);
+        rig.search.windowShown(false);
+        rig.goal(OUT_OF_REACH);
+        rig.press();
+        rig.polls(500L);
+        signal(helper, "-STOP");
+        rig.search.cancel();
+        rig.polls(9_000L);
+        assertFalse(rig.search.isRunning());
+        assertTrue(helper.isOver());
+        rig = new Rig(1);
+        rig.search.windowShown(false);
+        rig.goal(PLATFORM);
+        rig.press();
+        rig.untilARoute();
+        assertFalse(rig.search.isLocal());
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+    }
+
+    @Test
+    public void howeverManyProcessesWereLostASearchNeverMovesIntoTheGame() throws InterruptedException {
+        for (int i = 0; i < 4; i++) {
+            Rig rig = new Rig(1);
+            rig.search.windowShown(false);
+            rig.goal(OUT_OF_REACH);
+            rig.press();
+            long late = System.currentTimeMillis() + 30_000L;
+            while (RouteHelper.ready() == null && System.currentTimeMillis() < late) rig.polls(20L);
+            rig.polls(100L);
+            assertTrue(rig.search.failure(), rig.search.isRunning());
+            assertFalse(rig.search.isLocal());
+            RouteHelper.ready().close();
+            rig.finish();
+            assertEquals("Route search failed: Its own process stopped", rig.search.failure());
+        }
+    }
+
+    private static void signal(RouteHelper helper, String name) throws Exception {
+        Object pid;
+        try {
+            pid = Process.class.getMethod("pid").invoke(helper.process);
+        } catch (NoSuchMethodException java8) {
+            Field field = helper.process.getClass().getDeclaredField("pid");
+            field.setAccessible(true);
+            pid = field.get(helper.process);
+        }
+        assertEquals(0, new ProcessBuilder(KILL.getPath(), name, String.valueOf(pid)).start().waitFor());
+    }
+
     private static RouteHelper ready() throws InterruptedException {
         long late = System.currentTimeMillis() + 30_000L;
         while (RouteHelper.ready() == null && System.currentTimeMillis() < late) {
-            RouteHelper.wanted();
+            RouteHelper.wanted(() -> "1.8.9", 0L);
             Thread.sleep(20L);
         }
         assertNotNull(RouteHelper.ready());
@@ -289,17 +379,59 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void aSearchLetGoWhileItReadsTheWorldLeavesTheNextOneAlone() throws InterruptedException {
+        ready();
+        Rig rig = new Rig(1);
+        rig.goal(PLATFORM);
+        CountDownLatch slow = new CountDownLatch(1);
+        rig.slow = slow;
+        rig.press();
+        rig.reading.await();
+        rig.slow = new CountDownLatch(0);
+        rig.sim.setStartPosition(new Vec3dCore(0.4, 0.0, 0.5));
+        rig.search.poll();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        rig.press();
+        assertFalse(rig.search.isLocal());
+        rig.untilARoute();
+        slow.countDown();
+        rig.finish();
+        assertEquals(rig.search.failure(), Phase.FOUND, rig.search.phase());
+    }
+
+    @Test
     public void aBlockBehindTheOldRowsStaysOutOfALongerRoute() {
         List<BlockOverride> rows = new ArrayList<BlockOverride>();
         rows.add(new BlockOverride(4, 20, 0, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(1, 2, 1, 0, 0, "minecraft:stone", "minecraft:air"));
-        List<BlockOverride> out = RouteRows.shifted(rows, 2, 2, 1000);
+        List<BlockOverride> out = RouteRows.shifted(rows, Collections.<BlockOverride>emptyList(), 2, 2, 1000);
         assertEquals(1003, out.get(0).startTick);
         assertEquals(1019, out.get(0).endTick);
         assertEquals(1, out.get(1).startTick);
         assertEquals(2, out.get(1).endTick);
-        out = RouteRows.shifted(rows, 3, 2, 1000);
+        out = RouteRows.shifted(rows, Collections.<BlockOverride>emptyList(), 3, 2, 1000);
         assertEquals(1004, out.get(0).startTick);
+    }
+
+    @Test
+    public void aTrapdoorFromBeforeStartShutsOnTimeHoweverLongTheRouteIs() {
+        String open = "minecraft:iron_trapdoor[facing=north,half=top,open=true]";
+        String shut = "minecraft:iron_trapdoor[facing=north,half=top,open=false]";
+        BlockOverride button = new BlockOverride(4, 32, 9, 9, 9, open, shut);
+        BlockOverride placed = new BlockOverride(4, 32, 9, 9, 7, "minecraft:stone", "minecraft:air");
+        Rig rig = new Rig(6);
+        rig.inputs.get(2).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        rig.inputs.getBlockOverrides().add(button);
+        rig.inputs.getBlockOverrides().add(placed);
+        rig.goal(3.7, 4.3, 0.2, 0.8, 0.0);
+        int rows = rig.inputs.size();
+        rig.press();
+        rig.untilARoute();
+        int added = rig.inputs.size() - rows;
+        assertTrue(added > 0);
+        assertTrue(rig.inputs.getBlockOverrides().all().contains(button));
+        assertTrue(rig.inputs.getBlockOverrides().all().contains(placed.withTicks(4, 32 + added)));
+        rig.search.cancel();
     }
 
     @Test
@@ -309,10 +441,13 @@ public class RouteSearchTest {
         BlockOverride hatch = new BlockOverride(4, BlockOverride.NO_END, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
         BlockOverride lever = new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, "minecraft:lever[facing=west,powered=true]", "minecraft:lever[facing=west,powered=false]", true);
         rig.inputs.getBlockOverrides().add(hatch);
-        assertFalse(rig.search.pressesIn(1, 4));
         rig.inputs.getBlockOverrides().add(lever);
         assertTrue(rig.search.pressesIn(1, 4));
         assertFalse(rig.search.pressesIn(4, 5));
+        rig.inputs.getBlockOverrides().clear();
+        rig.inputs.getBlockOverrides().add(hatch.withTicks(5, BlockOverride.NO_END));
+        rig.inputs.getBlockOverrides().add(lever);
+        assertTrue(rig.search.pressesIn(1, 4));
         rig.inputs.getBlockOverrides().clear();
         String shut = "minecraft:trapdoor[facing=north,half=top,open=false]";
         String open = "minecraft:trapdoor[facing=north,half=top,open=true]";
@@ -327,6 +462,17 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void aTrapdoorThatStaysOpenToTheEndOfACutTasCountsAsAPress() {
+        BlockOverride hatch = new BlockOverride(4, BlockOverride.NO_END, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
+        for (int rows : new int[]{6, 60}) {
+            Rig rig = new Rig(rows);
+            rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+            rig.inputs.getBlockOverrides().add(hatch);
+            assertEquals(rows < 34, rig.search.pressesIn(1, 4));
+        }
+    }
+
+    @Test
     public void shortenKeepsBlockOverrideTimingAroundTheCut() {
         List<BlockOverride> rows = new ArrayList<BlockOverride>();
         rows.add(new BlockOverride(3, 8, 0, 0, 0, "minecraft:stone", "minecraft:air"));
@@ -334,7 +480,7 @@ public class RouteSearchTest {
         rows.add(new BlockOverride(9, 20, 2, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(2, 11, 3, 0, 0, "minecraft:stone", "minecraft:air"));
         rows.add(new BlockOverride(10, 11, 4, 0, 0, "minecraft:stone", "minecraft:air"));
-        List<BlockOverride> out = RouteRows.shifted(rows, 4, 10, 4);
+        List<BlockOverride> out = RouteRows.shifted(rows, Collections.<BlockOverride>emptyList(), 4, 10, 4);
         assertEquals(3, out.get(0).startTick);
         assertEquals(8, out.get(0).endTick);
         assertEquals(12, out.get(1).startTick);
@@ -349,10 +495,13 @@ public class RouteSearchTest {
 
     private static final class Rig {
         final FastSimulator sim;
+        final FastWorld world;
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         final RouteSearchController search;
+        final CountDownLatch reading = new CountDownLatch(1);
+        volatile CountDownLatch slow = new CountDownLatch(0);
         int lastDirty = -1;
 
         Rig(int rows) {
@@ -360,7 +509,7 @@ public class RouteSearchTest {
         }
 
         Rig(int rows, MovementRules rules) {
-            FastWorld world = ArrayWorldAccess.floor(30).play(rules);
+            world = ArrayWorldAccess.floor(30).play(rules);
             ArrayWorldAccess.fill(world, 5, 0, -1, 7, 1, 1);
             sim = new FastSimulator(Movement189.on(world));
             sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
@@ -370,6 +519,13 @@ public class RouteSearchTest {
             ArrayWorldAccess blocks = new ArrayWorldAccess(world, sim) {
                 @Override
                 public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+                    CountDownLatch until = slow;
+                    reading.countDown();
+                    try {
+                        until.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
                     return super.snapshotFastWorld(x0, y0, z0, x1, y1, z1, patches).play(rules);
                 }
             };
@@ -427,6 +583,10 @@ public class RouteSearchTest {
             long late = System.currentTimeMillis() + 60_000L;
             while (search.isRunning() && search.foundTicks() == 0 && System.currentTimeMillis() < late) search.poll();
             assertTrue(search.isRunning());
+        }
+
+        void polls(long millis) throws InterruptedException {
+            for (long late = System.currentTimeMillis() + millis; System.currentTimeMillis() < late; Thread.sleep(5L)) search.poll();
         }
 
         void finish() {

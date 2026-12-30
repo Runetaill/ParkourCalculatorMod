@@ -23,7 +23,7 @@ final class StepSwims {
     private static final double SPLITS = 2.0;
     private static final int SLACK = 4;
     private static final int MOST_RUN = 8;
-    private static final long MOST_NANOS = 1_000_000_000L;
+    private static final long MOST_NANOS = 500_000_000L;
 
     private static final class Swim {
         private final Swim before;
@@ -54,7 +54,7 @@ final class StepSwims {
         int x = (int) Math.floor(p.posX);
         int y = (int) Math.floor(p.posY);
         int z = (int) Math.floor(p.posZ);
-        if (!known.add(from) || !board.worlds.at(from.tick).mayHoldWater(x - AROUND, y - BELOW, z - AROUND, x + AROUND, y + AROUND, z + AROUND)) {
+        if (!known.add(from) || !board.worlds(from).at(from.tick).mayHoldWater(x - AROUND, y - BELOW, z - AROUND, x + AROUND, y + AROUND, z + AROUND)) {
             return;
         }
         long until = StepClock.nanos() + MOST_NANOS;
@@ -63,10 +63,10 @@ final class StepSwims {
         open.add(new Swim(null, p.copy(), 0, 0, 0.0F));
         while (!open.isEmpty() && StepClock.nanos() < until && !board.task.over()) {
             Swim at = open.poll();
-            for (int i = 0; i < HEADINGS; i++) {
+            for (int i = 0; i < HEADINGS && StepClock.nanos() < until; i++) {
                 float yaw = i * 360.0F / HEADINGS;
                 if (at.before == null && at.player.onGround) {
-                    leaps(from, at, yaw, open, landed);
+                    leaps(from, at, yaw, open, landed, until);
                 }
                 flies(from, at, StepRuns.RUN | FastMovement.JUMP, yaw, open, landed);
                 flies(from, at, StepRuns.RUN, yaw, open, landed);
@@ -77,11 +77,11 @@ final class StepSwims {
         }
     }
 
-    private void leaps(StepArrival from, Swim at, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed) {
+    private void leaps(StepArrival from, Swim at, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed, long until) {
         FastPlayer p = at.player.copy();
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
-        for (int tick = 0; tick < MOST_RUN; tick++) {
-            board.worlds.tick(movement, p, from.tick + tick, StepRuns.RUN, yaw);
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
+        for (int tick = 0; tick < MOST_RUN && StepClock.nanos() < until; tick++) {
+            board.worlds(from).tick(movement, p, from.tick + tick, StepRuns.RUN, yaw);
             if (!p.onGround || p.inWater) {
                 return;
             }
@@ -91,15 +91,15 @@ final class StepSwims {
 
     private void flies(StepArrival from, Swim at, int keys, float yaw, PriorityQueue<Swim> open, Map<StepLand.Node, Swim> landed) {
         FastPlayer p = at.player.copy();
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick + at.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick + at.tick));
         boolean leaves = at.before == null || at.player.onGround;
         long own = cell(p);
         for (int tick = at.tick; tick < Math.min(LONGEST, at.tick + FLIGHT); tick++) {
             boolean wet = p.inWater;
             boolean rises = p.motionY > 0.0;
-            board.worlds.tick(movement, p, from.tick + tick, keys, yaw);
+            board.worlds(from).tick(movement, p, from.tick + tick, keys, yaw);
             leaves &= !p.inWater;
-            StepLand.Node rung = leaves || p.onGround || p.inWater || !StepWorlds.climbs(p, board.worlds.at(from.tick + tick + 1)) ? null : board.ground.under(p, board.worlds.at(from.tick + tick));
+            StepLand.Node rung = leaves || p.onGround || p.inWater || !StepWorlds.climbs(p, board.worlds(from).at(from.tick + tick + 1)) ? null : board.ground.under(p, board.worlds(from).at(from.tick + tick));
             if (rung != null) {
                 lands(rung, new Swim(at, null, tick + 1, keys, yaw), landed);
                 return;
@@ -115,7 +115,7 @@ final class StepSwims {
                 }
                 own = cell;
             } else if (p.onGround && !(leaves && keys == StepRuns.RUN)) {
-                StepLand.Node node = leaves ? null : board.ground.under(p, board.worlds.at(from.tick + tick));
+                StepLand.Node node = leaves ? null : board.ground.under(p, board.worlds(from).at(from.tick + tick));
                 if (node != null) {
                     lands(node, new Swim(at, null, tick + 1, keys, yaw), landed);
                 }

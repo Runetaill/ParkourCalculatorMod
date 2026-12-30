@@ -71,7 +71,7 @@ Every jar ships the same core: the input table, the simulation, the angle solver
 - Practise one jump of the TAS in game: every real attempt is compared tick by tick against the TAS keys and turn, with the landing offset, the tick where it failed and a landing chance from your own attempts.
 
 ### Playback
-- **Singleplayer replay**: play your inputs from the start, from a selected tick or over a range, with a configurable start delay and optional lockstep with the server. The replay freezes while the game is paused, the input table follows the active tick, and the path can stay visible during the replay.
+- **Singleplayer replay**: play your inputs from the start, from a selected tick or over a range, with a configurable start delay, in lockstep with the server so that every replay runs the same (can be switched off). The replay freezes while the game is paused, the input table follows the active tick, and the path can stay visible during the replay.
 - **Keystrokes**: optional HUD panels show the replay's keys, mouse buttons and mouse movement.
 - **Client-sided multiplayer replay**: on a server a ghost player replays the TAS for you alone. Your own player never moves and nothing is sent to the server.
 

@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.SettingsIO;
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -13,13 +14,13 @@ import static org.junit.Assert.assertTrue;
 public class PairedSimulationSettingTest {
 
     @Test
-    public void defaultsToOff() {
+    public void onlyLockstepIsOnByDefault() {
         Settings s = new Settings();
         assertFalse(s.pairedSimulation);
         assertTrue(s.pairedDamage);
         assertTrue(s.viewServerEvents);
         assertFalse(s.keepServerEventsOpen);
-        assertFalse(s.lockstepReplay);
+        assertTrue(s.lockstepReplay);
     }
 
     @Test
@@ -31,7 +32,7 @@ public class PairedSimulationSettingTest {
         saved.pairedDamage = false;
         saved.viewServerEvents = false;
         saved.keepServerEventsOpen = true;
-        saved.lockstepReplay = true;
+        saved.lockstepReplay = false;
         SettingsIO.save(file, saved);
 
         Settings loaded = new Settings();
@@ -41,7 +42,24 @@ public class PairedSimulationSettingTest {
         assertFalse(loaded.pairedDamage);
         assertFalse(loaded.viewServerEvents);
         assertTrue(loaded.keepServerEventsOpen);
-        assertTrue(loaded.lockstepReplay);
+        assertFalse(loaded.lockstepReplay);
+    }
+
+    @Test
+    public void settingsSavedWhileLockstepWasOffByDefaultTurnItOnOnce() throws Exception {
+        Path file = Files.createTempDirectory("pkc-lockstep").resolve("settings.json");
+        Files.write(file, "{\"lockstepReplay\": false, \"pairedSimulation\": true}".getBytes(StandardCharsets.UTF_8));
+
+        Settings upgraded = new Settings();
+        SettingsIO.load(file, upgraded);
+        assertTrue(upgraded.lockstepReplay);
+        assertTrue(upgraded.pairedSimulation);
+
+        upgraded.lockstepReplay = false;
+        SettingsIO.save(file, upgraded);
+        Settings switchedOff = new Settings();
+        SettingsIO.load(file, switchedOff);
+        assertFalse(switchedOff.lockstepReplay);
     }
 
     @Test
@@ -51,12 +69,12 @@ public class PairedSimulationSettingTest {
         s.pairedDamage = false;
         s.viewServerEvents = false;
         s.keepServerEventsOpen = true;
-        s.lockstepReplay = true;
+        s.lockstepReplay = false;
         s.reset();
         assertFalse(s.pairedSimulation);
         assertTrue(s.pairedDamage);
         assertTrue(s.viewServerEvents);
         assertFalse(s.keepServerEventsOpen);
-        assertFalse(s.lockstepReplay);
+        assertTrue(s.lockstepReplay);
     }
 }

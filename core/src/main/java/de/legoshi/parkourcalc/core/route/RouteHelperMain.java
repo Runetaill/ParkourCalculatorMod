@@ -1,5 +1,9 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,9 +18,13 @@ public final class RouteHelperMain {
 
     private static final int MOST_SILENT = 60;
     private static final long BEAT_MILLIS = 1000L;
+    private static final long STILL_MILLIS = 2500L;
+    private static final long WAIT_MILLIS = 50L;
+    private static final long MOST_WAIT_NANOS = 10_000_000_000L;
 
     private final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16));
     private volatile RouteJob job;
+    private RouteWarmup warmup;
     private volatile int silent;
 
     private RouteHelperMain() {
@@ -31,6 +39,7 @@ public final class RouteHelperMain {
         beat.setDaemon(true);
         beat.start();
         own.send(RouteWire.READY, 0, null);
+        own.warms(args.length == 0 ? null : MovementRules.forVersion(args[0]));
         try {
             own.read(new DataInputStream(new BufferedInputStream(System.in, 1 << 16)));
         } finally {
@@ -38,16 +47,54 @@ public final class RouteHelperMain {
         }
     }
 
+    private void warms(MovementRules rules) {
+        if (rules == null) return;
+        warmup = new RouteWarmup(rules);
+        new Thread(warmup::run, "pkc-route-warm").start();
+    }
+
     private void beat() {
+        long at = System.nanoTime();
+        long cleaned = HeapFloor.cleaning();
         while (silent++ < MOST_SILENT) {
             try {
                 Thread.sleep(BEAT_MILLIS);
             } catch (InterruptedException e) {
                 break;
             }
-            send(RouteWire.ALIVE, 0, null);
+            long gap = (System.nanoTime() - at) / 1_000_000L;
+            long cleaning = HeapFloor.cleaning();
+            send(RouteWire.ALIVE, 0, state());
+            if (gap > STILL_MILLIS) System.out.println("[PKC-ROUTE] own process stood still for " + gap + " ms, cleaned its memory for " + (cleaning - cleaned) + " ms of it, " + state());
+            at = System.nanoTime();
+            cleaned = cleaning;
         }
         Runtime.getRuntime().halt(0);
+    }
+
+    private void runs(RouteJob next) {
+        next.run();
+        synchronized (this) {
+            if (job != next) return;
+            job = null;
+        }
+        ThreadGroup own = Thread.currentThread().getThreadGroup();
+        new Thread(own.getParent(), () -> cleans(own), "pkc-route-clean").start();
+    }
+
+    private void cleans(ThreadGroup ended) {
+        long until = System.nanoTime() + MOST_WAIT_NANOS;
+        try {
+            while (ended.activeCount() > 0 && System.nanoTime() < until) Thread.sleep(WAIT_MILLIS);
+        } catch (InterruptedException e) {
+            return;
+        }
+        if (job == null) System.gc();
+    }
+
+    private static String state() {
+        Runtime own = Runtime.getRuntime();
+        return (own.totalMemory() - own.freeMemory() >> 20) + " of " + (own.maxMemory() >> 20) + " MB in use, " + HeapFloor.cleaning() + " ms of cleaning since its start";
     }
 
     private void read(DataInputStream in) throws IOException {
@@ -59,6 +106,7 @@ public final class RouteHelperMain {
             RouteJob now = job;
             if (type == RouteWire.PRESS) {
                 if (now != null) now.forget();
+                if (warmup != null) warmup.ends();
                 RouteJob.Worlds worlds = RouteWire.worlds(in);
                 RouteAsk ask = RouteWire.read(text, RouteAsk.class);
                 RouteJob next = new RouteJob(ask, worlds, new RouteJob.Told() {
@@ -71,11 +119,20 @@ public final class RouteHelperMain {
                     public void progress(RouteAsk.Progress progress) {
                         send(RouteWire.PROGRESS, run, progress);
                     }
+
+                    @Override
+                    public void sight(RouteSight sight) {
+                        send(RouteWire.SIGHT, run, sight);
+                    }
                 });
-                job = next;
-                new Thread(next::run, "pkc-route").start();
+                synchronized (this) {
+                    job = next;
+                }
+                new Thread(new ThreadGroup("pkc-route-run"), () -> runs(next), "pkc-route").start();
             } else if (type == RouteWire.STOP && now != null) {
                 now.stop();
+            } else if (type == RouteWire.HURRY && now != null) {
+                now.hurry();
             } else if (type == RouteWire.FORGET && now != null) {
                 now.forget();
             }

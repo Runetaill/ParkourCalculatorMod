@@ -9,6 +9,8 @@ final class RouteWobble {
     private static final double WATCHED = 0.3;
     private static final double UNSEEN = 0.5;
     private static final double FAINT = 0.05;
+    private static final double DUST = 0.05;
+    private static final double HAIR = 0.4;
     private static final double SMALL = 4.0;
     private static final double PRICE = 1.5;
     private static final int PAUSE = 6;
@@ -18,10 +20,18 @@ final class RouteWobble {
 
     static double price(double[] turns) {
         double[] seen = turns.clone();
+        double hairs = 0.0;
+        double last = 0.0;
         for (int t = 0; t < seen.length; t++) {
-            seen[t] = Math.abs(seen[t]) < FAINT ? 0.0 : seen[t];
+            if (turns[t] == 0.0) {
+                continue;
+            }
+            boolean faint = Math.abs(turns[t]) < FAINT;
+            hairs += (faint ? DUST : 0.0) + (turns[t] * last < 0.0 && (faint || Math.abs(last) < FAINT) ? HAIR : 0.0);
+            last = turns[t];
+            seen[t] = faint ? 0.0 : turns[t];
         }
-        return PRICE * lobes(seen, 0.0, PAUSE, false) + WATCHED * watch(turns);
+        return hairs + PRICE * lobes(seen, 0.0, PAUSE, false) + WATCHED * watch(turns);
     }
 
     private static double watch(double[] given) {

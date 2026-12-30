@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -14,33 +15,56 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class RouteCalmed implements RouteCalmer {
 
     private static final double TICKS = 50.0;
-    private static final long QUICK_NANOS = 1_600_000_000L;
-    private static final long LAST_NANOS = 13_000_000_000L;
+    private static final long QUICK_NANOS = 1_000_000_000L;
+    private static final long SHAKE_NANOS = 200_000_000L;
+    private static final long LAST_NANOS = 8_000_000_000L;
 
     private final List<Path> raws = new ArrayList<Path>();
+    private volatile int round;
 
     @Override
-    public void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer) {
+    public void calm(RouteEngine.Task asked, Path path, boolean quick, RouteEngine.Found calmer) {
+        RouteEngine.Task task = spinning(asked, path);
+        if (path.keys.length > RouteStretches.LONG) {
+            if (!quick) new RouteStretches(task, path, calmer, round).calm();
+            return;
+        }
         if (quick) {
             keep(0, path);
-            new RouteCalm().smooth(on(task, path, QUICK_NANOS), calmer::take);
+            Path[] now = {path};
+            RouteSmoother.Better better = (keys, yaws) -> {
+                boolean takes = calmer.take(keys, yaws);
+                now[0] = takes ? path.with(keys, yaws) : now[0];
+                return takes;
+            };
+            new RouteCalm().smooth(on(task, path, QUICK_NANOS), better);
+            shakes(task, now[0], 0L, better);
             return;
         }
         List<Path> starts = starts(task, path);
         double[] best = {worth(task, path)};
+        Path[] calmest = {path};
         RouteSmoother.Better better = (keys, yaws) -> {
             synchronized (best) {
                 double worth = worth(task, path.with(keys, yaws));
                 if (worth >= best[0] || !calmer.take(keys, yaws)) return false;
                 best[0] = worth;
+                calmest[0] = path.with(keys, yaws);
                 return true;
             }
         };
+        int first = round * task.threads;
         AtomicInteger next = new AtomicInteger();
         Runnable lane = () -> {
             for (int at = next.getAndIncrement(); at < Math.max(starts.size(), task.threads); at = next.getAndIncrement()) {
                 Path start = starts.get(at % starts.size());
-                new RouteCalm(at).smooth(on(task, start, LAST_NANOS), start == path ? null : path, better);
+                new RouteCalm(first + at).smooth(on(task, start, LAST_NANOS), start == path ? null : path, better);
+                Path from;
+                synchronized (best) {
+                    from = calmest[0];
+                }
+                shakes(task, from, 1L + first + at, better);
+                shakes(task, start, 1L + first + at, better);
             }
         };
         List<Thread> beside = new ArrayList<Thread>();
@@ -51,6 +75,22 @@ public final class RouteCalmed implements RouteCalmer {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private static RouteEngine.Task spinning(RouteEngine.Task task, Path path) {
+        FastPlayer origin = task.origin();
+        if (FacingTurn.spins(origin.yaw, path.yaws).length == 0 || on(task, path, 0L).lands(path.keys, path.yaws)) return task;
+        origin.follows = false;
+        FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
+        return task.to(task.goal, worlds, origin, () -> 0, () -> false).on(task.threads);
+    }
+
+    static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
+        new RouteShake(seed).smooth(on(task, path, SHAKE_NANOS), better);
+    }
+
+    public void round(int round) {
+        this.round = round;
     }
 
     public void also(Path path) {
@@ -74,14 +114,17 @@ public final class RouteCalmed implements RouteCalmer {
         return on(task, path, 0L).worth(path.keys, path.yaws);
     }
 
-    private static RouteSmoother.Task on(RouteEngine.Task task, Path path, long nanos) {
+    static RouteSmoother.Task on(RouteEngine.Task task, Path path, long nanos) {
         int[] keys = path.keys.clone();
         FastPlayer origin = task.origin();
         origin.turnRate = path.turnBefore;
         FastWorld[] worlds = task.worlds;
         ModelReplay.dropIdleJumps(task.world, worlds, origin, keys, path.yaws);
         double[] via = path.middle == null ? null : RouteSmoother.Task.rect(path.middle, origin);
-        return new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
+        RouteSmoother.Task out = new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
                 (long) (nanos * Math.max(1.0, keys.length / TICKS)), task::over);
+        if (path.behind != null) out = out.ending(path.behind, nanos == 0L ? null : RouteSmoother.Task.rect(path.behind.before, origin));
+        if (nanos == 0L) return out;
+        return path.views == null ? out : out.keeping(path.views);
     }
 }

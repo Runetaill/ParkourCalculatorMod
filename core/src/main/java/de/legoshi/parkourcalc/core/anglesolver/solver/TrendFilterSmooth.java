@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.concurrent.SolverThreads;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -88,10 +87,6 @@ public final class TrendFilterSmooth {
     private static volatile int threadOverride;
     private static ExecutorService sharedPool;
     private static int sharedPoolThreads;
-
-    public static void setThreads(int n) {
-        threadOverride = n;
-    }
 
     static int defaultThreads() {
         int procs = Runtime.getRuntime().availableProcessors();

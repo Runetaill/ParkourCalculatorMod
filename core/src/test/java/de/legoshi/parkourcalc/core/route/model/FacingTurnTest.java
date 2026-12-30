@@ -2,8 +2,10 @@ package de.legoshi.parkourcalc.core.route.model;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -57,5 +59,61 @@ public class FacingTurnTest {
             edges += FacingTurn.pushesAlike(target + FacingTurn.to(target, facing), facing) ? 0 : 1;
         }
         assertTrue(edges + " of 200000 miss the cell", edges < 1000);
+    }
+
+    @Test
+    public void unwoundFacingsTurnTheShortWayToTheSameDirections() {
+        float[] yaws = {30f, 729.3f, 701.37f, -171.2f, -160.3f, -900.4f, -889.7f};
+        float[] out = FacingTurn.unwound(10f, yaws);
+        float before = 10f;
+        for (int i = 0; i < yaws.length; i++) {
+            assertTrue(before + " to " + out[i], Math.abs(out[i] - before) <= 180.02f);
+            assertEquals(out[i] + " like " + yaws[i], 0.0, Math.IEEEremainder((double) out[i] - yaws[i], 360.0), 3.0 * FacingTurn.CELL);
+            before = out[i];
+        }
+        assertEquals(30f, out[0], 0f);
+        float[] near = {-20f, 90f, 200f, 210f};
+        assertArrayEquals(near, FacingTurn.unwound(10f, near), 0f);
+    }
+
+    @Test
+    public void aSpinOfTheOldRowsStaysWhereItWas() {
+        float[] old = {-1125f, -1127f, -47.4f, -45.3f, -44f};
+        int[] spins = FacingTurn.spins(-1120f, old);
+        assertArrayEquals(new int[]{2}, spins);
+        assertArrayEquals(old, FacingTurn.followed(-1120f, old, spins, 5), 0f);
+        float[] shorter = Arrays.copyOfRange(old, 1, 5);
+        assertArrayEquals(shorter, FacingTurn.followed(-1120f, shorter, spins, 5), 0f);
+    }
+
+    @Test
+    public void noSpinIsAddedToThoseOfTheOldRows() {
+        float[] twice = {-1127f, -47.4f, -1127f, -1125f, -1124f};
+        assertEquals(1, FacingTurn.spins(-1120f, FacingTurn.followed(-1120f, twice, new int[]{1}, 5)).length);
+        assertArrayEquals(FacingTurn.followed(-1120f, twice), FacingTurn.followed(-1120f, twice, new int[0], 5), 0f);
+    }
+
+    @Test
+    public void aWholeTurnKeepsItsSpinAndPushesLikeTheTargetExceptOnACellEdge() {
+        assertEquals(1117f, FacingTurn.whole(-1074.7256f, 42.26727f), 0.01f);
+        Random random = new Random(3L);
+        int edges = 0;
+        for (int i = 0; i < 100_000; i++) {
+            float facing = random.nextFloat() * -1500f - 300f;
+            float target = random.nextFloat() * 90f;
+            edges += FacingTurn.pushesAlike(facing + FacingTurn.whole(facing, target), target) ? 0 : 1;
+        }
+        assertTrue(edges + " of 100000 miss the cell", edges < 500);
+    }
+
+    @Test
+    public void rowsAWholeTurnFurtherStillPushTheSameWay() {
+        float[] rows = {-6570.0f, -6570.0f};
+        for (int turns = -20; turns <= 20; turns++) {
+            float before = -6500.0f + 360.0f * turns;
+            assertTrue("turns " + turns, FacingTurn.pushesAlike(FacingTurn.turned(before, rows[0]), rows[0]));
+            for (float yaw : FacingTurn.turned(before, rows)) assertTrue("turns " + turns, FacingTurn.pushesAlike(yaw, rows[0]));
+            for (float yaw : FacingTurn.turned(before, rows, new int[0], rows.length)) assertTrue("turns " + turns, FacingTurn.pushesAlike(yaw, rows[0]));
+        }
     }
 }

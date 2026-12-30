@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
+import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -30,7 +31,6 @@ final class RouteTas {
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int MOST_LEAD = 30;
     private static final int MOST_WRITTEN = 4;
-    private static final int NOT_YET = 1_000_000;
 
     private final InputData inputs;
     private final AngleSolverState state;
@@ -38,6 +38,7 @@ final class RouteTas {
     private final Deque<List<InputRow>> written = new ArrayDeque<List<InputRow>>();
     private RouteAsk ask;
     private List<BlockOverride> blocksWere;
+    private List<BlockOverride> timed;
     private int lead;
     private int ticks;
 
@@ -74,14 +75,14 @@ final class RouteTas {
         return own;
     }
 
-    String refusal(int first, int last, boolean presses) {
+    String refusal(int first, int last, boolean presses, boolean smooths) {
         for (int i = first; i <= last; i++) {
             InputRow r = inputs.get(i);
             boolean button = r.isKeyActive(InputRow.Key.RIGHT_CLICK) && !pressedIn(i, i).isEmpty();
-            if (button && !presses) {
+            if (button && !presses && !smooths) {
                 return String.format(Locale.ROOT, "Tick %d clicks a button. Set Clicks to Allowed, or leave that tick out", i + 1);
             }
-            if (RouteRows.clicks(r) && !(button && !r.isKeyActive(InputRow.Key.LEFT_CLICK) && !r.isKeyActive(InputRow.Key.CLOSE_INVENTORY))) {
+            if (smooths ? r.isKeyActive(InputRow.Key.CLOSE_INVENTORY) : RouteRows.clicks(r) && !(button && !r.isKeyActive(InputRow.Key.LEFT_CLICK) && !r.isKeyActive(InputRow.Key.CLOSE_INVENTORY))) {
                 return String.format(Locale.ROOT, "Tick %d has a click Route can't redo. Set Start after it or End before it", i + 1);
             }
             if (r.isTeleportEnabled()) return String.format(Locale.ROOT, "Tick %d teleports. Set Start after it or End before it", i + 1);
@@ -89,20 +90,43 @@ final class RouteTas {
                 return String.format(Locale.ROOT, "Tick %d changes effects or the hotbar slot. Set Start after it or End before it", i + 1);
             }
         }
-        return null;
+        return smooths && RouteRows.clicks(inputs.get(last + 1)) ? String.format(Locale.ROOT, "Tick %d has a click, so it can't be End. Set End before or after it", last + 2) : null;
     }
 
     List<BlockOverride> pressedIn(int first, int last) {
         Set<Integer> levers = new HashSet<Integer>();
+        List<BlockOverride> pistons = new ArrayList<BlockOverride>();
         for (BlockOverride o : inputs.getBlockOverrides().all()) {
+            if (PressedBlocks.isPiston(o.block) && clickedAt(first, last, o.startTick - PistonMove.OUT)) pistons.add(o);
             if (PressedBlocks.isLever(o.block)) levers.add(o.startTick);
         }
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         for (BlockOverride o : inputs.getBlockOverrides().all()) {
+            if (o.button() != null) {
+                if (!o.waits() && clickedAt(first, last, o.startTick)) out.add(o);
+                continue;
+            }
+            if (pistons.stream().anyMatch(piston -> PistonMove.movesWith(piston, o))) out.add(o);
             if (!PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
-            boolean atTheClick = o.endTick != BlockOverride.NO_END || o.player || levers.contains(o.startTick);
+            boolean cutOff = o.block.contains("open=true") && o.startTick + PressedBlocks.WOODEN_TICKS > inputs.size();
+            boolean atTheClick = o.endTick != BlockOverride.NO_END || cutOff || o.player || levers.contains(o.startTick) || levers.contains(o.startTick - 1);
             if (atTheClick ? clickedAt(first, last, o.startTick)
                     : clickedAt(first, last, o.startTick - PressedBlocks.STONE_TICKS) || clickedAt(first, last, o.startTick - PressedBlocks.WOODEN_TICKS)) out.add(o);
+        }
+        return out;
+    }
+
+    private List<BlockOverride> timedBefore(int first) {
+        List<BlockOverride> all = inputs.getBlockOverrides().all();
+        List<BlockOverride> out = new ArrayList<BlockOverride>();
+        for (BlockOverride o : all) {
+            boolean moves = o.button() != null || PressedBlocks.isHatch(o.block) || PressedBlocks.isPiston(o.block)
+                    || all.stream().anyMatch(piston -> PressedBlocks.isPiston(piston.block) && PistonMove.movesWith(piston, o));
+            if (moves && !o.waits() && !o.player && o.startTick <= first + 1 && o.endTick != BlockOverride.NO_END && !clickedAt(o.startTick, inputs.size() - 1, o.endTick + 1)) out.add(o);
+        }
+        for (BlockOverride o : all) {
+            if (o.player || o.endTick != BlockOverride.NO_END) continue;
+            if (out.stream().anyMatch(before -> before.endTick + 1 == o.startTick && before.x == o.x && before.y == o.y && before.z == o.z)) out.add(o);
         }
         return out;
     }
@@ -129,8 +153,9 @@ final class RouteTas {
         return own;
     }
 
-    RouteAsk read(int first, int last, IntFunction<Vec3dCore> placeAt) {
+    RouteAsk read(int first, int last, boolean smooths, IntFunction<Vec3dCore> placeAt) {
         RouteAsk a = new RouteAsk();
+        a.smooths = smooths;
         int next = last + 1;
         a.first = first;
         a.template = inputs.get(last >= first ? first : Math.max(0, first - 1)).copy();
@@ -138,24 +163,37 @@ final class RouteTas {
         a.lead = isClosing(next) && first <= last ? lead(first) : 0;
         a.before = RouteRows.copies(inputs.getRows().subList(Math.max(0, first - Math.max(1, a.lead)), first));
         a.between = new ArrayList<Constraint>(constraints(first));
-        for (int i = next; !isClosing(next) && i < Math.min(inputs.size(), next + RouteAsk.MOST_TICKS); i++) {
+        for (int i = next; !isClosing(next) && i < Math.min(inputs.size(), next + RouteAsk.BEHIND_TICKS); i++) {
             Vec3dCore place = placeAt.apply(i + 1);
             if (place == null || inputs.get(i).isTeleportEnabled()) break;
             a.later.add(inputs.get(i).copy());
             a.places.add(place);
+            a.held.add(new ConstraintGoal(constraints(i + 1)).constraints());
         }
         List<BlockOverride> all = new ArrayList<BlockOverride>(inputs.getBlockOverrides().all());
-        List<BlockOverride> pressed = first <= last ? pressedIn(first, last) : Collections.<BlockOverride>emptyList();
+        List<BlockOverride> pressed = first <= last && !smooths ? pressedIn(first, last) : Collections.<BlockOverride>emptyList();
         a.blocksNow = all;
         a.blocksLater = new ArrayList<BlockOverride>();
-        for (BlockOverride o : all) a.blocksLater.add(pressed.contains(o) ? o.withTicks(NOT_YET, NOT_YET) : o);
-        a.blocks = RouteRows.shifted(a.blocksLater, first, last, RouteAsk.MOST_TICKS);
+        for (BlockOverride o : all) a.blocksLater.add(pressed.contains(o) ? o.withTicks(BlockOverride.WAITS, BlockOverride.WAITS) : o);
+        timed = timedBefore(first);
+        a.blocks = RouteRows.shifted(a.blocksLater, timed, first, last, RouteAsk.MOST_TICKS);
         blocksWere = new ArrayList<BlockOverride>(all);
         blocksWere.removeAll(pressed);
+        blocksWere.removeIf(BlockOverride::waits);
         ask = a;
         lead = 0;
         ticks = a.old.size();
         return a;
+    }
+
+    List<BlockOverride> hints() {
+        List<BlockOverride> out = new ArrayList<BlockOverride>();
+        for (BlockOverride o : ask.blocksNow) if (o.button() != null) addMissing(out, o);
+        return out;
+    }
+
+    private static void addMissing(List<BlockOverride> rows, BlockOverride hint) {
+        if (rows.stream().noneMatch(hint::sameChange)) rows.add(hint.startingAt(BlockOverride.WAITS));
     }
 
     private int lead(int end) {
@@ -198,8 +236,9 @@ final class RouteTas {
         for (int i = 0; i < Math.min(ask.later.size(), RowsBack.MOST + 1); i++) {
             RouteRows.steer(inputs.get(first + ticks + i), i < route.after.size() ? route.after.get(i) : ask.later.get(i));
         }
-        List<BlockOverride> blocks = RouteRows.shifted(blocksWere, first, first + ask.old.size() - 1, ticks);
+        List<BlockOverride> blocks = RouteRows.shifted(blocksWere, timed, first, first + ask.old.size() - 1, ticks);
         blocks.addAll(route.blocks);
+        for (BlockOverride hint : hints()) addMissing(blocks, hint);
         if (!blocks.equals(inputs.getBlockOverrides().all())) inputs.getBlockOverrides().replaceAll(blocks);
     }
 

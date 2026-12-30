@@ -142,14 +142,6 @@ public final class HeadingBand {
         return 0.0;
     }
 
-    public double lo(int tick) {
-        return lo[tick];
-    }
-
-    public double hi(int tick) {
-        return hi[tick];
-    }
-
     public double weight(int tick) {
         return weight[tick];
     }
@@ -164,13 +156,5 @@ public final class HeadingBand {
 
     public double headingTravelDeg() {
         return headingTravelDeg;
-    }
-
-    public boolean movingAt(int tick) {
-        return moving[tick];
-    }
-
-    public double headingAt(int tick) {
-        return heading[tick];
     }
 }

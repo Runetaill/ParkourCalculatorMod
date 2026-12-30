@@ -30,6 +30,8 @@ final class RouteWire {
     static final int ROUTE = 6;
     static final int PROGRESS = 7;
     static final int LINE = 8;
+    static final int HURRY = 9;
+    static final int SIGHT = 10;
 
     private static final List<String> OWN = Arrays.asList("id", "owner", "modCount");
     private static final Gson GSON = new GsonBuilder().serializeSpecialFloatingPointValues().setExclusionStrategies(new ExclusionStrategy() {
@@ -56,10 +58,11 @@ final class RouteWire {
     }
 
     static void send(DataOutputStream out, int type, int run, Object value) throws IOException {
+        String text = value == null ? "" : value instanceof String ? (String) value : json(value);
         synchronized (out) {
             out.writeByte(type);
             out.writeInt(run);
-            text(out, value == null ? "" : value instanceof String ? (String) value : json(value));
+            text(out, text);
             out.flush();
         }
     }
@@ -132,22 +135,16 @@ final class RouteWire {
         head.box = new int[]{w.minX(), w.minY(), w.minZ(), w.maxX(), w.maxY(), w.maxZ()};
         Map<BlockKind, Integer> known = new IdentityHashMap<BlockKind, Integer>();
         List<int[]> runs = new ArrayList<int[]>();
-        int[] run = {-1, 0};
-        for (int y = w.minY(); y <= w.maxY(); y++) {
-            for (int z = w.minZ(); z <= w.maxZ(); z++) {
-                for (int x = w.minX(); x <= w.maxX(); x++) {
-                    BlockKind k = w.at(x, y, z);
-                    Integer at = known.get(k);
-                    if (at == null) {
-                        at = known.size();
-                        known.put(k, at);
-                        head.kinds.add(k);
-                    }
-                    if (at != run[0]) runs.add(run = new int[]{at, 0});
-                    run[1]++;
-                }
+        w.runs((kind, cells) -> {
+            if (cells == 0) return;
+            Integer at = known.get(kind);
+            if (at == null) {
+                at = known.size();
+                known.put(kind, at);
+                head.kinds.add(kind);
             }
-        }
+            runs.add(new int[]{at, cells});
+        });
         text(out, json(head));
         out.writeInt(runs.size());
         for (int[] r : runs) {

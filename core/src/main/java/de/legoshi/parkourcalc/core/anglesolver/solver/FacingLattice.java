@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.anglesolver.solver;
 
-import java.util.LinkedHashMap;
 
 public final class FacingLattice {
 

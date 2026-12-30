@@ -79,10 +79,6 @@ public final class ParamValues {
         return v == null ? s.defString : (String) v;
     }
 
-    public List<ParamSpec> specs() {
-        return specs;
-    }
-
     public ParamValues copy() {
         ParamValues out = new ParamValues(specs);
         out.values.putAll(values);

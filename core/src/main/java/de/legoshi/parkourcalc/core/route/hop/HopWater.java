@@ -53,14 +53,14 @@ final class HopWater {
 
         double[][] shores(HopScene scene, double[][] known) {
             List<double[]> out = new ArrayList<double[]>(Arrays.asList(known));
-            for (double feet : new double[]{high, high - MovementRules.STEP_HEIGHT / 2.0}) {
+            for (double feet = high; feet > low; feet -= HALF) {
                 for (double[] body : scene.body(feet)) {
                     for (int side = 0; side < 4; side++) {
                         double[] wall = body.clone();
                         wall[side ^ 1] = wall[side];
                         for (double[] rect : rects) {
                             if (HopRects.touch(rect, wall)) {
-                                out.add(part(rect, wall));
+                                out.add(HopRects.part(rect, wall));
                             }
                         }
                     }
@@ -137,7 +137,7 @@ final class HopWater {
 
     static int rises(double y, double vy, int wall, double high, double to) {
         int out = 0;
-        while (y < to && out < HopDesk.MOST) {
+        while (y < to && out < HopSearch.MOST) {
             boolean wet = y <= high;
             y += wet ? vy + LIFT : vy;
             vy = wet ? sinks(vy + LIFT) : (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
@@ -170,25 +170,7 @@ final class HopWater {
     }
 
     List<double[]> around(double[] box, double feet) {
-        List<double[]> out = new ArrayList<double[]>();
-        for (double[] pool : at(feet)) {
-            double[] part = HopRects.touch(pool, box) ? part(pool, box) : null;
-            boolean more = part != null;
-            for (int i = out.size() - 1; i >= 0 && more; i--) {
-                more = !HopRects.inside(part, out.get(i));
-                if (more && HopRects.inside(part(out.get(i), box), pool)) {
-                    out.remove(i);
-                }
-            }
-            if (more) {
-                out.add(pool);
-            }
-        }
-        return out;
-    }
-
-    private static double[] part(double[] a, double[] b) {
-        return new double[]{Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+        return HopRects.around(at(feet), box);
     }
 
     double[] flow(double[] box, double feet) {

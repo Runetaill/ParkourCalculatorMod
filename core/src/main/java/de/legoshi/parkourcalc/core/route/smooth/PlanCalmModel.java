@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.Sines;
@@ -102,8 +103,8 @@ final class PlanCalmModel {
     private final float[] yaws;
     private final double[] goal;
     private final double[] keeps;
-    int viaTick;
-    double[] via;
+    int[] viaTicks = {};
+    double[][] vias = {};
     private final FastWorld world;
     final double inertia;
     private final FastWorld[] worlds;
@@ -144,12 +145,13 @@ final class PlanCalmModel {
     private final List<List<double[]>> blips = new ArrayList<List<double[]>>();
     private final List<List<double[]>> vines = new ArrayList<List<double[]>>();
     private final List<List<double[]>> odd = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> alike = new ArrayList<List<double[]>>();
     private final List<List<double[]>> bogs = new ArrayList<List<double[]>>();
     private final List<List<double[]>> snares = new ArrayList<List<double[]>>();
     private final List<List<double[]>> leaps = new ArrayList<List<double[]>>();
     private final List<List<double[]>> soles = new ArrayList<List<double[]>>();
     private final double[][] hops;
-    private final double[][] caps;
+    private final List<List<double[]>> caps = new ArrayList<List<double[]>>();
 
     private final double[] sideRoom = new double[4];
     int count;
@@ -203,7 +205,6 @@ final class PlanCalmModel {
         trim = new double[2][n];
         stuck = new boolean[2][n];
         hops = new double[n][];
-        caps = new double[n][];
         rung = new boolean[n + 1];
         rungCounts = new boolean[n + 1];
         read();
@@ -215,7 +216,7 @@ final class PlanCalmModel {
     }
 
     private FastWorld worldAt(int t) {
-        return worlds == null ? world : worlds[Math.min(t, worlds.length - 1)];
+        return ModelReplay.at(world, worlds, t);
     }
 
     static int floor(double v) {
@@ -442,6 +443,7 @@ final class PlanCalmModel {
         List<double[]> leap = new ArrayList<double[]>();
         List<double[]> cap = new ArrayList<double[]>();
         List<double[]> lid = new ArrayList<double[]>();
+        List<double[]> roof = new ArrayList<double[]>();
         List<double[]> ledge = new ArrayList<double[]>();
         double head = a.posY + MovementRules.HEIGHT - SAME;
         double foot = a.onGround || b.onGround ? Math.min(a.posY, b.posY) + STEP + SAME : -FAR;
@@ -473,6 +475,7 @@ final class PlanCalmModel {
                             ledge.add(rect);
                         }
                         if (low >= head && low < head + LEAP + LIFT * a.jumpBoost) {
+                            roof.add(rect);
                             if (within(rect, b.posX, a.posZ)) {
                                 cap.add(rect);
                             } else if (within(rect, b.posX, b.posZ)) {
@@ -511,15 +514,17 @@ final class PlanCalmModel {
                 }
             }
         }
+        List<double[]> under = new ArrayList<double[]>();
         if (jumps[t] && bumps && !over(floor, a)) {
             if (b.posY > a.posY + SAME && over(tops, b)) {
                 floor = tops;
             } else if (!leap.isEmpty() || !cap.isEmpty()) {
                 floor = tops;
                 hops[t] = leap.isEmpty() ? cap.get(0) : leap.get(0);
-                caps[t] = leap.isEmpty() ? cap.get(0) : null;
+                under = leap.isEmpty() ? roof : under;
             } else if (!lid.isEmpty()) {
                 floor = lid;
+                under = roof;
             } else if (!kept(t)) {
                 gap = "clipped jump at " + t;
                 gapTick = t + 1;
@@ -527,10 +532,13 @@ final class PlanCalmModel {
         }
         blips.add(stands && floor.isEmpty() ? blip(w, a, b, floor) : new ArrayList<double[]>());
         soles.add(stands && !a.onGround && b.posY > a.posY + SAME ? soles(w, a) : new ArrayList<double[]>());
+        caps.add(under);
         vines.add(beside);
         leaps.add(leap);
         ledges.add(ledge);
-        odd.add(strange(w, t));
+        List<double[]> same = new ArrayList<double[]>();
+        odd.add(strange(w, t, same));
+        alike.add(same);
         bogs.add(touched(t, b, BlockKind.SOUL_SAND, false));
         snares.add(touched(t, b, BlockKind.WEB, b.inWeb));
         bodies.add(body);
@@ -598,7 +606,7 @@ final class PlanCalmModel {
         return kept;
     }
 
-    private List<double[]> strange(FastWorld w, int t) {
+    private List<double[]> strange(FastWorld w, int t, List<double[]> same) {
         FastPlayer a = trace[t];
         List<double[]> out = new ArrayList<double[]>();
         boolean lands = t > 0 && a.collidedVertically;
@@ -613,10 +621,9 @@ final class PlanCalmModel {
         boolean bounces = before.at(x, low, z).has(BlockKind.SLIME);
         for (int bx = floor(a.posX - NEAR); bx <= floor(a.posX + NEAR); bx++) {
             for (int bz = floor(a.posZ - NEAR); bz <= floor(a.posZ + NEAR); bz++) {
-                if (ground[t] && w.at(bx, floor(a.posY) - 1, bz).slipperiness != slip
-                        || lands && before.at(bx, low, bz).has(BlockKind.SLIME) != bounces) {
-                    out.add(new double[]{bx, bx + 1, bz, bz + 1});
-                }
+                boolean other = ground[t] && w.at(bx, floor(a.posY) - 1, bz).slipperiness != slip
+                        || lands && before.at(bx, low, bz).has(BlockKind.SLIME) != bounces;
+                (other ? out : same).add(new double[]{bx, bx + 1, bz, bz + 1});
             }
         }
         return out;
@@ -700,6 +707,11 @@ final class PlanCalmModel {
         if (!soles.get(t).isEmpty()) {
             stay(soles.get(t), t, place);
         }
+        for (double[] box : odd.get(t)) {
+            if (within(box, place[0][t], place[1][t])) {
+                stay(alike.get(t), t, place);
+            }
+        }
         if (rungCounts[t] && rung[t]) {
             stay(rungs.get(t), t, place);
         }
@@ -732,8 +744,8 @@ final class PlanCalmModel {
     }
 
     private void shut(int t, double[][] place, boolean first) {
-        if (caps[t] != null) {
-            avoid(caps[t], t, t, place, first);
+        for (double[] box : caps.get(t)) {
+            avoid(box, t, t, place, first);
         }
         for (double[] box : leaps.get(t)) {
             avoid(box, t + 1, t + 1, place, first);
@@ -780,8 +792,8 @@ final class PlanCalmModel {
 
     private void ends(int i) {
         within(i, n, goal[2 * i], goal[2 * i + 1]);
-        if (via != null) {
-            within(i, viaTick, via[2 * i], via[2 * i + 1]);
+        for (int k = 0; k < vias.length; k++) {
+            within(i, viaTicks[k], vias[k][2 * i], vias[k][2 * i + 1]);
         }
     }
 
@@ -896,11 +908,11 @@ final class PlanCalmModel {
         }
         double[] at = new double[2];
         for (int i = 0; i < 2; i++) {
-            double inset = Math.min(ALIKE, 0.5 * (r[2 * i + 1] - r[2 * i]));
+            double inset = Math.min(2.0 * GRAZES, 0.5 * (r[2 * i + 1] - r[2 * i]));
             at[i] = Math.max(r[2 * i] + inset, Math.min(r[2 * i + 1] - inset, place[i][t]));
         }
         for (double[] box : bodies.get(t - 1)) {
-            if (within(box, at[0], at[1])) {
+            if (around(box, at[0], at[1], GRAZES)) {
                 return true;
             }
         }
@@ -1317,10 +1329,6 @@ final class PlanCalmModel {
         double g = gain * sign[k] * Math.PI / 180.0;
         line[t] = axis[k] == 0 ? -g * path.thrust[1][t] : g * path.thrust[0][t];
         pull[t] = -g * path.thrust[axis[k]][t] * Math.PI / 180.0;
-    }
-
-    boolean passesVia(FastPlayer[] played) {
-        return via == null || within(via, played[viaTick].posX, played[viaTick].posZ);
     }
 
     int breaks(FastPlayer[] played) {

@@ -72,10 +72,6 @@ public final class SolveProgress {
         this.startSource = source;
     }
 
-    public boolean stopOnFeasible() {
-        return stopOnFeasible;
-    }
-
     public synchronized void setStage(String stage) {
         this.stage = stage;
     }

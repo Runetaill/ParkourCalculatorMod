@@ -12,7 +12,6 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
-import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
 import org.junit.Before;
 
@@ -41,11 +40,12 @@ public abstract class RouteBench implements RouteGame {
     RouteSearchController search;
     RouteSpan span;
     RouteKeys keys;
+    FastWorld world;
     private FastSimulator sim;
 
     @Before
     public void twoIdleTicksOnAFloor() {
-        FastWorld world = ArrayWorldAccess.floor(30);
+        world = ArrayWorldAccess.floor(30);
         sim = new FastSimulator(Movement189.on(world));
         sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
         sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
@@ -56,6 +56,10 @@ public abstract class RouteBench implements RouteGame {
             play(row);
             return sim.saveCheckpoint();
         }, () -> { }, t -> { });
+        search.setPlaceAt(row -> {
+            TickState at = stateAt(row);
+            return at == null ? null : at.position;
+        });
         settings.viewRoute = true;
         span = new RouteSpan(inputs, state, search, settings, selection, this);
         keys = new RouteKeys(span, search, settings, selection, inputs::rowSignatureHash, this);
@@ -132,7 +136,11 @@ public abstract class RouteBench implements RouteGame {
 
     void twentyRows() {
         rows(20);
-        span.setMode(Mode.IMPROVE);
+        wholeRange();
+    }
+
+    void wholeRange() {
+        span.setSpan(0, inputs.size() - 1);
     }
 
     static Constraint x(double from) {

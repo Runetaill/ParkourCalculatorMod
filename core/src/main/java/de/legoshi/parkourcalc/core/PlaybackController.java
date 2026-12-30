@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.ports.PlaybackBridge;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
@@ -10,7 +11,6 @@ import de.legoshi.parkourcalc.core.ui.MovementEffect;
 import de.legoshi.parkourcalc.core.ui.Settings;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
@@ -148,10 +148,6 @@ public final class PlaybackController {
 
     public float tickTurnPitch() {
         return running && pressedRow != null ? turnPitch : 0f;
-    }
-
-    public long appliedTicks() {
-        return appliedTicks;
     }
 
     public boolean firstTickOnGround() {
@@ -377,6 +373,7 @@ public final class PlaybackController {
                     Vec3dCore.GROUND_REST_VELOCITY, currentTickYaw);
             teleportNoticeNanos = clock.getAsLong();
         }
+        bridge.beginRow(runner.getCheckpoint(nextTick + 1));
         InputRow motion = teleportTick ? TELEPORT_NOOP_ROW : row;
         pressedRow = motion;
         for (InputRow.Key key : InputRow.Key.ALL) {
@@ -469,10 +466,7 @@ public final class PlaybackController {
 
     /** Signed degrees from -> to taken the short way round, in [-180, 180]. */
     private static float shortestDelta(float from, float to) {
-        float d = to - from;
-        while (d > 180.0f) d -= 360.0f;
-        while (d < -180.0f) d += 360.0f;
-        return d;
+        return (float) Angles.wrapDelta(to - from);
     }
 
     /** Loader calls after MC's physics tick so the snap value never reaches a render. */

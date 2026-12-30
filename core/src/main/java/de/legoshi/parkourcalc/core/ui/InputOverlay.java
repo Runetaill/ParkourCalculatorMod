@@ -28,11 +28,8 @@ import imgui.type.ImString;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -159,7 +156,6 @@ public final class InputOverlay {
 
     private static final String DRAG_DROP_TYPE = "INPUT_ROW";
 
-    private static final String PITCH_FORMAT_DISPLAY = "% 12.6f";
 
     private static final int SOLVER_COLUMN_COUNT = 2; // Constraints + State
     private static final float ROW_COUNT_INPUT_WIDTH = 240;

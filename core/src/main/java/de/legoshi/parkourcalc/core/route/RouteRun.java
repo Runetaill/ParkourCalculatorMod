@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.route;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.Sines;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 
@@ -17,9 +19,13 @@ final class RouteRun implements RouteJob.Told {
     private final RouteHelper helper;
     private final Deque<Route> routes = new ArrayDeque<Route>();
     private volatile Progress progress = new Progress();
+    private volatile RouteSight sight;
     private volatile RouteJob job;
+    private volatile FastWorld around;
     private int stops;
+    private boolean hurries;
     private boolean sent;
+    private boolean forgotten;
 
     private RouteRun(RouteHelper helper, boolean known) {
         this.helper = helper;
@@ -44,11 +50,15 @@ final class RouteRun implements RouteJob.Told {
     private void work(RouteAsk ask, MinecraftAccess mc) {
         try {
             RouteJob.Worlds worlds = read(ask, mc);
+            around = RouteWorld.cut(worlds.search.base, RouteWorld.around(ask.start.position, ask.goal().region()));
             Sines.follow(mc::sineAndCosine);
             if (helper != null) {
+                ask.threads = Integer.getInteger("pkc.route.threads", helper.threads(ask.threads));
                 synchronized (this) {
+                    if (forgotten) return;
                     helper.press(this, ask, worlds);
                     sent = true;
+                    if (hurries) helper.tell(RouteWire.HURRY, this);
                     if (stops > 0) helper.tell(stops > 1 ? RouteWire.FORGET : RouteWire.STOP, this);
                 }
                 return;
@@ -56,6 +66,7 @@ final class RouteRun implements RouteJob.Told {
             RouteJob own = new RouteJob(ask, worlds, this);
             synchronized (this) {
                 job = own;
+                if (hurries) own.hurry();
                 for (int i = 0; i < stops; i++) own.stop();
             }
             own.run();
@@ -65,6 +76,8 @@ final class RouteRun implements RouteJob.Told {
             failed.failure = "Route search failed: " + t;
             failed.over = true;
             progress = failed;
+        } finally {
+            job = null;
         }
     }
 
@@ -77,6 +90,13 @@ final class RouteRun implements RouteJob.Told {
         worlds.now = later(ask, mc, box, ask.blocksNow);
         worlds.later = later(ask, mc, box, ask.blocksLater);
         return worlds;
+    }
+
+    String changedBlocks(RouteAsk ask, MinecraftAccess mc) {
+        FastWorld before = around;
+        if (before == null) return null;
+        int[] box = {before.minX(), before.minY(), before.minZ(), before.maxX(), before.maxY(), before.maxZ()};
+        return RouteWorld.changed(before, RouteWorld.read(mc, box, ask.blocks, ask.first, 0).base);
     }
 
     private static RouteWorld later(RouteAsk ask, MinecraftAccess mc, int[] box, List<BlockOverride> blocks) {
@@ -96,10 +116,20 @@ final class RouteRun implements RouteJob.Told {
         copy.smoothing = now.smoothing;
         copy.searched = now.searched;
         copy.nothingToPress = now.nothingToPress;
+        copy.leavesSwitches = now.leavesSwitches;
         copy.rough = now.rough;
         copy.missed = now.missed;
         copy.failure = now.failure;
         progress = copy;
+    }
+
+    @Override
+    public void sight(RouteSight now) {
+        sight = now;
+    }
+
+    RouteSight sight() {
+        return sight;
     }
 
     Progress progress() {
@@ -108,6 +138,10 @@ final class RouteRun implements RouteJob.Told {
 
     boolean isLocal() {
         return helper == null;
+    }
+
+    synchronized boolean isStopped() {
+        return stops > 0 && !forgotten;
     }
 
     boolean broken() {
@@ -122,15 +156,25 @@ final class RouteRun implements RouteJob.Told {
         return routes.poll();
     }
 
+    synchronized void hurry() {
+        hurries = true;
+        RouteJob own = job;
+        if (own != null) own.hurry();
+        if (sent) helper.tell(RouteWire.HURRY, this);
+    }
+
     synchronized void stop() {
         stops++;
-        if (job != null) job.stop();
+        RouteJob own = job;
+        if (own != null) own.stop();
         if (sent) helper.tell(RouteWire.STOP, this);
     }
 
     synchronized void forget() {
         stops = 2;
-        if (job != null) job.forget();
+        forgotten = true;
+        RouteJob own = job;
+        if (own != null) own.forget();
         if (sent) helper.tell(RouteWire.FORGET, this);
     }
 }

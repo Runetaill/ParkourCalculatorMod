@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.annotations.SerializedName;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
@@ -97,46 +96,6 @@ public final class TurnProfileStore {
         Integer tasFirstTick;
         List<RowData> rows = new ArrayList<RowData>();
         LandingData landing;
-    }
-
-    static final class AttemptData {
-        int number;
-        int firstTick;
-        double[] yaws;
-        int recorded;
-        boolean complete;
-        boolean landed;
-        boolean inputFailure;
-        String verdict;
-        Double margin;
-        int worstTick;
-        int failTick;
-        String failKeys;
-        String expectedKeys;
-        int macro;
-        float[] turnStart;
-        float[] turnEnd;
-        boolean turnFailure;
-        Double failTurn;
-        ForecastData forecast;
-        boolean favourite;
-        Integer tasFirstTick;
-        Double[] solvedOffset;
-        int[] pressed;
-        boolean[] keysFailed;
-    }
-
-    static final class ForecastData {
-        Double[] held;
-        Double[] best;
-        Double[] bestOffset;
-        @SerializedName(value = "failedTick", alternate = "lostTick")
-        int failedTick = -1;
-        Double[] x;
-        Double[] z;
-        Double[] vx;
-        Double[] vz;
-        boolean[] ground;
     }
 
     private static final float NO_TURN = -1f;
@@ -645,74 +604,6 @@ public final class TurnProfileStore {
         return h;
     }
 
-    static AttemptData toData(TurnAttempt a) {
-        AttemptData d = new AttemptData();
-        d.number = a.number;
-        d.firstTick = a.firstTick;
-        d.yaws = a.yaws;
-        d.recorded = a.recorded;
-        d.complete = a.complete;
-        d.landed = a.landed;
-        d.inputFailure = a.inputFailure;
-        d.verdict = a.verdict;
-        d.margin = a.hasMargin() ? a.margin : null;
-        d.worstTick = a.worstTick;
-        d.failTick = a.failTick;
-        d.failKeys = TurnReference.keysText(a.failKeys);
-        d.expectedKeys = TurnReference.keysText(a.expectedKeys);
-        d.macro = a.macro;
-        d.turnStart = packPhases(a.turnStart);
-        d.turnEnd = packPhases(a.turnEnd);
-        d.turnFailure = a.turnFailure;
-        d.failTurn = Double.isNaN(a.failTurn) ? null : a.failTurn;
-        d.favourite = a.favourite;
-        d.tasFirstTick = a.tasFirstTick < 0 ? null : a.tasFirstTick;
-        d.solvedOffset = boxAll(a.solvedOffset);
-        d.pressed = a.pressedKeys;
-        d.keysFailed = a.keysFailed;
-        if (a.forecast != null) {
-            ForecastData f = new ForecastData();
-            f.held = boxAll(a.forecast.held);
-            f.best = boxAll(a.forecast.best);
-            f.bestOffset = boxAll(a.forecast.bestOffset);
-            f.failedTick = a.forecast.failedTick;
-            f.x = boxAll(a.forecast.x);
-            f.z = boxAll(a.forecast.z);
-            f.vx = boxAll(a.forecast.vx);
-            f.vz = boxAll(a.forecast.vz);
-            f.ground = a.forecast.ground;
-            d.forecast = f;
-        }
-        return d;
-    }
-
-    private static TurnAttempt.Forecast toForecast(ForecastData f, int n) {
-        if (f == null) return null;
-        return new TurnAttempt.Forecast(unboxAll(f.held, n), unboxAll(f.best, n), unboxAll(f.bestOffset, n),
-                f.failedTick, unboxAll(f.x, n), unboxAll(f.z, n), unboxAll(f.vx, n), unboxAll(f.vz, n), f.ground);
-    }
-
-    private static Double[] boxAll(double[] v) {
-        if (v == null) return null;
-        Double[] out = new Double[v.length];
-        for (int i = 0; i < v.length; i++) out[i] = box(v[i]);
-        return out;
-    }
-
-    private static double[] unboxAll(Double[] v, int n) {
-        if (v == null) return null;
-        double[] out = new double[n];
-        for (int i = 0; i < n; i++) out[i] = i < v.length ? unbox(v[i]) : Double.NaN;
-        return out;
-    }
-
-    private static float[] packPhases(float[] phases) {
-        if (phases == null) return null;
-        float[] out = new float[phases.length];
-        for (int i = 0; i < phases.length; i++) out[i] = Float.isNaN(phases[i]) ? NO_TURN : phases[i];
-        return out;
-    }
-
     private static float[] unpackPhases(float[] packed, int n) {
         if (packed == null) return null;
         float[] out = new float[n];
@@ -746,25 +637,6 @@ public final class TurnProfileStore {
                     unbox(h.landing.zLo), unbox(h.landing.zHi)));
         }
         return ref;
-    }
-
-    static TurnAttempt toAttempt(AttemptData d, int headerFirstTick) {
-        if (d == null || d.yaws == null) return null;
-        boolean timed = d.turnStart != null && d.turnEnd != null;
-        TurnAttempt a = new TurnAttempt(d.number, d.firstTick, d.yaws, Math.min(d.recorded, d.yaws.length), d.complete,
-                d.landed, d.inputFailure, d.verdict == null ? "" : d.verdict,
-                d.margin == null ? Double.NaN : d.margin, d.worstTick, d.failTick,
-                TurnReference.parseKeys(d.failKeys == null ? "" : d.failKeys),
-                TurnReference.parseKeys(d.expectedKeys == null ? "" : d.expectedKeys), d.macro,
-                timed ? unpackPhases(d.turnStart, d.yaws.length) : null,
-                timed ? unpackPhases(d.turnEnd, d.yaws.length) : null, null, d.turnFailure,
-                d.failTurn == null ? Double.NaN : d.failTurn, toForecast(d.forecast, d.yaws.length));
-        a.favourite = d.favourite;
-        a.tasFirstTick = d.tasFirstTick == null ? headerFirstTick : d.tasFirstTick;
-        a.solvedOffset = unboxAll(d.solvedOffset, d.yaws.length);
-        a.pressedKeys = d.pressed;
-        a.keysFailed = d.keysFailed;
-        return a;
     }
 
     private static Double box(double v) {

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
@@ -12,20 +13,21 @@ import java.util.function.BooleanSupplier;
 
 final class HopLeap {
 
-    static final double CALM = 0.16;
+    private static final double CALM = 0.16;
     private static final double LANDED = 0.34;
     private static final double RUNS = 0.257;
     private static final double SLIPS = 0.6 * MovementRules.AIR_DRAG;
-    private static final int BEFORE = 2;
+    static final int BEFORE = 2;
     private static final int STAY = 3;
     private static final int GRIP = 8;
     private static final int FEW = 3;
     private static final int TEST = 10;
+    private static final long MOST_COMPARED = 4000000L;
     private static final double FINE = 16.0;
     private static final double ANYWHERE = 50.0;
 
     interface Hope {
-        int left(HopNode node);
+        int left(HopNode node, int most);
 
         int left(HopNode node, double y, boolean grips);
 
@@ -57,16 +59,18 @@ final class HopLeap {
     private final Hope hope;
     private final BooleanSupplier stopped;
     private final int most;
+    private final boolean slips;
     private final HopPad pad;
     private final HopRung rung;
     private final Map<Object, Integer> found = new HashMap<Object, Integer>();
-    private final Map<List<Object>, List<HopNode>> seen = new HashMap<List<Object>, List<HopNode>>();
+    private final Map<Object, List<HopNode>> seen = new HashMap<Object, List<HopNode>>();
     private final Map<Object, Integer> settling = new HashMap<Object, Integer>();
     private HopPath path;
     private int lost;
+    private long compared;
     int work;
 
-    HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, Hope hope, BooleanSupplier stopped) {
+    HopLeap(HopScene scene, FastPlayer start, HopGoal goal, HopPad pad, HopRung rung, Effort effort, int most, boolean slips, Hope hope, BooleanSupplier stopped) {
         this.scene = scene;
         this.start = start;
         this.goal = goal;
@@ -74,17 +78,25 @@ final class HopLeap {
         this.rung = rung;
         this.effort = effort;
         this.most = most;
+        this.slips = slips && rung == null;
         this.hope = hope;
         this.stopped = stopped;
         this.tree = new HopTree(goal, start);
     }
 
-    int stand(boolean calm, double scale) {
-        if (effort != Effort.SURE) {
-            return stand(scale * (calm ? CALM : LANDED), 1.0);
+    static double calm(double run) {
+        return CALM * run / HopTree.RUN_PUSH;
+    }
+
+    int stand(boolean calm, double run) {
+        double scale = HopTree.scale(run);
+        if (calm && pad.slip <= (float) HopTree.STILL) {
+            return stand(calm(run), effort == Effort.SURE ? SLIPS : 1.0);
         }
-        int ran = stand(scale * (calm ? CALM : RUNS), SLIPS);
-        return calm ? ran : Math.min(ran, stand(scale * LANDED, MovementRules.AIR_DRAG));
+        if (effort != Effort.SURE) {
+            return stand(scale * LANDED, slips ? MovementRules.AIR_DRAG : 1.0);
+        }
+        return Math.min(stand(scale * RUNS, SLIPS), stand(scale * LANDED, MovementRules.AIR_DRAG));
     }
 
     private int stand(double fastest, double keeps) {
@@ -92,7 +104,7 @@ final class HopLeap {
     }
 
     int hang(double y, double vy) {
-        double[] cell = rung.cell();
+        double[] cell = rung.cell().clone();
         for (int side = 0; side < cell.length; side++) {
             double wall = scene.wall(rung, side, y);
             if (wall == wall) {
@@ -107,17 +119,22 @@ final class HopLeap {
         seen.clear();
         settling.clear();
         lost = most + 1;
+        compared = 0L;
         List<HopNode> open = new ArrayList<HopNode>();
         open.add(lead(height, vy, tops, fastest, keeps));
         int all = 0;
         int last = Math.min(most, effort.longest);
-        for (int ticks = 1; ticks <= last && !open.isEmpty(); ticks++) {
+        for (int ticks = 1; ticks <= last && !open.isEmpty() && (effort == Effort.QUICK || ticks < lost); ticks++) {
             if (all > effort.nodes) {
                 return Math.min(lost, ticks);
             }
             List<HopNode> next = new ArrayList<HopNode>();
             int at = ticks;
             for (HopNode from : open) {
+                RunGroup.check();
+                if (compared > MOST_COMPARED) {
+                    return Math.min(lost, ticks);
+                }
                 tree.grow(from, scene, to -> {
                     if (goesOn(from, to, at)) {
                         next.add(to);
@@ -146,7 +163,6 @@ final class HopLeap {
         middle.posZ = (hull[2] + hull[3]) / 2.0;
         middle.motionX = 0.0;
         middle.motionZ = 0.0;
-        boolean slips = rung == null && effort == Effort.SURE;
         double past = slips ? fastest / keeps : 0.0;
         double[] wide = {hull[0] - past, hull[1] + past, hull[2] - past, hull[3] + past};
         HopNode node = null;
@@ -163,7 +179,7 @@ final class HopLeap {
         } else {
             node.into = tops;
         }
-        path = new HopPath(any -> scene, middle, goal, stopped);
+        path = new HopPath(middle, goal, stopped);
         path.first = BEFORE;
         return node;
     }
@@ -179,12 +195,12 @@ final class HopLeap {
         if (pad != null && to.ground && to.pad != null && to.pad.id == pad.id) {
             return false;
         }
-        if (rung != null && to.rung == rung && (ticks > STAY || to.kind != HopNode.Kind.SLIDE)) {
+        if (rung != null && to.rung == rung && !to.ground && (ticks > STAY || to.kind != HopNode.Kind.SLIDE)) {
             return false;
         }
         to.home = to;
         if (!to.ground && to.rung == null) {
-            int left = hope.left(to);
+            int left = hope.left(to, most - ticks + 1);
             to.score = to.tick + left;
             if (ticks + left > most) {
                 return false;
@@ -194,8 +210,10 @@ final class HopLeap {
     }
 
     private boolean arrives(HopNode to, int ticks) {
-        if (to.rung == null) {
+        if (to.ground) {
             test(to.pad.id, to, to.y, ticks, false);
+        }
+        if (to.rung == null || to.ground && to.rung == rung) {
             return false;
         }
         boolean slides = to.kind != HopNode.Kind.CLIMB;
@@ -233,10 +251,14 @@ final class HopLeap {
     private boolean isNew(HopNode node) {
         List<HopNode> known = seen.computeIfAbsent(node.state(), key -> new ArrayList<HopNode>());
         int same = 0;
+        compared += known.size();
         for (HopNode other : known) {
             same += node.shade.inside(other.shade) ? 1 : 0;
+            if (same == effort.twins) {
+                return false;
+            }
         }
         known.add(node);
-        return same < effort.twins;
+        return true;
     }
 }
