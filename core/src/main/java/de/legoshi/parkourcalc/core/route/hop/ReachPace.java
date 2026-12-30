@@ -841,7 +841,7 @@ public final class ReachPace {
                 }
             }
         }
-        Top[] made = out.toArray(new Top[0]);
+        Top[] made = out.stream().filter(at -> at.stood || at.loose || at.water || out.stream().noneMatch(under -> !under.loose && !under.water && Math.abs(under.high - at.low) < TINY && holds(under.rect, at.rect))).toArray(Top[]::new);
         if (inside) {
             return columns.compareAndSet(cell, null, made) ? made : columns.get(cell);
         }
