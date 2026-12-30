@@ -22,11 +22,15 @@ public final class RouteSteps implements RouteEngine {
     private static final double LONG_WAY = 600.0;
     private static final double WHOLE_WAY = 1800.0;
     private static final double FAR_TICKS = 60.0;
+    private static final double NEARER = 5.0;
+    private static final long LOOK_NANOS = 500_000_000L;
+    private static final long STANDS_NANOS = 10_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
     private final KnownWays ways;
     private volatile boolean leads;
+    private volatile boolean lost;
 
     public RouteSteps() {
         this(() -> false, () -> true);
@@ -219,8 +223,13 @@ public final class RouteSteps implements RouteEngine {
         return leads;
     }
 
+    public boolean isLost() {
+        return lost;
+    }
+
     private boolean runs(StepBoard board) {
         leads = board.map.leads();
+        lost = !leads;
         Crew crew = crew(board, over, onlyAhead);
         while (onlyAhead.getAsBoolean() && !board.task.over()) {
             LockSupport.parkNanos(WAIT_NANOS);
@@ -257,6 +266,7 @@ public final class RouteSteps implements RouteEngine {
             boolean helps = road != null && i % 2 == 1;
             beside.add(crew.board.task.beside(() -> {
                 if (helps) {
+                    crew.work(crew::stands);
                     road.helps();
                 }
                 crew.work();
@@ -285,6 +295,9 @@ public final class RouteSteps implements RouteEngine {
         private final StepProbe probe;
         private final boolean far;
         private int hands;
+        private double nearest = Double.POSITIVE_INFINITY;
+        private long nearedAt = System.nanoTime();
+        private long lookedAt;
 
         private Crew(StepBoard board) {
             this.board = board;
@@ -302,12 +315,29 @@ public final class RouteSteps implements RouteEngine {
             return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
         }
 
+        private synchronized boolean stands() {
+            long now = System.nanoTime();
+            if (now - lookedAt > LOOK_NANOS) {
+                lookedAt = now;
+                double left = board.nearest();
+                if (left < nearest - NEARER) {
+                    nearest = left;
+                    nearedAt = now;
+                }
+            }
+            return now - nearedAt > STANDS_NANOS;
+        }
+
         private void work() {
+            work(() -> false);
+        }
+
+        private void work(BooleanSupplier stops) {
             int hand;
             synchronized (this) {
                 hand = hands++;
             }
-            for (StepBoard.Job job = next(); job != null; job = next()) {
+            for (StepBoard.Job job = next(); job != null; job = stops.getAsBoolean() ? null : next()) {
                 long began = System.nanoTime();
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
                     try (RouteTimes.Span soaked = RouteTimes.span("kicks from every new place in water")) {
