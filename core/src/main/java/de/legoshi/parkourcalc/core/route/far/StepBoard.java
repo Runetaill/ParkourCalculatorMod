@@ -58,10 +58,13 @@ final class StepBoard {
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
     private static final long CHECKING = 9L;
+    private static final long TOUCHING = 8L;
+    private static final long TOUCHES = 2_000_000_000L;
     private static final long UNASKED_AFTER = 4_000_000_000L;
     private static final double NEARER = 5.0;
     private static final long STOOD_NANOS = 1_000_000_000L;
     private static final double STOOD_TICKS = 40.0;
+    private static final double WIDER_TICKS = 120.0;
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
@@ -210,7 +213,7 @@ final class StepBoard {
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
-    private StepDarts hears;
+    StepDarts hears;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
@@ -234,6 +237,7 @@ final class StepBoard {
     private double before = Double.POSITIVE_INFINITY;
     private long nearedAt;
     private long stoodAt;
+    private long touching;
     private final Deque<StepMap.Step> seen = new ArrayDeque<StepMap.Step>();
     private long proved;
     private long waded;
@@ -553,6 +557,7 @@ final class StepBoard {
         }
         if (job.first) {
             firsts--;
+            touching += nanos;
             notifyAll();
             return;
         }
@@ -640,7 +645,7 @@ final class StepBoard {
     }
 
     private Job chosen() {
-        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers ? null : first();
+        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers || touching * TOUCHING > worked + scouted + TOUCHES * TOUCHING ? null : first();
         if (first != null) {
             return first;
         }
@@ -696,7 +701,7 @@ final class StepBoard {
     }
 
     private Job first() {
-        double wide = standsLong() ? STOOD_TICKS * (worked + scouted - nearedAt - UNASKED_AFTER * hands) / (STOOD_NANOS * hands) : 0.0;
+        double wide = standsLong() ? WIDER_TICKS * (worked + scouted - nearedAt - UNASKED_AFTER * hands) / (STOOD_NANOS * hands) : 0.0;
         double least = ahead(front()) + AROUND + wide;
         Job out = null;
         for (Map.Entry<StepLand.Node, List<StepArrival>> place : at.entrySet()) {

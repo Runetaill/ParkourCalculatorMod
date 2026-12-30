@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class StepArrival {
+final class StepArrival implements KeptLines.Owner {
 
     private static final double SAME_PLACE = 0.02;
     private static final double SAME_HEIGHT = 0.01;
@@ -84,6 +84,11 @@ final class StepArrival {
     StepWorlds worlds;
     List<StepPresser.Click> clicks = Collections.emptyList();
     Set<StepMap.Step> toward;
+
+    @Override
+    public void rests() {
+        line = null;
+    }
 
     StepArrival(StepLand.Node node, FastPlayer player) {
         this(null, node, player, new int[0], new float[0]);

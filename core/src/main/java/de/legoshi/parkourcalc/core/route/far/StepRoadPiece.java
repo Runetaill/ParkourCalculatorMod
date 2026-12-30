@@ -20,7 +20,7 @@ final class StepRoadPiece {
     private static final long PATIENCE = 3_000_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
-    private static final long LONGEST = 60_000_000_000L;
+    private static final long LONGEST = 10_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -97,7 +97,7 @@ final class StepRoadPiece {
         new StepFlyer(next, this::over).flies();
         flown = System.nanoTime() - gained;
         gained = Math.max(gained, System.nanoTime());
-        RouteSteps.run(next);
+        RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && System.nanoTime() - gained < patience;
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
