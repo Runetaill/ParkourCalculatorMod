@@ -755,7 +755,7 @@ public final class JumpReach {
             }
             ReachCone at = open.pop();
             nodes++;
-            if (at.refuted()) {
+            if (!boxed(at, faces) || at.refuted()) {
                 continue;
             }
             double[] x = at.places(0);
@@ -830,6 +830,28 @@ public final class JumpReach {
         return false;
     }
 
+    private static boolean boxed(ReachCone at, double[][][] faces) {
+        while (at.boxed()) {
+            boolean fewer = false;
+            for (int k = 0; k < at.ticks; k++) {
+                for (int axis = 0; axis < 2; axis++) {
+                    if (at.hit[axis][k] == ReachCone.OPEN) {
+                        int tick = k;
+                        int side = axis;
+                        if (Arrays.stream(faces[2 * k + axis]).noneMatch(face -> at.meets(side, tick, face))) {
+                            at.hit[axis][k] = ReachCone.NEVER;
+                            fewer = true;
+                        }
+                    }
+                }
+            }
+            if (!fewer) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static double depth(double[] r, double[] w, double x, double z) {
         double out = Double.POSITIVE_INFINITY;
         out = r[0] > w[0] ? Math.min(out, x - r[0]) : out;
@@ -862,6 +884,9 @@ public final class JumpReach {
 
     private void strikes(Deque<ReachCone> open, ReachCone at, int tick, int axis, double[][] faces, double[] x, double[] z) {
         for (double[] face : faces) {
+            if (!at.meets(axis, tick, face)) {
+                continue;
+            }
             int held = axis == 0 ? tick : tick + 1;
             ReachCone hit = at.with(new ReachCone.Row(ReachCone.THROUGH, tick + 1, axis, -face[0], -face[0] * face[1]),
                     new ReachCone.Row(ReachCone.PLACE, tick, axis, face[0], face[0] * face[1] + 4 * SLACK),
