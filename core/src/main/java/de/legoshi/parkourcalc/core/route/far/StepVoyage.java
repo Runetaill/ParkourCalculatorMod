@@ -26,6 +26,7 @@ final class StepVoyage {
     private static final int MOST_SKIPS = 6;
     private static final int LONGEST_BACK = 60;
     private static final double FIRST = 0.15;
+    private static final double LEAST_PRESS = 1.0;
     private static final double LONGER = 1.8;
     private static final double LONGEST = 4.0;
     private static final double PER_TRIAL = 0.5;
@@ -305,7 +306,7 @@ final class StepVoyage {
 
     private boolean tries(StepSearch steps, Stand stand, StepMap.Step step, double seconds) {
         if (!step.doors.isEmpty()) {
-            StepArrival at = board.presses.lands(steps, stand.at, stand.at, step, stand.fails);
+            StepArrival at = board.presses.landsAgain(steps, stand.at, step, stand.fails, (long) (Math.max(LEAST_PRESS, seconds) * SECOND));
             return at != null && adds(at);
         }
         int most = Math.min(MOST_WANTED, Math.max(plain(step) ? 1 : WANTED, (int) seconds));

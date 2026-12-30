@@ -62,6 +62,11 @@ final class StepPresses {
         return lands(steps, via, running, step, level, level, Long.MAX_VALUE);
     }
 
+    StepArrival landsAgain(StepSearch steps, StepArrival via, StepMap.Step step, int turn, long most) {
+        int levels = Math.max(QUICK, board.map.doors.asks(step.from, step.to, step.doors, board.worlds(via).at(via.tick)).size());
+        return lands(steps, via, via, step, turn % levels, turn, most);
+    }
+
     StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int level, int longer, long most) {
         StepWorlds worlds = board.worlds(via);
         List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, worlds.at(via.tick));
