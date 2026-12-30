@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 
@@ -471,7 +472,7 @@ public final class HopChain {
     }
 
     private boolean lands(HopLine.Landed landed) {
-        while (!parts.isEmpty() && grown < mostGrown && !over.getAsBoolean()) {
+        while (!parts.isEmpty() && grown < HeapFloor.room(mostGrown) && !over.getAsBoolean()) {
             grows(parts.poll());
         }
         if (start == null) {
