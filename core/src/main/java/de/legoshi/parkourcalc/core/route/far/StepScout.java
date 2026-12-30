@@ -367,7 +367,7 @@ final class StepScout {
             return null;
         }
         for (StepMap.Step other : board.steps.others(step)) {
-            if (!other.doors.isEmpty() && !other.landed() && other.spent() == 0L && look(other).tries == 0) {
+            if (!other.doors.isEmpty() && !other.landed() && other.spent() <= StepBoard.CLICKED * step.spent()) {
                 Ahead out = asked(other, before, tick);
                 if (out != null) {
                     return out;

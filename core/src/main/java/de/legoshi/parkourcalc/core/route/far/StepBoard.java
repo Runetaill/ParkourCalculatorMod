@@ -74,6 +74,7 @@ final class StepBoard {
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
+    static final long CLICKED = 4L;
     private static final long FANS_AFTER = 1_000_000_000L;
     private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
@@ -1028,7 +1029,7 @@ final class StepBoard {
             if (other.landed()) {
                 return false;
             }
-            spent += other.spent();
+            spent += other.doors.isEmpty() ? other.spent() : other.spent() / CLICKED;
             asks |= from.leadsTo(other) && open(other, from.notes().levels.getOrDefault(slot(other), 0)) && opens(from, other) < StepMap.GONE;
         }
         return asks && spent < step.spent();
