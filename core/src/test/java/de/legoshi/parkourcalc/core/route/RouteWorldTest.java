@@ -4,9 +4,11 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -14,7 +16,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -122,5 +126,16 @@ public class RouteWorldTest {
         RouteWorld world = RouteWorld.read(new Blocks(), BOX, Arrays.asList(new BlockOverride(5, 20, 900, 3, 900, BLOCKS[1], BLOCKS[0])), 0, 60);
         assertEquals(1, world.timeline().length);
         assertSame(world.base, world.timeline()[0]);
+    }
+
+    @Test
+    public void aBlockPlacedOrTakenAwayIsNamedWithItsPlace() {
+        int[] box = RouteWorld.around(new Vec3dCore(0.5, 0.0, 0.5), new AABB(new Vec3dCore(5.0, 0.0, 0.0), new Vec3dCore(500.0, 0.0, Double.POSITIVE_INFINITY)));
+        assertArrayEquals(new int[]{-12, -12, -12, 92, 12, 12}, box);
+        FastWorld before = RouteWorld.cut(floor, box);
+        assertNull(RouteWorld.changed(before, RouteWorld.cut(floor, box)));
+        floor.set(3, 1, 2, kind("minecraft:stone"));
+        assertEquals("1 changed, the first at 3 1 2 from minecraft:air to minecraft:stone", RouteWorld.changed(before, RouteWorld.cut(floor, box)));
+        assertEquals("1 changed, the first at 3 1 2 from minecraft:stone to minecraft:air", RouteWorld.changed(RouteWorld.cut(floor, box), before));
     }
 }

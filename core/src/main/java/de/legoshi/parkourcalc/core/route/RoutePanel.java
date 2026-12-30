@@ -21,6 +21,7 @@ public final class RoutePanel {
     private static final String[] STAGES = {"Search", "Improve", "Smooth"};
     private static final int MOST_CLICKS = 3;
     private static final String NOTHING_TO_PRESS = "No button, lever or wooden trapdoor nearby can move anything.";
+    private static final String OUTDATED = "Blocks changed during the search, so its route no longer fits. Start it again.";
     private static final String NO_WAY = "No known way over the blocks it reached leads to the goal.";
     private static final int LONG_TICKS = 150;
     private static final long MILLION = 1_000_000L;
@@ -213,6 +214,7 @@ public final class RoutePanel {
         if (end == End.BROKEN) {
             return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure) + ". " + (span.running() == Run.SEARCH ? "Your rows are unchanged." : unchanged())));
         }
+        if (end == End.UNCHANGED && search.isOutdated()) return runtime(new Panel(Tone.PLAIN, span.smooths() ? "Nothing smoother found" : "Nothing shorter found").text(unchanged() + " " + OUTDATED));
         if (end == End.UNCHANGED && span.smooths()) return runtime(new Panel(Tone.PLAIN, "Nothing smoother found").text(unchanged()));
         if (end == End.UNCHANGED) {
             return runtime(new Panel(Tone.PLAIN, "Nothing shorter found").text(search.missed() == 0 ? unchanged() : String.format(Locale.ROOT,
@@ -220,7 +222,8 @@ public final class RoutePanel {
         }
         int tick = search.ask().first + 1;
         Panel panel = new Panel(Tone.FAILED, "No route found");
-        if (search.ask().startsInAir && Double.isNaN(search.closest())) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
+        if (search.isOutdated()) panel.text(OUTDATED);
+        else if (search.ask().startsInAir && Double.isNaN(search.closest())) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
         else if (search.nothingToPress()) panel.text(NOTHING_TO_PRESS);
         else if (search.sight() != null && search.sight().offMap) panel.text(NO_WAY);
         return runtime(closest(panel));
