@@ -13,6 +13,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
+import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -28,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 final class StepBack implements HeapFloor.Eased {
 
@@ -62,6 +64,8 @@ final class StepBack implements HeapFloor.Eased {
     private static final double BEHIND = 0.5;
     private static final double NEAR_UP = 2.0;
     private static final double NEAR_ALONG = 6.0;
+    private static final SoftReference<HopChain.Search> NOTHING = new SoftReference<HopChain.Search>(null);
+    private volatile Map<List<Object>, SoftReference<HopChain.Search>> soaked = new ConcurrentHashMap<List<Object>, SoftReference<HopChain.Search>>();
     private static final int WAYS = 4;
     private static final int STARTS = 2;
     private static final int MOST_WAYS = 48;
@@ -312,7 +316,7 @@ final class StepBack implements HeapFloor.Eased {
 
     static StepBack on(StepBoard board) {
         Function<StepArrival, StepLand.Node> places = at -> at.node.stands() ? at.node : board.ground.under(at.player, board.worlds(at).at(at.tick));
-        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.hangs() ? StepTrial.holding(node) : StepTrial.on(board.ground.goal(node), node), places,
+        return new StepBack(board.scenes, at -> board.worlds(at), node -> node.stands() ? StepTrial.on(board.ground.goal(node), node) : StepAsks.goal(node), places,
                 (via, to) -> ways(board, places.apply(board.start), places.apply(via), to, via), (via, heading) -> befores(board, places.apply(via), via, heading), via -> alike(board, places.apply(via), via), () -> board.task.over());
     }
 
@@ -1115,12 +1119,19 @@ final class StepBack implements HeapFloor.Eased {
         StepWorlds world = worlds.apply(from);
         Object[] won = {null, null};
         long until = System.nanoTime() + nanos;
+        HopLine.Landed landed = (keys, yaws, end) -> {
+            won[0] = keys.clone();
+            won[1] = yaws.clone();
+            return true;
+        };
+        List<Object> key = nodes.stream().allMatch(node -> !node.swims() && !node.dips()) ? null : key(from, nodes, to);
         try (RouteTimes.Span span = RouteTimes.span("plans a chain of jumps onto a takeoff")) {
-            HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
-                won[0] = keys.clone();
-                won[1] = yaws.clone();
-                return true;
-            }, rounds);
+            BooleanSupplier ends = () -> System.nanoTime() > until || over.getAsBoolean();
+            if (key == null) {
+                HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, ends, landed, rounds);
+            } else {
+                soaks(key, () -> new HopChain.Search(scenes, world.at(from.tick), from.player.copy(), stops), ends, landed);
+            }
         }
         if (won[0] == null) {
             return out;
@@ -1151,6 +1162,31 @@ final class StepBack implements HeapFloor.Eased {
         }
         out.add(new StepArrival(at, to, states[keys.length], Arrays.copyOfRange(keys, since, keys.length), Arrays.copyOfRange(yaws, since, keys.length)));
         return out;
+    }
+
+    private void soaks(List<Object> key, Supplier<HopChain.Search> begins, BooleanSupplier ends, HopLine.Landed landed) {
+        SoftReference<HopChain.Search> rests = soaked.remove(key);
+        HopChain.Search known = rests == null ? null : rests.get();
+        if (rests == NOTHING) {
+            soaked.put(key, NOTHING);
+            return;
+        }
+        HopChain.Search search = known == null ? begins.get() : known;
+        if (!search.lands(ends, landed)) {
+            soaked.put(key, search.isDone() ? NOTHING : new SoftReference<HopChain.Search>(search));
+        }
+    }
+
+    private List<Object> key(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to) {
+        FastPlayer p = from.player;
+        List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, from.worlds == null ? 0 : System.identityHashCode(from.worlds)));
+        nodes.forEach(node -> out.addAll(Arrays.<Object>asList(node.x, node.height, node.z)));
+        out.addAll(Arrays.<Object>asList(to.x, to.height, to.z, to.kind));
+        return out;
+    }
+
+    void shares(StepBack other) {
+        soaked = other.soaked;
     }
 
     private static boolean longer(Jump jump, Round round) {
