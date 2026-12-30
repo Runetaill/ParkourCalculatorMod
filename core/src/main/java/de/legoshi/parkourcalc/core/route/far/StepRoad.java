@@ -1359,8 +1359,11 @@ final class StepRoad {
     private boolean chains(Place from, StepMap.Step stuck) {
         Place at = stuck.from.part == from.at.node.part ? from : from.from.isle.places.get(stuck.from.part);
         int asked = chained.getOrDefault(key(stuck), 0);
-        if (at == null || asked >= MOST_AGAINS || stuck.from.slime || stuck.to.aim || !stuck.doors.isEmpty() || landed.contains(key(stuck))) {
+        if (at == null || asked >= MOST_AGAINS || stuck.from.slime || stuck.to.aim || landed.contains(key(stuck))) {
             return false;
+        }
+        if (!stuck.doors.isEmpty()) {
+            return presses(at, stuck, asked);
         }
         List<Place> before = asked == MOST_AGAINS - 1 ? runUp(at, stuck) : contacts(at, asked + CHAINED);
         while (!before.isEmpty() && before.get(0).at.node.slime) {
@@ -1378,6 +1381,16 @@ final class StepRoad {
         List<StepLand.Node> chain = before.stream().skip(1).map(place -> place.at.node).collect(Collectors.toList());
         chain.addAll(Arrays.asList(stuck.from, stuck.to));
         agains.add(new Again(before.get(0), stuck, chain));
+        return true;
+    }
+
+    private boolean presses(Place at, StepMap.Step stuck, int asked) {
+        List<Place> before = asked == 0 && at.at.node.stands() ? Collections.singletonList(at) : contacts(at, asked);
+        if (before.isEmpty() || before.get(0).at.node.slime) {
+            return false;
+        }
+        chained.put(key(stuck), asked + 1);
+        agains.add(new Again(before.get(0), stuck, Arrays.asList(stuck.from, stuck.to)));
         return true;
     }
 
