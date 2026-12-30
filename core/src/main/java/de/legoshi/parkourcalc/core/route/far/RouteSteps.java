@@ -311,7 +311,7 @@ public final class RouteSteps implements RouteEngine {
 
     private static void work(Crew crew, StepRoad road, boolean helps) {
         boolean whole = road != null && road.isWhole();
-        for (boolean pieces = whole; (whole || helps) && road != null && !road.over(); pieces = true) {
+        for (boolean pieces = whole; road != null && !road.over(); pieces = true) {
             if (pieces) {
                 road.helps(helps == whole);
             }

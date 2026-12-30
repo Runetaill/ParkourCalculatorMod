@@ -498,7 +498,7 @@ final class StepScout {
     }
 
     private double sister(StepMap.Step step, Look look) {
-        return look.level > 0 || step.landed() ? 0.0 : SISTER * sisters.getOrDefault(StepRoad.key(step), 0.0);
+        return step.landed() || !look.lands.isEmpty() ? 0.0 : Math.max(0.0, SISTER * sisters.getOrDefault(StepRoad.key(step), 0.0) - step.cost() + step.ticks);
     }
 
     private static double jumps(StepMap.Step step) {
