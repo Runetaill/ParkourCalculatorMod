@@ -44,7 +44,9 @@ public final class StepShortcuts {
                 FastPlayer end = way.states[to];
                 RouteGoal goal = new NearGoal(end.posX, end.posY, end.posZ, BESIDE);
                 StepLand near = new StepLand(world, null, start, goal.region(), task::over);
-                darts = new StepDarts(new FastWorld[]{world}, start, goal, near, new StepMap(near, goal.region()), this);
+                StepMap steps = new StepMap(near, goal.region());
+                near.soaks.rests();
+                darts = new StepDarts(new FastWorld[]{world}, start, goal, near, steps, this);
                 darts.best(to - from);
                 List<int[]> hops = new ArrayList<int[]>();
                 List<float[]> facings = new ArrayList<float[]>();
