@@ -554,11 +554,17 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                List<StepMap.Step> open = asked.stream().map(first.proof::open).collect(Collectors.toList());
-                int never = open.indexOf(null);
-                List<StepMap.Step> judged = never < 0 ? open : Collections.singletonList(asked.get(never));
-                StepAsks.Answer answer = never < 0 ? checks(open) : StepAsks.Answer.NEVER;
-                for (StepMap.Step other : answer == StepAsks.Answer.NO && open.size() == 1 ? first.proof.others(open.get(0), OTHER_PARTS) : new ArrayList<StepMap.Step>()) {
+                List<StepMap.Step> judged = asked;
+                StepAsks.Answer answer = checks(asked);
+                List<StepMap.Step> open = answer == StepAsks.Answer.YES || answer == StepAsks.Answer.NO ? asked : asked.stream().map(first.proof::open).collect(Collectors.toList());
+                if (open.contains(null)) {
+                    judged = Collections.singletonList(asked.get(open.indexOf(null)));
+                    answer = StepAsks.Answer.NEVER;
+                } else if (!open.equals(asked)) {
+                    judged = open;
+                    answer = checks(open);
+                }
+                for (StepMap.Step other : answer == StepAsks.Answer.NO && judged.size() == 1 ? first.proof.others(judged.get(0), OTHER_PARTS) : new ArrayList<StepMap.Step>()) {
                     if (answer == StepAsks.Answer.NO) {
                         judged = Collections.singletonList(other);
                         answer = checks(judged);
