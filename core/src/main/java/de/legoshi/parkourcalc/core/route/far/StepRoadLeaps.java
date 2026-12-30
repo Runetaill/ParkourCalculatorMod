@@ -59,11 +59,11 @@ final class StepRoadLeaps {
     private static final int MOST_AHEAD = 2;
     private static final int NEXT = 3;
     private static final long MOST_NANOS = 10_000_000_000L;
-    private static final long PER_TURN = 4_000_000_000L;
+    private static final long PER_TURN = 2_500_000_000L;
     private static final long SOON = 8_000_000_000L;
     private static final double WELL_INSIDE = 0.15;
     private static final long OWN_FIRST = 3_000_000_000L;
-    private static final long LOOKS = 3_000_000_000L;
+    private static final long LOOKS = 1_000_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
     private static final long PER_LINE = 1_500_000_000L;
@@ -332,7 +332,8 @@ final class StepRoadLeaps {
             return deeper(steps, step, reached, lands);
         }
         long before = StepClock.nanos();
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (throwsOnto(steps, step, reached, lands) || runsIn(steps, step, lands, RUNNING_IN / SHARE))) {
+        Parts parts = new Parts(step);
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (parts.took("throws", throwsOnto(steps, step, reached, lands)) || parts.took("runs in", runsIn(steps, step, lands, RUNNING_IN / SHARE)))) {
             ends(before);
             return true;
         }
@@ -341,7 +342,7 @@ final class StepRoadLeaps {
             spent += now - before;
         }
         long since = now - took(step);
-        BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;
+        BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - before > PER_TURN;
         int tries = 0;
         int landed = 0;
         int aside = 0;
@@ -351,6 +352,7 @@ final class StepRoadLeaps {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
             StepArrival still = after.isEmpty() && (quick || begins(step.from, step.to)) ? still(scenes, step) : null;
+            parts.took("still", still != null);
             if (still != null) {
                 landed++;
                 joined = reached.test(step.from.part);
@@ -358,12 +360,12 @@ final class StepRoadLeaps {
                 StepRoad.says("ROAD still start at %.3f %.3f lands on %s", still.before.player.posX, still.before.player.posZ, StepRoad.at(still.node));
                 lands.lands(step.from, still.before.player, still);
             }
-            if (still == null && !quick && after.isEmpty() && since == now && startsQuickly(steps, step, reached, lands)) {
+            if (still == null && !quick && after.isEmpty() && since == now && parts.took("starts", startsQuickly(steps, step, reached, lands))) {
                 landed++;
                 tries++;
                 return true;
             }
-            if (still == null && !quick && after.isEmpty() && since == now && runsIn(steps, step, lands, step.from.slime ? BOUNCING_IN : RUNNING_IN)) {
+            if (still == null && !quick && after.isEmpty() && since == now && parts.took("runs in again", runsIn(steps, step, lands, step.from.slime ? BOUNCING_IN : RUNNING_IN))) {
                 landed++;
                 tries++;
                 return true;
@@ -371,7 +373,8 @@ final class StepRoadLeaps {
             boolean begins = still == null && after.isEmpty() && since == now;
             boolean own = quick && still == null && after.isEmpty() && asksOwn(steps, step, reached);
             first = own || begins && !quick ? new Deep(steps, step, reached, own ? OWN_FIRST : MOST_NANOS, own) : takes(step);
-            boolean soon = still == null && first != null && !first.hadItsTurn() && first.lands(now, PER_TURN, lands);
+            boolean soon = still == null && first != null && !first.hadItsTurn() && first.lands(before, PER_TURN, lands);
+            parts.took("deep", soon);
             boolean goesOn = !soon && first != null && !first.hadItsTurn();
             long lined = since + looks(step, begins || still != null || soon || goesOn ? StepClock.nanos() - now : 0L);
             landed += soon ? 1 : 0;
@@ -428,6 +431,7 @@ final class StepRoadLeaps {
                     lands.lands(from, rest, at);
                 }
             }
+            parts.took("lines", landed > 0 && !ready);
         } finally {
             ends(now);
             synchronized (this) {
@@ -437,7 +441,7 @@ final class StepRoadLeaps {
                 }
             }
         }
-        if (landed == aside && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
+        if (landed == aside && StepClock.nanos() - before > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
             waits(step, first);
             return true;
         }
@@ -608,6 +612,22 @@ final class StepRoadLeaps {
         return landed;
     }
 
+    private static final class Parts {
+        private final StepMap.Step step;
+        private long since = StepClock.nanos();
+
+        private Parts(StepMap.Step step) {
+            this.step = step;
+        }
+
+        private boolean took(String part, boolean lands) {
+            long now = StepClock.nanos();
+            StepRoad.says("ROAD part %s of %s > %s %s, %.2f s", part, StepRoad.at(step.from), StepRoad.at(step.to), lands ? "lands" : "misses", (now - since) / 1.0e9);
+            since = now;
+            return lands;
+        }
+    }
+
     private final class Deep {
         private final long most;
         private final StepMap.Step step;
@@ -670,7 +690,7 @@ final class StepRoadLeaps {
             while (!isThrough() && !over.getAsBoolean() && StepClock.nanos() - since < turn) {
                 Try now = next();
                 long started = StepClock.nanos();
-                now.runs(HeapFloor.room(MOST_GROWN) - grown());
+                now.runs(HeapFloor.room(MOST_GROWN) - grown(), turn + since - StepClock.nanos());
                 spent = before + StepClock.nanos() - since;
                 ownSpent += front.test(step, now.from.part) ? StepClock.nanos() - started : 0L;
                 if (now.landing != null) {
@@ -731,9 +751,9 @@ final class StepRoadLeaps {
             return !ended && grown() > most;
         }
 
-        private void runs(long mostGrown) {
+        private void runs(long mostGrown, long left) {
             most = mostGrown;
-            clock = StepClock.after(slice);
+            clock = StepClock.after(Math.min(slice, left));
             slice *= 2;
             search = search == null ? begins() : search;
             ended = landing != null || search.run(this::rests);
