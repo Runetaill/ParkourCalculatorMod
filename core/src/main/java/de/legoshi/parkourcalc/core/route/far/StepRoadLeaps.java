@@ -101,7 +101,7 @@ final class StepRoadLeaps {
     }
 
     synchronized void lands(StepMap.Step step) {
-        if (isPlain(step) && !step.to.slime && !step.to.aim && !open.contains(step) && landed.add(StepRoad.key(step))) {
+        if (isPlain(step) && !step.to.slime && !step.to.aim && landed.add(StepRoad.key(step)) && !open.contains(step)) {
             open.add(step);
         }
     }
@@ -153,10 +153,14 @@ final class StepRoadLeaps {
         busy--;
     }
 
-    private synchronized void again(StepMap.Step step) {
+    private synchronized void again(StepMap.Step step, boolean first) {
         deep.remove(step);
         if (rounds.merge(StepRoad.key(step), 1, Integer::sum) <= DEEPEST && !later.contains(step)) {
-            later.addLast(step);
+            if (first) {
+                later.addFirst(step);
+            } else {
+                later.addLast(step);
+            }
         }
     }
 
@@ -194,7 +198,7 @@ final class StepRoadLeaps {
         try {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
-            StepArrival still = after.isEmpty() && begins(step.from, step.to) ? still(scenes, step) : null;
+            StepArrival still = after.isEmpty() && (quick || begins(step.from, step.to)) ? still(scenes, step) : null;
             if (still != null) {
                 landed++;
                 joined = reached.test(step.from.part);
@@ -262,8 +266,8 @@ final class StepRoadLeaps {
             return true;
         }
         StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
-        if (landed == 0 && !quick && after(step).isEmpty()) {
-            again(step);
+        if (landed == 0 && after(step).isEmpty()) {
+            again(step, quick);
         }
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
     }
@@ -288,7 +292,7 @@ final class StepRoadLeaps {
         }
         StepRoad.says("ROAD leaps %s > %s %s, round %d, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed ? "lands" : "misses", round, open.spent / 1.0e9);
         if (!landed) {
-            again(step);
+            again(step, false);
         }
         return landed;
     }

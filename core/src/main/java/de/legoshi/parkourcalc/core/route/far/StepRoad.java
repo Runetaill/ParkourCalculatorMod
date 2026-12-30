@@ -45,6 +45,7 @@ final class StepRoad {
     private static final double UNKNOWN = 600.0;
     private static final double MAYBE = 100.0;
     private static final double BESIDE = 500.0;
+    private static final double BY_TAKEOFF = 150.0;
     private static final double NEAR_BY = 1.6;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
@@ -226,6 +227,7 @@ final class StepRoad {
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
     private final Map<Integer, Integer> vain = new HashMap<Integer, Integer>();
+    private final Map<Integer, Set<Integer>> takeoffs = new HashMap<Integer, Set<Integer>>();
     private final Map<Integer, Double> rooted = new ConcurrentHashMap<Integer, Double>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
     private final Map<Long, Again> alone = new LinkedHashMap<Long, Again>();
@@ -546,8 +548,22 @@ final class StepRoad {
             return;
         }
         costs(key(leap), price, Math::max);
+        misses(leap);
         priced++;
         stale = true;
+    }
+
+    private void misses(StepMap.Step step) {
+        if (step.to.aim || step.to.slime || landed.contains(key(step)) || isles.stream().anyMatch(isle -> isle.places.containsKey(step.to.part))) {
+            return;
+        }
+        Set<Integer> from = takeoffs.computeIfAbsent(step.to.part, part -> new HashSet<Integer>());
+        if (from.add(step.from.part) && from.size() > 1) {
+            double price = Math.min(UNKNOWN, BY_TAKEOFF * from.size());
+            rooted.merge(step.to.part, price, Math::max);
+            says("ROAD never lands on %s from %d places, %.0f ticks dearer", at(step.to), from.size(), price);
+            stale = true;
+        }
     }
 
     private synchronized void closesBeside(StepMap.Step leap) {
@@ -695,6 +711,9 @@ final class StepRoad {
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
             costs(key, answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
+            if (answer != StepAsks.Answer.MAYBE && asked.size() == 1) {
+                misses(last);
+            }
             if (answer == StepAsks.Answer.NO) {
                 denied.add(key);
             }
@@ -1296,6 +1315,7 @@ final class StepRoad {
         if (known == null || at.node.slime && place.left < known.left - 1.0) {
             isle.places.put(at.node.part, place);
             stale |= known == null && isle != real;
+            stale |= takeoffs.remove(at.node.part) != null && rooted.remove(at.node.part) != null;
         } else if (known.from == from && at.node.stands() && !at.node.slime && known.others.size() < MOST_OTHERS) {
             known.others.add(place.at);
         }
@@ -1522,6 +1542,7 @@ final class StepRoad {
         }
         costs(key(stuck), landed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
+        misses(stuck);
         priced++;
         stale = true;
     }
