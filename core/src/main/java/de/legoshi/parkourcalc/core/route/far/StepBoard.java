@@ -564,7 +564,7 @@ final class StepBoard {
         if (web != null) {
             return web;
         }
-        StepMap.Step doubt = scout == null || !spreads || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
+        StepMap.Step doubt = scout == null || !spreads || scout.opensNext() || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
         if (doubt != null) {
             Job proof = new Job();
             proof.proves = doubt;
@@ -1028,6 +1028,10 @@ final class StepBoard {
     StepArrival front() {
         StepArrival out = front(false);
         return out == null ? front(true) : out;
+    }
+
+    synchronized boolean opensNext() {
+        return scout != null && scout.opensNext();
     }
 
     synchronized double nearest() {
