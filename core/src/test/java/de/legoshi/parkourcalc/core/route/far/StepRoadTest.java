@@ -529,14 +529,14 @@ public class StepRoadTest {
     }
 
     @Test
-    public void eightSecondsOfTriesFromStandstillWithoutALandingCountAsOneMiss() {
+    public void threeSecondsOfTriesFromStandstillWithoutALandingCountAsOneMiss() {
         StepBoard board = board(1);
         StepRoad road = new StepRoad(board, null, true);
         road.renews();
         StepMap.Step jump = jump(board, stone(board, 4), stone(board, 5));
-        road.strikes(jump, 4_100_000_000L);
+        road.strikes(jump, 1_600_000_000L);
         assertEquals(0.0, road.prices().getOrDefault(StepRoad.key(jump), 0.0), 0.0);
-        road.strikes(jump, 4_100_000_000L);
+        road.strikes(jump, 1_600_000_000L);
         assertEquals(StepOdds.missed(jump, 1), road.prices().getOrDefault(StepRoad.key(jump), 0.0), 1.0e-9);
     }
 

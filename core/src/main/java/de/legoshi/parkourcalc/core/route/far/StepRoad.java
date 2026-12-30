@@ -114,7 +114,7 @@ final class StepRoad {
     private static final int OTHER_PARTS = 4;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
-    private static final long PER_STRIKE = 8_000_000_000L;
+    private static final long PER_STRIKE = 3_000_000_000L;
     private static final long NOTED_NANOS = 500_000_000L;
     private static final double SHORT = 60.0;
     private static final int MOST_IDLE = 4;
