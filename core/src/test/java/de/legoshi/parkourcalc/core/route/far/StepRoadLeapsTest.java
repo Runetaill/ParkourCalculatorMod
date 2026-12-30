@@ -43,6 +43,20 @@ public class StepRoadLeapsTest {
     }
 
     @Test
+    public void aJumpThatIsBeingAskedIsNotGivenToASecondThread() {
+        List<StepMap.Step> jumps = jumps();
+        StepMap.Step jump = jumps.get(0);
+        List<Long> plan = Collections.singletonList(StepRoad.key(jump));
+        StepRoadLeaps leaps = leaps(() -> false);
+        leaps.asks(jump, Collections.singletonList(jump));
+        assertSame(jump, leaps.next(4 * HANDS, step -> false, plan));
+        leaps.asks(jump, Collections.singletonList(jump));
+        assertNull(leaps.next(4 * HANDS, step -> false, plan));
+        leaps.drops();
+        assertSame(jump, leaps.next(4 * HANDS, step -> false, plan));
+    }
+
+    @Test
     public void ofTheJumpsThatMissedTheOneOnThePlanComesFirst() {
         List<StepMap.Step> jumps = jumps();
         StepRoadLeaps leaps = leaps(() -> true);

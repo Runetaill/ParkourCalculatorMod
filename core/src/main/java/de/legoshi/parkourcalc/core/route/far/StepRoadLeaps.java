@@ -112,6 +112,7 @@ final class StepRoadLeaps {
     private final Set<List<Number>> begun = new HashSet<List<Number>>();
     private final Set<Long> landed = new HashSet<Long>();
     private final Set<Long> solved = new HashSet<Long>();
+    private final Map<Thread, Long> running = new HashMap<Thread, Long>();
     private final long began = System.nanoTime();
     private int busy;
     private int turns;
@@ -180,7 +181,7 @@ final class StepRoadLeaps {
         long most = FIRST + (System.nanoTime() - began) / SHARE * hands;
         StepMap.Step urgent = busy >= Math.max(1, hands / PER_LEAP) + 1 ? null : planned(open, ahead.subList(0, Math.min(URGENT, ahead.size())));
         if (urgent == null && busy < Math.max(FIRST_LOOKS, hands / 2) && spent <= MOST_AHEAD * most) {
-            urgent = planned(open.stream().filter(step -> !solved.contains(StepRoad.key(step)) && !landed.test(step) && round(step) == 0 && took(step) == 0L).collect(Collectors.toCollection(ArrayDeque::new)), ahead);
+            urgent = planned(open.stream().filter(step -> isFree(step) && !solved.contains(StepRoad.key(step)) && !landed.test(step) && round(step) == 0 && took(step) == 0L).collect(Collectors.toCollection(ArrayDeque::new)), ahead);
             open.remove(urgent);
         }
         if (urgent == null && (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most)) {
@@ -194,8 +195,8 @@ final class StepRoadLeaps {
         if (out == null && spent <= most) {
             boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
             out = planned(waits ? later : open, ahead);
-            out = out == null && !waits ? open.pollLast() : out;
-            out = out == null ? later.pollFirst() : out;
+            out = out == null && !waits ? free(open.descendingIterator()) : out;
+            out = out == null ? free(later.iterator()) : out;
         }
         StepMap.Step begun = out == null ? null : begunBeside(out);
         if (begun != null) {
@@ -205,6 +206,9 @@ final class StepRoadLeaps {
             out = begun;
         }
         busy += out == null ? 0 : 1;
+        if (out != null) {
+            running.put(Thread.currentThread(), StepRoad.key(out));
+        }
         turns += out == null ? 0 : 1;
         return out;
     }
@@ -214,17 +218,32 @@ final class StepRoadLeaps {
             return null;
         }
         for (StepMap.Step step : deep.keySet()) {
-            if ((later.contains(step) || open.contains(step)) && StepRoad.isBeside(step.from, out.from) && StepRoad.isBeside(step.to, out.to)) {
+            if (isFree(step) && (later.contains(step) || open.contains(step)) && StepRoad.isBeside(step.from, out.from) && StepRoad.isBeside(step.to, out.to)) {
                 return step;
             }
         }
         return null;
     }
 
-    private static StepMap.Step planned(Deque<StepMap.Step> from, List<Long> ahead) {
+    private boolean isFree(StepMap.Step step) {
+        return !running.containsValue(StepRoad.key(step));
+    }
+
+    private StepMap.Step free(Iterator<StepMap.Step> from) {
+        while (from.hasNext()) {
+            StepMap.Step step = from.next();
+            if (isFree(step)) {
+                from.remove();
+                return step;
+            }
+        }
+        return null;
+    }
+
+    private StepMap.Step planned(Deque<StepMap.Step> from, List<Long> ahead) {
         for (long key : ahead) {
             for (StepMap.Step step : from) {
-                if (StepRoad.key(step) == key) {
+                if (StepRoad.key(step) == key && isFree(step)) {
                     from.remove(step);
                     return step;
                 }
@@ -235,6 +254,7 @@ final class StepRoadLeaps {
 
     synchronized void drops() {
         busy--;
+        running.remove(Thread.currentThread());
     }
 
     private synchronized void again(StepMap.Step step, boolean first) {
@@ -285,6 +305,7 @@ final class StepRoadLeaps {
 
     private synchronized void ends(long since) {
         busy--;
+        running.remove(Thread.currentThread());
         spent += StepClock.nanos() - since;
     }
 

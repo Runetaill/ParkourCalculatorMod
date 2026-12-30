@@ -320,6 +320,7 @@ final class StepRoad {
     private long worked;
     private long forgives = FORGIVES;
     private final Set<Long> forgiven = new HashSet<Long>();
+    private final Set<Long> gaveUp = new HashSet<Long>();
     private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
     private final Set<Long> shadowed = new HashSet<Long>();
     private final Set<Long> easy = new HashSet<Long>();
@@ -674,6 +675,7 @@ final class StepRoad {
             leavesToSolved(leap);
         }
         if (!lands) {
+            givesUp(leap);
             closes(leap, NO);
             closesBeside(leap);
             asksLowerRung(leap);
@@ -686,6 +688,10 @@ final class StepRoad {
         } else if (!from.isEmpty()) {
             opens(leap);
         }
+    }
+
+    synchronized void givesUp(StepMap.Step leap) {
+        gaveUp.add(key(leap));
     }
 
     private synchronized void opens(StepMap.Step leap) {
@@ -884,7 +890,7 @@ final class StepRoad {
     }
 
     void forgets() {
-        dear.replaceAll((key, price) -> !forgiven.add(key) && price >= NO ? price : Math.max(said.getOrDefault(key, 0.0), price / 2.0));
+        dear.replaceAll((key, price) -> gaveUp.remove(key) || !forgiven.add(key) && price >= NO ? price : Math.max(said.getOrDefault(key, 0.0), price / 2.0));
         spent.clear();
         rooted.replaceAll((part, price) -> price / 2.0);
         shut.clear();
