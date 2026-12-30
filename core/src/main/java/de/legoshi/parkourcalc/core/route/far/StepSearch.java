@@ -68,7 +68,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final long KICK_NANOS = 2_000_000_000L;
     private static final int PLUNGES = 4;
     private static final int SOAKS = -11;
-    private static final int MOST_SOAKS = 1;
+    private static final int MOST_SOAKS = 3;
     private static final long SOAK_NANOS = 500_000_000L;
     private static final int ALONG = -1;
     private static final int ONWARD = -7;
