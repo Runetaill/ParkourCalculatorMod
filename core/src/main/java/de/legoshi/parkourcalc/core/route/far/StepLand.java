@@ -162,16 +162,12 @@ final class StepLand {
         }
 
         void hop(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
-            sees(new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, false, null));
+            sees(new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, null));
         }
 
-        private void steps(Node up, int ticks) {
-            sees(new Seen(up, ticks, false, 0.0, Double.NEGATIVE_INFINITY, false, weaker, true, null));
-        }
-
-        void lands(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, boolean open) {
-            if (!known(to, ticks, swims, bounce, soaked, rushed, open)) {
-                Seen out = new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, open, notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null);
+        void lands(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
+            if (!known(to, ticks, swims, bounce, soaked, rushed)) {
+                Seen out = new Seen(to, ticks, swims, bounce, soaked, rushed, weaker, notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null);
                 notes.lastAt[to.id] = notes.flights;
                 notes.last[to.id] = out;
                 sees(out);
@@ -193,9 +189,9 @@ final class StepLand {
             return missed != null && missed.isEmpty();
         }
 
-        boolean known(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, boolean open) {
+        boolean known(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed) {
             for (Seen one = notes.lastAt[to.id] == notes.flights ? notes.last[to.id] : null; one != null; one = one.before) {
-                if (one.ticks <= ticks && one.swims == swims && one.bounce >= bounce && (rushed || !one.rushed) && (!open || one.open) && (!swims || one.soaked <= soaked)) {
+                if (one.ticks <= ticks && one.swims == swims && one.bounce >= bounce && (rushed || !one.rushed) && (!swims || one.soaked <= soaked)) {
                     return true;
                 }
             }
@@ -249,11 +245,9 @@ final class StepLand {
         private final double soaked;
         private final boolean rushed;
         private final double weaker;
-        private final boolean open;
         private final Seen before;
 
-        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker, boolean open, Seen before) {
-            this.open = open;
+        private Seen(Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker, Seen before) {
             this.before = before;
             this.to = to;
             this.ticks = ticks;
@@ -275,7 +269,6 @@ final class StepLand {
         double weaker = Double.POSITIVE_INFINITY;
         double soaked = Double.POSITIVE_INFINITY;
         boolean rushed = true;
-        private double open = Double.NaN;
         List<StepDoors.Door> doors = Collections.emptyList();
 
         private Hop(Node from, Node to, int needs) {
@@ -438,7 +431,7 @@ final class StepLand {
             if (hop.to.when != null && (hop.to.moved() || hop.to.door == node.door && node.moved())) {
                 hop.doors = Collections.singletonList(doors.all.get(hop.to.door));
             }
-            List<StepDoors.Door> between = node.part == hop.to.part || hop.open == node.bounce ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
+            List<StepDoors.Door> between = node.part == hop.to.part ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
             if (!between.isEmpty()) {
                 shut.put(hop, between);
             }
@@ -749,14 +742,14 @@ final class StepLand {
         hop(from, to, ticks, swims, bounce, Double.NEGATIVE_INFINITY, false, 0.0);
     }
 
-    private Hop hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker) {
+    private void hop(Node from, Node to, int ticks, boolean swims, double bounce, double soaked, boolean rushed, double weaker) {
         known(to);
         if (dives(from, to)) {
             known(to.dip);
             hop(from, to.dip, ticks, swims, bounce, soaked, rushed, weaker);
             hop(to.dip, to, 1, true, 0.0);
             if ((from != start || ticks > 1) && !to.boosts()) {
-                return null;
+                return;
             }
         }
         Hop hop = from.hops.get(to);
@@ -781,7 +774,6 @@ final class StepLand {
             to.bounce = bounce;
             offer(to, Math.min(to.there, from.there + hop.ticks));
         }
-        return hop;
     }
 
     private void offer(Node node, double there) {
@@ -919,10 +911,7 @@ final class StepLand {
     private void takes(Launch launch) {
         launch.node.passes |= launch.passes();
         for (Seen seen : launch.seen) {
-            Hop hop = hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked, seen.rushed, seen.weaker);
-            if (seen.open && launch.node != start && hop != null) {
-                hop.open = launch.bounce;
-            }
+            hop(launch.node, seen.to, seen.ticks, seen.swims, seen.bounce, seen.soaked, seen.rushed, seen.weaker);
         }
     }
 
@@ -978,7 +967,7 @@ final class StepLand {
                 beside.widen(true, null);
                 for (Node up : standing(node.height + SAME, node.height + MovementRules.STEP_HEIGHT)) {
                     if (beside.meets(up.cells)) {
-                        out.steps(up, walk(node, up));
+                        out.hop(up, walk(node, up), false, 0.0);
                     }
                 }
             }
