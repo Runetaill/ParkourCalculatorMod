@@ -7,6 +7,8 @@ final class StepOdds {
     private static final double RISK = 60.0;
     private static final double SURE = 6.0;
     private static final double MOST = 300.0;
+    private static final double MOST_THROUGH_WATER = 1500.0;
+    private static final double FAR_THROUGH_WATER = 5.0;
     private static final double MOST_MISSED = 1200.0;
     private static final double[] MISSED = {1.0, 6.0, 8.0, 16.0, 28.0};
     private static final double LEVEL_REACH = 4.3;
@@ -21,7 +23,8 @@ final class StepOdds {
 
     static double price(StepMap.Step step) {
         double lands = lands(step);
-        return Math.min(MOST, Math.max(0.0, RISK * (1.0 - lands) / lands - SURE));
+        boolean far = step.swims && !step.from.slime && HopRects.gap(step.from.rects, step.to.rects) >= FAR_THROUGH_WATER;
+        return Math.min(far ? MOST_THROUGH_WATER : MOST, Math.max(0.0, RISK * (1.0 - lands) / lands - SURE));
     }
 
     static double missed(StepMap.Step step, int times) {
