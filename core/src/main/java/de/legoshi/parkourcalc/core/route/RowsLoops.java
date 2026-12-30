@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRest;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
+import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -31,6 +33,11 @@ final class RowsLoops {
     private static final int STEERED = 400;
     private static final int LINED = 24;
     private static final long LINE_NANOS = 100_000_000L;
+    private static final int HOPPED = 6;
+    private static final int HOP_TICKS = 60;
+    private static final double NEAR = 0.1;
+    private static final long HOP_NANOS = 400_000_000L;
+    private static final long HOPS_NANOS = 800_000_000L;
 
     private final FastWorld[] worlds;
     private final BooleanSupplier over;
@@ -73,6 +80,18 @@ final class RowsLoops {
             if (to - pair.first < LEAST || !asked.add(from * way.states.length + to)) continue;
             lined++;
             if (lines(way, from, pair.first, to)) return true;
+        }
+        return false;
+    }
+
+    boolean hops(Played way) {
+        List<Pair> pairs = pairs(way);
+        Set<Integer> asked = new HashSet<Integer>();
+        long until = System.nanoTime() + HOPS_NANOS;
+        for (int i = 0; i < pairs.size() && asked.size() < HOPPED && System.nanoTime() < until && !over.getAsBoolean(); i++) {
+            Pair pair = pairs.get(i);
+            int to = slowest(way.states, pair);
+            if (asked.add(landing(way.states, pair.first) * way.states.length + to) && hops(way, pair.first, to)) return true;
         }
         return false;
     }
@@ -125,6 +144,40 @@ final class RowsLoops {
         return t;
     }
 
+    private static int slowest(FastPlayer[] states, Pair pair) {
+        int out = pair.second;
+        for (int t = pair.second - 1; t - pair.first >= LEAST && states[t].onGround; t--) {
+            if (speed(states[t]) < speed(states[out])) out = t;
+        }
+        for (int t = pair.second + 1; t < states.length && states[t].onGround; t++) {
+            if (speed(states[t]) <= speed(states[out])) out = t;
+        }
+        return out;
+    }
+
+    private static double speed(FastPlayer p) {
+        return Far.of(p.motionX, p.motionZ);
+    }
+
+    private boolean hops(Played way, int from, int to) {
+        FastPlayer start = way.states[from].copy();
+        FastPlayer end = way.states[to];
+        start.follows = false;
+        long until = System.nanoTime() + HOP_NANOS;
+        BooleanSupplier stopped = () -> System.nanoTime() > until || over.getAsBoolean();
+        NearGoal goal = new NearGoal(end.posX, end.posY, end.posZ, NEAR);
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], worlds, start, goal, 1, () -> Math.min(HOP_TICKS, to - from), stopped, Thread::new);
+        return new RouteHops(scenes).search(task, (keys, yaws) -> joins(way, from, keys, yaws, to));
+    }
+
+    private boolean joins(Played way, int from, int[] keys, float[] yaws, int to) {
+        int[] allKeys = Arrays.copyOf(way.keys, from + keys.length);
+        float[] allYaws = Arrays.copyOf(way.yaws, from + keys.length);
+        System.arraycopy(keys, 0, allKeys, from, keys.length);
+        System.arraycopy(yaws, 0, allYaws, from, keys.length);
+        return allKeys.length < to && joined(way, allKeys, allYaws, new Played(keys, yaws, way.states[from], worlds).end(), to);
+    }
+
     private boolean steers(Played way, Pair pair) {
         FastPlayer p = way.states[pair.first].copy();
         p.follows = false;
@@ -158,12 +211,7 @@ final class RowsLoops {
         boolean[] taken = {false};
         rest.joins(Arrays.copyOfRange(way.states, start, first + 1), stopped, (keys, yaws, rejoined) -> {
             int then = to + rejoined;
-            Played head = new Played(keys, yaws, way.states[start], worlds);
-            int[] allKeys = Arrays.copyOf(way.keys, start + keys.length);
-            float[] allYaws = Arrays.copyOf(way.yaws, start + keys.length);
-            System.arraycopy(keys, 0, allKeys, start, keys.length);
-            System.arraycopy(yaws, 0, allYaws, start, keys.length);
-            if (allKeys.length < then && then <= way.keys.length) taken[0] = joined(way, allKeys, allYaws, head.end(), then);
+            taken[0] = then <= way.keys.length && joins(way, start, keys, yaws, then);
             return taken[0];
         });
         return taken[0];

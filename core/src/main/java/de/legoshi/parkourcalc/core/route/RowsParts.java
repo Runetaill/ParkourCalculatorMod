@@ -359,8 +359,10 @@ final class RowsParts {
             }
         }
 
-        private void loops(RouteEngine.Task task) {
-            new RowsLoops(worlds[0], () -> task.over() || refused >= REFUSALS, this::takes).cuts(now.way);
+        private void loops(RouteEngine.Task task, boolean hops) {
+            RowsLoops loops = new RowsLoops(worlds[0], () -> task.over() || refused >= REFUSALS, this::takes);
+            if (hops) loops.hops(now.way);
+            else loops.cuts(now.way);
         }
 
         void webs(RouteEngine.Task task) {
@@ -477,23 +479,27 @@ final class RowsParts {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
         });
         for (int round = 0; round < ROUNDS && !task.over(); round++) {
-            begins(task);
+            begins(task, round > 0);
             working = threads - aside();
             round(task.on(working), round, isLong);
         }
     }
 
     private void loops(RouteEngine.Task task) {
-        for (int pass = 0; pass < LOOP_PASSES && !task.over(); pass++) {
-            begins(loops());
-            if (parts.isEmpty()) return;
-            crew(task, Math.min(task.threads, parts.size()), () -> false, () -> {
-                for (Part part = next(); part != null && !task.over(); part = next()) part.loops(task);
-            });
+        for (int pass = 0, before = Integer.MAX_VALUE; pass < LOOP_PASSES && whole.rows.size() < before; pass++) {
+            before = whole.rows.size();
+            loops(task, false);
         }
     }
 
-    private List<Part> loops() {
+    private void loops(RouteEngine.Task task, boolean hops) {
+        begins(loops(hops));
+        crew(task, Math.min(task.threads, parts.size()), () -> false, () -> {
+            for (Part part = next(); part != null && !task.over(); part = next()) part.loops(task, hops);
+        });
+    }
+
+    private List<Part> loops(boolean hops) {
         List<Part> out = new ArrayList<Part>();
         List<int[]> taken = new ArrayList<int[]>();
         TreeSet<Integer> events = events();
@@ -508,7 +514,7 @@ final class RowsParts {
             while (to < most && !lands(to)) to++;
             int end = to;
             if (from > loop[0] || taken.stream().anyMatch(other -> from < other[1] && end > other[0])) continue;
-            if (looped.merge(web(states[loop[1]], states[loop[1]]), 1, Integer::sum) > LOOP_TRIES) continue;
+            if (looped.merge(Arrays.<Object>asList(hops, web(states[loop[1]], states[loop[1]])), 1, Integer::sum) > LOOP_TRIES) continue;
             taken.add(new int[]{from, to});
             Part part = part(from, to);
             part.steers = true;
@@ -557,9 +563,10 @@ final class RowsParts {
         return Arrays.<Object>asList(Math.round(in.posX), Math.round(in.posY), Math.round(in.posZ), Math.round(out.posX), Math.round(out.posY), Math.round(out.posZ));
     }
 
-    private void begins(RouteEngine.Task task) {
+    private void begins(RouteEngine.Task task, boolean hops) {
         follows(newest.get());
         loops(task);
+        if (hops) loops(task, true);
         if (detours == null) webs(task);
         looks();
         if (detours != null && !detours.hasWebs()) detours.webs(webs());
