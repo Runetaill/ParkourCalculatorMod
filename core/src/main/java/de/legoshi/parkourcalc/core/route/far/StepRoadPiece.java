@@ -87,7 +87,7 @@ final class StepRoadPiece {
     void run() {
         RouteGoal goal = job.to.aim ? road.task.goal : StepGoals.on(job.to);
         FastWorld world = around();
-        FastWorld[] worlds = start.running.isEmpty() ? null : new StepWorlds(world, null, 0).clicked(0, RUNS, start.running).from(0);
+        FastWorld[] worlds = start.running.isEmpty() ? null : running(world, start).from(0);
         RouteEngine.Task task = new RouteEngine.Task(worlds == null ? world : worlds[0], worlds, start.player, goal, 1, () -> 0, this::over, road.task::made).with(() -> 1);
         rest = StepClock.after(2 * LONGEST);
         StepLand map = map(goal);
@@ -217,6 +217,10 @@ final class StepRoadPiece {
 
     private StepArrival whole(StepArrival at, StepLand.Node node) {
         return whole(start, at, node);
+    }
+
+    static StepWorlds running(FastWorld world, StepRoad.Start start) {
+        return new StepWorlds(world, null, 0).clicked(0, RUNS, start.running);
     }
 
     static StepArrival whole(StepRoad.Start start, StepArrival at, StepLand.Node node) {

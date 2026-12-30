@@ -30,7 +30,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 1700.0;
+    private static final double WHOLE_WAY = Double.parseDouble(System.getProperty("whole", "1700"));
     private static final double FAR_TICKS = 60.0;
     private static final double NEARER = 5.0;
     private static final double APART = 48.0;

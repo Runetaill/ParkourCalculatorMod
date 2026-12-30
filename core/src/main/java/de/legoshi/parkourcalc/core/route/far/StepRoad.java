@@ -123,9 +123,9 @@ final class StepRoad {
     private static final long LEARNS = 1_000_000_000L;
     private static final double FLYING = Double.parseDouble(System.getProperty("fly", "0.25"));
     private static final double FLYING_STILL = Double.parseDouble(System.getProperty("flystill", "0.5"));
-    private static final double REAL_FLIGHT = 0.33;
     private static final double STANDS_STILL = 3.0e9;
     private static final double TURN = 2.0e9;
+    private static final double OTHERS = Double.parseDouble(System.getProperty("others", "1.0"));
     private static final int[] STARTS_BACK = {0, 1, 0, 2};
     private static final double LONG_WAY = 3000.0;
     private static final double PER_TICK = 0.15e9;
@@ -144,6 +144,7 @@ final class StepRoad {
         private boolean lost;
         private StepVoyage voyage;
         private FastPlayer flies;
+        private List<StepPresser.Click> flew;
 
         Start(FastPlayer player, StepLand.Node node, boolean moves) {
             this.player = player;
@@ -483,10 +484,15 @@ final class StepRoad {
                 flights = new StepVoyagePlan(first, this::besides);
             }
             FastPlayer player = start.player;
-            if (start.voyage == null || start.flies != player) {
+            if (start.voyage == null || start.flies != player || start.flew != start.running) {
                 boolean origin = start == real.starts.get(0);
                 start.flies = player;
-                start.voyage = new StepVoyage(first, flights, origin ? first.start : new StepArrival(start.node, player), this::over, at -> flown(start, at));
+                start.flew = start.running;
+                StepArrival begins = origin ? first.start : new StepArrival(start.node, player);
+                if (!start.running.isEmpty()) {
+                    begins.worlds = StepRoadPiece.running(first.worlds.at(0), start);
+                }
+                start.voyage = new StepVoyage(first, flights, begins, this::over, at -> flown(start, at));
             }
             flying(start).forEach(start.voyage::meets);
             return start.voyage;
@@ -542,13 +548,18 @@ final class StepRoad {
         List<Isle> on = ahead();
         Start out = null;
         double least = Double.POSITIVE_INFINITY;
+        double others = on.stream().filter(isle -> isle != real).mapToDouble(isle -> isle.flown + isle.aloft * TURN).sum();
         for (Isle isle : on) {
             Place front = isle.end != null || isle != real && handsOver(isle) ? null : front(isle, true);
             Start start = front == null ? isle == real ? real.starts.get(0) : null : front.from;
-            if (start == null || !start.running.isEmpty()) {
+            if (start == null) {
                 continue;
             }
-            double spent = (isle.flown + isle.aloft * TURN) * (isle == real ? REAL_FLIGHT : 1.0);
+            double spent = isle.flown + isle.aloft * TURN;
+            if (isle == real && spent * OTHERS <= others) {
+                out = start;
+                break;
+            }
             if (spent < least) {
                 least = spent;
                 out = start;
@@ -573,7 +584,7 @@ final class StepRoad {
         }
         Start out = start;
         int back = isle.flown - isle.gained < STANDS_STILL ? 0 : STARTS_BACK[isle.turns++ % STARTS_BACK.length];
-        for (; back > 0 && out.before != null && out.before.from.running.isEmpty(); back--) {
+        for (; back > 0 && out.before != null; back--) {
             out = out.before.from;
         }
         return out;

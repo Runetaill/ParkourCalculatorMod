@@ -81,13 +81,13 @@ final class StepBeam {
             toss.gathers(most, most * patience / STAGES, over, new StepToss.Taker() {
                 @Override
                 public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
-                    keeps(got, here.get(start), to, end, keys, yaws);
+                    keeps(got, here.get(start), to, next, end, keys, yaws);
                     return worth(end, here.get(start).tick + keys.length - here.get(0).tick, to, next);
                 }
 
                 @Override
                 public void strays(int start, FastPlayer end, int[] keys, float[] yaws) {
-                    keeps(side, here.get(start), from, end, keys, yaws);
+                    keeps(side, here.get(start), from, to, end, keys, yaws);
                 }
             });
             if (got.isEmpty() && closer != null) {
@@ -100,7 +100,7 @@ final class StepBeam {
                 new StepToss(world, like, from, from).from(players, seed).toward(to).gathers(most, most, over, new StepToss.Taker() {
                     @Override
                     public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
-                        keeps(side, here.get(start), from, end, keys, yaws);
+                        keeps(side, here.get(start), from, to, end, keys, yaws);
                         return worth(end, here.get(start).tick + keys.length - here.get(0).tick, from, to);
                     }
 
@@ -117,10 +117,10 @@ final class StepBeam {
         }
     }
 
-    private static void keeps(Map<List<Long>, StepArrival> got, StepArrival before, StepLand.Node node, FastPlayer end, int[] keys, float[] yaws) {
+    private static void keeps(Map<List<Long>, StepArrival> got, StepArrival before, StepLand.Node node, StepLand.Node next, FastPlayer end, int[] keys, float[] yaws) {
         List<Long> place = place(end);
         StepArrival old = got.get(place);
-        if (old == null ? got.size() < MOST : before.tick + keys.length < old.tick) {
+        if (old == null ? got.size() < MOST : worth(end, before.tick + keys.length, node, next) > worth(old.player, old.tick, node, next)) {
             got.put(place, new StepArrival(before, node, end.copy(), keys, yaws));
         }
     }
