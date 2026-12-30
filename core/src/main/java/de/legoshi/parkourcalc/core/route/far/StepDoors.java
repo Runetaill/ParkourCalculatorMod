@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 public final class StepDoors {
@@ -46,7 +45,6 @@ public final class StepDoors {
     final FastWorld moved;
     final List<Door> all = new ArrayList<Door>();
     private final Map<List<Integer>, Door> cells = new HashMap<List<Integer>, Door>();
-    private final Map<StepLand.Node, BitSet> seen = new ConcurrentHashMap<StepLand.Node, BitSet>();
 
     private StepDoors(FastWorld world, List<PressedBlocks> switches) {
         FastWorld out = world;
@@ -134,15 +132,17 @@ public final class StepDoors {
     }
 
     BitSet seen(StepLand.Node node) {
-        return seen.computeIfAbsent(node, k -> {
-            BitSet out = new BitSet();
+        BitSet out = node.pressed;
+        if (out == null) {
+            out = new BitSet();
             for (Door door : all) {
                 if (door.switches.stream().anyMatch(press -> reaches(node, press.button))) {
                     out.set(door.id);
                 }
             }
-            return out;
-        });
+            node.pressed = out;
+        }
+        return out;
     }
 
     private static boolean reaches(StepLand.Node node, int[] button) {
