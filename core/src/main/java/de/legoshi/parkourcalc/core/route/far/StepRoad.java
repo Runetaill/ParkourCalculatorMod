@@ -1279,7 +1279,7 @@ final class StepRoad {
         }
     }
 
-    private void fails(Place from, Start start, StepRoadPiece piece) {
+    private void fails(Place from, Start root, StepRoadPiece piece) {
         from.fails++;
         if (!piece.searched() && from.fails <= MOST_AGAINS) {
             says("ROAD has no way on a piece's map from %s", at(from.at.node));
@@ -1321,7 +1321,7 @@ final class StepRoad {
             return;
         }
         double old = dear.getOrDefault(key(stuck), 0.0);
-        boolean rested = old < NO && !start.moves && start.node != first.map.start && stuck.from.part == from.at.node.part;
+        boolean rested = old < NO && !root.moves && root.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             asksAgain(from, stuck);
