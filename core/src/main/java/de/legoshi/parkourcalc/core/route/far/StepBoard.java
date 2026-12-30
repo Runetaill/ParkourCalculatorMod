@@ -181,6 +181,7 @@ final class StepBoard {
     volatile boolean spreads = true;
     volatile BooleanSupplier rests = () -> false;
     final HopScenes scenes = HopScenes.narrow();
+    final StepWeigh weigh = new StepWeigh(this);
     final StepWindows windows;
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
@@ -959,6 +960,10 @@ final class StepBoard {
     private boolean bouncedTwice(StepArrival there) {
         StepMap.Step step = there.before == null || !there.before.node.slime ? null : step(there.before.node, there.node);
         return step != null && StepGoals.bouncesTwice(step, there.before.player.motionY, there.tick - there.before.tick);
+    }
+
+    long worked() {
+        return worked + scouted;
     }
 
     StepArrival front() {
