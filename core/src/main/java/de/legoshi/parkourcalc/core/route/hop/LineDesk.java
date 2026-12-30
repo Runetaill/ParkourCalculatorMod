@@ -5,6 +5,8 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 
 final class LineDesk {
 
@@ -44,6 +46,12 @@ final class LineDesk {
     private static final int STEPS = 15;
     private static final int CHOICES = 256;
     private static final int LONGEST = 32;
+    private static final int WIDER = 32;
+    private static final int TOO_WIDE = 3;
+    private static final int BRANCH_BYTES = 50;
+    private static final int MOST_SPARE_BYTES = 400_000;
+    private static final int MOST_RESTING = 64;
+    private static final BlockingQueue<LineDesk> RESTING = new ArrayBlockingQueue<LineDesk>(MOST_RESTING);
     private static final int SLOTS = 8;
     private static final int SHORE = 6;
     private static final int GAINS = 10;
@@ -133,6 +141,7 @@ final class LineDesk {
     private final Choice choice = new Choice();
     private final List<Branch> open = new ArrayList<Branch>();
     private final List<Branch> spare = new ArrayList<Branch>();
+    private int wide;
     private LineShape shape;
     private double[][] guide;
     private int[] node;
@@ -150,8 +159,53 @@ final class LineDesk {
     private boolean refused;
     private long steps;
 
+    static LineDesk takes() {
+        LineDesk out = RESTING.poll();
+        return out == null ? new LineDesk() : out;
+    }
+
+    void rests() {
+        shape = null;
+        guide = null;
+        node = null;
+        choice.rects = null;
+        RESTING.offer(this);
+    }
+
+    static Fit fits(LineShape line, int[] shift, Fit from, double[][] spots, double slack, int most) {
+        LineDesk desk = takes();
+        try {
+            return desk.fit(line, shift, from, spots, slack, most);
+        } finally {
+            desk.rests();
+        }
+    }
+
     long steps() {
         return steps;
+    }
+
+    int spare() {
+        return spare.size() + open.size();
+    }
+
+    private void widens() {
+        int needs = (ticks + WIDER - 1) / WIDER * WIDER;
+        if (needs > wide || wide > TOO_WIDE * needs) {
+            wide = needs;
+            spare.clear();
+            open.clear();
+        }
+    }
+
+    private void clears() {
+        spare.addAll(open);
+        open.clear();
+        int most = MOST_SPARE_BYTES / (BRANCH_BYTES * wide);
+        if (spare.size() > most) {
+            spare.subList(most, spare.size()).clear();
+        }
+        spare.forEach(branch -> branch.rects = null);
     }
 
     Fit fit(LineShape line, int[] shift, Fit from, double[][] spots, double slack, int most) {
@@ -160,9 +214,17 @@ final class LineDesk {
         if (ticks < 1 || ticks > MOST) {
             return null;
         }
+        widens();
+        try {
+            return fit(line, shift, from, slack, steps + most);
+        } finally {
+            clears();
+        }
+    }
+
+    private Fit fit(LineShape line, int[] shift, Fit from, double slack, long until) {
         shape = line;
         node = line.nodes(shift, ticks);
-        long until = steps + most;
         begins(from);
         Fit out = search(from != null, slack, until);
         if (out == null && from != null && steps < until) {
@@ -317,10 +379,10 @@ final class LineDesk {
     }
 
     private final class Branch {
-        private final double[] limits = new double[4 * (MOST + 1)];
-        private final byte[] modes = new byte[2 * MOST];
-        private final double[] x = new double[MOST];
-        private final double[] z = new double[MOST];
+        private final double[] limits = new double[4 * (wide + 1)];
+        private final byte[] modes = new byte[2 * wide];
+        private final double[] x = new double[wide];
+        private final double[] z = new double[wide];
         private double[] costs;
         private int[] codes;
         private int[] kinds;
@@ -1215,7 +1277,7 @@ final class LineDesk {
     }
 
     private double deep(int i, int side, double[] rect, int kind) {
-        int at = kind == HopWalls.WEB || side < 2 && kind != HopWalls.HERE ? i + 1 : i;
+        int at = kind == HopWalls.THERE || side < 2 && kind != HopWalls.HERE ? i + 1 : i;
         double off = side < 2 ? atX[at] - rect[side] : atZ[at] - rect[side];
         off = side % 2 == 0 ? off : -off;
         if (at == 0) {
@@ -1404,8 +1466,8 @@ final class LineDesk {
 
     private void passes(int i, int kind, int side, double by) {
         int slot = side ^ 1;
-        boolean here = kind == HopWalls.HERE || kind == HopWalls.WEB;
-        int at = kind == HopWalls.WEB ? i + 1 : i;
+        boolean here = kind == HopWalls.HERE || kind == HopWalls.THERE;
+        int at = kind == HopWalls.THERE ? i + 1 : i;
         if (here || side >= 2) {
             tightens(at, slot, by);
         }

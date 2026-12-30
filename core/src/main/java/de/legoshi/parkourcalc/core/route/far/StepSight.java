@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 final class StepSight implements Consumer<RouteSight> {
 
@@ -57,12 +58,22 @@ final class StepSight implements Consumer<RouteSight> {
         reached.sort(Comparator.comparingDouble((Reached one) -> one.left).thenComparingInt(one -> one.first.tick));
         Set<StepLand.Node> bright = new HashSet<StepLand.Node>();
         Deque<double[]> chain = new ArrayDeque<double[]>();
-        for (StepArrival at = reached.get(0).first; at.before != null; at = at.before) {
-            bright.add(at.node);
-            chain.addFirst(way(at));
+        StepRoadSight road = board.road == null ? null : new StepRoadSight(board.road);
+        StepRoad.Place front = road == null ? null : road.places().stream().min(Comparator.comparingDouble(place -> plain(place.at.node))).orElse(null);
+        if (front != null && plain(front.at.node) < reached.stream().mapToDouble(one -> plain(one.first.node)).min().orElse(StepMap.NEVER)) {
+            chain = road.way(front);
+            stuckAt = null;
+        } else {
+            for (StepArrival at = reached.get(0).first; at.before != null; at = at.before) {
+                bright.add(at.node);
+                chain.addFirst(way(at));
+            }
         }
+        Set<StepLand.Node> pieced = road == null ? new HashSet<StepLand.Node>() : road.places().stream().map(place -> place.at.node).collect(Collectors.toSet());
+        reached.forEach(one -> pieced.remove(one.first.node));
+        pieced.stream().sorted(Comparator.comparingDouble(this::plain)).limit(MOST_PADS).forEach(node -> sight.pads.add(pad(node)));
         sight.stage = RouteSight.Stage.BLOCKS;
-        sight.reached = reached.size();
+        sight.reached = reached.size() + pieced.size();
         sight.offMap = board.map.isDoubted() || board.map.isOpen() && !board.map.scope.tight();
         sight.way = joined(chain);
         for (Reached one : reached.subList(0, Math.min(MOST_PADS, reached.size()))) {
@@ -84,6 +95,10 @@ final class StepSight implements Consumer<RouteSight> {
             sight.stuck = between(stuckAt, stuckTo);
             sight.stuckPad = stuckAt.node == board.map.start ? null : pad(stuckAt.node);
         }
+    }
+
+    private double plain(StepLand.Node node) {
+        return board.steps.plain(node);
     }
 
     void reaches(StepArrival first, double left, boolean quirk) {
@@ -136,12 +151,16 @@ final class StepSight implements Consumer<RouteSight> {
 
     private double[] plays(StepArrival to) {
         StepArrival from = to.before;
-        FastPlayer p = from.player.copy();
-        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
+        return places(board.worlds(from), from.player, from.tick, to.keys, to.yaws);
+    }
+
+    static double[] places(StepWorlds worlds, FastPlayer from, int tick, int[] keys, float[] yaws) {
+        FastPlayer p = from.copy();
+        Movement189 movement = Movement189.on(worlds.at(tick));
         List<double[]> places = new ArrayList<double[]>();
         places.add(new double[]{p.posX, p.posY, p.posZ});
-        for (int i = 0; i < to.keys.length; i++) {
-            board.worlds(from).tick(movement, p, from.tick + i, to.keys[i], to.yaws[i]);
+        for (int i = 0; i < keys.length; i++) {
+            worlds.tick(movement, p, tick + i, keys[i], yaws[i]);
             places.add(new double[]{p.posX, p.posY, p.posZ});
         }
         return RouteSight.flat(places);

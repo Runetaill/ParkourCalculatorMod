@@ -2,6 +2,9 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -82,16 +85,69 @@ public class HopShadeTest {
                 assertNull(both);
                 continue;
             }
-            cut += each.corners().length == shade.moved(push, 0.91).corners().length ? 0 : 1;
-            assertArrayEquals(each.corners(), both.corners(), 0.0);
+            cut += each.settles().length == shade.moved(push, 0.91).settles().length ? 0 : 1;
+            assertArrayEquals(each.settles(), both.settles(), 0.0);
             assertArrayEquals(each.box(), both.box(), 0.0);
             both.rests();
-            assertArrayEquals(each.corners(), both.corners(), 0.0);
+            assertArrayEquals(each.settles(), both.settles(), 0.0);
             for (int way = 0; way < HopShade.WAYS; way++) {
                 assertEquals(each.end(way), both.end(way));
             }
         }
         assertTrue(cut > 1000);
         assertTrue(missed > 1000);
+    }
+
+    @Test
+    public void aStateReadLateIsTheOneThatWasMade() throws InterruptedException {
+        Random random = new Random(11);
+        for (int round = 0; round < 400; round++) {
+            List<HopShade> late = new ArrayList<HopShade>();
+            List<double[]> known = new ArrayList<double[]>();
+            HopShade now = new HopShade(FLOOR, 0.2);
+            HopShade same = new HopShade(FLOOR, 0.2);
+            for (int i = 0; i < 60; i++) {
+                int way = random.nextInt(4);
+                double push = 0.1 * random.nextDouble();
+                double wall = now.least(0) + random.nextDouble() * (now.most(0) - now.least(0));
+                double[] rect = {now.least(0) - push, wall + 1.0, now.least(1) - push, now.most(1) - push};
+                HopShade next = step(now, way, push, wall, rect);
+                HopShade right = step(same, way, push, wall, rect);
+                if (next == null) {
+                    assertNull(right);
+                    now = new HopShade(FLOOR, 0.2);
+                    same = new HopShade(FLOOR, 0.2);
+                    continue;
+                }
+                known.add(right.settles());
+                late.add(random.nextInt(3) > 0 ? next.stays() : next);
+                if (random.nextInt(5) == 0) {
+                    late.get(random.nextInt(late.size())).rests();
+                }
+                now = next;
+                same = right;
+            }
+            int[] equal = {0};
+            Thread other = new Thread(() -> equal[0] = equal(late, known));
+            if (round % 2 == 0) {
+                other.start();
+                other.join();
+            } else {
+                other.run();
+            }
+            assertEquals(late.size(), equal[0]);
+        }
+    }
+
+    private static HopShade step(HopShade from, int way, double push, double wall, double[] rect) {
+        return way == 0 ? from.moved(push, DRAG) : way == 1 ? from.moved(push, DRAG).within(rect) : way == 2 ? from.pinnedWithin(0, wall, rect) : from.slowed(0.25);
+    }
+
+    private static int equal(List<HopShade> late, List<double[]> known) {
+        int out = 0;
+        for (int i = 0; i < late.size(); i++) {
+            out += Arrays.equals(known.get(i), late.get(i).settles()) ? 1 : 0;
+        }
+        return out;
     }
 }

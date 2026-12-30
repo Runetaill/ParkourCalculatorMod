@@ -7,13 +7,13 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BooleanSupplier;
 
 public final class ReachPace {
@@ -59,6 +59,24 @@ public final class ReachPace {
         }
     }
 
+    private boolean[] slippery(int version) {
+        FastWorld world = worlds[version];
+        FastWorld first = worlds[0];
+        boolean[] out = new boolean[first.maxY() - first.minY() + 1];
+        int floor = (world.maxX() - world.minX() + 1) * (world.maxZ() - world.minZ() + 1);
+        int[] at = {0};
+        world.runs((kind, cells) -> {
+            for (int row = at[0] / floor; kind.slipperiness > 0.6F && cells > 0 && row <= (at[0] + cells - 1) / floor; row++) {
+                int y = world.minY() + row;
+                if (y >= first.minY() && y <= first.maxY() && (version == 0 || !world.shares(first, y))) {
+                    out[y - first.minY()] = true;
+                }
+            }
+            at[0] += cells;
+        });
+        return out;
+    }
+
     private static final class Fade {
         final double[] at = new double[LONGEST + 1];
         final double[] by = new double[LONGEST + 1];
@@ -83,7 +101,8 @@ public final class ReachPace {
     private final double[] quickest = new double[LONGEST + 1];
     private Top[] fast = new Top[0];
     private final double[] begin;
-    private final Map<Long, Top[]> columns = new ConcurrentHashMap<Long, Top[]>();
+    private final AtomicReferenceArray<Top[]> columns;
+    private final Map<Long, Top[]> beyond = new ConcurrentHashMap<Long, Top[]>();
 
     public ReachPace(FastWorld[] worlds, int speed, int slowness, int boost, double[] begin, int depth) {
         this.worlds = worlds;
@@ -91,6 +110,7 @@ public final class ReachPace {
         this.jump = Movement189.jumpMotion(boost);
         this.depth = depth;
         this.begin = begin;
+        this.columns = new AtomicReferenceArray<Top[]>((worlds[0].maxX() - worlds[0].minX() + 1) * (worlds[0].maxZ() - worlds[0].minZ() + 1));
         double y = 0.0;
         for (double vy = jump; vy > 0.0; vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG) {
             y += vy;
@@ -107,10 +127,11 @@ public final class ReachPace {
             world.runs((kind, cells) -> worst[0] = Math.max(worst[0], kind.slipperiness));
         }
         for (int i = 0; worst[0] > 0.6F && i < worlds.length; i++) {
+            boolean[] slippery = slippery(i);
             for (int x = first.minX(); x <= first.maxX(); x++) {
                 for (int z = first.minZ(); z <= first.maxZ(); z++) {
                     for (int y = first.minY(); y <= first.maxY(); y++) {
-                        if (worlds[i].at(x, y, z).slipperiness > 0.6F) {
+                        if (slippery[y - first.minY()] && worlds[i].at(x, y, z).slipperiness > 0.6F) {
                             for (int c = 0; c < 9; c++) {
                                 for (Top top : column(x + c / 3 - 1, z + c % 3 - 1)) {
                                     if (top.stood && top.slip > 0.6F) {
@@ -755,24 +776,36 @@ public final class ReachPace {
         return Math.sqrt(x * x + z * z);
     }
 
-    private List<Top> around(double[] rect, double by) {
-        List<Top> out = new ArrayList<Top>();
-        for (int x = (int) Math.floor(rect[0] - by - 0.3); x <= (int) Math.floor(rect[1] + by + 0.3); x++) {
-            for (int z = (int) Math.floor(rect[2] - by - 0.3); z <= (int) Math.floor(rect[3] + by + 0.3); z++) {
-                Collections.addAll(out, column(x, z));
-            }
+    private Top[] around(double[] rect, double by) {
+        int x0 = (int) Math.floor(rect[0] - by - 0.3);
+        int z0 = (int) Math.floor(rect[2] - by - 0.3);
+        int wide = Math.max(0, (int) Math.floor(rect[1] + by + 0.3) - x0 + 1);
+        int deep = Math.max(0, (int) Math.floor(rect[3] + by + 0.3) - z0 + 1);
+        int count = 0;
+        for (int i = 0; i < wide * deep; i++) {
+            count += column(x0 + i / deep, z0 + i % deep).length;
+        }
+        Top[] out = new Top[count];
+        int at = 0;
+        for (int i = 0; i < wide * deep && count > 0; i++) {
+            Top[] column = column(x0 + i / deep, z0 + i % deep);
+            System.arraycopy(column, 0, out, at, column.length);
+            at += column.length;
         }
         return out;
     }
 
     private Top[] column(int x, int z) {
-        long key = (long) x << 32 ^ z & 0xffffffffL;
-        Top[] known = columns.get(key);
+        FastWorld within = worlds[0];
+        boolean inside = x >= within.minX() && x <= within.maxX() && z >= within.minZ() && z <= within.maxZ();
+        int cell = inside ? (x - within.minX()) * (within.maxZ() - within.minZ() + 1) + z - within.minZ() : -1;
+        Top[] known = inside ? columns.get(cell) : beyond.get(key(x, z));
         if (known != null) {
             return known;
         }
         List<Top> out = new ArrayList<Top>();
         FastWorld world = worlds[0];
+        double[] rect = null;
         for (int y = world.minY(); y <= world.maxY(); y++) {
             BlockKind kind = world.at(x, y, z);
             boolean loose = false;
@@ -782,7 +815,8 @@ public final class ReachPace {
             for (int i = 0; i < (loose ? worlds.length : 1); i++) {
                 BlockKind one = worlds[i].at(x, y, z);
                 for (int b = 0; b < one.boxCount; b++) {
-                    out.add(new Top(x, z, one.grown(b, x, z), y + one.boxes[6 * b + 1], y + one.boxes[6 * b + 4], loose, one.has(BlockKind.SLIME), false));
+                    rect = same(rect, one.grown(b, x, z));
+                    out.add(new Top(x, z, rect, y + one.boxes[6 * b + 1], y + one.boxes[6 * b + 4], loose, one.has(BlockKind.SLIME), false));
                 }
                 if (one.has(BlockKind.WATER)) {
                     out.add(new Top(x, z, new double[]{x - 0.3, x + 1.3, z - 0.3, z + 1.3}, y, y + 1.0, loose, false, true));
@@ -807,9 +841,20 @@ public final class ReachPace {
                 }
             }
         }
-        Top[] made = out.toArray(new Top[0]);
-        Top[] first = columns.putIfAbsent(key, made);
+        Top[] made = out.stream().filter(at -> at.stood || at.loose || at.water || out.stream().noneMatch(under -> !under.loose && !under.water && Math.abs(under.high - at.low) < TINY && holds(under.rect, at.rect))).toArray(Top[]::new);
+        if (inside) {
+            return columns.compareAndSet(cell, null, made) ? made : columns.get(cell);
+        }
+        Top[] first = beyond.putIfAbsent(key(x, z), made);
         return first == null ? made : first;
+    }
+
+    private static double[] same(double[] last, double[] rect) {
+        return Arrays.equals(last, rect) ? last : rect;
+    }
+
+    private static long key(int x, int z) {
+        return (long) x << 32 ^ z & 0xFFFFFFFFL;
     }
 
     private static boolean holds(double[] a, double[] b) {

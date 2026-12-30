@@ -12,6 +12,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
+import java.util.function.ToDoubleFunction;
 
 public final class StepWorlds {
 
@@ -21,6 +23,13 @@ public final class StepWorlds {
     private static final int CLINGS = 12;
     private static final float FULL_TURN = 360.0F;
     private static final float QUARTER_TURN = 90.0F;
+    private static final float FLOAT_TURN = 15.0F;
+    private static final float ASIDE = 45.0F;
+    private static final int FLOATS = 40;
+    private static final int FLOAT_TRIES = 200;
+    private static final int FLOAT_TURNS = 8;
+    private static final double[] FLOAT_LEADS = {2.0, 4.0, 8.0};
+    private static final double[][] FLOAT_SIDES = {{0.0, 0.0}, {0.5, 0.0}, {-0.5, 0.0}, {0.0, 0.5}, {0.0, -0.5}, {0.5, 0.5}, {0.5, -0.5}, {-0.5, 0.5}, {-0.5, -0.5}};
     private static final double ON = 0.01;
     private static final double EDGE = 1.0e-9;
 
@@ -96,9 +105,54 @@ public final class StepWorlds {
         movement.tick(p, keys);
     }
 
-    /** whether the player can stay on the ladder he just touched, or get off it over its top */
     boolean holds(FastPlayer player, int tick) {
         return steers(Movement189.on(at(tick)), player, tick) == STEERS || holds(player, tick, FastMovement.W, HOLDS) || holds(player, tick, FastMovement.W | FastMovement.SNEAK, CLINGS);
+    }
+
+    boolean holds(StepLand.Node node, FastPlayer player, int tick) {
+        return node.hangs() ? holds(player, tick) : !node.dips() && !node.swims() || floats(node, player, tick);
+    }
+
+    private boolean floats(StepLand.Node pool, FastPlayer player, int tick) {
+        for (float yaw = 0.0F; yaw < FULL_TURN; yaw += FLOAT_TURN) {
+            float heading = yaw;
+            if (floats(player, tick, p -> heading)) {
+                return true;
+            }
+        }
+        for (double[] side : FLOAT_SIDES) {
+            for (double lead : FLOAT_LEADS) {
+                if (floats(player, tick, p -> (float) Math.toDegrees(Math.atan2(p.posX + lead * p.motionX - pool.x - side[0], pool.z + side[1] - p.posZ - lead * p.motionZ)))) {
+                    return true;
+                }
+            }
+        }
+        Random random = new Random(1L);
+        for (int i = 0; i < FLOAT_TRIES; i++) {
+            float first = FULL_TURN * random.nextFloat();
+            float then = FULL_TURN * random.nextFloat();
+            int turn = 1 + random.nextInt(FLOAT_TURNS);
+            int[] at = {0};
+            if (floats(player, tick, p -> at[0]++ < turn ? first : then)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean floats(FastPlayer player, int tick, ToDoubleFunction<FastPlayer> heads) {
+        Movement189 movement = Movement189.on(at(tick));
+        FastPlayer p = player.copy();
+        for (int i = 0; i < FLOATS; i++) {
+            tick(movement, p, tick + i, FastMovement.W | FastMovement.A | FastMovement.SPRINT | FastMovement.JUMP, (float) heads.applyAsDouble(p) + ASIDE);
+            if (p.onGround || p.motionY > 0.0) {
+                return true;
+            }
+            if (!p.inWater) {
+                return false;
+            }
+        }
+        return false;
     }
 
     public static boolean holds(FastWorld[] worlds, FastPlayer player) {

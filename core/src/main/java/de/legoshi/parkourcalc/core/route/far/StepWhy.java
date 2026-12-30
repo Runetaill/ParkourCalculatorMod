@@ -19,12 +19,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 final class StepWhy {
 
     private static final double FALSELY = 100.0;
     private static final long EVERY_NANOS = 5_000_000_000L;
+    private static final long LONG_NANOS = 2_000_000_000L;
     private static final int TIMED = 6;
     private static final int NEXT = 4;
     private static final int ARRIVALS = 12;
@@ -62,8 +65,19 @@ final class StepWhy {
     private int places;
     private int landed;
 
+    private static final AtomicInteger SEARCHES = new AtomicInteger();
+    private static final Map<String, double[]> ASKED = new ConcurrentHashMap<String, double[]>();
+
+    private final Set<Integer> beyond = ConcurrentHashMap.newKeySet();
+
+    private final int search = SEARCHES.incrementAndGet();
+
     private StepWhy(StepBoard board) {
         this.board = board;
+    }
+
+    private void says(String format, Object... args) {
+        RouteWhy.says("%s in search %d", String.format(Locale.ROOT, format, args), search);
     }
 
     static StepWhy of(StepBoard board) {
@@ -74,18 +88,18 @@ final class StepWhy {
         RouteWhy.reports(this::looks);
         StepLand map = board.map;
         long links = map.nodes.stream().mapToLong(node -> node.hops.size()).sum();
-        RouteWhy.says("MAP %s places %d links %d doors %d leads to the goal %b left %.0f look ahead %b", map.scope.tight() ? "tight" : "wide", map.nodes.size(), links, map.doors.all.size(), map.leads(), board.steps.left(map.start), board.scout != null);
+        says("MAP %s places %d links %d doors %d leads to the goal %b left %.0f look ahead %b", map.scope.tight() ? "tight" : "wide", map.nodes.size(), links, map.doors.all.size(), map.leads(), board.steps.left(map.start), board.scout != null);
         int byHand = 0;
         for (StepDoors.Door door : map.doors.all) {
             if (door.switches.stream().allMatch(press -> press.ticks >= PressedBlocks.FOREVER)) {
                 byHand++;
                 continue;
             }
-            RouteWhy.says("DOOR %d at %d %d %d opened from %s", door.id, door.at[0], door.at[1], door.at[2], door.switches.stream().map(press -> press.button[0] + " " + press.button[1] + " " + press.button[2] + " for " + press.ticks).collect(Collectors.joining(", ")));
+            says("DOOR %d at %d %d %d opened from %s", door.id, door.at[0], door.at[1], door.at[2], door.switches.stream().map(press -> press.button[0] + " " + press.button[1] + " " + press.button[2] + " for " + press.ticks).collect(Collectors.joining(", ")));
         }
-        RouteWhy.says("DOORS opened by hand only %d", byHand);
+        says("DOORS opened by hand only %d", byHand);
         if (!map.leads()) {
-            RouteWhy.says("MAP ENDS at %s", map.aims.stream().limit(NEXT).map(this::name).collect(Collectors.joining(", ")));
+            says("MAP ENDS at %s", map.aims.stream().limit(NEXT).map(this::name).collect(Collectors.joining(", ")));
         }
         compares();
     }
@@ -125,7 +139,7 @@ final class StepWhy {
                 before = node;
             }
         }
-        RouteWhy.says("KNOWN WAY %d places on the map, %d landings not on it %s", known.size(), unknown, lost);
+        says("KNOWN WAY %d places on the map, %d landings not on it %s", known.size(), unknown, lost);
         links();
     }
 
@@ -148,10 +162,10 @@ final class StepWhy {
             }
             missing++;
             if (missing <= MOST_GAPS) {
-                RouteWhy.says("KNOWN WAY NOT ON THE MAP row %d %s to row %d %s, %d ticks, reached from the start %b", from.row, name(from.node), to.row, name(to.node), to.row - from.row, from.node.near);
+                says("KNOWN WAY NOT ON THE MAP row %d %s to row %d %s, %d ticks, reached from the start %b", from.row, name(from.node), to.row, name(to.node), to.row - from.row, from.node.near);
             }
         }
-        RouteWhy.says("KNOWN WAY has %d jumps the map does not hold", missing);
+        says("KNOWN WAY has %d jumps the map does not hold", missing);
     }
 
     private Set<StepLand.Node> reached(StepLand.Node from) {
@@ -164,13 +178,58 @@ final class StepWhy {
         return out;
     }
 
+    static void asked(StepMap.Step step, boolean lands, long nanos) {
+        if (RouteWhy.on()) {
+            ASKED.merge(jump(step.from, step.to), new double[]{1.0, lands ? 1.0 : 0.0, nanos / 1.0e9}, (all, one) -> new double[]{all[0] + one[0], all[1] + one[1], all[2] + one[2]});
+        }
+    }
+
+    private static String jump(StepLand.Node from, StepLand.Node to) {
+        return StepRoad.at(from) + " > " + StepRoad.at(to);
+    }
+
+    void reaches(StepLand.Node node) {
+        beyond.add(node.part);
+    }
+
+    private void neverReached() {
+        boolean[] reached = new boolean[known.size()];
+        for (int i = 0; i < reached.length; i++) {
+            StepLand.Node node = known.get(i).node;
+            reached[i] = node == board.map.start || beyond.contains(node.part) || !board.there(node).isEmpty();
+        }
+        List<int[]> gaps = gaps(reached);
+        for (int[] gap : gaps.subList(0, Math.min(MOST_GAPS, gaps.size()))) {
+            Known to = known.get(gap[0]);
+            Known back = gap[1] < reached.length ? known.get(gap[1]) : null;
+            Known from = gap[0] == 0 ? null : known.get(gap[0] - 1);
+            double[] all = from == null ? new double[3] : ASKED.getOrDefault(jump(from.node, to.node), new double[3]);
+            says("KNOWN PLACE NEVER REACHED row %d %s, jump from row %d %s, %.0f tries %.0f landed %.1f s, %s", to.row, name(to.node), from == null ? 0 : from.row, from == null ? "none" : name(from.node), all[0], all[1], all[2], back == null ? "nothing known reached after it" : "reached again at row " + back.row + " " + name(back.node));
+        }
+    }
+
+    static List<int[]> gaps(boolean[] reached) {
+        List<int[]> out = new ArrayList<int[]>();
+        for (int i = 0; i < reached.length; i++) {
+            int first = i;
+            while (i < reached.length && !reached[i]) {
+                i++;
+            }
+            if (i > first) {
+                out.add(new int[]{first, i});
+            }
+        }
+        return out;
+    }
+
     synchronized void tried(StepMap.Step step, boolean lands, double closest, long nanos, String reason, String speeds) {
+        asked(step, lands, nanos);
         Tries at = tries.computeIfAbsent(step, k -> new Tries());
         at.tries++;
         at.lands += lands ? 1 : 0;
         at.closest = Math.min(at.closest, closest);
         at.nanos += nanos;
-        RouteWhy.says("TRY %d %s to %s %d ticks doors %d swims %b gap %.2f up %.2f wide %.2f landed %b in %.3f s closest %s%s%s", at.tries, name(step.from), name(step.to), step.ticks, step.doors.size(), step.swims, HopRects.gap(step.from.rects, step.to.rects),
+        says("TRY %d %s to %s %d ticks doors %d swims %b gap %.2f up %.2f wide %.2f landed %b in %.3f s closest %s%s%s", at.tries, name(step.from), name(step.to), step.ticks, step.doors.size(), step.swims, HopRects.gap(step.from.rects, step.to.rects),
                 step.to.height - step.from.height, wide(step.from.rects), lands, nanos / 1.0e9, closest == Double.MAX_VALUE ? "none" : String.format(Locale.ROOT, "%.3f", closest), speeds, reason == null || lands ? "" : ", " + reason);
         if (reason != null && !lands && !step.doors.isEmpty()) {
             at.reasons.merge(reason, 1, Integer::sum);
@@ -197,6 +256,7 @@ final class StepWhy {
     void ends() {
         RouteWhy.reports(null);
         says("END OF THIS MAP");
+        neverReached();
         doubted();
         List<Map.Entry<StepMap.Step, Tries>> most;
         synchronized (this) {
@@ -205,7 +265,7 @@ final class StepWhy {
         most.removeIf(entry -> entry.getValue().lands > 0 || entry.getValue().tries == 0);
         most.sort(Comparator.comparingLong(entry -> -entry.getValue().nanos));
         for (Map.Entry<StepMap.Step, Tries> entry : most.subList(0, Math.min(MOST_COSTS, most.size()))) {
-            RouteWhy.says("NEVER LANDED %s", name(entry.getKey()));
+            says("NEVER LANDED %s", name(entry.getKey()));
         }
     }
 
@@ -215,7 +275,7 @@ final class StepWhy {
             StepLand.Node to = known.get(i + 1).node;
             List<StepMap.Step> steps = board.steps.known(from.node).stream().filter(step -> step.to == to).collect(Collectors.toList());
             if (!steps.isEmpty() && steps.stream().allMatch(step -> step.cost() - step.ticks >= FALSELY)) {
-                RouteWhy.says("DOUBTED KNOWN JUMP row %d %s", from.row, steps.stream().map(this::name).collect(Collectors.joining(" | ")));
+                says("DOUBTED KNOWN JUMP row %d %s", from.row, steps.stream().map(this::name).collect(Collectors.joining(" | ")));
             }
         }
     }
@@ -230,18 +290,18 @@ final class StepWhy {
             }
             int there = board.places();
             int landings = board.arrivals().size();
-            RouteWhy.says("%s front %s tick %d left %.0f, last gain %.1f s ago, landings %d (%+d) places %d (%+d) best %s", when, name(front.node), front.tick, left, (System.nanoTime() - gainedAt) / 1.0e9, landings, landings - landed, there, there - places, board.best() == Integer.MAX_VALUE ? "none" : "" + board.best());
-            RouteWhy.says("  THREADS %s", board.shares());
+            says("%s front %s tick %d left %.0f, last gain %.1f s ago, landings %d (%+d) places %d (%+d) best %s", when, name(front.node), front.tick, left, (System.nanoTime() - gainedAt) / 1.0e9, landings, landings - landed, there, there - places, board.best() == Integer.MAX_VALUE ? "none" : "" + board.best());
+            says("  THREADS %s", board.shares());
             places = there;
             landed = landings;
             furthest();
             List<StepMap.Step> plan = board.scout == null ? board.leading(front) : board.scout.plan();
             List<StepMap.Step> open = plan.stream().filter(step -> !step.landed()).limit(NEXT).collect(Collectors.toList());
-            RouteWhy.says("  PLAN %d steps, %d never landed", plan.size(), plan.stream().filter(step -> !step.landed()).count());
+            says("  PLAN %d steps, %d never landed", plan.size(), plan.stream().filter(step -> !step.landed()).count());
             for (StepMap.Step step : open) {
-                RouteWhy.says("  WAITS FOR step %d of the plan %s", plan.indexOf(step) + 1, name(step));
+                says("  WAITS FOR step %d of the plan %s", plan.indexOf(step) + 1, name(step));
                 List<StepArrival> arrived = board.there(step.from);
-                RouteWhy.says("  ARRIVALS %d there: %s", arrived.size(), arrived.stream().limit(ARRIVALS).map(StepWhy::name).collect(Collectors.joining(" | ")));
+                says("  ARRIVALS %d there: %s", arrived.size(), arrived.stream().limit(ARRIVALS).map(StepWhy::name).collect(Collectors.joining(" | ")));
             }
         }
     }
@@ -251,18 +311,18 @@ final class StepWhy {
             Known now = known.get(i);
             Known then = known.get(i + 1);
             StepMap.Step step = board.steps.known(now.node).stream().filter(one -> one.to == then.node).findFirst().orElse(null);
-            RouteWhy.says("  KNOWN LEFT row %d %s left %.0f, step %s", now.row, name(now.node), board.scout.left(now.node, now.node.bounce), step == null ? "none" : String.format(Locale.ROOT, "%d ticks costs %.0f risk %.0f bounce %.3f needs %.3f landed %s", step.ticks, step.cost(), board.scout.risk(step), step.bounce, step.weakest(), step.landed()));
+            says("  KNOWN LEFT row %d %s left %.0f, step %s", now.row, name(now.node), board.scout.left(now.node, now.node.bounce), step == null ? "none" : String.format(Locale.ROOT, "%d ticks costs %.0f risk %.0f bounce %.3f needs %.3f landed %s", step.ticks, step.cost(), board.scout.risk(step), step.bounce, step.weakest(), step.landed()));
         }
         for (int i = known.size() - 1; i >= 0; i--) {
             Known at = known.get(i);
             if (!board.there(at.node).isEmpty()) {
                 Known next = i + 1 < known.size() ? known.get(i + 1) : null;
                 List<Known> skipped = known.subList(0, i).stream().filter(place -> board.there(place.node).isEmpty()).collect(Collectors.toList());
-                RouteWhy.says("  KNOWN WAY %d places before that never reached%s", skipped.size(), skipped.isEmpty() ? "" : ", the last ones " + skipped.stream().skip(Math.max(0, skipped.size() - NEXT)).map(place -> "row " + place.row + " " + name(place.node)).collect(Collectors.joining(", ")));
-                RouteWhy.says("  KNOWN WAY followed to row %d %s, next there %s", at.row, name(at.node), next == null ? "the goal" : "row " + next.row + " " + name(next.node));
+                says("  KNOWN WAY %d places before that never reached%s", skipped.size(), skipped.isEmpty() ? "" : ", the last ones " + skipped.stream().skip(Math.max(0, skipped.size() - NEXT)).map(place -> "row " + place.row + " " + name(place.node)).collect(Collectors.joining(", ")));
+                says("  KNOWN WAY followed to row %d %s, next there %s", at.row, name(at.node), next == null ? "the goal" : "row " + next.row + " " + name(next.node));
                 if (next != null) {
                     List<StepMap.Step> steps = board.steps.known(at.node).stream().filter(step -> step.to == next.node).collect(Collectors.toList());
-                    RouteWhy.says("  KNOWN JUMP %s", steps.isEmpty() ? "is no step of the map" : steps.stream().map(this::name).collect(Collectors.joining(" | ")));
+                    says("  KNOWN JUMP %s", steps.isEmpty() ? "is no step of the map" : steps.stream().map(this::name).collect(Collectors.joining(" | ")));
                     if (board.scout != null && board.scout.leads()) {
                         ways(at.node, steps);
                         StepLand.Node after = i + 2 < known.size() ? known.get(i + 2).node : null;
@@ -275,12 +335,13 @@ final class StepWhy {
     }
 
     private void ways(StepLand.Node node, List<StepMap.Step> wanted) {
+        double vy = StepBounces.springs(node) ? board.there(node).stream().mapToDouble(at -> at.player.motionY).max().orElse(StepLand.JUMP) : StepLand.JUMP;
         List<StepMap.Step> all = new ArrayList<StepMap.Step>(board.steps.from(node));
         all.removeIf(step -> step.beside);
-        all.sort(Comparator.comparingDouble(step -> board.scout.ends(step, StepLand.JUMP)));
+        all.sort(Comparator.comparingDouble(step -> board.scout.ends(step, vy)));
         Set<StepMap.Step> shown = new LinkedHashSet<StepMap.Step>(all.subList(0, Math.min(NEXT, all.size())));
         shown.addAll(wanted);
-        RouteWhy.says("  WAYS from %s: %s", name(node), shown.stream().map(step -> String.format(Locale.ROOT, "%s%s %.0f to the goal, costs %.0f, after it %.0f", wanted.contains(step) ? "KNOWN " : "", name(step.to), board.scout.ends(step, StepLand.JUMP), step.cost(), board.scout.nears(step))).collect(Collectors.joining(" | ")));
+        says("  WAYS from %s with %.2f up: %s", name(node), vy, shown.stream().map(step -> String.format(Locale.ROOT, "%s%s %.0f to the goal, costs %.0f, after it %.0f", wanted.contains(step) ? "KNOWN " : "", name(step.to), board.scout.ends(step, vy), step.cost(), board.scout.nears(step))).collect(Collectors.joining(" | ")));
     }
 
     private StepArrival front() {
@@ -298,11 +359,14 @@ final class StepWhy {
     void worked(StepBoard.Job job, long nanos) {
         StepMap.Step step = job.ahead != null ? job.ahead.step : job.step;
         String at = step != null ? " " + name(step.from) + " to " + name(step.to) : job.from != null ? " " + name(job.from.node) : "";
-        RouteWhy.says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
+        says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
+        if (nanos > LONG_NANOS) {
+            says("  PARTS of it%s", RouteTimes.parts());
+        }
     }
 
     void weighed(StepMap.Step step, double speed, int lands, long nanos) {
-        RouteWhy.says("WEIGHED %s to %s with %.3f up lands %d in %d ms, needs %.3f", where(step.from), where(step.to), speed, lands, nanos / 1000000L, step.weakest());
+        says("WEIGHED %s to %s with %.3f up lands %d in %d ms, needs %.3f", where(step.from), where(step.to), speed, lands, nanos / 1000000L, step.weakest());
     }
 
     void proved(StepMap.Step step, String answer, long nanos) {
@@ -310,10 +374,10 @@ final class StepWhy {
     }
 
     void helped(String tool, int level, StepMap.Step step, long nanos, int kept, boolean first) {
-        RouteWhy.says("HELP %s level %d %d ms %d kept%s %s", tool, level, nanos / 1000000L, kept, first ? " first" : "", step == null ? "" : where(step.from) + " to " + where(step.to));
+        says("HELP %s level %d %d ms %d kept%s %s", tool, level, nanos / 1000000L, kept, first ? " first" : "", step == null ? "" : where(step.from) + " to " + where(step.to));
     }
 
-    private static String where(StepLand.Node node) {
+    static String where(StepLand.Node node) {
         return String.format(Locale.ROOT, "%s(%.1f %.2f %.1f)", node.aim ? "GOAL" : node.kind, node.x, node.height, node.z);
     }
 

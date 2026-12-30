@@ -443,7 +443,7 @@ final class StepDart {
         return BELL * (random.nextDouble() + random.nextDouble() + random.nextDouble() + random.nextDouble() - 2.0);
     }
 
-    private static float wrapped(double yaw) {
+    static float wrapped(double yaw) {
         if (yaw > -180.0 && yaw < 180.0) {
             return (float) yaw;
         }
@@ -451,7 +451,7 @@ final class StepDart {
         return (float) (yaw - 360.0 * (int) (turns < 0.0 ? turns - 0.5 : turns + 0.5));
     }
 
-    private static double heading(double x, double z) {
+    static double heading(double x, double z) {
         double a = Math.abs(x);
         double b = Math.abs(z);
         double out = a + b == 0.0 ? 0.0 : a < b ? flat(a / b) : 90.0 - flat(b / a);
@@ -463,7 +463,7 @@ final class StepDart {
         return slope * (45.0 + (1.0 - slope) * (ROUND + ROUNDER * slope));
     }
 
-    private static double aside(double part) {
+    static double aside(double part) {
         return Math.sqrt(1.0 - part) * (90.0 + part * (ASIDE_1 + part * (ASIDE_2 + part * ASIDE_3)));
     }
 

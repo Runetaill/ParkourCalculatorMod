@@ -7,6 +7,7 @@ import java.util.function.BiFunction;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class StepPatchTest {
 
@@ -38,6 +39,36 @@ public class StepPatchTest {
         StepPatch packed = new StepPatch(grid).packed();
         assertFalse(packed.meets(patch(3)));
         same(new StepPatch(grid), change(patch(3), packed, StepPatch::keep));
+    }
+
+    @Test
+    public void aPatchInAReusedArrayIsTheSameAsInAFreshOne() {
+        for (int i = 0; i < 200; i++) {
+            long seed = random.nextLong();
+            StepPatch fresh = grown(seed);
+            for (int k = 0; k < 40; k++) {
+                StepPatch full = patch(4).around();
+                full.widen(true, null);
+                full.ends();
+            }
+            StepPatch reused = grown(seed);
+            same(fresh, reused);
+            reused.ends();
+            assertTrue(reused.empty());
+            reused.add(new double[]{1.0, 2.0, 1.0, 2.0}, false);
+            same(new StepPatch(grid).add(new double[]{1.0, 2.0, 1.0, 2.0}, false), reused);
+        }
+    }
+
+    private StepPatch grown(long seed) {
+        random.setSeed(seed);
+        StepPatch out = patch(2);
+        for (int i = 0; i < 6; i++) {
+            out.widen(i % 2 == 0, null);
+            StepPatch met = out.copy().keep(patch(3)).both(patch(3));
+            out.add(patch(1)).drop(met);
+        }
+        return out.packed();
     }
 
     private static StepPatch change(StepPatch from, StepPatch by, BiFunction<StepPatch, StepPatch, StepPatch> how) {

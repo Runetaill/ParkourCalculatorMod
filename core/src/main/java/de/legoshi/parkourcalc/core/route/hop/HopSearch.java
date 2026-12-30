@@ -263,6 +263,7 @@ public final class HopSearch {
     private HopQueue learned;
     private HopQueue plain;
     private volatile int limit = MOST;
+    private volatile int longest = MOST;
     private int ties;
     private int rounds;
     private final List<HopNode> proven = new ArrayList<HopNode>();
@@ -433,7 +434,7 @@ public final class HopSearch {
         synchronized (this) {
             effort = next;
             due = System.nanoTime() > until ? due * LATER : Integer.MAX_VALUE;
-            learning = whole && next == HopLeap.Effort.QUICK && limit == MOST;
+            learning = whole && next == HopLeap.Effort.QUICK && limit == longest;
             order = orders ? sharp : order;
             guide = orders ? new HopGuide(rough) : sharp;
             sharpens = false;
@@ -486,6 +487,11 @@ public final class HopSearch {
 
     public synchronized void shorterThan(int ticks) {
         limit = Math.min(limit, ticks);
+    }
+
+    public synchronized void within(int ticks) {
+        longest = Math.min(longest, ticks);
+        shorterThan(ticks);
     }
 
     synchronized void takesTies(int most) {
@@ -703,9 +709,9 @@ public final class HopSearch {
         HopLeap.Effort next = null;
         if (!sharpens && !whole && checked >= due) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort == null && checked - widened >= HARD && limit == MOST) {
+        } else if (!sharpens && whole && effort == null && checked - widened >= HARD && limit == longest) {
             next = HopLeap.Effort.QUICK;
-        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked - widened >= HARD && (limit < MOST || empty && busy.isEmpty() || checked - widened >= LONG)) {
+        } else if (!sharpens && whole && effort != HopLeap.Effort.SURE && checked - widened >= HARD && (limit < longest || empty && busy.isEmpty() || checked - widened >= LONG)) {
             next = HopLeap.Effort.SURE;
         }
         sharpens |= next != null;
@@ -768,8 +774,8 @@ public final class HopSearch {
         if (rest != null) {
             line(rest);
         }
-        node.shade.rests();
         if (doors != null) {
+            node.shade.rests();
             next.forEach(child -> child.shade.rests());
         }
         if (doors != null && size > this.known.room(CROWDED)) {
@@ -991,12 +997,10 @@ public final class HopSearch {
             if (node.later != null) {
                 brood(false, next).grow(node);
             } else if (doors == null) {
-                node.shade.corners();
                 HopBrood brood = brood(true, next);
                 tree.grow(node, scene(node.tick), brood);
                 rest = brood.rest(node);
             } else {
-                node.shade.corners();
                 doors.grow(node, (as, scene) -> tree.grow(as, scene, brood(false, next)));
             }
             put(node, next, rest, by);

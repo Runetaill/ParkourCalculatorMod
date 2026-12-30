@@ -145,7 +145,7 @@ final class StepTrial {
             until = StepClock.nanos() + (began + used + budget - StepClock.nanos()) * (lands() ? kinds : 1) / (searches.length - i);
             looks = System.nanoTime();
             ended = false;
-            searches[i].shorterThan(shorter);
+            searches[i].within(shorter);
             over &= searches[i].run(this::stops);
         }
         board.room.leaves();
@@ -166,7 +166,7 @@ final class StepTrial {
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
         boolean enough = board.ends(step) || end.motionY >= least;
         enough &= board.leadsOn(step.to, end.motionY);
-        if (step.to.hangs() && !board.worlds(from).holds(end, from.tick + keys.length) || !enough && end.motionY < weak + StepMap.STRONGER) {
+        if ((step.to.hangs() || board.rises(step.to)) && !board.worlds(from).holds(step.to, end, from.tick + keys.length) || !enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }
         landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));

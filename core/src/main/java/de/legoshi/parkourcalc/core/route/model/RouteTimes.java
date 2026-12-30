@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -12,6 +13,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class RouteTimes {
 
     private static final double NANOS = 1.0e9;
+    private static final long NOTED_NANOS = 100_000_000L;
+    private static final int MOST_NOTED = 2000;
     private static final Span NOTHING = new Span(null, null);
     private static final Map<String, Sum> SUMS = new HashMap<String, Sum>();
     private static final List<Lane> ALL = new CopyOnWriteArrayList<Lane>();
@@ -29,10 +32,17 @@ public final class RouteTimes {
 
     private static final class Lane {
         private final Deque<Span> open = new ArrayDeque<Span>();
+        private final StringBuilder parts = new StringBuilder();
         private volatile Span now;
 
         private Lane() {
             ALL.add(this);
+        }
+
+        private void notes(Span span, long own) {
+            if (own >= NOTED_NANOS && parts.length() < MOST_NOTED) {
+                parts.append(String.format(Locale.ROOT, ", %.1f s %s", own / NANOS, span.name));
+            }
         }
     }
 
@@ -59,6 +69,7 @@ public final class RouteTimes {
             lane.now = outer;
             if (outer != null) {
                 outer.inside += took;
+                lane.notes(this, took - inside);
             }
             synchronized (SUMS) {
                 Sum sum = SUMS.computeIfAbsent(name, k -> new Sum());
@@ -75,10 +86,17 @@ public final class RouteTimes {
             return NOTHING;
         }
         Lane lane = LANES.get();
+        if (lane.open.isEmpty()) {
+            lane.parts.setLength(0);
+        }
         Span out = new Span(lane, name);
         lane.open.push(out);
         lane.now = out;
         return out;
+    }
+
+    public static String parts() {
+        return LANES.get().parts.toString();
     }
 
     public static void runs() {

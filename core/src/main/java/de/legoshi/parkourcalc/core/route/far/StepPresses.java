@@ -6,16 +6,20 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -36,6 +40,7 @@ final class StepPresses {
     private static final int RUN_PATIENCE = 20;
 
     private final Map<Long, Integer> runs = new ConcurrentHashMap<Long, Integer>();
+    private final Set<Long> through = ConcurrentHashMap.newKeySet();
     private final StepBoard board;
     private final StepPresser presser;
     private final RoutePresser.Found found;
@@ -52,6 +57,10 @@ final class StepPresses {
 
     StepPresses on(StepBoard board, RoutePresser.Found found) {
         return new StepPresses(board, presser, pitch, goesOn, found);
+    }
+
+    boolean onlyMissesTheClick(StepMap.Step step) {
+        return through.contains(StepRoad.key(step));
     }
 
     int rounds(StepArrival via, StepMap.Step step) {
@@ -84,10 +93,18 @@ final class StepPresses {
         return pressed(at, step, doors, guide, first ? 1 : PATIENT, Math.min(most, first ? FIRST_NANOS : LONGER_NANOS));
     }
 
+    int runUps(StepArrival via, StepMap.Step step) {
+        return board.map.doors.runUps(step.from, board.worlds(via).at(via.tick)).size();
+    }
+
     StepArrival runsUp(StepArrival via, StepMap.Step step) {
+        return runsUp(via, step, LONGER_NANOS);
+    }
+
+    StepArrival runsUp(StepArrival via, StepMap.Step step, long nanos) {
         List<StepDoors.Door> doors = board.map.doors.runUps(step.from, board.worlds(via).at(via.tick));
         int turn = doors.isEmpty() ? 0 : runs.merge(StepRoad.key(step), 1, Integer::sum) - 1;
-        return turn >= RUNS * doors.size() ? null : pressed(via, step, Collections.singletonList(doors.get(turn % doors.size()).switches), null, RUN_PATIENCE, LONGER_NANOS);
+        return turn >= RUNS * doors.size() ? null : pressed(via, step, Collections.singletonList(doors.get(turn % doors.size()).switches), null, RUN_PATIENCE, nanos);
     }
 
     StepArrival landsOnward(StepArrival via, StepMap.Step step) {
@@ -123,6 +140,19 @@ final class StepPresses {
         return round >= asks.size() ? null : pressed(from, step, asks.get(round), null, PATIENT, LONGER_NANOS);
     }
 
+    StepArrival landsPatient(StepArrival from, StepMap.Step step, long nanos) {
+        List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, board.worlds(from).at(from.tick));
+        long until = StepClock.nanos() + nanos;
+        for (int i = 0; i < asks.size(); i++) {
+            long left = (until - StepClock.nanos()) / (asks.size() - i);
+            StepArrival out = left <= 0L ? null : pressed(from, step, asks.get(i), null, PATIENT << MOST_LONGER, left);
+            if (out != null) {
+                return out;
+            }
+        }
+        return null;
+    }
+
     StepArrival landsPast(StepArrival from, StepArrival via, StepMap.Step step, int turn, int round) {
         long nanos = PAST_NANOS << 2 * round;
         List<List<PressedBlocks>> known = new ArrayList<List<PressedBlocks>>();
@@ -147,7 +177,10 @@ final class StepPresses {
         try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
             leg = presser.press(from.player, board.worlds(from).from(from.tick), doors, goal(step), MOST, guide, patience, () -> board.task.over() || StepClock.nanos() > until);
         }
-        if (leg == null) {
+        if (leg == StepPresser.Leg.ONLY_THROUGH) {
+            through.add(StepRoad.key(step));
+        }
+        if (leg == null || leg == StepPresser.Leg.ONLY_THROUGH) {
             return null;
         }
         StepArrival out = new StepArrival(from, step.to, leg.player, leg.keys, leg.yaws);
@@ -209,6 +242,30 @@ final class StepPresses {
         }
         clicks = Collections.unmodifiableList(clicks);
         RoutePresser.Pressed route = presser.joined(board.task.origin(), board.worlds.from(0), last.allKeys(), last.allYaws(), clicks, pitch, goesOn);
-        return route != null && found.take(route);
+        boolean taken = route != null && found.take(route);
+        if (!taken && RouteWhy.on()) {
+            RouteWhy.says("CLICKS of a way with %d ticks are refused, %d clicks, joined %b%s", last.tick, clicks.size(), route != null, route == null ? "" : parted(route, last, clicks));
+        }
+        return taken;
+    }
+
+    private String parted(RoutePresser.Pressed route, StepArrival last, List<StepPresser.Click> clicks) {
+        FastPlayer from = board.task.origin();
+        int[] keys = last.allKeys();
+        float[] yaws = last.allYaws();
+        FastWorld[] before = new FastWorld[keys.length + 1];
+        Arrays.setAll(before, last.worlds::at);
+        FastPlayer[] planned = ModelReplay.states(before, 0, from, keys, yaws);
+        FastWorld[] plain = new FastWorld[route.keys.length + 1];
+        Arrays.fill(plain, board.worlds.from(0)[0]);
+        FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
+        StringBuilder out = new StringBuilder(", clicks at");
+        for (int i = 0; i < clicks.size(); i++) out.append(' ').append(clicks.get(i).tick).append(' ').append(Arrays.toString(clicks.get(i).blocks.button)).append(' ').append(route.pitches[route.clicks[i]]);
+        for (int t = 0; t < Math.min(planned.length, played.length); t++) {
+            if (Math.abs(planned[t].posX - played[t].posX) + Math.abs(planned[t].posY - played[t].posY) + Math.abs(planned[t].posZ - played[t].posZ) > 1.0e-6) {
+                return out.append(String.format(", parts at tick %d, planned %s %s %s, played %s %s %s", t, planned[t].posX, planned[t].posY, planned[t].posZ, played[t].posX, played[t].posY, played[t].posZ)).toString();
+            }
+        }
+        return out.append(", same to the end").toString();
     }
 }

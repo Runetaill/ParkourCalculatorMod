@@ -140,6 +140,7 @@ final class HopPath {
     private int tries;
     private int forks;
     private boolean leans;
+    private boolean starts;
     private double room = KEPT[0];
     private HopSides kept;
     HopSides base;
@@ -745,7 +746,7 @@ final class HopPath {
         for (int round = 0; round < CLAMPS; round++) {
             boolean solved = solveOnce(almost);
             boolean flows = round < CLAMPS - 1 && flows();
-            boolean clamped = (solved || flows || desk.margin > -DEEP) && clamps();
+            boolean clamped = (solved || flows || desk.margin > -DEEP || starts && hangs()) && clamps();
             if (!solved && !flows) {
                 if (!clamped || round == CLAMPS - 1) {
                     return false;
@@ -953,6 +954,7 @@ final class HopPath {
     private boolean solveOnce(double least) {
         solves++;
         desk.refuted = false;
+        starts = false;
         for (int axis = 0; axis < 2; axis++) {
             if (desk.at[axis][0] < desk.low[axis][0] - TINY || desk.at[axis][0] > desk.high[axis][0] + TINY) {
                 desk.margin = -DEEP;
@@ -965,6 +967,7 @@ final class HopPath {
                 }
             }
         }
+        starts = true;
         desk.fair = leans || eased && !rough || cutting ? Double.NaN : nearly;
         boolean wide = desk.widest(MOST_ROOM, leans ? WIDE_ENOUGH : ENOUGH, least);
         desk.warm = wide ? ticks : 0;
@@ -1082,9 +1085,9 @@ final class HopPath {
             int kind = walls.kinds[k];
             double x = desk.at[0][kind == HopWalls.HERE ? i : i + 1];
             double z = desk.at[1][kind <= HopWalls.ACROSS ? i : i + 1];
-            double least = (i == 0 && kind != HopWalls.WEB ? TOUCH : TINY) + (eased ? 0.0 : under);
+            double least = (i == 0 && kind != HopWalls.THERE ? TOUCH : TINY) + (eased ? 0.0 : under);
             if (x > r[0] + least && x < r[1] - least && z > r[2] + least && z < r[3] - least && !(under > 0.0 && eased && isBeside(r, kind == HopWalls.HERE ? i : i + 1, kind <= HopWalls.ACROSS ? i : i + 1))) {
-                return new Hit(kind == HopWalls.WEB ? i + 1 : i, r, kind == HopWalls.HERE || kind == HopWalls.WEB);
+                return new Hit(kind == HopWalls.THERE ? i + 1 : i, r, kind == HopWalls.HERE || kind == HopWalls.THERE);
             }
         }
         return null;

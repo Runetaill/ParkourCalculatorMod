@@ -18,6 +18,8 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepSpringsTest {
@@ -64,6 +66,16 @@ public class StepSpringsTest {
         }
         assertEquals(0.0, StepSprings.off(pads, pads[0][0], pads[0][2]), 0.0);
         assertTrue(StepSprings.off(pads, pads[0][0], -9.0) > 1.0);
+    }
+
+    @Test
+    public void aBounceThatNoSpotCarriesIsToldFromOneThatEverySpotCarries() {
+        StepWorlds worlds = board.worlds(board.start);
+        StepSprings springs = new StepSprings(board);
+        assertFalse(board.weigh.unseen(up, bouncing(0.5)));
+        assertSame(StepSprings.NOWHERE, springs.pads(worlds, 0, down, up, StepLeaps.pads(up.to), 0.5));
+        assertTrue(board.weigh.unseen(up, bouncing(0.5)));
+        assertNotSame(StepSprings.NOWHERE, springs.pads(worlds, 0, down, up, StepLeaps.pads(up.to), StepScout.bounces(down, 0.0)));
     }
 
     @Test

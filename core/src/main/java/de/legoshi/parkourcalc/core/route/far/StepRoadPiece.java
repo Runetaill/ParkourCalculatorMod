@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,12 +18,20 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 1_500_000_000L;
+    private static final long PATIENCE = 250_000_000L;
+    private static final long FLIGHT = 600_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
+    private static final long SEARCHING = 600_000_000L;
     private static final long CLICKING = 12_000_000_000L;
+    private static final long RUNNING_UP = 3_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
+    private static final long MOST_CHAIN = 6_000_000_000L;
+    private static final long FIRST_CHAIN = 700_000_000L;
+    private static final long FIRST_WET_CHAIN = 2_800_000_000L;
+    private static final long RUN_BEFORE = 1_000_000_000L;
+    private static final long RUN_BEFORE_WATER = 2_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -33,11 +42,14 @@ final class StepRoadPiece {
     private static final int ABOVE = 16;
     private static final double BETTER = 3.0;
     private static final double APART = 5.0;
+    private static final BlockKind WALL = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0.0, 0.0, 0.0, 1.0, 1.0, 1.0});
 
     private final StepRoad road;
     private final StepRoad.Job job;
     private final StepRoad.Start start;
-    private final long patience;
+    final long patience;
+    private final long flight;
+    private StepFlyer flyer;
     private final Map<Long, double[]> told = new HashMap<Long, double[]>();
     private final Set<StepArrival> seen = new HashSet<StepArrival>();
     final Set<Integer> reached = new HashSet<Integer>();
@@ -55,6 +67,7 @@ final class StepRoadPiece {
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
+    private volatile boolean passed;
     private boolean vain;
     StepArrival end;
 
@@ -66,7 +79,9 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(job.clicks ? CLICKING : LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        long least = job.runsUp ? RUNNING_UP : PATIENCE;
+        this.patience = (long) Math.min(job.clicks ? CLICKING : job.runsUp ? RUNNING_UP : SEARCHING, job.refused ? least : least * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.flight = job.clicks ? LONGEST : Math.min(LONGEST, FLIGHT << Math.min(MOST_DOUBLED, job.from.fails));
     }
 
     void run() {
@@ -79,7 +94,7 @@ final class StepRoadPiece {
         if (map == null || over()) {
             return;
         }
-        rest = StepClock.after(LONGEST);
+        rest = StepClock.after(flight);
         flying = System.nanoTime();
         parts = map.nodes.stream().mapToInt(node -> node.part).toArray();
         StepBoard next = new StepBoard(task, (keys, yaws) -> ends = true, map, null, StepSearch.MOST_LEVELS, 1);
@@ -101,18 +116,43 @@ final class StepRoadPiece {
         if (rung != null && rung.hangs()) {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
-        StepFlyer flyer = new StepFlyer(next, this::over);
+        flyer = new StepFlyer(next, this::over);
+        boolean chained = true;
         if (!job.chain.isEmpty()) {
-            rest = StepClock.after(StepFlyer.MOST_BESIDE * CHAINS);
-            if (!flyer.chains(job.chain, CHAINS)) {
+            StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
+            boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
+            long most = MOST_CHAIN;
+            long asked = job.clicks ? Math.min(CHAINS, FIRST_WET_CHAIN << 2 * job.chained) : Math.min(most, (wet ? FIRST_WET_CHAIN : FIRST_CHAIN) << job.chained);
+            boolean water = takeoff.swims() || takeoff.dips();
+            if (!job.clicks && worlds == null && !start.node.swims() && !start.node.dips()) {
+                rest = StepClock.after(water ? RUN_BEFORE_WATER << Math.min(1, job.chained) : RUN_BEFORE);
+                flying = System.nanoTime();
+                flyer.throwing(!job.to.aim);
+                flyer.flies();
+                harvests();
+            }
+            rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * asked : Math.min(most, StepFlyer.MOST_BESIDE * asked));
+            chained = ends || (job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked));
+            if (!chained && job.clicks) {
                 return;
             }
-            rest = StepClock.after(LONGEST);
+            rest = StepClock.after(flight);
             flying = System.nanoTime();
         }
-        flyer.flies();
+        if (worlds == null) {
+            flyer.throwing(!job.to.aim);
+        }
+        if (job.chain.isEmpty() && job.line.size() > 1) {
+            flyer.runsUp(job.line.get(1));
+        }
+        if (chained) {
+            flyer.flies();
+        }
+        if (flyer.thrown > 0) {
+            StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
+        }
         flown = System.nanoTime() - flying;
-        rest = StepClock.after(patience);
+        rest = StepClock.after(chained ? patience : Math.min(patience, PATIENCE));
         flying = 0L;
         harvests();
         if (!over()) {
@@ -121,7 +161,9 @@ final class StepRoadPiece {
         RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && !rest.over();
         harvests();
-        end = next.last() == null ? null : whole(next.last(), job.to);
+        StepArrival last = next.last() == null ? null : whole(next.last(), job.to);
+        end = last == null ? null : really(last, next.last());
+        end = end == null ? null : road.plays(start, end);
         if (end != null && !job.to.aim) {
             lands(end);
         }
@@ -153,7 +195,8 @@ final class StepRoadPiece {
                 learns();
             }
             harvests();
-            ends |= road.passes(job);
+            passed |= road.passes(job);
+            ends |= passed;
         }
         return rest.over() || board != null && board.isIdle();
     }
@@ -168,12 +211,19 @@ final class StepRoadPiece {
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
             if (node != null) {
-                lands(whole(at, node));
+                StepArrival real = really(whole(at, node), at);
+                if (real != null) {
+                    lands(real);
+                }
             }
         }
     }
 
     private StepArrival whole(StepArrival at, StepLand.Node node) {
+        return whole(start, at, node);
+    }
+
+    static StepArrival whole(StepRoad.Start start, StepArrival at, StepLand.Node node) {
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>();
         for (StepArrival one = at; one != null; one = one.before) {
             clicks.addAll(0, one.clicks);
@@ -183,16 +233,44 @@ final class StepRoadPiece {
         return out;
     }
 
-    private void lands(StepArrival at) {
-        double left = road.worth(at);
-        if (left >= StepMap.NEVER) {
+    private StepArrival really(StepArrival whole, StepArrival last) {
+        StepWorlds worlds = board.worlds.clicked(0, whole.tick + 1, whole.clicks);
+        FastPlayer real = worlds.plays(whole.before == null ? whole : whole.before, whole.keys, whole.yaws);
+        if (real.exactly().equals(whole.player.exactly())) {
+            return whole;
+        }
+        boolean near = StepRoad.near(real, whole.player, StepRoad.SAME);
+        if (RouteWhy.on()) {
+            tells(worlds, last, near);
+        }
+        if (!near) {
+            return null;
+        }
+        StepArrival out = new StepArrival(whole.before, whole.node, real, whole.keys, whole.yaws);
+        out.clicks = whole.clicks;
+        return out;
+    }
+
+    private static void tells(StepWorlds worlds, StepArrival last, boolean near) {
+        for (StepArrival at = last; at.before != null; at = at.before) {
+            FastPlayer real = worlds.plays(at.before, at.keys, at.yaws);
+            if (!real.exactly().equals(at.player.exactly())) {
+                RouteWhy.says("ROAD landing %s at tick %d not as it plays, near %b, %d keys, %d clicks, planned %s, real %s", StepRoad.at(at.node), at.tick, near, at.keys.length, at.clicks.size(), at.player.exactly(), real.exactly());
+            }
+        }
+    }
+
+    private void lands(StepArrival landed) {
+        double left = road.worth(landed);
+        StepArrival at = left >= StepMap.NEVER ? null : road.plays(start, landed);
+        if (at == null) {
             return;
         }
         reached.add(at.node.part);
         road.lands(start, at);
         if (left < nearest - BETTER) {
             nearest = left;
-            rest = StepClock.after(flying > 0L ? LONGEST : patience);
+            rest = StepClock.after(flying > 0L ? flight : patience);
         }
     }
 
@@ -243,6 +321,14 @@ final class StepRoadPiece {
 
     String ending() {
         return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean tried(StepMap.Step step) {
+        return told.containsKey(StepRoad.key(step)) || flyer != null && flyer.tried(step);
+    }
+
+    boolean isLetGo() {
+        return passed && end == null;
     }
 
     boolean isVain() {
@@ -300,14 +386,18 @@ final class StepRoadPiece {
                 high[i] = Math.max(high[i], at[i]);
             }
         }
-        int margin = MARGIN + WIDER * Math.min(MOST_WIDER, job.from.fails);
-        int[] box = {(int) Math.max(world.minX(), low[0] - margin), (int) Math.max(world.minY(), low[1] - margin), (int) Math.max(world.minZ(), low[2] - margin),
-                (int) Math.min(world.maxX(), high[0] + margin), (int) Math.min(world.maxY(), high[1] + ABOVE), (int) Math.min(world.maxZ(), high[2] + margin)};
-        FastWorld out = new FastWorld(box[0], box[1], box[2], box[3], box[4], box[5]);
-        for (int x = box[0]; x <= box[3]; x++) {
-            for (int y = box[1]; y <= box[4]; y++) {
-                for (int z = box[2]; z <= box[5]; z++) {
-                    BlockKind kind = world.at(x, y, z);
+        return cut(world, low, high, MARGIN + WIDER * Math.min(MOST_WIDER, job.from.fails));
+    }
+
+    static FastWorld cut(FastWorld world, double[] low, double[] high, int margin) {
+        int[] from = {(int) Math.max(world.minX(), low[0] - margin), (int) Math.max(world.minY(), low[1] - margin), (int) Math.max(world.minZ(), low[2] - margin)};
+        int[] to = {(int) Math.min(world.maxX(), high[0] + margin), (int) Math.min(world.maxY(), high[1] + ABOVE), (int) Math.min(world.maxZ(), high[2] + margin)};
+        FastWorld out = new FastWorld(from[0], from[1], from[2], to[0], to[1], to[2]).play(world.rules());
+        for (int x = from[0]; x <= to[0]; x++) {
+            for (int y = from[1]; y <= to[1]; y++) {
+                for (int z = from[2]; z <= to[2]; z++) {
+                    boolean goesOn = x == from[0] && x > world.minX() || x == to[0] && x < world.maxX() || z == from[2] && z > world.minZ() || z == to[2] && z < world.maxZ() || y == to[1] && y < world.maxY();
+                    BlockKind kind = goesOn ? WALL : world.at(x, y, z);
                     if (kind != null && kind != BlockKind.EMPTY) {
                         out.set(x, y, z, kind);
                     }

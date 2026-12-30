@@ -8,9 +8,12 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -95,9 +98,11 @@ public class StepCheckTest {
         StepMap.Step missed = missed(board, true);
         assertTrue(missed.landed());
         assertSame(missed.sure(), missed.look.lands.get(0));
+        assertTrue(StepScout.sure(missed));
         for (int i = 0; i < 3; i++) {
             assertTrue(missed.landed());
             board.scout.misses(board.start, missed);
+            assertFalse(StepScout.sure(missed));
         }
         assertFalse(missed.landed());
         assertTrue(missed.look.lands.isEmpty());
@@ -124,6 +129,36 @@ public class StepCheckTest {
             board.scout.search(new StepSearch(board), new StepScout.Ahead(missed, board.start, missed.look, 1, i == 1));
         }
         assertFalse(missed.landed());
+    }
+
+    @Test(timeout = 60000)
+    public void theQuickCheckIsNoLongerTrustedAfterThreeMissesOnAMapMadeAnew() {
+        StepBoard board = row();
+        StepMap.Step missed = missed(board, true);
+        AABB goal = new AABB(new Vec3dCore(78.7, 1.0, -0.3), new Vec3dCore(80.3, 1.0, 1.3));
+        distrusts(board, same(new StepMap(board.map, goal, board.steps).known(missed.from), missed));
+    }
+
+    @Test(timeout = 60000)
+    public void theQuickCheckIsNoLongerTrustedAfterThreeMissesInTheNextSearch() {
+        StepBoard board = row();
+        StepMap.Step missed = missed(board, true);
+        StepBoard next = board(79);
+        next.scout.takesOver(board.scout);
+        StepLand.Node from = next.map.nodes.stream().filter(node -> node.x == missed.from.x && node.height == missed.from.height).findFirst().get();
+        distrusts(next, same(next.steps.known(from), missed));
+    }
+
+    private static StepMap.Step same(List<StepMap.Step> steps, StepMap.Step known) {
+        return steps.stream().filter(step -> step.to.x == known.to.x && step.ticks == known.ticks && step.beside == known.beside && step.doors.isEmpty()).findFirst().get();
+    }
+
+    private static void distrusts(StepBoard board, StepMap.Step step) {
+        for (int i = 0; i < 3; i++) {
+            assertTrue(step.landed());
+            board.scout.misses(board.start, step);
+        }
+        assertFalse(step.landed());
     }
 
     private StepBoard row() {

@@ -23,6 +23,10 @@ public final class StepClock {
         return THREADS.getCurrentThreadCpuTime();
     }
 
+    static long nanos(Thread thread) {
+        return THREADS.getThreadCpuTime(thread.getId());
+    }
+
     public boolean over() {
         long now = System.nanoTime();
         if (now - looks < 0L) {
