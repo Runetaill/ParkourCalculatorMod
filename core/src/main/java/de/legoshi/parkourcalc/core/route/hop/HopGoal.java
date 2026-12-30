@@ -170,7 +170,11 @@ public final class HopGoal {
         return swims && rises > 0.0 ? Math.abs(vy - rises) < LEVEL : vy >= rises;
     }
 
-    double low() {
+    public boolean floats(FastPlayer p) {
+        return p.posY > low() && floats(p.posY, p.motionY);
+    }
+
+    public double low() {
         return Math.max(least, height - deep - MovementRules.HEIGHT + HopWater.IN - (swims && rises > 0.0 ? DIVES : 0.0));
     }
 

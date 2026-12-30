@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -41,13 +42,16 @@ final class StepToss {
     private static final double MOST_CURVE = 1.1;
     private static final double RESTS = 0.8;
     private static final double SLANTED = 45.0;
+    private static final int ANEW = Integer.getInteger("anew", 5000);
     private static final double GRIP = 0.3;
+    private static final int MOST_SINK = 8;
     private static final double SLOW = 0.1;
     private static final double RESTING = -0.0784000015258789;
     private static final double EDGE = 1.0e-3;
     private static final double LANDED = 1.0e3;
     static final double LATE = 0.02;
     private static final double BLOCKED = 1.0;
+    private static final double SOAKED = 0.6;
     private static final double BELOW = 0.7;
     private static final double NEARBY = 0.4;
     private static final double BESIDE = 0.4;
@@ -119,6 +123,7 @@ final class StepToss {
         private int backs;
         private double back;
         private boolean clings;
+        private int sinks;
 
         private Line copy() {
             Line out = new Line();
@@ -135,6 +140,7 @@ final class StepToss {
             out.backs = backs;
             out.back = back;
             out.clings = clings;
+            out.sinks = sinks;
             out.runs = runs;
             out.jumps = jumps;
             out.bends = bends;
@@ -172,6 +178,9 @@ final class StepToss {
     private double miss;
     private boolean within;
     private double onward = Double.NaN;
+    private HopGoal water;
+    private double level;
+    private double[][] rects;
     private double pullX;
     private double pullZ;
     private boolean pulled;
@@ -183,12 +192,21 @@ final class StepToss {
         this.to = to;
         this.fastest = FASTEST * (1.0 + BY_POTION * Math.max(0, like.speed));
         this.movement = Movement189.on(world);
+        this.level = to.height;
+        this.rects = to.rects;
         this.random = new SplittableRandom(Arrays.hashCode(from.region) * 31L + Arrays.hashCode(to.region));
     }
 
     StepToss from(List<FastPlayer> starts, long seed) {
         given = starts;
         random = new SplittableRandom(seed);
+        return this;
+    }
+
+    StepToss into(HopGoal water) {
+        this.water = water;
+        level = water.low() + SOAKED;
+        rects = new double[][]{water.box()};
         return this;
     }
 
@@ -205,7 +223,7 @@ final class StepToss {
             return up - LOW_BOUNCE;
         }
         double keeps = springs ? CARRY[fall] : GROUND_CARRY + GROUND_DRAG * CARRY[fall - 1];
-        return PUSH[fall] - off(next, p.posX + keeps * p.motionX, p.posZ + keeps * p.motionZ);
+        return PUSH[fall] - off(next.rects, p.posX + keeps * p.motionX, p.posZ + keeps * p.motionZ);
     }
 
     StepToss rising(double up) {
@@ -241,7 +259,7 @@ final class StepToss {
 
     List<Near> nears(double most) {
         List<Near> out = new ArrayList<Near>();
-        for (int slot = 0; kept != null && slot < LINES; slot++) {
+        for (int slot = 0; water == null && kept != null && slot < LINES; slot++) {
             if (kept[slot] != null && missed[slot] > 0.0 && missed[slot] < most) {
                 miss = NEVER;
                 crossed = 0;
@@ -299,15 +317,21 @@ final class StepToss {
         List<double[]> spots = spots();
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
-        kept = best;
-        missed = misses;
+        kept = new Line[LINES];
+        missed = new double[LINES];
         Arrays.fill(misses, NEVER);
+        Arrays.fill(missed, NEVER);
         for (int round = 0; round < most && !spots.isEmpty(); round++) {
             if (round % ASKS == 0 && over.getAsBoolean()) {
                 return false;
             }
+            int since = round % ANEW;
+            if (since == 0) {
+                Arrays.fill(best, null);
+                Arrays.fill(misses, NEVER);
+            }
             int slot = random.nextInt(LINES);
-            boolean fresh = round < FRESH || best[slot] == null || random.nextInt(4) == 0;
+            boolean fresh = since < FRESH || best[slot] == null || random.nextInt(4) == 0;
             Line line = fresh ? fresh(spots.get(random.nextInt(spots.size()))) : changed(best[slot]);
             miss = NEVER;
             if (plays(line) && isExact()) {
@@ -317,12 +341,16 @@ final class StepToss {
                 misses[slot] = miss;
                 best[slot] = line;
             }
+            if (miss < missed[slot]) {
+                missed[slot] = miss;
+                kept[slot] = line;
+            }
         }
         return false;
     }
 
     boolean isExact() {
-        return to.hangs() || off() == 0.0 || within;
+        return water != null || to.hangs() || off() == 0.0 || within;
     }
 
     FastPlayer start() {
@@ -383,6 +411,7 @@ final class StepToss {
         line.back = random.nextInt(360);
         line.run += line.backs;
         line.clings = hangs && random.nextBoolean();
+        line.sinks = hangs && to.height <= from.height && random.nextBoolean() ? random.nextInt(MOST_SINK) : 0;
         line.swings = !hangs && line.run > line.backs + 1 && random.nextBoolean();
         line.tops = hangs && to.height > from.height && random.nextBoolean() ? to.height - LEAVES * random.nextDouble() : NEVER;
         line.run = given != null && !hangs && random.nextInt(6) == 0 ? random.nextInt(LONGEST_RUN) : line.run;
@@ -390,7 +419,7 @@ final class StepToss {
     }
 
     private void aims(Line line) {
-        double[] rect = to.rects[random.nextInt(to.rects.length)];
+        double[] rect = rects[random.nextInt(rects.length)];
         line.toX = between(rect[0], rect[1]);
         line.toZ = between(rect[2], rect[3]);
     }
@@ -497,7 +526,7 @@ final class StepToss {
             if (flies && hops > 0) {
                 yaw = line.hop;
             } else if (flies) {
-                int fall = falls(player.posY, player.motionY, to.height);
+                int fall = falls(player.posY, player.motionY, level);
                 fall = fall > 1 ? fall - 1 : fall;
                 double x = line.toX - player.posX - CARRY[fall] * player.motionX;
                 double z = line.toZ - player.posZ - CARRY[fall] * player.motionZ;
@@ -519,7 +548,7 @@ final class StepToss {
                     yaw = air < line.bent ? line.bends : rests ? player.yaw : fall == 0 ? StepDart.heading(line.toX - player.posX, line.toZ - player.posZ) : StepDart.heading(x, z) + (part < 1.0 && !line.rests ? line.curve * StepDart.aside(part) : 0.0);
                 }
             } else if (hangs || player.onGround) {
-                boolean goes = line.tops == NEVER ? ticks >= line.run : player.posY >= line.tops || !StepWorlds.climbs(player, world);
+                boolean goes = line.tops == NEVER ? ticks >= line.run + line.sinks : player.posY >= line.tops || !StepWorlds.climbs(player, world);
                 yaw = goes ? line.jumps : ticks < line.backs ? line.back : line.swings ? line.runs + StepDart.wrapped(line.jumps - line.runs) * (ticks - line.backs) / Math.max(1, line.run - line.backs) : line.runs;
                 held |= goes && !line.walks && !hangs ? FastMovement.JUMP : 0;
                 flies = goes && (hangs || !line.walks);
@@ -533,10 +562,11 @@ final class StepToss {
             if (line.clings && !flies && !player.collidedHorizontally) {
                 held = FastMovement.W | FastMovement.SNEAK;
             }
+            held = ticks < line.sinks ? 0 : held;
             boolean aloft = !player.onGround;
             within = off() == 0.0;
             double before = player.posY;
-            double beside = hops == 0 && before > to.height + EDGE && before + player.motionY < to.height + EDGE ? off() : -1.0;
+            double beside = hops == 0 && (water == null ? before > level + EDGE && before + player.motionY < level + EDGE : water.floats(player)) ? off() : -1.0;
             player.yaw = StepDart.wrapped(yaw);
             keys[ticks] = held;
             yaws[ticks] = player.yaw;
@@ -544,15 +574,18 @@ final class StepToss {
             ticks++;
             air += flew ? 1 : 0;
             blocked = flew && player.collidedHorizontally && !hangs ? BLOCKED : blocked;
-            if (beside >= 0.0 && player.posY < to.height + EDGE && beside + blocked < miss) {
+            if (beside >= 0.0 && (water == null ? player.posY < level + EDGE : !water.floats(player)) && beside + blocked < miss) {
                 miss = beside + blocked;
                 crossed = ticks;
             }
-            boolean soaks = (player.medium & (Movement189.MEDIUM_WEB | Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) != 0 && !hangs && !to.hangs();
-            if (soaks || hops > 0 && player.posY < from.height - BELOW || hops == 0 && flies && !player.onGround && !(hangs && StepWorlds.climbs(player, world)) && player.motionY < 0.0 && player.posY < to.height - BELOW) {
+            if (water != null && flies && water.reached(player, world)) {
+                return true;
+            }
+            boolean soaks = (player.medium & (Movement189.MEDIUM_WEB | (water == null ? Movement189.MEDIUM_WATER : 0) | Movement189.MEDIUM_LAVA)) != 0 && !hangs && !to.hangs();
+            if (soaks || hops > 0 && player.posY < from.height - BELOW || hops == 0 && flies && !player.onGround && !(hangs && StepWorlds.climbs(player, world)) && player.motionY < 0.0 && player.posY < level - BELOW) {
                 return false;
             }
-            if (to.hangs() ? flies && holds() : player.onGround && (aloft || line.walks || flies) && stands()) {
+            if (to.hangs() ? flies && holds() : water == null && player.onGround && (aloft || line.walks || flies) && stands()) {
                 return true;
             }
             if (hops > 0 && player.onGround && aloft && Math.abs(player.posY - from.height) < EDGE) {
@@ -639,12 +672,12 @@ final class StepToss {
     }
 
     private double off() {
-        return off(to, player.posX, player.posZ);
+        return off(rects, player.posX, player.posZ);
     }
 
-    private static double off(StepLand.Node node, double atX, double atZ) {
+    private static double off(double[][] rects, double atX, double atZ) {
         double out = NEVER;
-        for (double[] rect : node.rects) {
+        for (double[] rect : rects) {
             double x = Math.max(0.0, Math.max(rect[0] - atX, atX - rect[1]));
             double z = Math.max(0.0, Math.max(rect[2] - atZ, atZ - rect[3]));
             out = Math.min(out, Math.sqrt(x * x + z * z));
