@@ -81,6 +81,15 @@ public class StepProofTest {
         assertTrue(alone.proof.leavesAll(step(alone, 3, 11)));
     }
 
+    @Test(timeout = 60000)
+    public void aJumpThatAStepUpAtTheEdgeCanHelpIsNotRuledOut() {
+        StepSoaks soaks = board().map.soaks;
+        assertTrue(soaks.blips(70.0625, 71.5));
+        assertTrue(soaks.blips(69.5, 71.5));
+        assertFalse(soaks.blips(70.0, 71.0));
+        assertFalse(soaks.blips(68.0, 71.5));
+    }
+
     private static StepMap.Step step(StepBoard board, int from, int to) {
         return board.step(top(board, from), top(board, to));
     }

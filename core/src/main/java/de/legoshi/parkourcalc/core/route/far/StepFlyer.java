@@ -128,6 +128,23 @@ final class StepFlyer {
         return false;
     }
 
+    boolean presses(List<StepLand.Node> line, long nanos) {
+        StepLand.Node from = line.get(0);
+        StepLand.Node to = line.get(1);
+        List<StepMap.Step> asked = board.presses == null ? new ArrayList<StepMap.Step>() : board.map.nodes.stream().filter(node -> like(node, from)).flatMap(node -> board.steps.from(node).stream())
+                .filter(step -> !step.beside && !step.doors.isEmpty() && like(step.to, to)).limit(MOST_BESIDE).collect(Collectors.toList());
+        for (StepMap.Step step : asked) {
+            long began = System.nanoTime();
+            StepArrival found = board.presses.landsPatient(board.start, step, nanos);
+            StepRoad.says("ROAD button on the way, %s > %s from %s, %s after %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), StepRoad.at(board.start.node), found == null ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
+            if (found != null) {
+                takes(found);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean like(StepLand.Node one, StepLand.Node node) {
         return one.kind == node.kind && (one == node || apart(one, node) == 0.0 || (node.swims() || node.dips()) && one.height == node.height && apart(one, node) <= BESIDE);
     }

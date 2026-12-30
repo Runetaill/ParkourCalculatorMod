@@ -336,6 +336,52 @@ public class StepRoadTest {
         assertTrue(out.posX < 14.0);
     }
 
+    @Test
+    public void aRefusedJumpIsForgivenOnlyOnce() {
+        StepRoad road = new StepRoad(board(1), null, true);
+        road.renews();
+        road.knows(7L, 3000.0);
+        road.forgets();
+        assertFalse(road.prices().containsKey(7L));
+        road.knows(7L, 3000.0);
+        road.knows(8L, 600.0);
+        road.forgets();
+        assertEquals(3000.0, road.prices().get(7L), 0.0);
+        assertFalse(road.prices().containsKey(8L));
+    }
+
+    @Test
+    public void aPartWhoseEntryIsNeverReachedIsEnteredWhereverItRestsFurtherAlong() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start root = road.recalls(stands(3 * APART + 0.5), stone(board, 3));
+        StepRoad.Isle isle = root.isle;
+        StepRoad.Start one = behind(board, road, root, 8);
+        StepRoad.Start two = behind(board, road, root, 11);
+        StepRoad.Start far = behind(board, road, one, 9);
+        road.recalls(far, new StepArrival(stone(board, 10), stands(10 * APART + 0.5)), false);
+        road.recalls(two, new StepArrival(stone(board, 12), stands(12 * APART + 0.5)), false);
+        assertEquals(2, road.scatters(isle));
+        assertSame(one.isle, far.isle);
+        assertEquals(3, one.isle.places.size());
+        assertEquals(2, two.isle.places.size());
+        assertTrue(one.isle != isle && two.isle != isle && one.isle != two.isle);
+        assertSame(one, one.isle.starts.get(0));
+        assertSame(two, two.isle.starts.get(0));
+    }
+
+    private StepRoad.Start behind(StepBoard board, StepRoad road, StepRoad.Start from, int stone) {
+        StepLand.Node node = stone(board, stone);
+        road.recalls(from, new StepArrival(node, stands(stone * APART + 0.5)), false);
+        StepRoad.Start out = new StepRoad.Start(stands(stone * APART + 0.5), node, false);
+        out.isle = from.isle;
+        out.before = from.isle.places.get(node.part);
+        out.before.start = out;
+        from.isle.starts.add(out);
+        return out;
+    }
+
     private StepArrival bounces(StepLand.Node slime, double up) {
         FastPlayer out = stands(slime.x);
         out.motionY = up;

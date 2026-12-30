@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ final class StepRoom {
     private static final long LOOK_NANOS = 1_000_000_000L;
     private static final long PEEK_NANOS = 20_000_000L;
     private static final long PAUSED_NANOS = 3L * LOOK_NANOS;
+    private static final int SPAN = 5;
     private static final double CHOKED = 0.5;
     private static final double TIGHT = 0.25;
     private static final double LOOSE = 0.08;
@@ -31,10 +33,21 @@ final class StepRoom {
     private long lookedAt = System.nanoTime();
     private volatile long peeks = lookedAt;
     private long cleaned = HeapFloor.cleaning();
+    private final double[] paused = new double[SPAN];
+    private final double[] passed = new double[SPAN];
+    private int seen;
 
     StepRoom(int workers) {
         this.workers = workers;
         this.crew = workers;
+    }
+
+    static StepRoom at(int workers, long now) {
+        StepRoom out = new StepRoom(workers);
+        out.lookedAt = now;
+        out.peeks = now;
+        out.cleaned = 0L;
+        return out;
     }
 
     synchronized int crew() {
@@ -65,19 +78,30 @@ final class StepRoom {
 
     private synchronized void looks(long now) {
         double full = heap.share();
-        if (now - lookedAt < LOOK_NANOS) {
-            return;
+        if (now - lookedAt >= LOOK_NANOS) {
+            looks(now, full, HeapFloor.cleaning());
         }
-        long total = HeapFloor.cleaning();
+    }
+
+    synchronized int looks(long now, double full, long total) {
         int before = crew;
         double share = now - lookedAt > PAUSED_NANOS ? 0.0 : (total - cleaned) * 1.0e6 / (now - lookedAt);
-        if (share > CHOKED && full > ROOMY) {
+        paused[seen % SPAN] = share * (now - lookedAt);
+        passed[seen++ % SPAN] = now - lookedAt;
+        double strain = Arrays.stream(paused).sum() / Math.max(SPAN * LOOK_NANOS, Arrays.stream(passed).sum());
+        boolean strains = full > ROOMY && (strain > CHOKED || strain > TIGHT && seen >= SPAN);
+        if (strains) {
+            Arrays.fill(paused, 0.0);
+            Arrays.fill(passed, 0.0);
+            seen = 0;
+        }
+        if (strains && strain > CHOKED) {
             rests = 0;
             crew = Math.max(Math.max(1, workers / LEAST_SHARE), Math.min(crew, running.size()) / 2);
             drops(running.size() - crew);
-        } else if (share > TIGHT && full > ROOMY && rests > 0) {
+        } else if (strains && rests > 0) {
             rests /= 2;
-        } else if (share > TIGHT && full > ROOMY) {
+        } else if (strains) {
             crew = Math.max(1, crew * 3 / 4);
         } else if (share < LOOSE && crew < workers) {
             crew = Math.min(workers, crew + Math.max(1, workers / GROWS));
@@ -90,10 +114,11 @@ final class StepRoom {
             rests = Math.min(MOST_RESTS, Math.max(1, rests * 2));
         }
         if (crew != before && RouteWhy.on()) {
-            RouteWhy.says("MEMORY %d of %d threads work, %.2f of the heap in use, cleaning %.2f of the time", crew, workers, full, share);
+            RouteWhy.says("MEMORY %d of %d threads work, %.2f of the heap in use, cleaning %.2f of the time", crew, workers, full, strain);
         }
         cleaned = total;
         lookedAt = now;
+        return crew;
     }
 
     private void drops(int count) {

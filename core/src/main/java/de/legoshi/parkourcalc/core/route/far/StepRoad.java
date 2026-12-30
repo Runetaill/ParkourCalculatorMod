@@ -42,6 +42,8 @@ final class StepRoad {
     private static final int MOST_BACK = 2;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 1;
+    private static final int MOST_IN_LINE = 2;
+    private static final double IN_LINE = 0.7;
     private static final int MOST_BEHIND = 8;
     private static final double RUN_UP = 6.0;
     private static final double STEPS_AROUND = 3.0;
@@ -83,6 +85,9 @@ final class StepRoad {
     private static final int MOST_OTHERS = 6;
     private static final int MOST_SAID = 6;
     private static final int MOST_REFUSED = 3;
+    private static final int MOST_UNREACHED = 3;
+    private static final double SAME_ENTRY = 8.0;
+    private static final double FARTHEST_BEHIND = 24.0;
     private static final int MOST_JOINS = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
@@ -155,6 +160,7 @@ final class StepRoad {
         private Isle into;
         private int misses;
         private int refused;
+        private int unreached;
         private int busy;
         private long spent;
 
@@ -592,11 +598,17 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                List<StepMap.Step> open = asked.stream().map(first.proof::open).collect(Collectors.toList());
-                int never = open.indexOf(null);
-                List<StepMap.Step> judged = never < 0 ? open : Collections.singletonList(asked.get(never));
-                StepAsks.Answer answer = never < 0 ? checks(open) : StepAsks.Answer.NEVER;
-                for (StepMap.Step other : answer == StepAsks.Answer.NO && open.size() == 1 ? first.proof.others(open.get(0), OTHER_PARTS) : new ArrayList<StepMap.Step>()) {
+                List<StepMap.Step> judged = asked;
+                StepAsks.Answer answer = checks(asked);
+                List<StepMap.Step> open = answer == StepAsks.Answer.YES || answer == StepAsks.Answer.NO ? asked : asked.stream().map(first.proof::open).collect(Collectors.toList());
+                if (open.contains(null)) {
+                    judged = Collections.singletonList(asked.get(open.indexOf(null)));
+                    answer = StepAsks.Answer.NEVER;
+                } else if (!open.equals(asked)) {
+                    judged = open;
+                    answer = checks(open);
+                }
+                for (StepMap.Step other : answer == StepAsks.Answer.NO && judged.size() == 1 ? first.proof.others(judged.get(0), OTHER_PARTS) : new ArrayList<StepMap.Step>()) {
                     if (answer == StepAsks.Answer.NO) {
                         judged = Collections.singletonList(other);
                         answer = checks(judged);
@@ -899,14 +911,25 @@ final class StepRoad {
         if (worked < forgives || over()) {
             return;
         }
-        says("ROAD forgives %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
+        says("ROAD forgives at most %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
         worked = 0L;
         forgives += FORGIVES / 2;
         shortest = StepMap.NEVER;
-        dear.entrySet().removeIf(entry -> entry.getValue() < NO || forgiven.add(entry.getKey()));
-        said.forEach((key, price) -> dear.merge(key, price, Math::max));
         doubted.clear();
         shadowed.clear();
+        forgets();
+    }
+
+    void forgets() {
+        Map<Long, Double> worn = new HashMap<Long, Double>();
+        dear.forEach((key, price) -> {
+            if (!forgiven.add(key) && price >= NO) {
+                worn.put(key, price);
+            }
+        });
+        dear.clear();
+        dear.putAll(said);
+        worn.forEach((key, price) -> dear.merge(key, price, Math::max));
         spent.clear();
         vain.clear();
         rooted.clear();
@@ -1415,21 +1438,65 @@ final class StepRoad {
     private boolean chains(Place from, StepMap.Step stuck) {
         Place at = stuck.from.part == from.at.node.part ? from : from.from.isle.places.get(stuck.from.part);
         int asked = chained.getOrDefault(key(stuck), 0);
-        if (at == null || asked >= MOST_AGAINS || stuck.from.slime || stuck.to.aim || !stuck.doors.isEmpty() || landed.contains(key(stuck))) {
+        if (at == null || asked >= MOST_AGAINS || stuck.from.slime || stuck.to.aim || landed.contains(key(stuck))) {
             return false;
+        }
+        if (!stuck.doors.isEmpty()) {
+            return presses(at, stuck, asked);
         }
         List<Place> before = asked == MOST_AGAINS - 1 ? runUp(at, stuck) : contacts(at, asked + CHAINED);
         while (!before.isEmpty() && before.get(0).at.node.slime) {
             before.remove(0);
         }
-        if (before.isEmpty()) {
+        List<Place> behind = asked == 0 ? behindTakeoff(at, before.isEmpty() ? at : before.get(0), stuck) : Collections.<Place>emptyList();
+        if (before.isEmpty() && behind.isEmpty()) {
             return false;
         }
         chained.put(key(stuck), asked + 1);
+        behind.forEach(place -> agains.add(new Again(place, stuck, Arrays.asList(stuck.from, stuck.to))));
+        if (before.isEmpty()) {
+            return true;
+        }
         List<StepLand.Node> chain = before.stream().skip(1).map(place -> place.at.node).collect(Collectors.toList());
         chain.addAll(Arrays.asList(stuck.from, stuck.to));
         agains.add(new Again(before.get(0), stuck, chain));
         return true;
+    }
+
+    private boolean presses(Place at, StepMap.Step stuck, int asked) {
+        List<Place> before = asked == 0 && at.at.node.stands() ? Collections.singletonList(at) : contacts(at, asked);
+        if (before.isEmpty() || before.get(0).at.node.slime) {
+            return false;
+        }
+        chained.put(key(stuck), asked + 1);
+        agains.add(new Again(before.get(0), stuck, Arrays.asList(stuck.from, stuck.to)));
+        return true;
+    }
+
+    private List<Place> behindTakeoff(Place at, Place asked, StepMap.Step stuck) {
+        List<Place> out = new ArrayList<Place>();
+        for (Place place : at.from.isle.places.values()) {
+            StepLand.Node node = place.at.node;
+            if (node.stands() && !node.slime && !node.moved() && node.part != asked.at.node.part && node.part != stuck.from.part && node.part != stuck.to.part && away(place, stuck) <= RUN_UP && inLine(node, stuck) >= IN_LINE
+                    && steps.from(node).stream().anyMatch(step -> step.to.part == stuck.from.part && !step.beside && step.doors.isEmpty())) {
+                out.add(place);
+            }
+        }
+        out.sort(Comparator.comparingDouble(place -> -inLine(place.at.node, stuck)));
+        List<Place> nearest = out.subList(0, Math.min(MOST_IN_LINE, out.size()));
+        if (!nearest.isEmpty()) {
+            says("ROAD asks %s > %s from %d places behind the takeoff, first %s", at(stuck.from), at(stuck.to), nearest.size(), at(nearest.get(0).at.node));
+        }
+        return nearest;
+    }
+
+    private static double inLine(StepLand.Node node, StepMap.Step stuck) {
+        double x = stuck.from.x - node.x;
+        double z = stuck.from.z - node.z;
+        double onX = stuck.to.x - stuck.from.x;
+        double onZ = stuck.to.z - stuck.from.z;
+        double size = Math.hypot(x, z) * Math.hypot(onX, onZ);
+        return size == 0.0 ? 0.0 : (x * onX + z * onZ) / size;
     }
 
     private List<Place> runUp(Place at, StepMap.Step stuck) {
@@ -1481,7 +1548,7 @@ final class StepRoad {
 
     private static Place runsUp(Place from, StepMap.Step stuck) {
         Place next = before(from);
-        for (int i = 0; i < MOST_BEHIND && next != null; i++) {
+        for (int i = 0; i < MOST_BEHIND && next != null && apart(next.at.node, stuck.from) <= FARTHEST_BEHIND; i++) {
             if (away(next, stuck) >= RUN_UP) {
                 return next;
             }
@@ -1495,6 +1562,9 @@ final class StepRoad {
         Place next = from;
         for (int i = 0; i < MOST_BEHIND && back > 0 && next != null; i++) {
             next = before(next);
+            if (next != null && apart(next.at.node, stuck.from) > FARTHEST_BEHIND) {
+                return out;
+            }
             if (next != null && next.at.node.part != stuck.from.part) {
                 out = next;
                 back--;
@@ -2041,6 +2111,9 @@ final class StepRoad {
                 joinsAt(there, isle);
             }
         }
+        if (piece.end == null && !gains && !job.to.aim && piece.searched() && !over()) {
+            unreached(job.to);
+        }
         if (piece.end == null && !gains && job.chain.isEmpty()) {
             if (!goesOn(start) || from.rests) {
                 roots(job, piece);
@@ -2053,6 +2126,39 @@ final class StepRoad {
             stale |= rooted.remove(job.to.part) != null;
         }
         finishes();
+    }
+
+    private void unreached(StepLand.Node node) {
+        Isle isle = isles.stream().filter(one -> one != real && one.starts.get(0).node.part == node.part).findFirst().orElse(null);
+        if (isle == null || ++isle.unreached < MOST_UNREACHED) {
+            return;
+        }
+        isle.unreached = 0;
+        int parts = scatters(isle);
+        if (parts > 0) {
+            says("ROAD never reaches %s, %d places behind it are entered as %d parts of their own", at(node), isle.places.size(), parts);
+        }
+    }
+
+    int scatters(Isle isle) {
+        Start root = isle.starts.get(0);
+        List<Start> later = isle.starts.stream().filter(start -> !start.moves && apart(start.node, root.node) > SAME_ENTRY && start.running.stream().allMatch(click -> click.blocks.stays() || click.blocks.staysOpen())).collect(Collectors.toList());
+        if (later.isEmpty()) {
+            return 0;
+        }
+        int before = isles.size();
+        List<Start> starts = new ArrayList<Start>(isle.starts);
+        List<Place> places = new ArrayList<Place>(isle.places.values());
+        starts.forEach(start -> start.lost = true);
+        isles.remove(isle);
+        for (Start start : later) {
+            if (start.lost) {
+                splits(start, starts, places, isle.end);
+            }
+        }
+        starts.stream().filter(start -> start.lost && start.before != null && start.before.start == start).forEach(start -> start.before.start = null);
+        stale = true;
+        return isles.size() - before + 1;
     }
 
     private void finishes() {
@@ -2482,25 +2588,39 @@ final class StepRoad {
                 && Math.abs(a.motionX - b.motionX) < most && Math.abs(a.motionY - b.motionY) < most && Math.abs(a.motionZ - b.motionZ) < most;
     }
 
-    private void advances(Isle isle) {
+    private static Start next(Isle isle) {
         Start old = isle.starts.get(0);
         Start best = null;
         long most = 0L;
         for (Start start : isle.starts) {
-            long behind = start == old || start.moves || !start.running.isEmpty() ? 0L : isle.places.values().stream().filter(place -> after(place.from, start)).count();
+            boolean fits = start != old && !start.moves && start.running.isEmpty();
+            long behind = fits ? isle.places.values().stream().filter(place -> after(place.from, start)).count() : 0L;
             if (behind > most) {
                 most = behind;
                 best = start;
             }
         }
-        isle.refused = 0;
-        stale = true;
-        if (best == null) {
-            isles.remove(isle);
-            isle.starts.forEach(start -> start.lost = true);
+        return best;
+    }
+
+    private static double apart(StepLand.Node a, StepLand.Node b) {
+        return Math.hypot(Math.hypot(a.x - b.x, a.z - b.z), a.height - b.height);
+    }
+
+    private void advances(Isle isle) {
+        Start next = next(isle);
+        if (next != null) {
+            advances(isle, next);
             return;
         }
-        Start next = best;
+        stale = true;
+        isles.remove(isle);
+        isle.starts.forEach(start -> start.lost = true);
+    }
+
+    private void advances(Isle isle, Start next) {
+        isle.refused = 0;
+        stale = true;
         isle.places.values().removeIf(place -> !after(place.from, next));
         isle.starts.stream().filter(start -> !after(start, next)).forEach(start -> start.lost = true);
         isle.starts.removeIf(start -> start == next || start.lost);
