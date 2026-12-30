@@ -466,6 +466,39 @@ public class HopChainTest {
         assertTrue(new HopPath(line.start, line.goal, over).opens(line.end(), (keys, yaws, end) -> { }));
     }
 
+    @Test
+    public void theTopOfAFenceBesideAPoleIsSteppedOver() {
+        block(0, 0, 1, STONE);
+        block(0, 0, 0, BlockKind.of("minecraft:fence", 1, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 1}));
+        for (int y = 1; y < 4; y++) {
+            block(0, y, 0, BlockKind.of("minecraft:fence", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 0.725}));
+        }
+        FastPlayer[] states = flown(-0.1554, 1.1041, 0.8971, new double[]{0.212, -0.4475, 0.1584}, -43.4F, -43.6F);
+        assertTrue("not over the fence", states[2].posX > 0.375 - OVER && states[1].posZ < 1.0 + OVER && states[2].posZ > 1.0 + OVER && states[2].posY == 1.0 && !states[2].collidedHorizontally);
+        rebuilt(states);
+    }
+
+    private FastPlayer[] flown(double x, double y, double z, double[] speed, float... yaws) {
+        FastPlayer from = new FastPlayer();
+        Movement189.on(world).setPosition(from, x, y, z);
+        from.motionX = speed[0];
+        from.motionY = speed[1];
+        from.motionZ = speed[2];
+        from.sprinting = true;
+        from.follows = false;
+        int[] keys = new int[yaws.length];
+        Arrays.fill(keys, RUN);
+        return ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws);
+    }
+
+    private void rebuilt(FastPlayer[] states) {
+        FastPlayer end = states[states.length - 1];
+        HopGoal there = HopGoal.stand(end.posX - 0.02, end.posX + 0.02, end.posZ - 0.02, end.posZ + 0.02, end.posY);
+        HopTail line = HopTail.of(new HopScenes(), world, states, there, over);
+        assertTrue("stuck at " + line.stuck(), line.works());
+        assertTrue(new HopPath(line.start, line.goal, over).opens(line.end(), (keys, yaws, last) -> { }));
+    }
+
     private void floor(int y, String... rows) {
         for (int z = 0; z < rows.length; z++) {
             for (int x = 0; x < rows[z].length(); x++) {
