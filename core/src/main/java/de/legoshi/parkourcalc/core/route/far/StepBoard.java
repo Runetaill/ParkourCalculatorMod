@@ -74,6 +74,8 @@ final class StepBoard {
     private static final double DOUBTED = 200.0;
     private static final long GUESS_NANOS = 2_000_000_000L;
     private static final int GUESSES = 12;
+    private static final int GUESS_RESTS = 40;
+    private static final long STANDS_NANOS = 20_000_000_000L;
     private static final double LOST_SHARE = 1.5;
     static final double ALIKE = 0.005;
     private static final double UNTRIED_SHARE = 0.4;
@@ -224,6 +226,7 @@ final class StepBoard {
     private int straying;
     private long strayed;
     private long guessed;
+    private long pauses;
     private long gained;
     private volatile int renewed;
     private int trying;
@@ -467,15 +470,17 @@ final class StepBoard {
 
     private void explores() {
         long now = worked + strayed;
-        if (!map.isOpen() || best < Integer.MAX_VALUE || now - guessed < GUESS_NANOS) {
+        if (!map.isOpen() && !map.isDoubted() || best < Integer.MAX_VALUE || now - guessed < Math.max(GUESS_NANOS, pauses)) {
             return;
         }
-        boolean more = map.guesses(at.keySet(), GUESSES);
+        long began = System.nanoTime();
+        boolean more = map.guesses(at.keySet(), GUESSES, node -> steps.left(node) - steps.plain(node) > DOUBTED / 2.0 ? StepMap.NEVER : steps.left(node));
         guessed = now;
         if (more) {
             rebuilds();
             ready.clear();
         }
+        pauses = GUESS_RESTS * (System.nanoTime() - began);
     }
 
     synchronized void done(Job job) {
@@ -506,9 +511,9 @@ final class StepBoard {
         if (map.isOpen()) {
             explores();
             steps.respread();
-        } else if (best == Integer.MAX_VALUE && steps.failed() > DOUBTED) {
-            map.doubts(task::over);
-            rebuilds();
+        } else if (map.isDoubted() || best == Integer.MAX_VALUE && steps.failed() > DOUBTED && worked - newest > STANDS_NANOS) {
+            map.doubts();
+            explores();
         }
         if (job.step != null) {
             job.step.ends();

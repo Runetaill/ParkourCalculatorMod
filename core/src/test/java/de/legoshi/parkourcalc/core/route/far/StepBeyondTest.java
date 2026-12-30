@@ -82,13 +82,27 @@ public class StepBeyondTest {
         StepLand.Node beside = at(land, BESIDE + 0.5, 0.5);
         StepLand.Node far = at(land, 8.5, 0.5);
         assertNull(beside.hops.get(far));
-        assertTrue(land.guesses(new HashSet<StepLand.Node>(Arrays.asList(land.start, beside)), MOST));
+        assertTrue(land.guesses(new HashSet<StepLand.Node>(Arrays.asList(land.start, beside)), MOST, node -> 0.0));
         assertTrue(beside.hops.get(far).guessed);
         assertNull(land.start.hops.get(far));
         land.joined(() -> false);
         assertTrue(land.leads());
         assertTrue(land.isOpen());
         assertTrue(new StepMap(land, goal(8)).left(land.start) < StepMap.NEVER);
+    }
+
+    @Test
+    public void aWayThatKeepsFailingGetsOtherJumpsButKeepsItsGoal() {
+        StepLand land = land(8, true);
+        HashSet<StepLand.Node> reached = new HashSet<StepLand.Node>(Arrays.asList(land.start, at(land, BESIDE + 0.5, 0.5)));
+        land.doubts();
+        assertFalse(land.isOpen());
+        assertTrue(land.isDoubted());
+        assertFalse(land.guesses(reached, MOST, node -> StepMap.NEVER));
+        assertTrue(land.guesses(reached, MOST, node -> 0.0));
+        land.joined(() -> false);
+        assertFalse(land.isOpen());
+        assertTrue(land.aims.stream().allMatch(node -> node.aim));
     }
 
     @Test
@@ -111,6 +125,6 @@ public class StepBeyondTest {
     @Test
     public void aJumpFarOutOfReachIsNotOffered() {
         StepLand land = land(14);
-        assertFalse(land.guesses(new HashSet<StepLand.Node>(Collections.singletonList(at(land, BESIDE + 0.5, 0.5))), MOST));
+        assertFalse(land.guesses(new HashSet<StepLand.Node>(Collections.singletonList(at(land, BESIDE + 0.5, 0.5))), MOST, node -> 0.0));
     }
 }

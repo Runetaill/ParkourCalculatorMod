@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
 final class StepLand {
@@ -383,6 +384,7 @@ final class StepLand {
     private static final double ROAMS = 0.36;
     private static final double SEEN = 60.0;
     private static final double KNOWN = 20.0;
+    private static final int PLENTY = 20;
     private static final double FURTHEST = 16.0;
     private static final double MOST_LACKS = 2.0;
     private static final double LACKS = 8.0;
@@ -391,6 +393,7 @@ final class StepLand {
 
     List<Node> aims;
     private volatile boolean doubted;
+    private volatile boolean led;
     private final List<Node> ends;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
     private StepHeights heights;
@@ -1191,7 +1194,7 @@ final class StepLand {
         List<Node> out = new ArrayList<Node>();
         for (Node node : nodes) {
             if (node.stands() && node.there < Double.POSITIVE_INFINITY && !ends.contains(node)) {
-                node.away = HopRects.gap(HopRects.hull(node.rects), region) / ROAMS + Far.climbs(goal.min.y - node.height, node.height - goal.max.y);
+                node.away = away(node, region);
                 out.add(node);
             }
         }
@@ -1223,21 +1226,39 @@ final class StepLand {
         return StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) - ticks;
     }
 
-    boolean guesses(Set<Node> reached, int most) {
+    boolean guesses(Set<Node> reached, int most, ToDoubleFunction<Node> left) {
         double[] region = {goal.min.x, goal.max.x, goal.min.z, goal.max.z};
-        List<Object[]> all = new ArrayList<Object[]>();
-        for (Node to : new ArrayList<Node>(nodes)) {
-            if (!to.stands() && !to.hangs() || to == start || reached.contains(to)) {
-                continue;
+        Map<Long, List<Node>> near = new HashMap<Long, List<Node>>();
+        for (Node from : reached) {
+            if (from.stands() || from.hangs() || from.swims()) {
+                near.computeIfAbsent(cell(from.x, 0, from.z, 0), k -> new ArrayList<Node>()).add(from);
             }
-            double away = away(to, region) + (to.there < Double.POSITIVE_INFINITY ? KNOWN : 0.0);
-            for (Node from : reached) {
-                if (!from.stands() && !from.hangs() && !from.swims() || from.part == to.part || from.hops.containsKey(to) || Far.of(from.x - to.x, from.z - to.z) > FURTHEST) {
-                    continue;
+        }
+        Map<Node, Double> worth = new HashMap<Node, Double>();
+        for (Node to : nodes) {
+            if ((to.stands() || to.hangs()) && to != start && !reached.contains(to)) {
+                double away = led ? left.applyAsDouble(to) : away(to, region) + (to.there < Double.POSITIVE_INFINITY ? KNOWN : 0.0);
+                if (away < StepMap.NEVER) {
+                    worth.put(to, away);
                 }
-                double lacks = lacks(from, to);
-                if (lacks <= MOST_LACKS) {
-                    all.add(new Object[]{away + LACKS * Math.max(0.0, lacks), from, to});
+            }
+        }
+        List<Node> next = new ArrayList<Node>(worth.keySet());
+        next.sort(Comparator.comparingDouble((Node to) -> worth.get(to)).thenComparingInt(to -> to.id));
+        List<Object[]> all = new ArrayList<Object[]>();
+        for (Node to : next) {
+            if (all.size() >= PLENTY * most) {
+                break;
+            }
+            for (int cell = 0; cell < 9; cell++) {
+                for (Node from : near.getOrDefault(cell(to.x, cell / 3 - 1, to.z, cell % 3 - 1), Collections.<Node>emptyList())) {
+                    if (from.part == to.part || from.hops.containsKey(to) || Far.of(from.x - to.x, from.z - to.z) > FURTHEST) {
+                        continue;
+                    }
+                    double lacks = lacks(from, to);
+                    if (lacks <= MOST_LACKS) {
+                        all.add(new Object[]{worth.get(to) + LACKS * Math.max(0.0, lacks), from, to});
+                    }
                 }
             }
         }
@@ -1267,6 +1288,10 @@ final class StepLand {
         return count > 0;
     }
 
+    private static long cell(double x, int dx, double z, int dz) {
+        return (long) ((int) Math.floor(x / FURTHEST) + dx) << 32 | ((int) Math.floor(z / FURTHEST) + dz) & 0xFFFFFFFFL;
+    }
+
     static boolean guessed(Node from, Node to) {
         Hop hop = from.hops.get(to);
         return hop != null && hop.guessed;
@@ -1281,12 +1306,11 @@ final class StepLand {
     }
 
     boolean isOpen() {
-        return doubted || !leads();
+        return !led && (doubted || !leads());
     }
 
-    void doubts(BooleanSupplier stopped) {
-        doubted = true;
-        aims(stopped);
+    void doubts() {
+        led = doubted = true;
     }
 
     void sees(Node node) {

@@ -50,6 +50,7 @@ final class StepMap {
     private static final double OPENED = 10.0;
     private static final double PERHAPS = 60.0;
     private static final double GUESSED = 15.0;
+    private static final double DOUBTED = 200.0;
     private static final int ONE_JUMP = 14;
     private static final int SURE_AFTER = 3;
     static final int GONE = 1 << 20;
@@ -114,7 +115,7 @@ final class StepMap {
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
             this.cost = this.ticks;
-            this.doubts = way.guessed ? GUESSED : 0.0;
+            this.doubts = !way.guessed ? 0.0 : map.isOpen() ? GUESSED : DOUBTED;
         }
 
         Step opened() {
