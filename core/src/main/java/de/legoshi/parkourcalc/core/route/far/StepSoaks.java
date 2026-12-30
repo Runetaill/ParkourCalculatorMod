@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 final class StepSoaks {
 
@@ -115,12 +116,21 @@ final class StepSoaks {
         }
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
-        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return !blips(high, low) && asks(over, LOOK_NANOS).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        if (wet) {
+            double deep = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height - node.deep).min().orElse(to.height - to.deep);
+            double top = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).max().orElse(to.height);
+            return !blips(high, deep) && asks(over, LOOK_NANOS).missesWater(rects(from.part, nodes), high, 0.0, cells(nodes.stream().filter(node -> node.part == to.part)), deep, top, MOST_NODES);
+        }
+        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height);
+        return !blips(high, low) && asks(over, LOOK_NANOS).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs(), MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
         return nodes.stream().filter(node -> node.part == part).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
+    }
+
+    private static double[][] cells(Stream<StepLand.Node> pools) {
+        return pools.flatMap(pool -> Arrays.stream(pool.rects).map(rect -> pool.dips() ? new double[]{Math.rint(rect[0] + MovementRules.HALF_WIDTH), Math.rint(rect[1] - MovementRules.HALF_WIDTH), Math.rint(rect[2] + MovementRules.HALF_WIDTH), Math.rint(rect[3] - MovementRules.HALF_WIDTH)} : rect)).toArray(double[][]::new);
     }
 
     private double enters(StepLand.Node from, List<StepLand.Node> nodes) {
@@ -142,19 +152,19 @@ final class StepSoaks {
         if (from.height + apex >= low + 1.0 || HopRects.gap(from.rects, pool.rects) < NEAR) {
             return 0.0;
         }
-        return known.computeIfAbsent(Arrays.<Object>asList(Arrays.deepHashCode(from.rects), from.height, Arrays.deepHashCode(pool.rects), pool.height), k -> judges(from, pool, low, nodes));
+        return known.computeIfAbsent(Arrays.<Object>asList(Arrays.deepHashCode(from.rects), from.height, Arrays.deepHashCode(pool.rects), pool.height), k -> judges(from, pool, nodes));
     }
 
     private static boolean isWet(StepLand.Node node) {
         return node.swims() || node.dips();
     }
 
-    private double judges(StepLand.Node from, StepLand.Node pool, double low, List<StepLand.Node> nodes) {
-        JumpProof proof = asks(() -> false, WATER_NANOS);
-        if (proof.leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
+    private double judges(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
+        double[][] cells = cells(Stream.of(pool));
+        if (asks(() -> false, WATER_NANOS).missesWater(from.rects, from.height, 0.0, cells, pool.height - pool.deep, pool.height, MOST_NODES)) {
             return OUT_OF_REACH;
         }
-        return isSmall(from, nodes) && proof.leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return isSmall(from, nodes) && asks(() -> false, WATER_NANOS).missesWater(from.rects, from.height, SLOW * pace, cells, pool.height - pool.deep, pool.height, MOST_NODES) ? NEEDS_SPEED : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {
