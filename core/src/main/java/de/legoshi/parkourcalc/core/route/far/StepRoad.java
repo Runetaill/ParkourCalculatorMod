@@ -1181,7 +1181,8 @@ final class StepRoad {
         }
         from.fails += piece.isVain() ? VAIN : 0;
         StepMap.Step stuck = null;
-        for (StepMap.Step step : line(from, null)) {
+        List<StepMap.Step> plan = line(from, null);
+        for (StepMap.Step step : plan) {
             boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
             if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
                 stuck = step;
@@ -1192,7 +1193,7 @@ final class StepRoad {
             return;
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
-        leaps.asks(stuck);
+        leaps.asks(stuck, plan);
         double old = dear.getOrDefault(key(stuck), 0.0);
         boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {

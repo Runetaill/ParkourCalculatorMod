@@ -39,7 +39,7 @@ public class StepRoadLineTest {
         StepMap steps = new StepMap(land, GOAL);
         StepMap.Step step = land.nodes.stream().filter(node -> node.x > 5.0).flatMap(node -> steps.into(node).stream()).filter(one -> !one.beside && one.from.x > 3.0 && one.from.x < 5.0).findFirst().get();
         StepGround ground = new StepGround(land, true);
-        List<StepMap.Step> line = StepRoadLeaps.lines(steps, step).get(0);
+        List<StepMap.Step> line = StepRoadLeaps.lines(steps, step, Collections.<StepMap.Step>emptyList()).get(0);
         assertEquals(2, line.size());
         StepArrival at = lands(line, StepPark.rests(world, ground, line.get(0).from, player));
         assertNotNull(at);

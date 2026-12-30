@@ -28,10 +28,12 @@ final class StepRoadLeaps {
     private static final int MOST_STARTS = 10;
     private static final int PER_LEAP = 8;
     private static final long PER_START = 1_000_000_000L;
-    private static final long PER_LINE = 3_000_000_000L;
+    private static final long MOST_NANOS = 8_000_000_000L;
+    private static final long PER_LINE = 1_500_000_000L;
     private static final double FARTHEST_LINE = 80.0;
     private static final int MOST_LEGS = 6;
     private static final int MOST_LOOSE = 2;
+    private static final int MOST_SLIMES = 2;
     private static final int MOST_ASKED = 4;
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
@@ -46,6 +48,7 @@ final class StepRoadLeaps {
     private final BooleanSupplier over;
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
     private final Map<Long, Integer> asked = new HashMap<Long, Integer>();
+    private final Map<StepMap.Step, List<StepMap.Step>> onward = new HashMap<StepMap.Step, List<StepMap.Step>>();
     private final Set<List<Number>> begun = new HashSet<List<Number>>();
     private int busy;
 
@@ -56,10 +59,39 @@ final class StepRoadLeaps {
         this.over = over;
     }
 
-    synchronized void asks(StepMap.Step step) {
-        if (step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs()) && !step.to.slime && !step.to.aim && !step.to.moved() && !open.contains(step) && asked.merge(StepRoad.key(step), 1, Integer::sum) <= MOST_ASKED) {
+    synchronized void asks(StepMap.Step step, List<StepMap.Step> plan) {
+        if (step.to.slime ? !leavesSlime(step, plan) : !isPlain(step) || step.to.aim) {
+            return;
+        }
+        if (!open.contains(step) && asked.merge(StepRoad.key(step), 1, Integer::sum) <= MOST_ASKED) {
             open.add(step);
         }
+    }
+
+    private boolean leavesSlime(StepMap.Step step, List<StepMap.Step> plan) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>();
+        for (StepMap.Step next : plan.subList(plan.indexOf(step) + 1, plan.size())) {
+            if (next.from.part == next.to.part) {
+                continue;
+            }
+            out.add(next);
+            if (!isPlain(next) && !entersWater(next) || next.beside || out.size() > MOST_SLIMES || next.to.aim) {
+                return false;
+            }
+            if (!next.to.slime) {
+                onward.put(step, out);
+                return isPlain(step);
+            }
+        }
+        return false;
+    }
+
+    private static boolean entersWater(StepMap.Step step) {
+        return step.doors.isEmpty() && step.from.slime && step.to.swims() && !step.to.moved();
+    }
+
+    private static boolean isPlain(StepMap.Step step) {
+        return step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs()) && !step.to.moved();
     }
 
     synchronized StepMap.Step next(int hands) {
@@ -75,23 +107,24 @@ final class StepRoadLeaps {
         boolean joined = false;
         try {
             HopScenes scenes = HopScenes.narrow();
-            List<List<StepMap.Step>> lines = lines(steps, step);
+            List<StepMap.Step> after = after(step);
+            List<List<StepMap.Step>> lines = lines(steps, step, after);
             lines.sort(Comparator.comparing(line -> !reached.test(line.get(0).from.part)));
             for (List<StepMap.Step> line : lines) {
                 StepLand.Node from = line.get(0).from;
                 boolean known = reached.test(from.part);
-                FastPlayer rest = joined || !known && landed >= MOST_LOOSE || over.getAsBoolean() || !begins(from, step) ? null : StepPark.rests(world, ground, from, like);
+                FastPlayer rest = joined || !known && landed >= MOST_LOOSE || System.nanoTime() - began > MOST_NANOS || over.getAsBoolean() || !begins(from, step) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : lines(scenes, rest, line);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
                     landed++;
                     joined |= known;
-                    StepRoad.says("ROAD line of %d jumps from %s lands on %s, %d ticks, known %b", line.size(), StepRoad.at(from), StepRoad.at(step.to), at.tick, known);
+                    StepRoad.says("ROAD line of %d jumps from %s lands on %s, %d ticks, known %b", line.size(), StepRoad.at(from), StepRoad.at(at.node), at.tick, known);
                     lands.lands(from, rest, at);
                 }
             }
             for (StepLand.Node from : landed > 0 ? new ArrayList<StepLand.Node>() : starts(steps, step)) {
-                FastPlayer rest = landed > 0 || over.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
+                FastPlayer rest = landed > 0 || System.nanoTime() - began > MOST_NANOS || !after.isEmpty() || over.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : leaps(scenes, from, rest, step.to);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
@@ -135,18 +168,33 @@ final class StepRoadLeaps {
         return at == null ? null : flown(line.get(0).from, rest, line.get(line.size() - 1).to, at.allKeys(), at.allYaws());
     }
 
-    static List<List<StepMap.Step>> lines(StepMap steps, StepMap.Step step) {
+    private synchronized List<StepMap.Step> after(StepMap.Step step) {
+        return onward.getOrDefault(step, new ArrayList<StepMap.Step>());
+    }
+
+    static List<List<StepMap.Step>> lines(StepMap steps, StepMap.Step step, List<StepMap.Step> after) {
         PriorityQueue<Leg> next = new PriorityQueue<Leg>(Comparator.comparingDouble((Leg leg) -> leg.ticks));
         Set<List<Integer>> done = new HashSet<List<Integer>>();
         Map<Integer, Leg> found = new HashMap<Integer, Leg>();
-        next.add(new Leg(step, null, StepBounces.springs(step.from) ? step.weakest() : 0.0, 0.0));
+        Leg last = null;
+        double wanted = 0.0;
+        for (int i = after.size(); i >= 0; i--) {
+            StepMap.Step leg = i == 0 ? step : after.get(i - 1);
+            wanted = needs(leg, wanted);
+            last = new Leg(leg, last, wanted, 0.0);
+        }
+        if (wanted >= StepMap.NEVER) {
+            return new ArrayList<List<StepMap.Step>>();
+        }
+        Leg first = last;
+        next.add(first);
         while (!next.isEmpty()) {
             Leg leg = next.poll();
             StepLand.Node at = leg.step.from;
             if (!done.add(Arrays.asList(at.id, (int) (GRADES * leg.needs)))) {
                 continue;
             }
-            if (leg.legs > 1 && at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved()) {
+            if (leg != first && at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved()) {
                 found.putIfAbsent(at.part, leg);
             }
             for (StepMap.Step into : steps.into(at)) {
@@ -154,7 +202,7 @@ final class StepRoadLeaps {
                 double ticks = leg.ticks + into.ticks;
                 if (ticks <= FARTHEST_LINE && needs < StepMap.NEVER && into.doors.isEmpty() && !into.swims && !(into.beside && leg.needs > 0.0 && into.from.part != at.part)) {
                     Leg before = new Leg(into, leg, needs, ticks);
-                    if (before.legs <= MOST_LEGS) {
+                    if (before.legs <= MOST_LEGS + after.size()) {
                         next.add(before);
                     }
                 }
