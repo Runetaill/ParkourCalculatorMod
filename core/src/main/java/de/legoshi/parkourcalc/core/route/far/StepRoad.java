@@ -1073,7 +1073,7 @@ final class StepRoad {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = answer != StepAsks.Answer.NEVER && first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
-            double price = answer == StepAsks.Answer.NEVER ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
+            double price = answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
             said.merge(key, price, Math::max);
             costs(key, price, Math::max);
             if (answer != StepAsks.Answer.MAYBE && answer != StepAsks.Answer.UNKNOWN && asked.size() == 1) {
@@ -2172,7 +2172,7 @@ final class StepRoad {
         }
         told = System.nanoTime();
         List<StepMap.Step> line = line(front, null);
-        String out = line.stream().filter(step -> price(step, Costs.KNOWN) >= DEAR).limit(14)
+        String out = line.stream().filter(step -> price(step, Costs.KNOWN) >= DEAR).sorted(Comparator.comparingDouble((StepMap.Step step) -> -price(step, Costs.KNOWN))).limit(14)
                 .map(step -> String.format(Locale.ROOT, "%s > %s +%.0f", at(step.from), at(step.to), price(step, Costs.KNOWN))).collect(Collectors.joining(" | "));
         says("ROAD front %s, %d fails, %.0f left, %d jumps, %.0f of it dear: %s", at(front.at.node), front.fails, front.left, line.size(), line.stream().mapToDouble(step -> price(step, Costs.KNOWN)).sum(), out);
     }
