@@ -155,20 +155,6 @@ final class StepProof {
         return out;
     }
 
-    StepMap.Step open(StepMap.Step step) {
-        return neverLands(step) ? besides(step).filter(other -> !neverLands(other)).findFirst().orElse(null) : step;
-    }
-
-    boolean leavesAll(StepMap.Step step) {
-        return leaves(step) && besides(step).allMatch(this::leaves);
-    }
-
-    private Stream<StepMap.Step> besides(StepMap.Step step) {
-        return part(step.from).stream().flatMap(from -> board.steps.known(from).stream())
-                .filter(other -> other != step && other.to.part == step.to.part && !other.beside)
-                .sorted(Comparator.comparingDouble(StepMap.Step::untriedCost));
-    }
-
     boolean rests() {
         return left.get() >= free() + (board.worked() + beside.get()) / SHARE;
     }

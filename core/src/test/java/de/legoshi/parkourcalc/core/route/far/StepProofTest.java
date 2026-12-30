@@ -15,7 +15,6 @@ import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepProofTest {
@@ -66,21 +65,6 @@ public class StepProofTest {
         assertTrue(board.map.soaks.never(far.from, far.to, board.map.nodes, () -> false));
     }
 
-    @Test(timeout = 60000)
-    public void aFloorIsOnlyClosedWhenNoPartOfItCanBeReached() {
-        StepBoard board = board(() -> false, 0, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17);
-        StepMap.Step far = step(board, 3, 14);
-        assertEquals(top(board, 6).part, far.to.part);
-        assertTrue(board.proof.neverLands(far));
-        StepMap.Step open = board.proof.open(far);
-        assertEquals(far.to.part, open.to.part);
-        assertFalse(board.proof.neverLands(open));
-        assertFalse(board.proof.leavesAll(far));
-        StepBoard alone = board();
-        assertNull(alone.proof.open(step(alone, 3, 11)));
-        assertTrue(alone.proof.leavesAll(step(alone, 3, 11)));
-    }
-
     private static StepMap.Step step(StepBoard board, int from, int to) {
         return board.step(top(board, from), top(board, to));
     }
@@ -94,12 +78,8 @@ public class StepProofTest {
     }
 
     private static StepBoard board(BooleanSupplier over) {
-        return board(over, 0, 3, 6, 9, 11);
-    }
-
-    private static StepBoard board(BooleanSupplier over, int... floors) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
-        for (int x : floors) {
+        for (int x : new int[]{0, 3, 6, 9, 11}) {
             world.set(x, 9, 0, STONE);
         }
         FastPlayer start = new FastPlayer();
@@ -107,7 +87,7 @@ public class StepProofTest {
         start.onGround = true;
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 10.7, 12.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 10.0);
         StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, over, Thread::new), (keys, yaws) -> false);
-        board.map.joins(top(board, 3), top(board, Math.min(14, floors[floors.length - 1])), 14);
+        board.map.joins(top(board, 3), top(board, 11), 14);
         board.map.joined(() -> false);
         board.steps = new StepMap(board.map, goal.region(), board.steps);
         return board;
