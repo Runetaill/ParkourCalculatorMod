@@ -23,4 +23,19 @@ public class RouteHelperTest {
         assertEquals(8, RouteHelper.threads(8, 12, Long.MAX_VALUE));
         assertEquals(8, RouteHelper.threads(8, 32, 0L));
     }
+
+    @Test
+    public void takesMoreMemoryOnlyWhenPlentyIsFree() {
+        assertEquals(5_000L, RouteHelper.memory(32, 32_600L, 22_000L, false));
+        assertEquals(3_000L, RouteHelper.memory(32, 32_600L, 9_000L, false));
+        assertEquals(2_500L, RouteHelper.memory(32, 32_600L, 6_000L, false));
+        assertEquals(1_500L, RouteHelper.memory(32, 32_600L, 3_000L, false));
+        assertEquals(3_200L, RouteHelper.memory(16, 16_000L, 12_000L, false));
+    }
+
+    @Test
+    public void takesTheUsualMemoryAfterAFailedStartOrWithFewCores() {
+        assertEquals(2_500L, RouteHelper.memory(32, 32_600L, 22_000L, true));
+        assertEquals(RouteHelper.memory(12, 32_600L, 22_000L, true), RouteHelper.memory(12, 32_600L, 22_000L, false));
+    }
 }
