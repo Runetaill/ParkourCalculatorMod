@@ -10,8 +10,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
@@ -27,6 +29,11 @@ final class StepCorner {
     private static final int LEGS = 5;
     private static final int RUNGS = 3;
     private static final int CLIMB = 40;
+    private static final int SPREADS = 2000;
+    private static final int SPREAD_STARTS = 30;
+    private static final int SPREAD_LEG = 6;
+    private static final double SPREAD_WIDE = 0.15;
+    private static final double SPREAD_HIGH = 0.3;
     private static final int MOST_RUNG = 16;
     private static final int HOLDS = 1 << RUNGS;
     private static final double WIDE = 1.2;
@@ -164,7 +171,11 @@ final class StepCorner {
         this.worlds = board.worlds(from);
         this.luck = new SplittableRandom(seed);
         starts.add(new Start(from));
-        if (from.springs() || from.node.hangs()) {
+        if (from.node.hangs()) {
+            spreads(from);
+            return;
+        }
+        if (from.springs()) {
             return;
         }
         List<Map.Entry<StepLand.Node, double[]>> spots = StepStroll.spots(from.node, between.isEmpty() ? targets : Collections.singleton(between.get(0)));
@@ -514,6 +525,34 @@ final class StepCorner {
             z = next.z;
         }
         return out;
+    }
+
+    private void spreads(StepArrival from) {
+        Movement189 movement = Movement189.on(worlds.at(from.tick));
+        List<StepArrival> pool = new ArrayList<StepArrival>(Collections.singletonList(from));
+        Set<List<Long>> places = new HashSet<List<Long>>();
+        for (int i = 0; i < SPREADS; i++) {
+            StepArrival at = pool.get(luck.nextInt(pool.size()));
+            int had = at == from ? 0 : at.keys.length;
+            p.copyFrom(at.player);
+            System.arraycopy(at.keys, 0, keys, 0, had);
+            System.arraycopy(at.yaws, 0, yaws, 0, had);
+            used = had;
+            double heading = 2.0 * Math.PI * luck.nextDouble();
+            boolean sneaks = luck.nextInt(3) == 0;
+            int ends = Math.min(CLIMB / 2, had + 1 + luck.nextInt(SPREAD_LEG));
+            while (used < ends && StepWorlds.climbs(p, worlds.at(from.tick + used))) {
+                holds(movement, from, heading, sneaks);
+            }
+            boolean stays = used > had && !p.onGround && StepWorlds.climbs(p, worlds.at(from.tick + used));
+            if (stays && places.add(Arrays.asList(Math.round(p.posX / SPREAD_WIDE), Math.round(p.posY / SPREAD_HIGH), Math.round(p.posZ / SPREAD_WIDE)))) {
+                pool.add(new StepArrival(from, from.node, p.copy(), Arrays.copyOf(keys, used), Arrays.copyOf(yaws, used)));
+            }
+        }
+        for (int i = 1; i < pool.size() && starts.size() < SPREAD_STARTS; i++) {
+            Collections.swap(pool, i, i + luck.nextInt(pool.size() - i));
+            starts.add(new Start(pool.get(i)));
+        }
     }
 
     private Flight rungs() {

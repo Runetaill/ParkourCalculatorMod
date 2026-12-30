@@ -147,15 +147,24 @@ public class StepCornerTest {
 
     @Test
     public void aBlockTooFarForAStepOffTheLadderIsReachedByClimbingOffItWithSpeed() {
+        climbsOff(-1, 0.35);
+    }
+
+    @Test
+    public void theWayOffTheLadderIsFoundFromItsFarEdgeToo() {
+        climbsOff(1, 0.137);
+    }
+
+    private void climbsOff(int side, double z) {
         for (int y = 0; y <= 3; y++) {
             world.set(-1, y, 0, STONE);
             world.set(0, y, 0, LADDER);
-            world.set(0, y, -1, STONE);
+            world.set(0, y, side, STONE);
         }
         world.set(3, 0, 1, STONE);
         StepBoard board = board(0.5, 5.0, 3, 1.0);
         FastPlayer player = new FastPlayer();
-        Movement189.on(world).reset(player, 0.741, 3.068, 0.35, 0.042, 0.04, -0.003, 90.0F);
+        Movement189.on(world).reset(player, 0.741, 3.068, z, 0.042, 0.04, -0.003, 90.0F);
         StepLand.Node ladder = board.map.nodes.stream().filter(node -> node.hangs() && node.height == 3.0).findFirst().get();
         StepArrival via = new StepArrival(board.start, ladder, player, new int[1], new float[1]);
         StepLand.Node block = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.0).findFirst().get();
