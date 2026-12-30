@@ -58,6 +58,8 @@ final class StepSearch implements HeapFloor.Eased {
     private static final double DEEPER = 0.15;
     private static final int ANEW = 2;
     private static final long ANEW_NANOS = 300_000_000L;
+    private static final long KICK_NANOS = 2_000_000_000L;
+    private static final int PLUNGES = 4;
     private static final int ALONG = -1;
     private static final int ONWARD = -7;
     private static final int CLIMB = -2;
@@ -232,6 +234,12 @@ final class StepSearch implements HeapFloor.Eased {
                 return StepBoard.DONE;
             }
         }
+        List<StepArrival> kicked = new ArrayList<StepArrival>();
+        if (level > 0 && via.node.boosts() && unreached(step) && landsAnew(via, step, kicked)) {
+            told(via, step, kicked.get(0).tick - via.tick, 0, level);
+            takes(kicked.get(0).before, step, kicked.get(0));
+            return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
         StepArrival glided = level == 0 ? null : glides(via, step);
         if (glided != null) {
             told(via, step, glided.keys.length, 0, level);
@@ -317,6 +325,9 @@ final class StepSearch implements HeapFloor.Eased {
 
     boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
         boolean springs = StepBounces.springs(from.node);
+        if (from.node.boosts()) {
+            return kicksAnew(from, step, landings);
+        }
         if (!springs && !from.node.stands() || !step.to.stands() && !step.to.hangs()) {
             return false;
         }
@@ -399,6 +410,27 @@ final class StepSearch implements HeapFloor.Eased {
         told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
         between(via, landing);
         return board.takes(landing);
+    }
+
+    private boolean kicksAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
+        if (!StepPlunge.asks(from.node, step.to)) {
+            return false;
+        }
+        StepArrival at = from;
+        while (at.before != null && !at.before.node.stands()) {
+            at = at.before;
+        }
+        for (int back = 1; back <= ANEW && at.before != null && at.before.node.stands() && landings.isEmpty(); back++, at = at.before) {
+            StepLand.Node ledge = back > 1 ? at.node : null;
+            int round = 0;
+            while (round < PLUNGES && !at.before.notes().vainBefore.add(Arrays.asList(ALONG, step.to.id, from.node.id, back > 1 ? ledge.id : ALONG, round))) {
+                round++;
+            }
+            if (round < (back > 1 ? PLUNGES : 1)) {
+                landings.addAll(new StepPlunge(board, at.before, ledge, from.node, step.to, round).lands(KICK_NANOS));
+            }
+        }
+        return keeps(step, landings);
     }
 
     private boolean unreached(StepMap.Step step) {
