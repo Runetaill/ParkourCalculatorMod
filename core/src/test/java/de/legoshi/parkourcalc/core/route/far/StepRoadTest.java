@@ -454,6 +454,32 @@ public class StepRoadTest {
         return board.map.nodes.stream().filter(node -> node != board.map.start && Math.abs(node.x - APART * stone - 0.5) < 0.5).findFirst().get();
     }
 
+    @Test
+    public void eachMissMakesAJumpDearerAndAHardJumpMoreThanAnEasyOne() {
+        world.set(5 * APART + 2, 0, 2, STONE);
+        StepBoard board = board(1);
+        StepLand.Node onto = stone(board, 5);
+        StepLand.Node near = board.map.nodes.stream().filter(node -> node.z > 2.0).findFirst().get();
+        StepMap.Step hard = jump(board, stone(board, 4), onto);
+        StepMap.Step easy = jump(board, near, onto);
+        for (int times = 1; times < 6; times++) {
+            assertTrue(StepOdds.missed(hard, times) > StepOdds.missed(easy, times));
+            assertTrue(StepOdds.missed(hard, times) >= StepOdds.missed(hard, times - 1));
+        }
+    }
+
+    @Test
+    public void eightSecondsOfTriesFromStandstillWithoutALandingCountAsOneMiss() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepMap.Step jump = jump(board, stone(board, 4), stone(board, 5));
+        road.strikes(jump, 4_100_000_000L);
+        assertEquals(0.0, road.priced(jump), 0.0);
+        road.strikes(jump, 4_100_000_000L);
+        assertEquals(StepOdds.missed(jump, 1), road.priced(jump), 1.0e-9);
+    }
+
     private StepBoard board(int threads) {
         for (int i = 0; i < STONES; i++) {
             world.set(APART * i, 0, 0, i == slime ? SLIME : STONE);

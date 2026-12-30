@@ -110,6 +110,8 @@ final class StepRoad {
     private static final int OTHER_PARTS = 4;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
+    private static final long PER_STRIKE = 8_000_000_000L;
+    private static final long NOTED_NANOS = 500_000_000L;
     private static final double SHORT = 60.0;
     private static final int MOST_IDLE = 4;
     private static final int MARKS = 16;
@@ -329,6 +331,8 @@ final class StepRoad {
     private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
     private final Set<Long> shadowed = new HashSet<Long>();
     private final Set<Long> easy = new HashSet<Long>();
+    private final Map<Long, Integer> strikes = new HashMap<Long, Integer>();
+    private final Map<Long, Long> leapt = new HashMap<Long, Long>();
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
@@ -665,8 +669,17 @@ final class StepRoad {
         return landed.contains(hop);
     }
 
+    synchronized void strikes(StepMap.Step leap, long nanos) {
+        long before = leapt.getOrDefault(key(leap), 0L);
+        leapt.put(key(leap), before + nanos);
+        if (before / PER_STRIKE < (before + nanos) / PER_STRIKE && !landed.contains(key(leap)) && !needsSpeed.contains(key(leap))) {
+            closes(leap, StepOdds.missed(leap, strikes.merge(key(leap), 1, Integer::sum)));
+        }
+    }
+
     private void leaps(StepMap.Step leap) {
         Set<Integer> from = new HashSet<Integer>();
+        long since = StepClock.nanos();
         boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
             from.add(node.part);
             if (node.part != leap.from.part && leaps.passes(rest, at, leap.from.part)) {
@@ -677,6 +690,10 @@ final class StepRoad {
             }
             leapt(node, rest, at);
         });
+        if (from.isEmpty() && StepClock.nanos() - since > NOTED_NANOS) {
+            says("ROAD tries %s > %s for %.1f s, no landing yet", at(leap.from), at(leap.to), (StepClock.nanos() - since) / 1.0e9);
+            strikes(leap, StepClock.nanos() - since);
+        }
         if (from.contains(leap.from.part)) {
             learns(Collections.singleton(key(leap)));
             leavesToSolved(leap);
@@ -908,6 +925,8 @@ final class StepRoad {
         dear.replaceAll((key, price) -> gaveUp.remove(key) || !forgiven.add(key) && price >= NO ? price : Math.max(said.getOrDefault(key, 0.0), price / 2.0));
         spent.clear();
         rooted.replaceAll((part, price) -> price / 2.0);
+        strikes.clear();
+        leapt.clear();
         shut.clear();
         agained.clear();
         chained.clear();
@@ -1081,6 +1100,7 @@ final class StepRoad {
     synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
         asking--;
         checked += System.nanoTime() - since;
+        answer = answer == StepAsks.Answer.YES && asked.size() == 1 && !StepRoadLeaps.isPlain(asked.get(0)) && asks.neededSpeed(asked.get(0)) ? StepAsks.Answer.MAYBE : answer;
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer == StepAsks.Answer.YES) {
             stale |= cheered.add(key(asked.get(asked.size() - 1)));
@@ -2342,7 +2362,8 @@ final class StepRoad {
         if (!denies(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), works(stuck) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) && old >= NO ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
+        double odds = StepOdds.missed(stuck, strikes.merge(key(stuck), 1, Integer::sum));
+        costs(key(stuck), works(stuck) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) && old >= NO ? NO : Math.max(old, odds), Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
         misses(stuck);
         priced++;

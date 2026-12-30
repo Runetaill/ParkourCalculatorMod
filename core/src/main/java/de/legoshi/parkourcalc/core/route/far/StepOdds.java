@@ -7,6 +7,8 @@ final class StepOdds {
     private static final double RISK = 60.0;
     private static final double SURE = 6.0;
     private static final double MOST = 300.0;
+    private static final double MOST_MISSED = 1200.0;
+    private static final double[] MISSED = {1.0, 6.0, 8.0, 16.0, 28.0};
     private static final double LEVEL_REACH = 4.3;
     private static final double PER_BLOCK_UP = 0.75;
     private static final double PER_BLOCK_DOWN = 0.35;
@@ -20,6 +22,11 @@ final class StepOdds {
     static double price(StepMap.Step step) {
         double lands = lands(step);
         return Math.min(MOST, Math.max(0.0, RISK * (1.0 - lands) / lands - SURE));
+    }
+
+    static double missed(StepMap.Step step, int times) {
+        double lands = lands(step);
+        return Math.min(MOST_MISSED, RISK * (1.0 - lands) / lands * MISSED[Math.min(times, MISSED.length - 1)]);
     }
 
     static double lands(StepMap.Step step) {
