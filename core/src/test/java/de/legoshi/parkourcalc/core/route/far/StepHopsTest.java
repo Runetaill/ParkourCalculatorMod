@@ -24,6 +24,8 @@ public class StepHopsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+
     private final FastWorld world = new FastWorld(-12, -10, -12, 12, 20, 12);
 
     private static RouteGoal goal() {
@@ -83,6 +85,20 @@ public class StepHopsTest {
         assertEquals(before, all(whole));
         StepLand.Hop hop = widest(part).hops.values().iterator().next();
         assertNotSame(hop, whole.nodes.get(hop.from.id).hops.get(hop.to));
+    }
+
+    @Test
+    public void aMapCutOutOfALargeOneStillJumpsFromItsStartOntoALadder() {
+        world.set(3, 2, 0, LADDER);
+        world.set(4, 2, 0, STONE);
+        StepLand whole = map();
+        StepLand part = new StepLand(whole, start(), goal().region(), node -> true, () -> false);
+        assertEquals(1, ladders(whole));
+        assertEquals(1, ladders(part));
+    }
+
+    private static long ladders(StepLand map) {
+        return map.start.hops.values().stream().filter(hop -> hop.to.hangs()).count();
     }
 
     private static List<String> all(StepLand map) {

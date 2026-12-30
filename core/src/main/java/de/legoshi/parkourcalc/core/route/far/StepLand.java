@@ -546,8 +546,6 @@ final class StepLand {
         this.pace = whole.pace;
         this.blocks = whole.blocks;
         this.soaks = whole.soaks.anew();
-        this.lowest = 0;
-        this.rungs = new Rungs[0];
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         Node[] own = new Node[whole.nodes.size()];
@@ -577,6 +575,9 @@ final class StepLand {
         }
         whole.floors.forEach((height, all) -> own(all, own).forEach(node -> floors.computeIfAbsent(height, k -> new ArrayList<Node>()).add(node)));
         whole.ladders.forEach((y, all) -> own(all, own).forEach(node -> ladders.computeIfAbsent(y, k -> new ArrayList<Node>()).add(node)));
+        this.lowest = ladders.keySet().stream().mapToInt(y -> y).min().orElse(0);
+        this.rungs = new Rungs[ladders.keySet().stream().mapToInt(y -> y - lowest + 1).max().orElse(0)];
+        ladders.forEach((y, all) -> rungs[y - lowest] = new Rungs(blocks.grid, all));
         whole.cells.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> cells.put(place, one)));
         whole.wet.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> wet.put(place, one)));
         whole.dips.forEach((place, node) -> own(Collections.singletonList(node), own).forEach(one -> dips.put(place, one)));
