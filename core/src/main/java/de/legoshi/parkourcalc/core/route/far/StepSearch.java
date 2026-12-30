@@ -342,7 +342,8 @@ final class StepSearch implements HeapFloor.Eased {
         }
         int round = via.notes().glided.merge(step.to.id, 1, Integer::sum) - 1;
         StepArrival landing = round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
-        return landing;
+        boolean soft = landing != null && StepBounces.springs(step.to) && landing.player.motionY < StepScout.SPRINGS * StepScout.bounces(step, via.player.motionY);
+        return soft ? null : landing;
     }
 
     boolean sprung(StepArrival from, StepMap.Step step, List<StepArrival> landings) {

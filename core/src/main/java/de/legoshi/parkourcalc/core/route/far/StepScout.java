@@ -48,7 +48,7 @@ final class StepScout {
     private static final int STANDING = 1;
     private static final int STRONGER = 2;
     private static final int REAL = 3;
-    private static final double SPRINGS = 0.6;
+    static final double SPRINGS = 0.6;
     static final double STRONG = 0.85;
     private static final double TALL = 1.8F;
     private static final double RESTS = -0.0784000015258789;
