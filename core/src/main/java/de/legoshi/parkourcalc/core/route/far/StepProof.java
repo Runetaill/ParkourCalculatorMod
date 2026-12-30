@@ -1,11 +1,12 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.JumpProof;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
-import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.lang.ref.SoftReference;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -47,6 +48,7 @@ final class StepProof {
     private static final long TURN_NANOS = 300_000_000L;
     private static final int DETOUR_TICKS = 12;
     private static final long DETOUR_NANOS = 200_000_000L;
+    private static final int MOST_CELLS = 96;
     private static final long DEEP_DETOUR_NANOS = 1_000_000_000L;
 
     private static final Map<FastWorld, SoftReference<Map<List<Object>, Shared>>> ALL = new WeakHashMap<FastWorld, SoftReference<Map<List<Object>, Shared>>>();
@@ -64,6 +66,7 @@ final class StepProof {
     private final Map<Integer, Integer> floors = new ConcurrentHashMap<Integer, Integer>();
     private final Map<StepMap.Step, Integer> asked = new ConcurrentHashMap<StepMap.Step, Integer>();
     private final Map<StepMap.Step, Integer> handed = new ConcurrentHashMap<StepMap.Step, Integer>();
+    private final Map<StepLand.Node, List<List<int[]>>> pools = new ConcurrentHashMap<StepLand.Node, List<List<int[]>>>();
     private final Set<Integer> stood = ConcurrentHashMap.newKeySet();
     private final Queue<StepMap.Step> leaving = new ConcurrentLinkedQueue<StepMap.Step>();
     private final AtomicLong spent = new AtomicLong();
@@ -301,7 +304,7 @@ final class StepProof {
         if (levels.isEmpty() || levels.size() > MOST_LEVELS) {
             return false;
         }
-        if (levels.keySet().stream().anyMatch(height -> blips(height, to.height))) {
+        if (levels.keySet().stream().anyMatch(height -> board.map.soaks.blips(height, to.height))) {
             return false;
         }
         long began = StepClock.nanos();
@@ -317,10 +320,6 @@ final class StepProof {
             }
         }
         return true;
-    }
-
-    private boolean blips(double height, double goal) {
-        return goal - height > board.map.apex && goal - height <= board.map.apex + 2.0 * MovementRules.STEP_HEIGHT;
     }
 
     private boolean touches(JumpProof proof, double[][] floor, double height, int[] ladder, StepLand.Node to, int parts) {
@@ -342,14 +341,54 @@ final class StepProof {
 
     boolean misses(StepArrival via, StepMap.Step step) {
         FastPlayer p = via.player;
-        if (!StepBounces.springs(via.node) || p.motionY <= StepLand.JUMP || !step.doors.isEmpty() || !step.to.stands() && !step.to.hangs() || StepBounces.strength(p.motionY, 0.0) >= step.weighed.least() || waits()) {
+        boolean wet = step.to.swims() || step.to.dips();
+        if (!StepBounces.springs(via.node) || p.motionY <= StepLand.JUMP || !step.doors.isEmpty() || waits()) {
+            return false;
+        }
+        if (wet ? step.swims || runsUp(via.node) : !step.to.stands() && !step.to.hangs() || StepBounces.strength(p.motionY, 0.0) >= step.weighed.least()) {
             return false;
         }
         Shared shared = shared();
         long began = StepClock.nanos();
-        boolean out = shared != null && until(shared, LONGEST_NANOS).leastTicksFrom(p, step.to.rects, step.to.height, step.to.hangs(), ARRIVAL_PARTS) == JumpProof.NEVER;
+        boolean out = shared != null && (wet ? soaks(until(shared, LONGEST_NANOS), p, step.to) : until(shared, LONGEST_NANOS).leastTicksFrom(p, step.to.rects, step.to.height, step.to.hangs(), ARRIVAL_PARTS) == JumpProof.NEVER);
         tells(step, out ? "not from this arrival" : "open from this arrival", began);
         return out;
+    }
+
+    private boolean soaks(JumpProof proof, FastPlayer at, StepLand.Node to) {
+        List<List<int[]>> pool = pools.computeIfAbsent(to, this::pool);
+        for (List<int[]> level : pool) {
+            double[][] cells = level.stream().map(cell -> new double[]{cell[0], cell[0] + 1.0, cell[2], cell[2] + 1.0}).toArray(double[][]::new);
+            if (!proof.missesWater(at, cells, level.get(0)[1], level.get(0)[1], ARRIVAL_PARTS)) {
+                return false;
+            }
+        }
+        return !pool.isEmpty();
+    }
+
+    private List<List<int[]>> pool(StepLand.Node to) {
+        int x = (int) Math.floor((to.rects[0][0] + to.rects[0][1]) / 2.0);
+        int z = (int) Math.floor((to.rects[0][2] + to.rects[0][3]) / 2.0);
+        ArrayDeque<int[]> open = new ArrayDeque<int[]>();
+        Set<List<Integer>> seen = new HashSet<List<Integer>>();
+        TreeMap<Integer, List<int[]>> out = new TreeMap<Integer, List<int[]>>();
+        open.add(new int[]{x, (int) Math.floor(to.height), z});
+        while (!open.isEmpty()) {
+            int[] cell = open.poll();
+            if (!board.task.world.at(cell[0], cell[1], cell[2]).has(BlockKind.WATER) || !seen.add(Arrays.asList(cell[0], cell[1], cell[2]))) {
+                continue;
+            }
+            if (seen.size() > MOST_CELLS) {
+                return Collections.emptyList();
+            }
+            out.computeIfAbsent(cell[1], y -> new ArrayList<int[]>()).add(cell);
+            for (int side = 0; side < 6; side++) {
+                int[] next = cell.clone();
+                next[side / 2] += side % 2 * 2 - 1;
+                open.add(next);
+            }
+        }
+        return new ArrayList<List<int[]>>(out.values());
     }
 
     private long free() {

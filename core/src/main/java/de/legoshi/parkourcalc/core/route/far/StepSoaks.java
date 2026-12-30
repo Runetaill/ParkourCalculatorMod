@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.hop.JumpProof;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
 import java.util.List;
@@ -96,14 +97,23 @@ final class StepSoaks {
         return to.height > from.height + apex ? enters(from, nodes) : 0.0;
     }
 
+    boolean blips(double height, double goal) {
+        return goal - height > apex && goal - height <= apex + 2.0 * MovementRules.STEP_HEIGHT;
+    }
+
     boolean never(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes, BooleanSupplier over) {
         if (!from.stands() || StepBounces.springs(from)) {
             return false;
         }
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
-        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return asks(over).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        if (wet) {
+            double deep = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height - node.deep).min().orElse(to.height - to.deep);
+            double top = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).max().orElse(to.height);
+            return !blips(high, deep) && asks(over).missesWater(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), deep, top, MOST_NODES);
+        }
+        double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height);
+        return !blips(high, low) && asks(over).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs(), MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
@@ -119,18 +129,18 @@ final class StepSoaks {
         if (from.height + apex >= low + 1.0 || HopRects.gap(from.rects, pool.rects) < NEAR) {
             return 0.0;
         }
-        return known.computeIfAbsent(Arrays.<Object>asList(from.id, pool.id), k -> judges(from, pool, low, nodes));
+        return known.computeIfAbsent(Arrays.<Object>asList(from.id, pool.id), k -> judges(from, pool, nodes));
     }
 
     private static boolean isWet(StepLand.Node node) {
         return node.swims() || node.dips();
     }
 
-    private double judges(StepLand.Node from, StepLand.Node pool, double low, List<StepLand.Node> nodes) {
-        if (asks().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
+    private double judges(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
+        if (asks().missesWater(from.rects, from.height, 0.0, pool.rects, pool.height - pool.deep, pool.height, MOST_NODES)) {
             return OUT_OF_REACH;
         }
-        return isSmall(from, nodes) && asks().leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return isSmall(from, nodes) && asks().missesWater(from.rects, from.height, SLOW * pace, pool.rects, pool.height - pool.deep, pool.height, MOST_NODES) ? NEEDS_SPEED : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {

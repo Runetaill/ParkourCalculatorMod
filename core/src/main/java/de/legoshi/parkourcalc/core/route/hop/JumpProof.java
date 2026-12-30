@@ -83,6 +83,15 @@ public final class JumpProof {
         return asks(() -> JumpReach.arrival(pace, new double[]{at.posX, at.posY, at.posZ}, new double[]{at.motionX, at.motionY, at.motionZ}, new JumpReach.Place(goal, goalHeight, hangs), most).until(over).soonest(), 1);
     }
 
+    public boolean missesWater(FastPlayer at, double[][] cells, double low, double high, int most) {
+        return asks(() -> JumpReach.arrival(pace, new double[]{at.posX, at.posY, at.posZ}, new double[]{at.motionX, at.motionY, at.motionZ}, JumpReach.Place.water(cells, low, high), most).until(over).soonest(), 1) == NEVER;
+    }
+
+    public boolean missesWater(double[][] floor, double height, double carry, double[][] cells, double low, double high, int most) {
+        JumpReach.Place to = JumpReach.Place.water(cells, low, high);
+        return asks(() -> carry > 0.0 ? new JumpReach(pace, new JumpReach.Place(floor, height, false), to, carry, most).until(over).soonest() : (int) least(floor, height, 0.0, to, most, JumpReach::soonest), 1) == NEVER;
+    }
+
     public boolean mayTouch(double[][] floor, double height, int[] ladder, double[][] goal, double goalHeight, boolean hangs, JumpTouch.Places places, int extra, int most, BooleanSupplier over) {
         return asks(() -> until(over).touches(floor, height, ladder, goal, goalHeight, hangs, places, extra, most), true);
     }
@@ -140,9 +149,12 @@ public final class JumpProof {
     }
 
     private double least(double[][] whole, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most, ToDoubleFunction<JumpReach> asks) {
-        double[][] floor = near(whole, height, bounce, goal, goalHeight);
+        return least(whole, height, bounce, new JumpReach.Place(goal, goalHeight, hangs), most, asks);
+    }
+
+    private double least(double[][] whole, double height, double bounce, JumpReach.Place to, int most, ToDoubleFunction<JumpReach> asks) {
+        double[][] floor = near(whole, height, bounce, to.rects, to.height);
         JumpReach.Place from = JumpReach.Place.slime(floor, height, 0.0, bounce);
-        JumpReach.Place to = new JumpReach.Place(goal, goalHeight, hangs);
         double out = asks.applyAsDouble(new JumpReach(pace, from, to, pace.motion(floor, height, 0, over), most).until(over));
         double still = out == NEVER || out == NO_BOUNCE ? out : asks.applyAsDouble(new JumpReach(pace, from, to, STILL, most).until(over));
         for (int deep = QUICK; deep <= depth && out < still; deep += 2) {

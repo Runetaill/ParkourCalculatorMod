@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.junit.Test;
 
@@ -29,6 +31,8 @@ public class JumpProofTest {
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind ICE = BlockKind.of("minecraft:ice", 0, 0.98F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
     private final FastWorld world = new FastWorld(-10, -10, -10, 30, 30, 20);
 
@@ -286,6 +290,78 @@ public class JumpProofTest {
             long late = System.nanoTime() - end;
             assertTrue("late by " + late / 1_000_000L + " ms", late < 300_000_000L);
         }
+    }
+
+    @Test
+    public void waterIsReachedAtItsEdgeAndNotBehindAWall() {
+        world.set(0, 0, 0, SLIME);
+        world.set(3, 1, 0, WATER);
+        FastPlayer up = bounces(0.6);
+        assertFalse(misses(up, 3, 1, 0));
+        assertTrue(misses(up, 3, 9, 0));
+        for (int y = 0; y < 12; y++) {
+            for (int z = -10; z < 20; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        assertTrue(misses(up, 3, 1, 0));
+    }
+
+    @Test
+    public void aFallOntoTheFloorBesideWaterMayTouchIt() {
+        world.set(0, 0, 0, SLIME);
+        for (int x = 1; x < 5; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(5, 0, 0, STONE);
+        world.set(5, 1, 0, WATER);
+        int touched = 0;
+        Random random = new Random(3);
+        for (int i = 0; i < 400; i++) {
+            FastPlayer from = bounces(0.5 + random.nextDouble() * 0.5);
+            Movement189 moves = Movement189.on(world);
+            FastPlayer at = from.copy();
+            at.yaw = -90.0F + (float) random.nextGaussian() * 5.0F;
+            for (int tick = 0; tick < 60; tick++) {
+                moves.tick(at, FastMovement.W | FastMovement.SPRINT);
+                if (at.posX > 4.7001 && at.posX < 6.2 && Math.abs(at.posZ - 0.5) < 0.79 && at.posY < 1.59) {
+                    touched++;
+                    assertFalse("tick " + tick + " at " + at.posX, misses(from, 5, 1, 0));
+                    break;
+                }
+                if (at.onGround) {
+                    break;
+                }
+            }
+        }
+        assertTrue("touched " + touched, touched > 20);
+    }
+
+    @Test
+    public void aCobwebBesideAWallDoesNotLeadToTheOtherSide() {
+        world.set(0, 0, 0, SLIME);
+        world.set(1, 2, 0, WEB);
+        world.set(3, 1, 0, WATER);
+        for (int y = 0; y < 12; y++) {
+            for (int z = -10; z < 20; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        assertTrue(misses(bounces(0.6), 3, 1, 0));
+        world.set(2, 1, 0, WEB);
+        world.set(2, 2, 0, WEB);
+        assertFalse(misses(bounces(0.6), 3, 1, 0));
+    }
+
+    private boolean misses(FastPlayer from, int x, int y, int z) {
+        return new JumpProof(new FastPlayer(), world).missesWater(from, new double[][]{{x, x + 1.0, z, z + 1.0}}, y, y, 5000);
+    }
+
+    private FastPlayer bounces(double up) {
+        FastPlayer out = new FastPlayer();
+        Movement189.on(world).reset(out, 0.5, 1.0, 0.5, 0.1, up, 0.0, -90.0F);
+        out.onGround = true;
+        return out;
     }
 
     private boolean touches(double[][] goal, List<double[]> known) {
