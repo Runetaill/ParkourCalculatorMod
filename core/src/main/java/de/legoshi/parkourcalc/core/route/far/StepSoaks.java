@@ -83,8 +83,8 @@ final class StepSoaks {
     }
 
     private JumpProof asks(BooleanSupplier over, long most) {
-        long began = StepClock.nanos();
-        return proof.get().until(() -> over.getAsBoolean() || StepClock.nanos() - began > most);
+        StepClock ends = StepClock.after(most);
+        return proof.get().until(() -> ends.over() || over.getAsBoolean());
     }
 
     void rests() {
