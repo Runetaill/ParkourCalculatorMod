@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopFlights;
+import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -20,11 +21,17 @@ final class StepDirect implements HeapFloor.Eased {
 
     private static final double CLOSED = 5000.0;
     private static final double CLIMBED = 1500.0;
+    private static final double TOO_SLOW = 1500.0;
+    private static final int MISSED = 2;
+    private static final int FANNED = 2;
+    private static final int SHUT_LEVELS = 6;
+    private static final int MISSED_LEVELS = 3;
     private static final double ACROSS = 0.5;
     private static final double AWAY = 6.0;
     private static final long LEAST_NANOS = 100_000_000L;
-    private static final long PROOF_NANOS = 1_000_000_000L;
+    static final long PROOF_NANOS = 1_000_000_000L;
     private static final long LIST_NANOS = 400_000_000L;
+    private static final long FAN_NANOS = 100_000_000L;
     private static final long MOST_NANOS = 4_000_000_000L;
     private static final long ASK_NANOS = 150_000_000L;
     private static final int MOST_FLOORS = 4;
@@ -37,6 +44,8 @@ final class StepDirect implements HeapFloor.Eased {
         private volatile boolean spent;
         private volatile boolean proven;
         private boolean handed;
+        private int missed;
+        private int fanned;
     }
 
     private final StepBoard board;
@@ -59,9 +68,9 @@ final class StepDirect implements HeapFloor.Eased {
 
     void takesOver(StepDirect old) {
         old.jumps.forEach((key, jump) -> {
-            if (jump.proven) {
-                jumps.put(key, jump);
-            }
+            jump.handed = jump.proven;
+            jump.fanned = 0;
+            jumps.put(key, jump);
         });
     }
 
@@ -130,6 +139,10 @@ final class StepDirect implements HeapFloor.Eased {
     }
 
     StepArrival lands(StepArrival via, StepMap.Step step, long more) {
+        return lands(via, step, more, LIST_NANOS, false);
+    }
+
+    private StepArrival lands(StepArrival via, StepMap.Step step, long more, long least, boolean first) {
         StepLand.Node from = via.node.kind == StepLand.Kind.START ? from(via, step) : via.node;
         if (from == null || !asks(from, step)) {
             return null;
@@ -144,14 +157,48 @@ final class StepDirect implements HeapFloor.Eased {
             return null;
         }
         try {
-            List<HopFlights> floors = lists(jump, via, from, step, Math.max(0L, Math.min(PROOF_NANOS, Math.max(LIST_NANOS, spent) - jump.listed)));
+            StepArrival quick = first ? quick(floors(jump, via, from, step), via, step) : null;
+            if (quick != null) {
+                return quick;
+            }
+            List<HopFlights> floors = lists(jump, via, from, step, Math.max(0L, Math.min(PROOF_NANOS, Math.max(least, spent) - jump.listed)));
             if (floors.isEmpty() || !isNew(via, step)) {
                 return null;
             }
-            return asks(floors, via, step);
+            return asks(jump, floors, via, step);
         } finally {
             jump.busy.unlock();
         }
+    }
+
+    boolean isOpen(StepArrival via, StepMap.Step step) {
+        StepLand.Node from = via.node.kind == StepLand.Kind.START ? from(via, step) : via.node;
+        if (from == null || !asks(from, step) || !board.there(step.to).isEmpty() || via.notes().direct.containsKey(board.slot(step))) {
+            return false;
+        }
+        Jump jump = jumps.get(key(from, step));
+        return jump == null || jump.shut == 0.0 && !jump.spent && jump.fanned < FANNED;
+    }
+
+    int fanned(StepArrival via, StepMap.Step step) {
+        StepLand.Node from = via.node.kind == StepLand.Kind.START ? from(via, step) : via.node;
+        return jumps.computeIfAbsent(key(from, step), key -> new Jump()).fanned++;
+    }
+
+    StepArrival fans(StepArrival via, StepMap.Step step, int round) {
+        return lands(via, step, FAN_NANOS << 2 * round, FAN_NANOS << 2 * round, round == 0);
+    }
+
+    boolean refuses(StepArrival via, StepMap.Step step, int level) {
+        if (level >= SHUT_LEVELS || step.landed()) {
+            return false;
+        }
+        if (level < MISSED_LEVELS && via.notes().direct.getOrDefault(board.slot(step), false)) {
+            return true;
+        }
+        StepLand.Node from = via.node.kind == StepLand.Kind.START ? from(via, step) : via.node;
+        Jump jump = from == null || !asks(from, step) ? null : jumps.get(key(from, step));
+        return jump != null && jump.shut >= CLOSED;
     }
 
     static boolean asks(StepLand.Node from, StepMap.Step step) {
@@ -170,17 +217,12 @@ final class StepDirect implements HeapFloor.Eased {
 
     private boolean isNew(StepArrival via, StepMap.Step step) {
         synchronized (board) {
-            return via.notes().direct.add(board.slot(step));
+            return via.notes().direct.putIfAbsent(board.slot(step), false) == null;
         }
     }
 
     private List<HopFlights> lists(Jump jump, StepArrival via, StepLand.Node from, StepMap.Step step, long nanos) {
-        List<HopFlights> floors = jump.kept.get();
-        if (floors == null) {
-            floors = floors(via, from, step);
-            jump.kept = new SoftReference<List<HopFlights>>(floors);
-            jump.spent = floors.isEmpty();
-        }
+        List<HopFlights> floors = floors(jump, via, from, step);
         long began = StepClock.nanos();
         StepClock clock = StepClock.after(nanos);
         BooleanSupplier over = () -> clock.over() || board.task.over();
@@ -206,6 +248,34 @@ final class StepDirect implements HeapFloor.Eased {
             jump.kept.clear();
         }
         return listed ? floors : Collections.<HopFlights>emptyList();
+    }
+
+    private List<HopFlights> floors(Jump jump, StepArrival via, StepLand.Node from, StepMap.Step step) {
+        List<HopFlights> floors = jump.kept.get();
+        if (floors == null) {
+            floors = floors(via, from, step);
+            jump.kept = new SoftReference<List<HopFlights>>(floors);
+            jump.spent = floors.isEmpty();
+        }
+        return floors;
+    }
+
+    private StepArrival quick(List<HopFlights> floors, StepArrival via, StepMap.Step step) {
+        StepArrival[] out = {null};
+        for (HopFlights floor : floors) {
+            if (out[0] == null && floor.starts(via.player)) {
+                floor.lands(via.player.copy(), board.task::over, landed(via, step, out));
+            }
+        }
+        return out[0];
+    }
+
+    private HopLine.Landed landed(StepArrival via, StepMap.Step step, StepArrival[] out) {
+        return (keys, yaws, end) -> {
+            FastWorld[] worlds = board.worlds(via).from(via.tick);
+            out[0] = new StepArrival(via, step.to, ModelReplay.states(worlds, 0, via.player.copy(), keys, yaws)[keys.length], keys, yaws);
+            return true;
+        };
     }
 
     private List<HopFlights> floors(StepArrival via, StepLand.Node from, StepMap.Step step) {
@@ -245,18 +315,27 @@ final class StepDirect implements HeapFloor.Eased {
         return all.getOrDefault(part, Collections.<StepLand.Node>emptyList());
     }
 
-    private StepArrival asks(List<HopFlights> floors, StepArrival via, StepMap.Step step) {
+    private StepArrival asks(Jump jump, List<HopFlights> floors, StepArrival via, StepMap.Step step) {
         StepClock clock = StepClock.after(ASK_NANOS);
         StepArrival[] out = {null};
+        boolean asked = false;
+        boolean misses = true;
         for (HopFlights floor : floors) {
             if (out[0] != null || !floor.starts(via.player)) {
                 continue;
             }
-            floor.asks(via.player.copy(), () -> clock.over() || board.task.over(), (keys, yaws, end) -> {
-                FastWorld[] worlds = board.worlds(via).from(via.tick);
-                out[0] = new StepArrival(via, step.to, ModelReplay.states(worlds, 0, via.player.copy(), keys, yaws)[keys.length], keys, yaws);
-                return true;
-            });
+            asked = true;
+            HopFlights.Answer answer = floor.asks(via.player.copy(), () -> clock.over() || board.task.over(), landed(via, step, out));
+            misses &= (answer == HopFlights.Answer.MISSES || answer == HopFlights.Answer.SHUT) && !floor.soaks(clock::over);
+        }
+        if (asked && misses && out[0] == null) {
+            via.notes().direct.put(board.slot(step), true);
+            if (++jump.missed >= MISSED) {
+                synchronized (board) {
+                    step.doubts(TOO_SLOW, step.unfailed());
+                }
+                board.steps.respread();
+            }
         }
         return out[0];
     }
