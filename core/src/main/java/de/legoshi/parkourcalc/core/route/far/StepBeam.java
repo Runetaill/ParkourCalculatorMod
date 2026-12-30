@@ -22,6 +22,7 @@ final class StepBeam {
     private static final int MOST = 6_000;
     private static final int FIRST = 6;
     private static final int LATER = 2;
+    private static final int STAGES = 3;
     private static final double PER_TICK = 0.02;
     private static final double GLIDES = 7.0;
     private static final double BOUNCES = 3.0;
@@ -57,24 +58,56 @@ final class StepBeam {
     }
 
     private List<StepArrival> lands(List<StepArrival> starts, StepLand.Node from, StepLand.Node to, StepLand.Node next, int most, int patience) {
-        List<FastPlayer> players = new ArrayList<FastPlayer>();
-        for (StepArrival start : starts) {
-            players.add(start.player);
-        }
-        FastPlayer like = players.get(0);
-        Map<List<Long>, StepArrival> got = new HashMap<List<Long>, StepArrival>();
-        long seed = starts.get(0).tick * 7919L + most + Double.doubleToLongBits(like.posX);
-        new StepToss(world, like, from, to).from(players, seed).gathers(most, most * patience, over, (start, end, keys, yaws) -> {
-            StepArrival before = starts.get(start);
-            int tick = before.tick + keys.length;
-            List<Long> place = place(end);
-            StepArrival old = got.get(place);
-            if (old == null ? got.size() < MOST : tick < old.tick) {
-                got.put(place, new StepArrival(before, to, end.copy(), keys, yaws));
+        List<StepArrival> now = starts;
+        for (int stage = 1; ; stage++) {
+            List<StepArrival> here = now;
+            List<FastPlayer> players = new ArrayList<FastPlayer>();
+            for (StepArrival start : here) {
+                players.add(start.player);
             }
-            return worth(end, tick, to, next);
-        });
-        return best(new ArrayList<StepArrival>(got.values()), to, next);
+            FastPlayer like = players.get(0);
+            Map<List<Long>, StepArrival> got = new HashMap<List<Long>, StepArrival>();
+            Map<List<Long>, StepArrival> side = new HashMap<List<Long>, StepArrival>();
+            long seed = (here.get(0).tick * 7919L + most) * STAGES + stage + Double.doubleToLongBits(like.posX);
+            new StepToss(world, like, from, to).from(players, seed).gathers(most, most * patience / STAGES, over, new StepToss.Taker() {
+                @Override
+                public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
+                    keeps(got, here.get(start), to, end, keys, yaws);
+                    return worth(end, here.get(start).tick + keys.length, to, next);
+                }
+
+                @Override
+                public void strays(int start, FastPlayer end, int[] keys, float[] yaws) {
+                    keeps(side, here.get(start), from, end, keys, yaws);
+                }
+            });
+            if (got.isEmpty() && stage < STAGES && from.stands()) {
+                new StepToss(world, like, from, from).from(players, seed).gathers(most, most, over, new StepToss.Taker() {
+                    @Override
+                    public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
+                        keeps(side, here.get(start), from, end, keys, yaws);
+                        return worth(end, here.get(start).tick + keys.length, from, to);
+                    }
+
+                    @Override
+                    public void strays(int start, FastPlayer end, int[] keys, float[] yaws) {
+                    }
+                });
+            }
+            if (!got.isEmpty() || side.isEmpty() || stage == STAGES) {
+                return best(new ArrayList<StepArrival>(got.values()), to, next);
+            }
+            now = new ArrayList<StepArrival>(starts);
+            now.addAll(best(new ArrayList<StepArrival>(side.values()), from, to));
+        }
+    }
+
+    private static void keeps(Map<List<Long>, StepArrival> got, StepArrival before, StepLand.Node node, FastPlayer end, int[] keys, float[] yaws) {
+        List<Long> place = place(end);
+        StepArrival old = got.get(place);
+        if (old == null ? got.size() < MOST : before.tick + keys.length < old.tick) {
+            got.put(place, new StepArrival(before, node, end.copy(), keys, yaws));
+        }
     }
 
     private static List<Long> place(FastPlayer p) {

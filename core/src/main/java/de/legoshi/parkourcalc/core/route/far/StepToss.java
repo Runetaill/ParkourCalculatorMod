@@ -20,6 +20,16 @@ final class StepToss {
     private static final int LONGEST_FALL = 60;
     private static final int LONGEST_CLIMB = 24;
     private static final int LONGEST_BEND = 9;
+    private static final int LONGEST_BRAKE = 14;
+    private static final int LONGEST_TURN = 16;
+    private static final int LONGEST_AGAIN = 10;
+    private static final int LONGEST_WALK = 40;
+    private static final int TURNS = 1;
+    private static final int WALKS = 2;
+    private static final int PASSES = 6;
+    private static final double NEAR_SPOT = 0.2;
+    private static final double MOST_ASIDE = 1.2;
+    private static final double MOST_TURN = 14.0;
     private static final int LINES = 8;
     private static final int LONGEST_RUN = 16;
     private static final int MOST_BACK = 6;
@@ -81,6 +91,14 @@ final class StepToss {
         private int backs;
         private double back;
         private boolean clings;
+        private int late;
+        private double turns;
+        private double swings;
+        private double sways;
+        private int again;
+        private double after;
+        private double[] spot;
+        private double[] past;
 
         private Line copy() {
             Line out = new Line();
@@ -97,6 +115,14 @@ final class StepToss {
             out.backs = backs;
             out.back = back;
             out.clings = clings;
+            out.late = late;
+            out.turns = turns;
+            out.swings = swings;
+            out.sways = sways;
+            out.again = again;
+            out.after = after;
+            out.spot = spot;
+            out.past = past;
             out.runs = runs;
             out.jumps = jumps;
             out.bends = bends;
@@ -125,6 +151,7 @@ final class StepToss {
     private FastPlayer start;
     private int ticks;
     private double miss;
+    private boolean strays;
 
     StepToss(FastWorld world, FastPlayer like, StepLand.Node from, StepLand.Node to) {
         this.world = world;
@@ -150,6 +177,8 @@ final class StepToss {
     interface Taker {
 
         double takes(int start, FastPlayer end, int[] keys, float[] yaws);
+
+        void strays(int start, FastPlayer end, int[] keys, float[] yaws);
     }
 
     void gathers(int most, int first, BooleanSupplier over, Taker taker) {
@@ -163,8 +192,9 @@ final class StepToss {
             }
             int slot = random.nextInt(LINES);
             boolean fresh = round < FRESH || best[slot] == null || random.nextInt(4) == 0;
-            Line line = fresh ? fresh(null) : changed(best[slot]);
+            Line line = fresh ? fresh(null, slot) : changed(best[slot]);
             miss = NEVER;
+            strays = false;
             if (plays(line) && isExact()) {
                 landed = true;
                 double worth = taker.takes(line.start, player, keys(), yaws());
@@ -172,6 +202,8 @@ final class StepToss {
                     return;
                 }
                 miss = slot % 2 == 0 ? 0.0 : -LANDED - worth;
+            } else if (strays && !landed) {
+                taker.strays(line.start, player, keys(), yaws());
             }
             if (miss <= misses[slot]) {
                 misses[slot] = miss;
@@ -195,7 +227,7 @@ final class StepToss {
             }
             int slot = random.nextInt(LINES);
             boolean fresh = round < FRESH || best[slot] == null || random.nextInt(4) == 0;
-            Line line = fresh ? fresh(spots.get(random.nextInt(spots.size()))) : changed(best[slot]);
+            Line line = fresh ? fresh(spots.get(random.nextInt(spots.size())), slot) : changed(best[slot]);
             miss = NEVER;
             if (plays(line)) {
                 return true;
@@ -209,7 +241,7 @@ final class StepToss {
     }
 
     boolean isExact() {
-        return to.hangs() || off() == 0.0;
+        return to.hangs() || off() < BESIDE;
     }
 
     FastPlayer start() {
@@ -241,7 +273,7 @@ final class StepToss {
         return out;
     }
 
-    private Line fresh(double[] spot) {
+    private Line fresh(double[] spot, int slot) {
         Line line = new Line();
         line.start = given == null ? 0 : random.nextInt(given.size());
         line.x = given == null ? spot[0] : given.get(line.start).posX;
@@ -256,20 +288,54 @@ final class StepToss {
         line.runs = hangs ? random.nextInt(4) > 0 ? 90.0 * random.nextInt(4) : random.nextInt(360) : way + spread * StepDart.gauss(random);
         line.jumps = way + spread * StepDart.gauss(random);
         line.bends = way + BENDS * spread * StepDart.gauss(random);
-        line.run = hangs ? random.nextInt(4) == 0 ? 0 : random.nextInt(LONGEST_CLIMB) : random.nextInt(5) < 2 ? 0 : 1 + (int) (-Math.log(1.0 - random.nextDouble()) * 2.0);
+        line.run = hangs ? random.nextInt(4) == 0 ? 0 : random.nextInt(random.nextBoolean() ? LONGEST_CLIMB : 2 * LONGEST_CLIMB) : random.nextInt(5) < 2 ? 0 : 1 + (int) (-Math.log(1.0 - random.nextDouble()) * 2.0);
         line.bent = random.nextDouble() < BENT ? 1 + random.nextInt(LONGEST_BEND) : 0;
+        if (given != null && (slot & TURNS) != 0) {
+            line.turns = MOST_TURN * StepDart.gauss(random);
+            line.bent = 1 + random.nextInt(LONGEST_TURN);
+            line.bends = line.jumps + spread * StepDart.gauss(random);
+        }
+        if (given != null && slot == PASSES) {
+            double aside = MOST_ASIDE * StepDart.gauss(random);
+            double part = 0.2 + 0.6 * random.nextDouble();
+            line.past = new double[]{line.x + part * (line.toX - line.x), line.z + part * (line.toZ - line.z)};
+            double far = Math.max(1.0, Math.hypot(line.toX - line.x, line.toZ - line.z));
+            line.past[0] -= aside * (line.toZ - line.z) / far;
+            line.past[1] += aside * (line.toX - line.x) / far;
+            line.bent = 1 + random.nextInt(LONGEST_TURN);
+        }
+        if (given != null && !hangs && (slot & WALKS) != 0) {
+            double[] rect = from.rects[random.nextInt(from.rects.length)];
+            double[] near = StepProbe.onto(from, line.toX, line.toZ);
+            line.spot = random.nextBoolean() ? StepProbe.within(rect, between(rect[0], rect[1]), between(rect[2], rect[3])) : StepProbe.within(rect, near[0] + (random.nextDouble() - 0.5) * AROUND, near[1] + (random.nextDouble() - 0.5) * AROUND);
+        }
+        line.swings = given != null && !hangs && random.nextInt(3) == 0 ? MOST_TURN * StepDart.gauss(random) : 0.0;
         line.curve = random.nextInt(3) == 0 ? 0.0 : between(-MOST_CURVE, MOST_CURVE);
         line.rests = random.nextInt(4) == 0;
         line.strafes = random.nextInt(3) > 0 ? 0 : random.nextBoolean() ? 1 : -1;
         line.hops = hangs || line.walks || random.nextInt(3) > 0 ? 0 : 1 + random.nextInt(2);
         line.hop = way + spread * StepDart.gauss(random);
+        line.sways = line.hops > 0 && random.nextBoolean() ? MOST_TURN * StepDart.gauss(random) : 0.0;
+        line.again = line.hops > 0 && random.nextBoolean() ? random.nextInt(LONGEST_AGAIN) : 0;
+        line.after = line.jumps + spread * StepDart.gauss(random);
         line.backs = hangs || given == null || random.nextBoolean() ? 0 : 1 + random.nextInt(MOST_BACK);
         line.back = random.nextInt(360);
         line.run += line.backs;
         line.clings = hangs && random.nextBoolean();
+        if (line.clings && given != null && random.nextBoolean()) {
+            brakes(line, given.get(line.start));
+        }
+        line.late = line.clings && random.nextInt(3) == 0 ? random.nextInt(line.run + 1) : 0;
         line.tops = hangs && to.height > from.height && random.nextBoolean() ? to.height - LEAVES * random.nextDouble() : NEVER;
         line.run = given != null && !hangs && random.nextInt(6) == 0 ? random.nextInt(LONGEST_RUN) : line.run;
         return line;
+    }
+
+    private void brakes(Line line, FastPlayer at) {
+        line.backs = 1 + random.nextInt(LONGEST_BRAKE);
+        line.back = StepDart.heading(-at.motionX, -at.motionZ) + SLANTED * StepDart.gauss(random);
+        line.run += line.backs;
+        line.strafes = random.nextInt(3) - 1;
     }
 
     private void aims(Line line) {
@@ -295,12 +361,14 @@ final class StepToss {
         switch (kind) {
             case 0:
                 line.runs += by;
+                line.swings += line.swings == 0.0 ? 0.0 : 0.3 * spread * StepDart.gauss(random);
                 break;
             case 1:
                 line.jumps += by;
                 break;
             case 2:
                 line.bends += BENDS * by;
+                line.turns += line.turns == 0.0 ? 0.0 : 0.3 * spread * StepDart.gauss(random);
                 break;
             case 3:
                 line.bent = Math.max(0, line.bent + (random.nextBoolean() ? 1 : -1));
@@ -323,16 +391,26 @@ final class StepToss {
                 line.speed = from.hangs() ? 0.0 : Math.max(0.0, Math.min(fastest, line.speed + 0.08 * StepDart.gauss(random)));
                 break;
             case 9:
+                line.spot = nudged(line.spot, spread);
+                line.past = nudged(line.past, spread);
                 moves(line, NEARBY / CHANGE * by, NEARBY / CHANGE * spread * StepDart.gauss(random));
                 break;
             case 11:
             case 12:
                 line.hop += spread * StepDart.gauss(random);
+                line.sways += line.sways == 0.0 ? 0.0 : 0.3 * spread * StepDart.gauss(random);
+                line.after += spread * StepDart.gauss(random);
+                line.again = Math.max(0, line.again + random.nextInt(3) - 1);
                 break;
             default:
                 line.strafes = random.nextInt(3) - 1;
                 line.rests ^= random.nextInt(3) == 0;
+                line.late = line.clings ? Math.max(0, line.late + random.nextInt(3) - 1) : 0;
         }
+    }
+
+    private double[] nudged(double[] at, double spread) {
+        return at == null ? null : new double[]{at[0] + NEARBY / CHANGE * spread * StepDart.gauss(random), at[1] + NEARBY / CHANGE * spread * StepDart.gauss(random)};
     }
 
     private void moves(Line line, double byX, double byZ) {
@@ -368,13 +446,14 @@ final class StepToss {
         boolean hangs = from.hangs();
         boolean flies = player.motionY > SLOW && StepBounces.springs(from);
         int air = 0;
+        int landed = -1;
         int hops = line.hops;
         for (ticks = 0; ticks < LONGEST; ) {
             int held = RUNS;
             double yaw = line.jumps;
             boolean flew = flies;
             if (flies && hops > 0) {
-                yaw = line.hop;
+                yaw = line.hop + line.sways * air;
             } else if (flies) {
                 int fall = falls(player.posY, player.motionY, to.height);
                 fall = fall > 1 ? fall - 1 : fall;
@@ -383,10 +462,10 @@ final class StepToss {
                 double part = fall == 0 ? 0.0 : Math.sqrt(x * x + z * z) / PUSH[fall];
                 boolean rests = air >= line.bent && fall > 0 && line.rests && part < RESTS;
                 held = rests ? 0 : held;
-                yaw = air < line.bent ? line.bends : rests ? player.yaw : fall == 0 ? StepDart.heading(line.toX - player.posX, line.toZ - player.posZ) : StepDart.heading(x, z) + (part < 1.0 && !line.rests ? line.curve * StepDart.aside(part) : 0.0);
+                yaw = air < line.bent ? line.past != null ? StepDart.heading(line.past[0] - player.posX, line.past[1] - player.posZ) : line.bends + line.turns * air : rests ? player.yaw : fall == 0 ? StepDart.heading(line.toX - player.posX, line.toZ - player.posZ) : StepDart.heading(x, z) + (part < 1.0 && !line.rests ? line.curve * StepDart.aside(part) : 0.0);
             } else if (hangs || player.onGround) {
-                boolean goes = line.tops == NEVER ? ticks >= line.run : player.posY >= line.tops || !StepWorlds.climbs(player, world);
-                yaw = goes ? line.jumps : ticks < line.backs ? line.back : line.runs;
+                boolean goes = landed >= 0 ? ticks >= landed + line.again : line.spot != null ? ticks >= line.backs && (ticks >= LONGEST_WALK || reaches(line.spot)) : line.tops == NEVER ? ticks >= line.run : player.posY >= line.tops || !StepWorlds.climbs(player, world);
+                yaw = landed >= 0 ? goes ? line.jumps : line.after : goes ? hops > 0 ? line.hop : line.jumps : ticks < line.backs ? line.back : line.spot != null ? StepDart.heading(line.spot[0] - player.posX, line.spot[1] - player.posZ) : line.runs + line.swings * (ticks - line.backs);
                 held |= goes && !line.walks && !hangs ? FastMovement.JUMP : 0;
                 flies = goes && (hangs || !line.walks);
             } else {
@@ -396,8 +475,8 @@ final class StepToss {
                 held |= line.strafes > 0 ? FastMovement.A : FastMovement.D;
                 yaw += SLANTED * line.strafes;
             }
-            if (line.clings && !flies && !player.collidedHorizontally) {
-                held = FastMovement.W | FastMovement.SNEAK;
+            if (line.clings && ticks >= line.late && !flies && !player.collidedHorizontally) {
+                held = held & ~FastMovement.SPRINT | FastMovement.SNEAK;
             }
             boolean aloft = !player.onGround;
             double before = player.posY;
@@ -409,7 +488,7 @@ final class StepToss {
             ticks++;
             air += flew ? 1 : 0;
             miss = beside >= 0.0 && player.posY < to.height + EDGE ? Math.min(miss, beside) : miss;
-            boolean soaks = player.medium != 0 && !hangs && !to.hangs();
+            boolean soaks = (player.medium & (Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) != 0 || !start.inWeb && (player.medium & Movement189.MEDIUM_WEB) != 0;
             if (soaks || hops > 0 && player.posY < from.height - BELOW || hops == 0 && flies && !player.onGround && !(hangs && StepWorlds.climbs(player, world)) && player.motionY < 0.0 && player.posY < to.height - BELOW) {
                 return false;
             }
@@ -418,15 +497,23 @@ final class StepToss {
             }
             if (hops > 0 && player.onGround && aloft && Math.abs(player.posY - from.height) < EDGE) {
                 hops--;
+                landed = ticks;
                 flies = false;
                 air = 0;
                 continue;
             }
             if (player.onGround && aloft && (to.hangs() ? flies : !line.walks)) {
+                strays = Math.abs(player.posY - from.height) < EDGE;
                 return false;
             }
         }
         return false;
+    }
+
+    private boolean reaches(double[] spot) {
+        double x = spot[0] - player.posX;
+        double z = spot[1] - player.posZ;
+        return x * x + z * z < NEAR_SPOT * NEAR_SPOT || x * player.motionX + z * player.motionZ < 0.0 && x * x + z * z < BESIDE;
     }
 
     private boolean holds() {

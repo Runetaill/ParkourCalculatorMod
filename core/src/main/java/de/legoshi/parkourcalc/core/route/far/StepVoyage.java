@@ -25,7 +25,7 @@ final class StepVoyage {
     private static final int AHEAD = 4;
     private static final int MOST_SKIPS = 6;
     private static final int LONGEST_BACK = 60;
-    private static final double FIRST = 0.12;
+    private static final double FIRST = 0.15;
     private static final double LONGER = 1.8;
     private static final double LONGEST = 4.0;
     private static final double PER_TRIAL = 0.5;
@@ -155,6 +155,17 @@ final class StepVoyage {
         return true;
     }
 
+    static final long[][] COUNTS = new long[7][3];
+
+    private static boolean counts(int kind, long since, boolean lands) {
+        synchronized (COUNTS) {
+            COUNTS[kind][0]++;
+            COUNTS[kind][1] += lands ? 1 : 0;
+            COUNTS[kind][2] += (StepClock.nanos() - since) / 1_000_000L;
+        }
+        return lands;
+    }
+
     private void flies(StepSearch steps, Stand stand) {
         long since = StepClock.nanos();
         StepMap.Step first = stand.way.get(0);
@@ -169,23 +180,31 @@ final class StepVoyage {
         long since = StepClock.nanos();
         StepMap.Step first = stand.way.get(0);
         boolean falls = first.edge.height - first.to.height > FALLS;
-        if (falls && tries(steps, stand, first, PER_TRIAL * (1 + stand.fails))) {
-            return true;
-        }
         List<StepLand.Node> nodes = nodes(stand);
         long nanos = (long) (SECOND * Math.min(LONGEST, FIRST * Math.pow(LONGER, stand.fails)));
-        if (rewinds(stand, nanos)) {
-            return true;
-        }
         int skips = Math.min(stand.fails, MOST_SKIPS);
-        if (chains(stand.at, nodes, nanos, skips)) {
-            return true;
-        }
         int missed = 1;
         while (missed < nodes.size() - 1 && chains(stand.at, nodes.subList(0, missed + 1), nanos / 2L, skips)) {
             missed++;
         }
-        if (back(stand.at, nodes.subList(0, missed + 1), nanos, skips) || !falls && missed == 1 && tries(steps, stand, first, PER_TRIAL * (1 + stand.fails))) {
+        if (counts(1, since, missed > 1)) {
+            tires(stand, nodes.get(missed), StepClock.nanos() - since);
+            return true;
+        }
+        long next = StepClock.nanos();
+        if (falls && counts(2, next, tries(steps, stand, first, nanos / SECOND))) {
+            return true;
+        }
+        next = StepClock.nanos();
+        if (counts(3, next, rewinds(stand, nanos))) {
+            return true;
+        }
+        next = StepClock.nanos();
+        if (!falls && counts(4, next, tries(steps, stand, first, nanos / SECOND))) {
+            return true;
+        }
+        next = StepClock.nanos();
+        if (counts(5, next, back(stand.at, nodes.subList(0, missed + 1), nanos, skips))) {
             return true;
         }
         tires(stand, nodes.get(missed), StepClock.nanos() - since);

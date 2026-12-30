@@ -406,6 +406,7 @@ final class StepRoad {
             out.append(String.format(java.util.Locale.ROOT, " | %s %.0f > %.0f in %.0f s%s", at(start.node), left(start.node, start.player), isle.least(), isle.flown / 1.0e9, isle.end != null ? " ends" : handsOver(isle) ? " hands over" : ""));
         }
         says("ROAD flights%s", out);
+        says("ROAD kinds %s", Arrays.deepToString(StepVoyage.COUNTS));
         if (StepWhy.last != null) {
             says("ROAD known %s", StepWhy.last.shut(step -> price(step, Costs.KNOWN), step -> isLanded(key(step))));
         }
