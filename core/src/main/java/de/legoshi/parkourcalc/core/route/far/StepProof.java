@@ -112,12 +112,16 @@ final class StepProof {
     boolean isKnown(StepMap.Step step) {
         Optional<Shared> now = like != null ? like.shared : shared;
         StepLand.Node from = now == null || !now.isPresent() || now.get().known.isEmpty() ? null : board.direct.from(board.start, step);
-        return from != null && asks(from, step) && now.get().known.getOrDefault(key(from, step.to), 0) == JumpProof.NEVER;
+        return from != null && asks(from, step) && !runsUp(from) && now.get().known.getOrDefault(key(from, step.to), 0) == JumpProof.NEVER;
     }
 
     private List<Object> key(StepLand.Node from, StepLand.Node to) {
         int all = floors.computeIfAbsent(from.part, part -> part(from).stream().filter(StepLand.Node::stands).mapToInt(node -> 31 * Arrays.deepHashCode(node.rects) + Double.hashCode(node.height)).sum());
         return from.hangs() ? Arrays.<Object>asList(Arrays.hashCode(from.region), from.height, Arrays.hashCode(to.region), to.height, to.kind) : Arrays.<Object>asList(all, Arrays.hashCode(to.region), to.height, to.kind);
+    }
+
+    private boolean runsUp(StepLand.Node from) {
+        return board.presses != null && from.stands() && !board.map.doors.runUps(from, board.task.world).isEmpty();
     }
 
     boolean neverLands(StepMap.Step step) {
@@ -126,7 +130,7 @@ final class StepProof {
 
     private boolean neverLands(StepMap.Step step, int parts) {
         StepLand.Node from = board.direct.from(board.start, step);
-        if (from == null || !asks(from, step)) {
+        if (from == null || !asks(from, step) || runsUp(from)) {
             return false;
         }
         Shared shared = shared();
@@ -179,7 +183,7 @@ final class StepProof {
     }
 
     double weakest(StepMap.Step step) {
-        Shared shared = step.from.slime && (step.to.stands() || step.to.hangs()) ? shared() : null;
+        Shared shared = step.from.slime && (step.to.stands() || step.to.hangs()) && !runsUp(step.from) ? shared() : null;
         if (shared == null) {
             return 0.0;
         }
