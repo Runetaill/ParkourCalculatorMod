@@ -260,6 +260,34 @@ public class JumpProofTest {
         return new JumpProof(new FastPlayer(), world);
     }
 
+    @Test(timeout = 20000)
+    public void aHugeFloorIsLookedAtInNoTimeAndTheLookEndsWhenAsked() {
+        int wide = 120;
+        FastWorld world = new FastWorld(-10, -10, -10, wide + 10, 20, wide + 10);
+        double[][] goal = new double[wide * wide][];
+        for (int x = 0; x < wide; x++) {
+            for (int z = 0; z < wide; z++) {
+                for (int y = 0; y < 4; y++) {
+                    world.set(x, y, z, STONE);
+                }
+                goal[x * wide + z] = STONE.grown(0, x, z);
+            }
+        }
+        world.set(-6, 3, 5, STONE);
+        JumpProof proof = new JumpProof(new FastPlayer(), world);
+        proof.leastTicks(top(-6, 3, 5), 4.0, 0.0, top(0, 3, 5), 4.0, false, NODES);
+        long began = System.nanoTime();
+        proof.leastTicks(top(-6, 3, 5), 4.0, 0.0, goal, 4.0, false, NODES);
+        long took = System.nanoTime() - began;
+        assertTrue("took " + took / 1_000_000L + " ms", took < 5_000_000_000L);
+        for (long wait : new long[]{1_000_000L, 5_000_000L, 20_000_000L}) {
+            long end = System.nanoTime() + wait;
+            assertEquals(1, proof.until(() -> System.nanoTime() > end).leastTicks(top(-6, 3, 5), 4.0, 0.0, goal, 4.0, false, NODES));
+            long late = System.nanoTime() - end;
+            assertTrue("late by " + late / 1_000_000L + " ms", late < 300_000_000L);
+        }
+    }
+
     private boolean touches(double[][] goal, List<double[]> known) {
         JumpTouch.Places places = new JumpTouch.Places() {
             @Override
