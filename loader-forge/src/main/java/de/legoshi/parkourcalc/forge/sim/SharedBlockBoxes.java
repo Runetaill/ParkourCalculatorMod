@@ -69,6 +69,7 @@ public final class SharedBlockBoxes {
     private static void placeNearest(EntityPlayer p, LookedBoxes known) {
         World world = p.worldObj;
         AxisAlignedBB near = p.getEntityBoundingBox().addCoord(p.motionX, p.motionY, p.motionZ).expand(NEAR, NEAR, NEAR);
+        ServerChunks.load(world, MathHelper.floor_double(near.minX), MathHelper.floor_double(near.minZ), MathHelper.floor_double(near.maxX), MathHelper.floor_double(near.maxZ));
         BlockPos[] nearest = new BlockPos[BLOCKS.length];
         double[] distance = new double[BLOCKS.length];
         int fromY = Math.max(0, MathHelper.floor_double(near.minY));
