@@ -33,6 +33,9 @@ final class StepVoyage {
     private static final double SAME_SPEED = 0.01;
     private static final double SAME_RISE = 0.02;
     private static final long IDLE_NANOS = 5_000_000L;
+    private static final int DEEPEST = 4;
+    private static final int ON_THE_WAY = 1;
+    private static final boolean BEAM = Boolean.getBoolean("beam");
     private static final double FALLS = 6.0;
     private static final double SECOND = 1.0e9;
 
@@ -98,11 +101,18 @@ final class StepVoyage {
         boolean judged = false;
         long judging = 0L;
         try {
-            judged = judges(asks, next.way);
-            judging = StepClock.nanos() - began;
-            if (judged) {
-                flies(steps, next);
+            if (BEAM && next.fails == 0 && plain(next.way.get(0)) && throwsOn(next)) {
+                judged = true;
+                next.fails++;
                 ranks(next);
+            } else {
+                long since = StepClock.nanos();
+                judged = judges(asks, next.way);
+                judging = StepClock.nanos() - since;
+                if (judged) {
+                    flies(steps, next);
+                    ranks(next);
+                }
             }
         } finally {
             StringBuilder line = new StringBuilder();
@@ -122,13 +132,13 @@ final class StepVoyage {
                 continue;
             }
             try {
-                boolean first = !plan.isDoubted(step);
-                if (asks.lands(step, first)) {
+                int doubts = plan.doubts(step);
+                if (asks.lands(step, doubts)) {
                     plan.judges(step, true);
                     continue;
                 }
-                if (first) {
-                    plan.doubts(step);
+                if (doubts < StepVoyageAsks.LAST) {
+                    plan.raises(step);
                 } else {
                     plan.judges(step, false);
                     refused.accept(step);
@@ -169,13 +179,38 @@ final class StepVoyage {
         if (back(stand.at, nodes.subList(0, missed + 1), nanos, skips) || !falls && missed == 1 && tries(steps, stand, first, PER_TRIAL * (1 + stand.fails))) {
             return true;
         }
-        StepLand.Node to = nodes.get(missed);
+        tires(stand, nodes.get(missed));
+        return false;
+    }
+
+    private boolean throwsOn(Stand stand) {
+        List<StepLand.Node> nodes = nodes(stand);
+        int got = beams(stand.at, nodes);
+        if (got > 0 && got < nodes.size() - 1) {
+            tires(stand, nodes.get(got + 1));
+        }
+        return got > 0;
+    }
+
+    private int beams(StepArrival from, List<StepLand.Node> nodes) {
+        StepBeam beam = new StepBeam(board.worlds(from).at(from.tick), over);
+        beam.flies(from, nodes, StepBeam.THROWS);
+        for (int i = 0; i < beam.levels.size(); i++) {
+            List<StepArrival> all = beam.levels.get(i);
+            int most = i == beam.levels.size() - 1 ? DEEPEST : ON_THE_WAY;
+            for (int j = 0; j < most && j < all.size(); j++) {
+                adds(all.get(j * all.size() / Math.min(most, all.size())));
+            }
+        }
+        return beam.levels.size();
+    }
+
+    private void tires(Stand stand, StepLand.Node to) {
         int at = 0;
         while (stand.way.get(at).to != to) {
             at++;
         }
         plan.misses(at == 0 ? before(stand.at) : stand.way.get(at - 1).from.id, stand.way.get(at));
-        return false;
     }
 
     private static int before(StepArrival at) {

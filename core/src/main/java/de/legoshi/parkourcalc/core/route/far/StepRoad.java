@@ -357,11 +357,7 @@ final class StepRoad {
     }
 
     private void airlines() {
-        List<Isle> on = new ArrayList<Isle>(Collections.singletonList(real));
-        Place lead = plan == null ? null : front(real, true);
-        if (lead != null) {
-            line(lead, on);
-        }
+        List<Isle> on = ahead();
         StringBuilder out = new StringBuilder();
         for (Isle isle : on) {
             Start start = isle.starts.get(0);
@@ -370,12 +366,22 @@ final class StepRoad {
         says("ROAD flights%s", out);
     }
 
-    private synchronized Start airs() {
+    private List<Isle> ahead() {
         List<Isle> on = new ArrayList<Isle>(Collections.singletonList(real));
         Place lead = plan == null ? null : front(real, true);
-        if (lead != null) {
-            line(lead, on);
+        if (lead == null) {
+            return on;
         }
+        List<StepMap.Step> line = line(lead, on);
+        boolean leads = on.get(on.size() - 1).end != null || !line.isEmpty() && line.get(line.size() - 1).to.aim;
+        if (!leads) {
+            isles.stream().filter(isle -> !on.contains(isle)).forEach(on::add);
+        }
+        return on;
+    }
+
+    private synchronized Start airs() {
+        List<Isle> on = ahead();
         Start out = null;
         double least = Double.POSITIVE_INFINITY;
         for (Isle isle : on) {

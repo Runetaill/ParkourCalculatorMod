@@ -24,10 +24,10 @@ final class StepVoyageAsks {
     private static final long[] MOST = {560_000_000L, 800_000_000L};
     private static final long[] PER_ASK = {120_000_000L, 500_000_000L};
     private static final long PER_SEARCH = 350_000_000L;
-    private static final long GLANCE = 120_000_000L;
-    private static final long BY_HAND = 400_000_000L;
-    private static final long WET_GLANCE = 300_000_000L;
-    private static final long WET_NANOS = 2_000_000_000L;
+    static final int LAST = 2;
+    private static final int[] THROWS = {2_000, 20_000, 40_000};
+    private static final long[] BY_HAND = {0L, 100_000_000L, 400_000_000L};
+    private static final long[] WET = {150_000_000L, 500_000_000L, 2_000_000_000L};
     private static final int LONGEST = 60;
     private static final double OVER = 0.299;
     private static final double AROUND = 3.0;
@@ -58,35 +58,42 @@ final class StepVoyageAsks {
     }
 
     boolean lands(StepMap.Step step) {
-        return lands(step, false);
+        return lands(step, LAST);
     }
 
-    boolean lands(StepMap.Step step, boolean glance) {
+    boolean lands(StepMap.Step step, int looks) {
         asked = 0;
         if (!step.doors.isEmpty()) {
             return true;
         }
-        boolean wet = step.swims || soaks(step.from) || soaks(step.edge) || soaks(step.to);
-        if (wet) {
-            return wades(step, glance ? WET_GLANCE : WET_NANOS) || asked == 0;
+        int look = Math.min(looks, LAST);
+        if (step.swims || soaks(step.from) || soaks(step.edge) || soaks(step.to)) {
+            return wades(step, WET[look]) || asked == 0;
         }
-        if (wades(step, glance ? GLANCE : BY_HAND)) {
+        if (throwsOn(step, THROWS[look]) || look > 0 && wades(step, BY_HAND[look])) {
             return true;
         }
         asked = 0;
-        return jumps(step, glance);
+        return look == LAST && jumps(step);
+    }
+
+    private boolean throwsOn(StepMap.Step step, int most) {
+        StepLand.Node from = step.edge;
+        boolean asks = !step.to.aim && (from.stands() || from.hangs()) && (step.to.stands() || step.to.hangs());
+        StepToss toss = asks ? new StepToss(world, board.start.player, from, step.to) : null;
+        return asks && (from.bounce > 0.0 ? toss.rising(from.bounce) : toss).lands(most, over);
     }
 
     private static boolean soaks(StepLand.Node node) {
         return !node.stands() && !node.hangs();
     }
 
-    private boolean jumps(StepMap.Step step, boolean glance) {
+    private boolean jumps(StepMap.Step step) {
         StepLand.Node from = step.edge;
         List<HopGoal> places = Arrays.asList(StepVoyage.goal(board, from), StepVoyage.goal(board, step.to));
         List<double[]> spots = spots(from, step.to);
         double[] rises = from.bounce > 0.0 ? rises(from, step) : new double[]{RESTING};
-        StepClock[] ends = glance ? new StepClock[]{StepClock.after(GLANCE)} : new StepClock[]{StepClock.after(MOST[0]), StepClock.after(MOST[1])};
+        StepClock[] ends = new StepClock[]{StepClock.after(MOST[0]), StepClock.after(MOST[1])};
         for (int round = 0; round < ends.length; round++) {
             for (double speed : from.hangs() ? HANGING : SPEEDS) {
                 for (double rise : rises) {
@@ -98,7 +105,7 @@ final class StepVoyageAsks {
                 }
             }
         }
-        return asked == 0 || over.getAsBoolean() || !glance && from.stands() && from.bounce <= 0.0 && searches(step, places.get(1), spots.get(0));
+        return asked == 0 || over.getAsBoolean() || from.stands() && from.bounce <= 0.0 && searches(step, places.get(1), spots.get(0));
     }
 
     private static double[] rises(StepLand.Node from, StepMap.Step step) {

@@ -20,7 +20,7 @@ final class StepVoyagePlan {
 
     static final int NEVER = 1 << 28;
     private static final int REFUSED = 3000;
-    private static final int DOUBTED = 60;
+    private static final int[] DOUBTED = {0, 60, 300};
     private static final int PER_MISS = 12;
     private static final int PER_MISS_FROM = 15;
     private static final int PER_TIRED = 40;
@@ -133,7 +133,7 @@ final class StepVoyagePlan {
     private final AtomicInteger version = new AtomicInteger();
     private volatile Left left;
     private final AtomicInteger dropped = new AtomicInteger();
-    private final Set<Long> doubted = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Integer> doubted = new ConcurrentHashMap<Long, Integer>();
     private final Map<Integer, List<Integer>> parts = new HashMap<Integer, List<Integer>>();
 
     StepVoyagePlan(StepBoard board) {
@@ -232,7 +232,7 @@ final class StepVoyagePlan {
 
     void judges(StepMap.Step step, boolean lands) {
         judged.put(asked(step), lands);
-        boolean cheaper = doubted.remove(asked(step)) && lands;
+        boolean cheaper = doubted.remove(asked(step)) != null && lands;
         if (!lands || cheaper) {
             reprices(step);
         }
@@ -241,12 +241,12 @@ final class StepVoyagePlan {
         }
     }
 
-    boolean isDoubted(StepMap.Step step) {
-        return doubted.contains(asked(step));
+    int doubts(StepMap.Step step) {
+        return doubted.getOrDefault(asked(step), 0);
     }
 
-    void doubts(StepMap.Step step) {
-        doubted.add(asked(step));
+    void raises(StepMap.Step step) {
+        doubted.merge(asked(step), 1, Integer::sum);
         reprices(step);
     }
 
@@ -283,8 +283,8 @@ final class StepVoyagePlan {
     }
 
     private void proves(StepMap.Step step) {
-        if (isDoubted(step) || Boolean.FALSE.equals(judged(step))) {
-            doubted.add(asked(step));
+        if (doubts(step) > 0 || Boolean.FALSE.equals(judged(step))) {
+            doubted.putIfAbsent(asked(step), 1);
             judges(step, true);
         } else {
             judged.put(asked(step), true);
@@ -323,7 +323,7 @@ final class StepVoyagePlan {
     private int price(StepMap.Step step) {
         long key = key(step.from.id, step.to.id);
         int worn = tired.getOrDefault(key, 0) - AWAKE;
-        return step.ticks + (int) Math.min(REFUSED, step.soaked() + (Boolean.TRUE.equals(judged(step)) ? 0.0 : beside.applyAsDouble(step))) + PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + (Boolean.FALSE.equals(judged.get(asked(step))) ? REFUSED : doubted.contains(asked(step)) ? DOUBTED : 0);
+        return step.ticks + (int) Math.min(REFUSED, step.soaked() + (Boolean.TRUE.equals(judged(step)) ? 0.0 : beside.applyAsDouble(step))) + PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + (Boolean.FALSE.equals(judged.get(asked(step))) ? REFUSED : DOUBTED[Math.min(DOUBTED.length - 1, doubts(step))]);
     }
 
     private int after(int before, StepMap.Step step) {
