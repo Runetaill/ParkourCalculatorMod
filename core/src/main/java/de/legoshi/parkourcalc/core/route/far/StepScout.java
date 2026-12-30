@@ -35,6 +35,7 @@ final class StepScout {
     private static final int CREW = 2;
     private static final int RISK_TICKS = 4;
     private static final double[] RISKS = {0.5, 3.0, 5.0, 8.0, 14.0, 36.0, 100.0};
+    private static final double ONTO_SLIME = 8.0;
     private static final int WALKS = 3;
     private static final int MOST_STEPS = 600;
     private static final int GUESSES = 1;
@@ -114,6 +115,7 @@ final class StepScout {
     private final Random turns = new Random(1L);
     private List<StepMap.Step> looked = new ArrayList<StepMap.Step>();
     private List<StepMap.Step> plan = new ArrayList<StepMap.Step>();
+    private final Map<StepMap.Step, Double> bounces = new IdentityHashMap<StepMap.Step, Double>();
     private StepSpread.Reach reach;
     private StepBounces chains;
     private StepArrival front;
@@ -141,6 +143,14 @@ final class StepScout {
         return look != null && look.lands.isEmpty() && !step.landed() && look.level > 0 && doubts(look, look.level - 1) >= DOUBTFUL;
     }
 
+    double risk(StepMap.Step step) {
+        return risks(step);
+    }
+
+    double bouncing(StepMap.Step step) {
+        return bounces.getOrDefault(step, 0.0);
+    }
+
     void learns() {
         changed = true;
         idle = false;
@@ -164,6 +174,7 @@ final class StepScout {
             if (now == null) {
                 continue;
             }
+            now.weighed = was.weighed;
             look.nearer = nearer(now);
             look.asked.clear();
             now.look = look;
@@ -398,7 +409,8 @@ final class StepScout {
 
     private static double jumps(StepMap.Step step) {
         int ticks = step.ticks - step.legs.stream().mapToInt(leg -> leg.ticks).sum();
-        return RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))] + (step.rushed ? RUSHED : 0.0);
+        double risk = RISKS[Math.max(0, Math.min(RISKS.length - 1, ticks / RISK_TICKS))] + (step.rushed ? RUSHED : 0.0);
+        return StepBounces.springs(step.to) ? Math.min(risk, ONTO_SLIME) : risk;
     }
 
     private Look look(StepMap.Step step) {
@@ -561,10 +573,16 @@ final class StepScout {
                 on = rect;
             }
         }
-        return stands(node, (on[0] + on[1]) / 2.0, (on[2] + on[3]) / 2.0, tick);
+        return stands(board, node, (on[0] + on[1]) / 2.0, (on[2] + on[3]) / 2.0, tick);
     }
 
-    private StepArrival stands(StepLand.Node node, double x, double z, int tick) {
+    static StepArrival springs(StepBoard board, StepLand.Node node, double speed, int tick) {
+        StepArrival out = stands(board, node, node.x, node.z, tick);
+        out.player.motionY = speed;
+        return out;
+    }
+
+    private static StepArrival stands(StepBoard board, StepLand.Node node, double x, double z, int tick) {
         FastPlayer p = new FastPlayer();
         FastPlayer own = board.task.origin();
         p.speed = own.speed;
@@ -636,6 +654,7 @@ final class StepScout {
         reach = board.steps.reach(step -> risks(step) + detour(step, hull), null, 0.0);
         front = board.front();
         plan = new ArrayList<StepMap.Step>();
+        bounces.clear();
         StepLand.Node at = front.node;
         double vy = front.player.motionY;
         while (!at.aim && plan.size() < MOST_STEPS) {
@@ -656,6 +675,7 @@ final class StepScout {
                 return false;
             }
             plan.add(next);
+            bounces.put(next, vy);
             Look look = next.look;
             vy = StepBounces.springs(next.from) || look == null || look.lands.isEmpty() ? bounces(next, vy) : falls(next, look);
             at = next.to;
@@ -741,7 +761,7 @@ final class StepScout {
             return null;
         }
         double[] on = step.from.rects[turns.nextInt(step.from.rects.length)];
-        StepArrival out = stands(step.from, on[0] + (on[1] - on[0]) * turns.nextDouble(), on[2] + (on[3] - on[2]) * turns.nextDouble(), from.tick);
+        StepArrival out = stands(board, step.from, on[0] + (on[1] - on[0]) * turns.nextDouble(), on[2] + (on[3] - on[2]) * turns.nextDouble(), from.tick);
         if (from.before == null) {
             return out;
         }
@@ -801,7 +821,7 @@ final class StepScout {
             return;
         }
         double springs = Math.min(springs(step, ahead.look, ahead.level, ahead.more), ahead.look.lands.isEmpty() ? STRONG * bounces(step, from.player.motionY) : Double.MAX_VALUE);
-        boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || StepGoals.outOfReach(step, from.player, board.map.pace) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
+        boolean hopeless = from.before != null && StepBounces.springs(step.from) && (!step.carried(from.player.motionY) || board.weigh.closes(step, from) || StepGoals.outOfReach(step, from.player, board.map.pace) || StepGoals.hopeless(from, board.step(from.before.node, from.node), step, board.map.pace));
         if (hopeless) {
             from.notes().vain.add(step.to.id);
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {

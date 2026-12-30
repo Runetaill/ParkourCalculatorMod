@@ -97,6 +97,7 @@ final class StepMap {
         private double stronger;
         private int id = -1;
         private volatile Step later;
+        StepWeigh.Known weighed = StepWeigh.Known.NOTHING;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
             this.beside = beside;
@@ -138,6 +139,7 @@ final class StepMap {
             look = was.look;
             sprung = was.sprung;
             stronger = was.stronger;
+            weighed = was.weighed;
             was.later = this;
         }
 
@@ -152,6 +154,10 @@ final class StepMap {
         }
 
         boolean carried(double speed) {
+            return !weighed.closes(speed) && carriedUp(speed);
+        }
+
+        private boolean carriedUp(double speed) {
             return falls() || speed >= carrying || carries(speed);
         }
 
@@ -189,7 +195,7 @@ final class StepMap {
                 }
                 weakest = lacks;
             }
-            return weakest;
+            return Math.max(weakest, weighed.least());
         }
 
         double bouncing(double least) {
@@ -255,7 +261,7 @@ final class StepMap {
         }
 
         double cost(double speed) {
-            return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
+            return (from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost()) + (landed() ? 0.0 : weighed.price(speed));
         }
 
         double unfailed() {

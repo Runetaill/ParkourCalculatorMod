@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -75,6 +76,7 @@ final class StepBack implements HeapFloor.Eased {
     private static final int MOST_CELLS = 6;
     private static final double[] SPRUNG_TURNS = {0.0, 15.0, -15.0, 30.0, -30.0};
     private static final double[] SPRUNG_WIDE = {45.0, -45.0, 60.0, -60.0, 75.0, -75.0};
+    private static final double[] WEIGHED_TURNS = {0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0};
     private static final int WIDE_SPOTS = 8;
     private static final double OFF_LINE = 37.5;
     private static final double OFF_MORE = 15.0;
@@ -530,8 +532,12 @@ final class StepBack implements HeapFloor.Eased {
         }
     }
 
+    HopGoal goal(StepBoard board, StepMap.Step step) {
+        return board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to);
+    }
+
     Answer along(StepBoard board, Way way, StepMap.Step step) {
-        HopGoal goal = board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to);
+        HopGoal goal = goal(board, step);
         return new Answer(way.landsFirst ? landedFirst(way, step.to, goal) : flown(way.from, way.over, step.to, goal), way.over.size(), 0.0);
     }
 
@@ -788,6 +794,46 @@ final class StepBack implements HeapFloor.Eased {
             jump.alone.put(via, lands);
         }
         return lands;
+    }
+
+    int weighs(StepArrival via, StepLand.Node to, HopGoal goal, double speed, int most, int enough, long nanos) {
+        StepWorlds world = worlds.apply(via);
+        List<FastPlayer> all = lands(via, to, speed, Movement189.on(world.at(via.tick)));
+        Collections.shuffle(all, new Random(all.size()));
+        int good = all.isEmpty() ? enough : 0;
+        for (int i = 0; i < Math.min(most, all.size()) && good < enough && !over.getAsBoolean(); i++) {
+            Ask ask = new Ask(world, via.tick, all.get(i), goal, nanos);
+            ask.run(over);
+            good += ask.got[0] != null && ((int[]) ask.got[0]).length > 0 ? 1 : 0;
+        }
+        return over.getAsBoolean() ? enough : good;
+    }
+
+    private static List<FastPlayer> lands(StepArrival via, StepLand.Node to, double speed, Movement189 model) {
+        double[] r = via.node.region;
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        for (double[] rect : via.node.rects) {
+            double west = Math.max(r[0], rect[0]);
+            double north = Math.max(r[2], rect[2]);
+            double wide = Math.min(r[1], rect[1]) - west;
+            double deep = Math.min(r[3], rect[3]) - north;
+            int across = wide <= 0.0 || deep <= 0.0 ? 0 : Math.min(MOST_CELLS, (int) Math.ceil(wide / CELL));
+            int along = Math.min(MOST_CELLS, (int) Math.ceil(deep / CELL));
+            for (int i = 0; i < across * along; i++) {
+                double x = west + wide * (i % across + 0.5) / across;
+                double z = north + deep * (i / across + 0.5) / along;
+                double toward = Math.atan2(Math.max(to.region[2], Math.min(to.region[3], z)) - z, Math.max(to.region[0], Math.min(to.region[1], x)) - x);
+                for (double turn : WEIGHED_TURNS) {
+                    FastPlayer p = via.player.copy();
+                    model.setPosition(p, x, p.posY, z);
+                    fresh(p, speed * Math.cos(toward + Math.toRadians(turn)), speed * Math.sin(toward + Math.toRadians(turn)));
+                    if (model.free(p)) {
+                        out.add(p);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     boolean barren(StepArrival via, StepLand.Node to) {

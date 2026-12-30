@@ -85,6 +85,10 @@ public final class StepDoors {
         return out == null ? NONE : out.id;
     }
 
+    boolean together(int a, int b) {
+        return a == b || all.get(a).switches.stream().anyMatch(all.get(b).switches::contains);
+    }
+
     List<Door> between(StepLand.Node from, StepLand.Node to) {
         List<Door> out = new ArrayList<Door>();
         for (Door door : all) {
