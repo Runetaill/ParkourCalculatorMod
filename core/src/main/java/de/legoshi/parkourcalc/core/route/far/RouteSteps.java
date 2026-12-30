@@ -79,8 +79,8 @@ public final class RouteSteps implements RouteEngine {
             do {
                 if (!pieced && isLong(wider.now())) {
                     pieced = true;
-                    StepBoard widest = wider.widest();
-                    boolean whole = widest.steps.plain(widest.map.start) >= WHOLE_WAY;
+                    boolean whole = wider.now().steps.plain(wider.now().map.start) >= WHOLE_WAY;
+                    StepBoard widest = whole ? wider.now() : wider.widest();
                     widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole);
                 }
                 StepBoard board = wider.now();

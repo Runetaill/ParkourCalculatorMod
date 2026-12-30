@@ -43,6 +43,28 @@ public class StepDoorsTest {
         assertFalse(standsOnTheLowOne(true));
     }
 
+    @Test
+    public void aShutTrapdoorLevelWithTheTakeoffAndBesideItCanGiveTheRunUp() {
+        assertEquals(1, runUpsFrom(1).size());
+        assertTrue(runUpsFrom(6).isEmpty());
+    }
+
+    private static List<StepDoors.Door> runUpsFrom(int away) {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
+        world.set(0, 0, 1, STONE);
+        world.set(0, 1, 1, STONE);
+        world.set(0, 1, 0, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        world.set(0, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(away, 0, 0, STONE);
+        StepDoors doors = StepDoors.in(world, new ArrayList<>());
+        assertEquals(1, doors.all.size());
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, away + 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, new AABB(new Vec3dCore(-0.3, 4.0, -1.3), new Vec3dCore(1.3, 4.0, 0.3)), StepScope.FIRST, doors, StepCrew.ALONE, () -> false);
+        return doors.runUps(land.nodes.stream().filter(node -> node.stands() && node.height == 1.0 && node.x == away + 0.5).findFirst().get(), world);
+    }
+
     private static boolean standsOnTheLowOne(boolean another) {
         FastWorld world = new FastWorld(-20, -10, -20, 20, 20, 20);
         world.set(0, 0, 0, STONE);

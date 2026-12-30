@@ -32,6 +32,8 @@ import java.util.stream.Collectors;
 final class StepBoard {
 
     static final int FIRST_PART = 100;
+    private static final int MOST_HELD = 100;
+    private static final long HELD_NANOS = 10_000_000L;
     static final int DONE = 199;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
@@ -85,6 +87,7 @@ final class StepBoard {
     private static final double LEAST_BOUNCE = 0.1;
     private static final double BOUNCES = 0.6;
     private static final long LOOK_MILLIS = 100L;
+    private static final int MOST_IDLED = 10;
     private static final long WILD_QUIET = 2_000_000_000L;
     private static final double DOUBTED = 200.0;
     private static final long GUESS_NANOS = 2_000_000_000L;
@@ -215,6 +218,7 @@ final class StepBoard {
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
     final StepDirect direct = new StepDirect(this);
+    private final Map<Integer, Integer> held = new ConcurrentHashMap<Integer, Integer>();
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
@@ -267,6 +271,7 @@ final class StepBoard {
     private long quietUntil = System.nanoTime();
     private long gained;
     private volatile int renewed;
+    private volatile int idled;
     private int trying;
     private int firsts;
     private final Set<StepMap.Step> touched = new HashSet<StepMap.Step>();
@@ -457,6 +462,10 @@ final class StepBoard {
         return Math.min(MOST_RENEWED, renewed);
     }
 
+    boolean isIdle() {
+        return idled >= MOST_IDLED;
+    }
+
     synchronized Job next() {
         while (!task.over() && !rests.getAsBoolean() && (presses == null || best == Integer.MAX_VALUE)) {
             follows();
@@ -506,6 +515,7 @@ final class StepBoard {
                 active++;
                 return strays(new Job());
             }
+            idled += active == 0 ? 1 : 0;
             try {
                 wait(LOOK_MILLIS);
             } catch (InterruptedException e) {
@@ -1429,9 +1439,18 @@ final class StepBoard {
             return false;
         }
         next.slips = next.node.hangs() && !worlds(next).holds(next.player, next.tick);
+        StepArrival held = next.slips && there(next.node).stream().allMatch(at -> at.slips) ? held(next) : null;
+        if (held != null && takes(held)) {
+            return true;
+        }
         boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
         strikes(next);
         return (ends || wants(next)) && takes(next, ends);
+    }
+
+    StepArrival held(StepArrival next) {
+        boolean asks = next.before != null && next.keys.length > 0 && next.clicks.isEmpty() && next.node.hangs() && held.merge(next.node.id, 1, Integer::sum) <= MOST_HELD;
+        return asks ? new StepHeld(worlds(next.before), next).held(HELD_NANOS) : null;
     }
 
     private void strikes(StepArrival next) {

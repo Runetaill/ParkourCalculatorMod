@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -47,6 +48,7 @@ final class StepPark {
     private static final double CLOSE = 1.0e-5;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double FALLS = 100.0;
+    private static final double WIDER = 1.0 + 1.0e-9;
     private static final int[][] TURNS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
 
     static final class Stop {
@@ -102,12 +104,20 @@ final class StepPark {
     }
 
     static FastPlayer rests(FastWorld world, StepGround ground, StepLand.Node node, FastPlayer like) {
+        return rests(world, ground, node, like, node, 0);
+    }
+
+    static FastPlayer rests(FastWorld world, StepGround ground, StepLand.Node node, FastPlayer like, StepLand.Node towards, int round) {
         List<double[]> spots = new ArrayList<double[]>();
         spots.add(new double[]{node.x, node.z});
         for (double[] rect : node.rects) {
             for (int i = 0; i < SPOTS * SPOTS; i++) {
                 spots.add(new double[]{rect[0] - OUT + (rect[1] - rect[0] + 2.0 * OUT) * (i % SPOTS) / (SPOTS - 1), rect[2] - OUT + (rect[3] - rect[2] + 2.0 * OUT) * (i / SPOTS) / (SPOTS - 1)});
             }
+        }
+        if (round > 0) {
+            Comparator<double[]> nearest = Comparator.comparingDouble(spot -> Math.hypot(spot[0] - towards.x, spot[1] - towards.z));
+            spots.sort(round % 2 == 1 ? nearest : nearest.reversed());
         }
         for (double[] spot : spots) {
             FastPlayer p = rests(world, node, like, spot);
@@ -355,10 +365,14 @@ final class StepPark {
         }
         float[] out = {0.0F, 0.0F};
         double least = Double.POSITIVE_INFINITY;
+        double most = Double.POSITIVE_INFINITY;
         for (int i = 0; i < TAP_HEADINGS; i++) {
             for (int k = i; k < TAP_HEADINGS; k++) {
-                double off = Math.hypot(east[i] + east[k] - x + p.posX, south[i] + south[k] - z + p.posZ);
+                double offX = east[i] + east[k] - x + p.posX;
+                double offZ = south[i] + south[k] - z + p.posZ;
+                double off = offX * offX + offZ * offZ > most ? least : Math.hypot(offX, offZ);
                 if (off < least) {
+                    most = off * off * WIDER;
                     least = off;
                     out = new float[]{FULL_TURN * i / TAP_HEADINGS, FULL_TURN * k / TAP_HEADINGS};
                 }

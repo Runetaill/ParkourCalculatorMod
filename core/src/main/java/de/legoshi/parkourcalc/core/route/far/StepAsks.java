@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
@@ -31,10 +32,15 @@ final class StepAsks {
     private static final long LONGER_NANOS = 500_000_000L;
     private static final int FIRST_SPOTS = 1;
     private static final int OWN_HOPS = 2;
-    private static final double[] SEARCHED = {0.2, 0.32};
+    private static final int SOON = 8;
+    private static final int SEARCHED_SPOTS = 4;
+    private static final double SLOW = 0.2;
+    private static final double FAST = 0.32;
     private static final long GLIDE_NANOS = 1_000_000_000L;
     private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
+    private static final double OFF_THE_EDGE = 0.04;
+    private static final double ON_THE_RECT = 1.0e-4;
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
@@ -47,6 +53,7 @@ final class StepAsks {
     private final HopScenes scenes = HopScenes.narrow();
     private final Set<List<Long>> asked = new HashSet<List<Long>>();
     private final Set<List<Long>> open = ConcurrentHashMap.newKeySet();
+    private final Set<List<Long>> near = ConcurrentHashMap.newKeySet();
     private final Set<List<Long>> closed = new HashSet<List<Long>>();
     private final Set<Long> landed = new HashSet<Long>();
     private Predicate<StepMap.Step> never = step -> false;
@@ -62,8 +69,19 @@ final class StepAsks {
     }
 
     List<StepMap.Step> next(List<StepMap.Step> plan) {
-        List<StepMap.Step> first = next(plan, false);
-        return first == null ? next(plan, true) : first;
+        for (int to = 1; to <= Math.min(SOON, plan.size()); to++) {
+            List<StepMap.Step> first = first(plan.subList(0, to));
+            if (first != null) {
+                near.add(keys(first));
+                return first;
+            }
+        }
+        return first(plan);
+    }
+
+    private List<StepMap.Step> first(List<StepMap.Step> plan) {
+        List<StepMap.Step> out = next(plan, false);
+        return out == null ? next(plan, true) : out;
     }
 
     private List<StepMap.Step> next(List<StepMap.Step> plan, boolean longer) {
@@ -76,7 +94,7 @@ final class StepAsks {
                 run.clear();
             }
             run.add(step);
-            if (known(run) && !landed.containsAll(keys(run)) && (longer ? open.contains(keys(run)) && closed.add(keys(run)) : asked.add(keys(run)))) {
+            if (known(run) && !landed.containsAll(keys(run)) && (longer ? open.contains(keys(run)) && !near.contains(keys(run)) && closed.add(keys(run)) : asked.add(keys(run)))) {
                 return new ArrayList<StepMap.Step>(run);
             }
         }
@@ -132,7 +150,7 @@ final class StepAsks {
         if (glances && out == Answer.MAYBE) {
             open.add(keys(run));
         }
-        return out;
+        return glances && out == Answer.MAYBE && near.contains(keys(run)) ? lands(run, false) : out;
     }
 
     private Answer lands(List<StepMap.Step> run, boolean glances) {
@@ -141,11 +159,11 @@ final class StepAsks {
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
-        List<double[]> spots = spots(world, edge, run.get(0).to);
+        List<double[]> spots = spots(edge, run.get(0).to);
         boolean whole = true;
         for (double[] one : tries(edge, spots.size())) {
             if (until.over()) {
-                return over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : searches(run, spots.get(0), false);
+                return over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : searches(run, spots, false);
             }
             double[] spot = spots.get((int) one[2]);
             boolean longer = one[3] > 0.0;
@@ -156,7 +174,7 @@ final class StepAsks {
             }
             whole &= !longer || !ends.over() && !until.over();
         }
-        return glances ? Answer.MAYBE : searches(run, spots.get(0), whole);
+        return glances ? Answer.MAYBE : searches(run, spots, whole);
     }
 
     private static List<double[]> tries(StepLand.Node edge, int spots) {
@@ -183,11 +201,20 @@ final class StepAsks {
         return out;
     }
 
+    boolean isNever(StepMap.Step step) {
+        return never.test(step);
+    }
+
+    boolean isOpen(List<StepMap.Step> run) {
+        return open.contains(keys(run)) || near.contains(keys(run));
+    }
+
     private static double heading(List<StepMap.Step> run, double[] spot) {
         return Math.atan2(run.get(0).to.z - spot[1], run.get(0).to.x - spot[0]);
     }
 
-    private Answer searches(List<StepMap.Step> run, double[] spot, boolean whole) {
+    private Answer searches(List<StepMap.Step> run, List<double[]> spots, boolean whole) {
+        double[] spot = spots.get(0);
         StepLand.Node edge = run.get(0).edge;
         if (run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null) {
             return Answer.YES;
@@ -195,11 +222,12 @@ final class StepAsks {
         if (run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot)) {
             return Answer.YES;
         }
-        for (double speed : run.size() > 1 || edge.hangs() ? new double[0] : SEARCHED) {
+        for (int i = 0; run.size() == 1 && edge.stands() && i <= Math.min(SEARCHED_SPOTS, spots.size()); i++) {
+            double[] at = spots.get(i == Math.min(SEARCHED_SPOTS, spots.size()) ? 0 : i);
             StepClock until = StepClock.after(SEARCH_NANOS);
             boolean[] lands = {false};
             BooleanSupplier ends = () -> lands[0] || over.getAsBoolean() || until.over();
-            HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, begins(edge, spot, heading(run, spot), speed), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = true);
+            HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, begins(edge, at, heading(run, at), i == Math.min(SEARCHED_SPOTS, spots.size()) ? FAST : SLOW), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = true);
             search.shorterThan(MOST_TICKS);
             search.run(ends);
             if (lands[0]) {
@@ -211,12 +239,16 @@ final class StepAsks {
     }
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {
-        StepLand.Node edge = run.get(0).edge;
-        List<HopGoal> places = new ArrayList<HopGoal>(Arrays.asList(goal(edge), goal(run.get(0).to)));
+        StepMap.Step step = run.get(0);
+        return hops(world, scenes, begins(step.edge, spot, heading(run, spot), 0.0), step, over, (keys, yaws, line) -> true);
+    }
+
+    static boolean hops(FastWorld world, HopScenes scenes, FastPlayer from, StepMap.Step step, BooleanSupplier over, HopLine.Landed landed) {
+        List<HopGoal> places = new ArrayList<HopGoal>(Arrays.asList(goal(step.edge), goal(step.to)));
         for (int i = 0; i < OWN_HOPS && !over.getAsBoolean(); i++) {
-            places.add(0, goal(edge));
+            places.add(0, goal(step.edge));
             StepClock ends = StepClock.after(LONGER_NANOS);
-            if (HopChain.lands(scenes, world, begins(edge, spot, heading(run, spot), 0.0), places, () -> over.getAsBoolean() || ends.over(), (keys, yaws, line) -> true, HopChain.ROUNDS)) {
+            if (HopChain.lands(scenes, world, from.copy(), places, () -> over.getAsBoolean() || ends.over(), landed, HopChain.ROUNDS)) {
                 return true;
             }
         }
@@ -229,6 +261,10 @@ final class StepAsks {
     }
 
     private FastPlayer begins(StepLand.Node edge, double[] spot, double heading, double speed) {
+        return begins(world, like, edge, spot, heading, speed);
+    }
+
+    static FastPlayer begins(FastWorld world, FastPlayer like, StepLand.Node edge, double[] spot, double heading, double speed) {
         FastPlayer out = like.copy();
         Movement189.on(world).setPosition(out, spot[0], edge.hangs() ? edge.height + ON_LADDER : edge.height, spot[1]);
         out.motionX = speed * Math.cos(heading);
@@ -241,6 +277,22 @@ final class StepAsks {
         out.jumpTicks = 0;
         out.yaw = (float) (Math.toDegrees(heading) - 90.0);
         return out;
+    }
+
+    private List<double[]> spots(StepLand.Node edge, StepLand.Node to) {
+        return spots(world, edge, to);
+    }
+
+    static double[] inside(StepLand.Node edge, double x, double z) {
+        for (double[] rect : edge.rects) {
+            if (off(StepProbe.within(rect, x, z), x, z) < ON_THE_RECT) {
+                double nx = Math.min(OFF_THE_EDGE, (rect[1] - rect[0]) / 4.0);
+                double nz = Math.min(OFF_THE_EDGE, (rect[3] - rect[2]) / 4.0);
+                double[] out = StepProbe.within(new double[]{rect[0] + nx, rect[1] - nx, rect[2] + nz, rect[3] - nz}, x, z);
+                return off(out, x, z) < ON_THE_RECT ? null : out;
+            }
+        }
+        return null;
     }
 
     static List<double[]> spots(FastWorld world, StepLand.Node edge, StepLand.Node to) {
