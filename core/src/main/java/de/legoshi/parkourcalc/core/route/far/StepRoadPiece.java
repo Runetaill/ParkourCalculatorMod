@@ -130,6 +130,9 @@ final class StepRoadPiece {
         if (worlds == null) {
             flyer.throwing(!job.to.aim);
         }
+        if (job.chain.isEmpty() && job.line.size() > 1) {
+            flyer.runsUp(job.line.get(1));
+        }
         flyer.flies();
         if (flyer.thrown > 0) {
             StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);

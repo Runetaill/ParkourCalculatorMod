@@ -59,6 +59,7 @@ final class StepFlyer {
 
     private static final double BESIDE = 3.0;
     static final int MOST_BESIDE = 3;
+    private static final long RUN_UP_NANOS = 1_500_000_000L;
     private static final int DRY = 4;
     private static final int MOST_ELSE = 4;
     private static final int MOST_THROWN = 14;
@@ -145,6 +146,24 @@ final class StepFlyer {
             if (found != null) {
                 takes(found);
                 return true;
+            }
+        }
+        return false;
+    }
+
+    boolean runsUp(StepLand.Node to) {
+        if (board.presses == null || !board.start.player.onGround) {
+            return false;
+        }
+        for (StepMap.Step step : board.steps.from(board.start.node).stream().filter(step -> !step.beside && step.doors.isEmpty() && step.from.part != step.to.part && like(step.to, to)).limit(MOST_BESIDE).collect(Collectors.toList())) {
+            for (int turn = board.presses.runUps(board.start, step); turn > 0; turn--) {
+                long began = System.nanoTime();
+                StepArrival found = board.presses.runsUp(board.start, step, RUN_UP_NANOS);
+                StepRoad.says("ROAD run-up behind a button, %s > %s, %s after %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), found == null ? "misses" : "lands", (System.nanoTime() - began) / 1.0e9);
+                if (found != null) {
+                    takes(found);
+                    return true;
+                }
             }
         }
         return false;
