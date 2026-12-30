@@ -25,6 +25,7 @@ final class StepRoad {
 
     private static final int MOST_LEADS = 24;
     private static final int MOST_AGAINS = 3;
+    private static final int MOST_UNBROKEN = 4;
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
@@ -161,6 +162,7 @@ final class StepRoad {
     private final StepRoadKept kept;
     private int recalled;
     private boolean taken;
+    private int unbroken;
 
     StepRoad(StepBoard first) {
         this(first, null);
@@ -792,11 +794,15 @@ final class StepRoad {
     }
 
     private void finishes() {
+        if (taken) {
+            return;
+        }
         StepRoadEnd end = new StepRoadEnd(first);
         taken = end.lands(real.end);
         done = taken;
         if (!taken) {
             Place broken = end.broken(real.end);
+            done = broken == null && ++unbroken >= MOST_UNBROKEN;
             says("ROAD is refused, breaks at %s", broken == null ? "no place" : at(broken.at.node) + " tick " + end.tick(broken));
             keepsWhatHolds(real, real.starts.get(0), broken == null ? real.end : broken);
             real.end = null;

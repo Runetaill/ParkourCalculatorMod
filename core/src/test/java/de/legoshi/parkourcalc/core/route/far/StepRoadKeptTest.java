@@ -72,9 +72,12 @@ public class StepRoadKeptTest {
 
     @Test
     public void aSecondPressAddsNothingTwice() {
-        int size = ways.all().size();
-        assertTrue(size > 5);
+        assertTrue(ways.all().size() > 5);
         assertTrue(road(0.5, 0L).run());
+        int size = ways.all().size();
+        for (int i = 0; i < 5; i++) {
+            assertTrue(road(0.5, 0L).run());
+        }
         assertEquals(size, ways.all().size());
     }
 
