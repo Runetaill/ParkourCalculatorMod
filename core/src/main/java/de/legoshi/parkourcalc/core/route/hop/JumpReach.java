@@ -32,6 +32,7 @@ public final class JumpReach {
     private static final double BOUNCES = 0.02;
     private static final double NEAR = 3.0;
     private static final double[] AIRBORNE = {MovementRules.SPRINT_AIR_PUSH * TABLE, AIR, MovementRules.SPRINT_AIR_PUSH * TABLE};
+    private static final double UNDER = 0.2;
     private static final double SINKS = 0.15;
     private static final double LEAVES = 1.5;
     private static final double SWIMS = 1.5;
@@ -118,6 +119,10 @@ public final class JumpReach {
     private boolean wet;
 
     public JumpReach(ReachPace pace, Place from, Place to, double carry, int most) {
+        this(pace, from, to, carry > 0.0 ? new double[]{carry, carry, carry, carry, carry} : pace.motion(from.rects, from.height), most);
+    }
+
+    JumpReach(ReachPace pace, Place from, Place to, double[] sides, int most) {
         this.worlds = pace.worlds;
         this.world = worlds[0];
         this.from = from;
@@ -126,7 +131,7 @@ public final class JumpReach {
         this.cut = world.rules().speedCut;
         this.ground = pace.ground;
         this.jump = pace.jump;
-        this.sides = carry > 0.0 ? new double[]{carry, carry, carry, carry, carry} : pace.motion(from.rects, from.height);
+        this.sides = sides;
         this.carry = sides[0];
         double[] hull = HopRects.hull(from.rects);
         midX = (hull[0] + hull[1]) / 2.0;
@@ -277,8 +282,27 @@ public final class JumpReach {
         Arrays.fill(y, 0, 2, from.height);
         Arrays.fill(top, 0, 2, from.height);
         now = weak;
-        grows("bounce", y, top, push, drag, new double[LONGEST + 2][][], 1, weak, strong);
+        double[][][] under = new double[LONGEST + 2][][];
+        under[1] = slimes();
+        grows("bounce", y, top, push, drag, under, 1, weak, strong);
         now = 0.0;
+    }
+
+    private double[][] slimes() {
+        double[] at = HopRects.hull(from.rects);
+        int y = (int) Math.floor(from.height - UNDER);
+        List<double[]> out = new ArrayList<double[]>();
+        for (int x = (int) Math.floor(at[0]) - 1; x <= (int) Math.floor(at[1]) + 1; x++) {
+            for (int z = (int) Math.floor(at[2]) - 1; z <= (int) Math.floor(at[3]) + 1; z++) {
+                for (FastWorld one : worlds) {
+                    if (one.at(x, y, z).has(BlockKind.SLIME)) {
+                        out.add(new double[]{x - midX - SLACK, x + 1.0 - midX + SLACK, z - midZ - SLACK, z + 1.0 - midZ + SLACK});
+                        break;
+                    }
+                }
+            }
+        }
+        return out.toArray(new double[0][]);
     }
 
     private List<double[]> grounds() {
@@ -495,6 +519,10 @@ public final class JumpReach {
         area[0] = a.clone();
         for (int k = 1; k <= n; k++) {
             area[k] = grown(area[k - 1], most[k - 1]);
+            area[k] = track.under[k] == null ? area[k] : met(area[k], HopRects.hull(track.under[k]));
+            if (area[k] == null) {
+                return false;
+            }
         }
         if (slowed(track, area)) {
             gave = true;
