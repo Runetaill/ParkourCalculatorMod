@@ -139,6 +139,15 @@ public class StepProofTest {
         return board.proof.run(step);
     }
 
+    @Test(timeout = 60000)
+    public void theFineFormOfTheProofAlsoTellsHowFastARunAMissedJumpNeeds() {
+        StepBoard board = panes();
+        StepMap.Step round = board.step(on(board, 4.2, 3.5), on(board, 2.6, 5.8));
+        assertEquals(600.0, board.proof.run(round), 0.0);
+        round.spends(2_000_000_000L);
+        assertEquals(1500.0, board.proof.run(round), 0.0);
+    }
+
     private static StepLand.Node on(StepBoard board, double x, double z) {
         return board.map.nodes.stream().filter(node -> node.stands() && node != board.map.start && node.height == 2.0 && Arrays.stream(node.rects).anyMatch(rect -> x >= rect[0] && x <= rect[1] && z >= rect[2] && z <= rect[3])).findFirst().get();
     }
