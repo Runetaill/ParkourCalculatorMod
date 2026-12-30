@@ -25,7 +25,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-public final class StepWays {
+public final class StepWays implements HeapFloor.Eased {
 
     private static final double NEVER = StepMap.NEVER;
     private static final int[] BACK = {0, 0, 0, 0, 0, 0, 1, 0, 1};
@@ -54,7 +54,7 @@ public final class StepWays {
     private static final int SPENT = 1000;
     private static final int MOST_THERE = 20;
     private static final int MOST_WAITING = 40;
-    private static final long MOST_OPEN = 300_000L;
+    private static final long MOST_OPEN = Math.min(300_000L, Runtime.getRuntime().maxMemory() / 10_000L);
     private static final double SHARE = 10.0;
     private static final double LIKE = 1.0e-3;
     private static final long IDLE_MILLIS = 20L;
@@ -138,6 +138,7 @@ public final class StepWays {
         this.task = task;
         this.shapes = shapes;
         mostOpen = MOST_OPEN / sharers;
+        HeapFloor.eases(this);
         this.scenes = scenes;
         this.now = now;
         this.found = found;
@@ -544,6 +545,13 @@ public final class StepWays {
         told(job, ask, lead, isSpent, seconds);
         for (StepArrival landing : ask.fresh) {
             lands(Collections.singletonList(landing));
+        }
+    }
+
+    @Override
+    public void eases() {
+        synchronized (open) {
+            open.clear();
         }
     }
 
