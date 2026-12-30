@@ -632,6 +632,7 @@ final class StepRoadLeaps {
     static List<List<StepMap.Step>> lines(StepMap steps, StepMap.Step step, List<StepMap.Step> after) {
         PriorityQueue<Leg> next = new PriorityQueue<Leg>(Comparator.comparingDouble((Leg leg) -> leg.ticks));
         Set<List<Integer>> done = new HashSet<List<Integer>>();
+        Map<List<Integer>, Double> asked = new HashMap<List<Integer>, Double>();
         Map<List<Integer>, Leg> found = new HashMap<List<Integer>, Leg>();
         Leg last = null;
         double wanted = 0.0;
@@ -648,7 +649,7 @@ final class StepRoadLeaps {
         while (!next.isEmpty()) {
             Leg leg = next.poll();
             StepLand.Node at = leg.step.from;
-            if (!done.add(Arrays.asList(at.id, (int) (GRADES * leg.needs), leg.via))) {
+            if (!done.add(leg.place())) {
                 continue;
             }
             if (leg != first && at.part != step.from.part && at.part != step.to.part && at.stands() && !at.slime && !at.moved()) {
@@ -659,7 +660,9 @@ final class StepRoadLeaps {
                 double ticks = leg.ticks + into.ticks;
                 if (ticks <= FARTHEST_LINE && needs < StepMap.NEVER && into.doors.isEmpty() && !into.swims && !(into.beside && leg.needs > 0.0 && into.from.part != at.part)) {
                     Leg before = new Leg(into, leg, needs, ticks, true);
-                    if (before.legs <= MOST_LEGS + after.size()) {
+                    List<Integer> place = before.place();
+                    if (before.legs <= MOST_LEGS + after.size() && ticks < asked.getOrDefault(place, Double.POSITIVE_INFINITY)) {
+                        asked.put(place, ticks);
                         next.add(before);
                     }
                 }
@@ -708,6 +711,10 @@ final class StepRoadLeaps {
             this.ticks = ticks;
             this.legs = (next == null ? 0 : next.legs) + (jumps() ? 1 : 0);
             this.via = next != null && next.via != NOWHERE ? next.via : back && jumps() ? step.from.part : NOWHERE;
+        }
+
+        List<Integer> place() {
+            return Arrays.asList(step.from.id, (int) (GRADES * needs), via);
         }
 
         private boolean jumps() {
