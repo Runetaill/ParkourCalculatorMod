@@ -663,9 +663,12 @@ final class StepRoad {
 
     private void keepsWhatHolds(Isle isle, Start root) {
         Map<Place, Boolean> known = new HashMap<Place, Boolean>();
+        int all = isle.places.size();
+        boolean ended = isle.end != null;
         isle.places.values().removeIf(place -> !holds(place, root, known));
         isle.starts.removeIf(start -> start != root && !(after(start, root) && holds(start.before, root, known)));
         isle.end = isle.end != null && holds(isle.end, root, known) ? isle.end : null;
+        says("ROAD behind %s %d of %d places hold with the clicks that still run, end kept %b of %b", at(root.node), isle.places.size(), all, isle.end != null, ended);
     }
 
     private boolean holds(Place place, Start root, Map<Place, Boolean> known) {
