@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -154,6 +156,34 @@ public class JumpProofTest {
         int towards = proof().leastTicksFrom(bounced(0.3), top(5, 3, 0), 4.0, false, NODES);
         assertTrue("ticks " + towards, towards > 1 && towards < JumpProof.NEVER);
         assertEquals(JumpProof.NEVER, proof().leastTicksFrom(bounced(-0.3), top(5, 3, 0), 4.0, false, NODES));
+    }
+
+    @Test
+    public void aWideFloorGetsTheAnswerOfItsParts() {
+        FastWorld wide = new FastWorld(-2, -10, -2, 60, 20, 60);
+        for (int x = 0; x < 48; x++) {
+            for (int z = 0; z < 48; z++) {
+                wide.set(x, 0, z, STONE);
+            }
+        }
+        JumpProof proof = new JumpProof(new FastPlayer(), wide);
+        Random random = new Random(3);
+        int never = 0;
+        for (int i = 0; i < 40; i++) {
+            double[][] goal = top(48 + random.nextInt(9), 0, random.nextInt(48));
+            double height = 1.0 + random.nextInt(5) - 3;
+            boolean parts = true;
+            List<double[]> floor = new ArrayList<double[]>();
+            for (int part = 0; part < 64; part++) {
+                int at = part;
+                double[][] some = IntStream.range(0, 36).mapToObj(k -> top(6 * (at / 8) + k / 6, 0, 6 * (at % 8) + k % 6)[0]).toArray(double[][]::new);
+                floor.addAll(Arrays.asList(some));
+                parts &= proof.leastTicks(some, 1.0, 0.0, goal, height, false, NODES) == JumpProof.NEVER;
+            }
+            assertEquals("goal " + Arrays.toString(goal[0]) + " at " + height, parts, proof.leastTicks(floor.toArray(new double[0][]), 1.0, 0.0, goal, height, false, NODES) == JumpProof.NEVER);
+            never += parts ? 1 : 0;
+        }
+        assertTrue("never " + never, never > 5 && never < 35);
     }
 
     private static FastPlayer bounced(double x) {
