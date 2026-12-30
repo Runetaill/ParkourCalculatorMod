@@ -35,6 +35,10 @@ final class WayEnds {
     }
 
     boolean rejoins(StepArrival landing, int at, BooleanSupplier over, RouteEngine.Found found) {
+        return rejoins(landing, at, over, found, new double[1]);
+    }
+
+    boolean rejoins(StepArrival landing, int at, BooleanSupplier over, RouteEngine.Found found, double[] miss) {
         FastPlayer known = way.states[at];
         if (!known.onGround) {
             return false;
@@ -63,7 +67,7 @@ final class WayEnds {
             RowsJoined head = RowsJoined.after(landing.before.allKeys(), landing.before.allYaws(), keys, yaws);
             taken[0] = takes(then, head.keys, head.yaws, on, found);
             return taken[0];
-        });
+        }, miss);
         return taken[0];
     }
 
