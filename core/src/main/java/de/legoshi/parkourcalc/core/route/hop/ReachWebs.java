@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -43,12 +42,13 @@ final class ReachWebs {
         heights = kept.stream().mapToDouble(height -> height).toArray();
         long cells = (long) wide * deep * heights.length;
         leads = cells > MOST ? null : new boolean[Math.max(0, heights.length - 1)][];
+        int[] open = leads == null ? null : new int[wide * deep];
         for (int layer = 0; leads != null && layer < leads.length; layer++) {
-            leads[layer] = layer(solid, ends, layer, heights[layer] <= high + TINY);
+            leads[layer] = layer(solid, ends, layer, heights[layer] <= high + TINY, open);
         }
     }
 
-    private boolean[] layer(List<double[]> solid, double[][] ends, int layer, boolean arrives) {
+    private boolean[] layer(List<double[]> solid, double[][] ends, int layer, boolean arrives, int[] open) {
         double at = (heights[layer] + heights[layer + 1]) / 2.0;
         boolean[] closed = new boolean[wide * deep];
         for (double[] box : solid) {
@@ -64,7 +64,7 @@ final class ReachWebs {
             }
         }
         boolean[] out = new boolean[wide * deep];
-        ArrayDeque<Integer> open = new ArrayDeque<Integer>();
+        int count = 0;
         for (int x = 0; x < wide; x++) {
             for (int z = 0; z < deep; z++) {
                 boolean seed = x == 0 || z == 0 || x == wide - 1 || z == deep - 1 || layer > 0 && leads[layer - 1][x * deep + z];
@@ -74,18 +74,18 @@ final class ReachWebs {
                 }
                 if (seed && !closed[x * deep + z]) {
                     out[x * deep + z] = true;
-                    open.add(x * deep + z);
+                    open[count++] = x * deep + z;
                 }
             }
         }
-        while (!open.isEmpty()) {
-            int cell = open.poll();
+        while (count > 0) {
+            int cell = open[--count];
             for (int x = Math.max(0, cell / deep - 1); x <= Math.min(wide - 1, cell / deep + 1); x++) {
                 for (int z = Math.max(0, cell % deep - 1); z <= Math.min(deep - 1, cell % deep + 1); z++) {
                     int next = x * deep + z;
                     if (!closed[next] && !out[next]) {
                         out[next] = true;
-                        open.add(next);
+                        open[count++] = next;
                     }
                 }
             }
