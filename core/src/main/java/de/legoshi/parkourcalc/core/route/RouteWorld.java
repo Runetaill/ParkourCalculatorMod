@@ -19,7 +19,7 @@ final class RouteWorld {
     private static final int[] MARGINS = {192, 160, 128, 104, 80, 64, 24};
     private static final int[] ABOVE = {80, 80, 80, 72, 64, 32, 16};
     private static final int[] BELOW = {72, 72, 72, 72, 72, 24, 24};
-    private static final long[] MOST_CELLS = {36_000_000L, 36_000_000L, 36_000_000L, 36_000_000L, 12_000_000L, 8_000_000L, 32_000_000L};
+    private static final long[] MOST_CELLS = {40_000_000L, 40_000_000L, 40_000_000L, 40_000_000L, 12_000_000L, 8_000_000L, 32_000_000L};
     private static final int MOST_SIDE = 1024;
     private static final int NEAR_MARGIN = 80;
     private static final double FAR = 48.0;
