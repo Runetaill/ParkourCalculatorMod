@@ -269,6 +269,23 @@ public class JumpProofTest {
     }
 
     @Test
+    public void iceThatIsOnlyThereInALaterWorldCountsForTheRunUp() {
+        floor(-9, 0);
+        world.set(7, -2, 0, STONE);
+        FastWorld later = world.copy();
+        for (int x = -9; x <= 0; x++) {
+            later.set(x, 0, 0, ICE);
+        }
+        FastPlayer start = new FastPlayer();
+        start.posX = -8.5;
+        start.posY = 1.0;
+        start.posZ = 0.5;
+        assertEquals(JumpProof.NEVER, new JumpProof(start, world).leastTicks(tops(-9, 0), 1.0, 0.0, top(7, -2, 0), -1.0, false, NODES));
+        int ticks = new JumpProof(start, world, later).leastTicks(tops(-9, 0), 1.0, 0.0, top(7, -2, 0), -1.0, false, NODES);
+        assertEquals(15, ticks);
+    }
+
+    @Test
     public void onlyTheRulesOfOldVersionsAreKnown() {
         FastWorld later = new FastWorld(-10, -10, -10, 30, 30, 20).play(MovementRules.V1_20_4);
         JumpProof proof = new JumpProof(new FastPlayer(), later);

@@ -62,14 +62,18 @@ public final class ReachPace {
     private boolean[] slippery(int version) {
         FastWorld world = worlds[version];
         FastWorld first = worlds[0];
-        boolean[] out = new boolean[first.maxY() - first.minY() + 1];
-        int floor = (world.maxX() - world.minX() + 1) * (world.maxZ() - world.minZ() + 1);
+        int wide = world.maxX() - world.minX() + 1;
+        int deep = world.maxZ() - world.minZ() + 1;
+        int across = first.maxZ() - first.minZ() + 1;
+        boolean[] out = new boolean[(first.maxX() - first.minX() + 1) * across];
         int[] at = {0};
         world.runs((kind, cells) -> {
-            for (int row = at[0] / floor; kind.slipperiness > 0.6F && cells > 0 && row <= (at[0] + cells - 1) / floor; row++) {
-                int y = world.minY() + row;
-                if (y >= first.minY() && y <= first.maxY() && (version == 0 || !world.shares(first, y))) {
-                    out[y - first.minY()] = true;
+            for (int cell = at[0]; kind.slipperiness > 0.6F && cell < at[0] + cells; cell++) {
+                int x = world.minX() + cell % wide;
+                int y = world.minY() + cell / (wide * deep);
+                int z = world.minZ() + cell / wide % deep;
+                if (first.contains(x, y, z) && (version == 0 || !world.shares(first, y))) {
+                    out[(x - first.minX()) * across + z - first.minZ()] = true;
                 }
             }
             at[0] += cells;
@@ -128,16 +132,13 @@ public final class ReachPace {
         }
         for (int i = 0; worst[0] > 0.6F && i < worlds.length; i++) {
             boolean[] slippery = slippery(i);
+            int at = 0;
             for (int x = first.minX(); x <= first.maxX(); x++) {
                 for (int z = first.minZ(); z <= first.maxZ(); z++) {
-                    for (int y = first.minY(); y <= first.maxY(); y++) {
-                        if (slippery[y - first.minY()] && worlds[i].at(x, y, z).slipperiness > 0.6F) {
-                            for (int c = 0; c < 9; c++) {
-                                for (Top top : column(x + c / 3 - 1, z + c % 3 - 1)) {
-                                    if (top.stood && top.slip > 0.6F) {
-                                        slick.add(top);
-                                    }
-                                }
+                    for (int c = slippery[at++] ? 0 : 9; c < 9; c++) {
+                        for (Top top : column(x + c / 3 - 1, z + c % 3 - 1)) {
+                            if (top.stood && top.slip > 0.6F) {
+                                slick.add(top);
                             }
                         }
                     }
