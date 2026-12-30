@@ -68,7 +68,7 @@ Shared by both Forge loaders, **no Minecraft or Forge imports** (it only knows I
 
 - `lwjgl2/`: the ImGui-on-LWJGL 2 host (`Lwjgl2ImGuiHost`, `ImGuiGl3Compat`, `Lwjgl2InputState`); exposes a per-frame `renderFrame(...)` and applies the UI scale preset `Settings.scaleIndex` (an index into `Settings.PRESET_SCALES`) at init.
 - `sim/`: `PlayerSprintMachine` (the pure-Java sprint state machine both Forge `SimulatorEntity`s share) and `PlaybackMoveState`. Lives here, not in `core/`, because its input field set is shaped after `EntityPlayerSP`'s 1.8/1.12 read set. Tested under `forge-core/src/test/` (`:forge-core:test`), including `SprintMachineCaptureParityTest`, which replays the Forge captures' recorded sprint and move state through the machine.
-- `render/`: `CountingBoxRenderer` (shared box-draw counting).
+- `render/`: `ForgePathGeometry` (the cached path buffers of both Forge loaders: each corner stored once through core's `CornerWriter`, runs of 64 ticks outside the camera's view skipped through core's `PathView`).
 - `io/`: `OsFilePicker` (the `FilePickerPort` impl both Forge loaders use).
 - **Java 8 toolchain, no `--release`.** JDK 8's javac has no `--release`, so this module uses an actual JDK 8 toolchain. Core can use `--release 8` only because it builds on the JDK 21 daemon.
 

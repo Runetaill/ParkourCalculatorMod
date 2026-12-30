@@ -14,6 +14,7 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
+import de.legoshi.parkourcalc.core.render.PathView;
 import de.legoshi.parkourcalc.core.render.SelectionPatchSpec;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
@@ -35,9 +36,9 @@ import java.util.function.Consumer;
 
 public final class CachedBoxGeometry implements AutoCloseable {
 
-    private static final int CHUNK = 1024;
-    private static final int MAX_RESIDENT_CHUNKS = 32;
-    private static final double CHUNK_MARGIN = 1.5;
+    private static final int CHUNK = 256;
+    private static final int MAX_RESIDENT_CHUNKS = 128;
+    private static final double CHUNK_MARGIN = 2.0;
     private static final double ANCHOR_RANGE = 1024.0;
     private static final long FRAME_BUDGET_NANOS = 3_000_000L;
     private static final int MAX_SEGMENT_VERTICES = 12_000_000;
@@ -80,6 +81,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
         boolean boundsReady;
         boolean ready;
         boolean dirty = true;
+        boolean reaches;
         double minX;
         double minY;
         double minZ;
@@ -106,6 +108,11 @@ public final class CachedBoxGeometry implements AutoCloseable {
             double dy = Math.max(Math.max(minY - y, 0.0), y - maxY);
             double dz = Math.max(Math.max(minZ - z, 0.0), z - maxZ);
             return dx * dx + dy * dy + dz * dz;
+        }
+
+        boolean seenBy(PathView view, double anchorX, double anchorY, double anchorZ) {
+            return reaches || view.sees(minX - anchorX, minY - anchorY, minZ - anchorZ,
+                    maxX - anchorX, maxY - anchorY, maxZ - anchorZ);
         }
     }
 
@@ -241,7 +248,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
         int to = Math.min(n, from + CHUNK);
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
-        for (int i = from; i < to; i++) {
+        for (int i = Math.max(0, from - 1); i < to; i++) {
             Vec3dCore p = boxController.getPosition(i);
             if (p.x < minX) minX = p.x;
             if (p.y < minY) minY = p.y;
@@ -267,6 +274,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
         int arrowTo = Math.min(to, n - 1);
         int subtickArgb = BoxStyle.subtickPathArgb(settings);
         boolean reach = plan.reachLineVerts > 0 && arrowTo > from;
+        chunk.reaches = reach;
         int missArgb = reach ? BoxStyle.hitDistanceMissArgb(settings) : 0;
         int hitArgb = reach ? BoxStyle.hitDistanceHitArgb(settings) : 0;
 
@@ -333,7 +341,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
         }
     }
 
-    public void prepareFrame(Matrix4f viewRotation, double camX, double camY, double camZ,
+    public void prepareFrame(Matrix4f viewRotation, Matrix4f projection, double camX, double camY, double camZ,
                              double maxDistanceSq, float plateAlphaScale) {
         if (!built) {
             frameReady = false;
@@ -350,10 +358,12 @@ public final class CachedBoxGeometry implements AutoCloseable {
         plateTransforms = RenderSystem.getDynamicUniforms().writeTransform(
                 scratchModelView, scratchPlateColor, scratchZeroVec, scratchIdentityMat);
 
+        PathView view = new PathView(projection.get(new float[16]), scratchModelView.get(new float[16]));
         visibleChunks.clear();
         for (int i = 0; i < chunks.size(); i++) {
             Chunk c = chunks.get(i);
-            if (c.ready && (maxDistanceSq == Double.POSITIVE_INFINITY || c.distanceSq(camX, camY, camZ) <= maxDistanceSq)) {
+            if (c.ready && (maxDistanceSq == Double.POSITIVE_INFINITY || c.distanceSq(camX, camY, camZ) <= maxDistanceSq)
+                    && c.seenBy(view, anchorX, anchorY, anchorZ)) {
                 visibleChunks.add(c);
             }
         }

@@ -70,7 +70,7 @@ public final class FabricWorldOverlayRenderer {
         cached.ensureBuilt(boxController, plan, settings, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq);
 
         platesAfterTranslucent = !Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-        cached.prepareFrame(camera.viewRotationMatrix, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq,
+        cached.prepareFrame(camera.viewRotationMatrix, camera.projectionMatrix, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq,
                 platesAfterTranslucent ? BoxStyle.constraintFillLayerAlphaScale(settings) : 1.0f);
         Perf.stop("worldOverlayPrepare", buildStart);
     }

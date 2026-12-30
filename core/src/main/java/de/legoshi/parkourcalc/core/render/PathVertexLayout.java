@@ -12,6 +12,24 @@ public final class PathVertexLayout {
     public static final int THICK_EDGE_VERTS = 36;   // each hitbox edge is a filled box
     public static final int ARROW_VERTS_PER_BOX = 60; // 20 triangles (shaft + head)
 
+    public static final int BOX_CORNERS = 8;
+    public static final int ARROW_CORNERS = 14;
+
+    public static final int[] BOX_TRIANGLES = {
+            0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1,
+            5, 7, 6, 5, 6, 4, 4, 6, 2, 4, 2, 0, 1, 3, 7, 1, 7, 5
+    };
+    public static final int[] BOX_EDGES = {
+            0, 1, 1, 5, 5, 4, 4, 0, 2, 3, 3, 7, 7, 6, 6, 2, 0, 2, 1, 3, 5, 7, 4, 6
+    };
+    public static final int[] ARROW_TRIANGLES = {
+            0, 2, 4, 0, 4, 6, 1, 5, 3, 1, 7, 5,
+            0, 3, 1, 0, 2, 3, 2, 5, 3, 2, 4, 5,
+            4, 7, 5, 4, 6, 7, 6, 1, 7, 6, 0, 1,
+            12, 8, 10, 13, 11, 9, 12, 9, 13, 12, 8, 9,
+            12, 13, 11, 12, 11, 10, 8, 11, 9, 8, 10, 11
+    };
+
     /** Cap per pass (~1 GiB at 16 B/vertex, under the int byte limit); the hitbox is dropped past it. */
     public static final long MAX_PASS_VERTICES = 64_000_000L;
 

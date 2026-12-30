@@ -14,6 +14,7 @@ import de.legoshi.parkourcalc.core.ui.BoxStyle;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.YawGizmoController;
+import de.legoshi.parkourcalc.forge.core.render.ForgePathGeometry;
 import net.minecraft.client.Minecraft;
 //? if >=1.12
 import net.minecraft.client.renderer.BufferBuilder;
@@ -43,7 +44,7 @@ public final class ForgeWorldOverlayRenderer {
     private final YawGizmoController yawGizmo;
     private final Supplier<AngleSolverState> angleSolver;
     private final WorldMarks marks;
-    private final ForgeCachedBoxGeometry cached = new ForgeCachedBoxGeometry();
+    private final ForgePathGeometry cached = new ForgePathGeometry();
 
     public ForgeWorldOverlayRenderer(BoxController boxController, Settings settings, SelectionManager selection,
                                        YawGizmoController yawGizmo, Supplier<AngleSolverState> angleSolver,
