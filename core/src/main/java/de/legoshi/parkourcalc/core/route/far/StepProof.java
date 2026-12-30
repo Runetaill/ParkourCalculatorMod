@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.JumpProof;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
@@ -62,6 +63,8 @@ final class StepProof {
     private static final double ORDINARY_RUN = 0.25;
     private static final double NEEDS_RUN = 30.0;
     private static final double NEEDS_FAST_RUN = 600.0;
+    private static final double FAST_RUN = 0.3;
+    private static final double NEEDS_FASTEST_RUN = 1500.0;
     private static final long RUN_NANOS = 250_000_000L;
 
     private static final Map<FastWorld, SoftReference<Map<List<Object>, Shared>>> ALL = new WeakHashMap<FastWorld, SoftReference<Map<List<Object>, Shared>>>();
@@ -263,7 +266,7 @@ final class StepProof {
                 return 0.0;
             }
             long began = StepClock.nanos();
-            known = !needs(shared.proof, from, step.to, AT_REST) ? 0.0 : needs(shared.proof, from, step.to, ORDINARY_RUN) ? NEEDS_FAST_RUN : NEEDS_RUN;
+            known = price(shared.proof, from, step.to);
             if (board.task.over()) {
                 return 0.0;
             }
@@ -271,6 +274,26 @@ final class StepProof {
             tells(step, "needs a run " + known, began, plans);
         }
         return known;
+    }
+
+    private double price(JumpProof proof, StepLand.Node from, StepLand.Node to) {
+        if (!needs(proof, from, to, AT_REST)) {
+            return 0.0;
+        }
+        if (!needs(proof, from, to, ORDINARY_RUN) || isLow(from)) {
+            return NEEDS_RUN;
+        }
+        return needs(proof, from, to, FAST_RUN) ? NEEDS_FASTEST_RUN : NEEDS_FAST_RUN;
+    }
+
+    private boolean isLow(StepLand.Node from) {
+        Movement189 movement = Movement189.on(board.task.world);
+        return ground(from, 0.0).stream().filter(StepLand.Node::stands).anyMatch(node -> Arrays.stream(node.rects).flatMap(StepProof::spots)
+                .anyMatch(spot -> StepToss.bumps(movement, StepAsks.begins(board.task.world, board.task.origin(), node, spot, 0.0, 0.0))));
+    }
+
+    private static Stream<double[]> spots(double[] rect) {
+        return Stream.of(new double[]{rect[0], rect[2]}, new double[]{rect[0], rect[3]}, new double[]{rect[1], rect[2]}, new double[]{rect[1], rect[3]}, new double[]{(rect[0] + rect[1]) / 2.0, (rect[2] + rect[3]) / 2.0});
     }
 
     private boolean needs(JumpProof proof, StepLand.Node from, StepLand.Node to, double speed) {

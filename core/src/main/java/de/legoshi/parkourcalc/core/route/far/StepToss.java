@@ -190,6 +190,10 @@ final class StepToss {
     }
 
     private boolean isLow(FastPlayer rest) {
+        return bumps(movement, rest);
+    }
+
+    static boolean bumps(FastMovement movement, FastPlayer rest) {
         FastPlayer jumping = rest.copy();
         double floor = jumping.posY;
         double top = floor;
