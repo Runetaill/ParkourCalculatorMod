@@ -7,6 +7,7 @@ final class StepPatch {
     static final double SIZE = 0.2;
     private static final double EDGE = 1.0e-6;
     private static final long[] NOTHING = new long[0];
+    private static final ThreadLocal<Shelf> SHELF = ThreadLocal.withInitial(Shelf::new);
 
     static final class Grid {
         final double west;
@@ -26,9 +27,32 @@ final class StepPatch {
         }
     }
 
+    private static final class Shelf {
+        private static final int SMALLEST = 4;
+        private static final int SIZES = 10;
+        private static final int KEPT = 16;
+
+        private final long[][][] free = new long[SIZES][KEPT][];
+        private final int[] count = new int[SIZES];
+
+        long[] take(int size) {
+            int at = Math.max(0, 32 - Integer.numberOfLeadingZeros(size - 1) - SMALLEST);
+            if (at >= SIZES) {
+                return new long[size];
+            }
+            return count[at] > 0 ? free[at][--count[at]] : new long[1 << at + SMALLEST];
+        }
+
+        void gives(long[] bits) {
+            int at = Integer.numberOfTrailingZeros(bits.length) - SMALLEST;
+            if (at >= 0 && at < SIZES && bits.length == 1 << at + SMALLEST && count[at] < KEPT) {
+                free[at][count[at]++] = bits;
+            }
+        }
+    }
+
     private final Grid grid;
     private long[] bits = NOTHING;
-    private long[] spare = NOTHING;
     private int firstRow;
     private int tall;
     private int firstWord;
@@ -60,31 +84,64 @@ final class StepPatch {
         int down = Math.max(south, bottom);
         int low = Math.min(west, left);
         int high = Math.max(east, right);
-        long[] out = new long[(down - up + 1) * (high - low + 1)];
+        Shelf shelf = SHELF.get();
+        int size = (down - up + 1) * (high - low + 1);
+        long[] out = shelf.take(size);
+        Arrays.fill(out, 0, size, 0L);
         for (int row = top; row <= bottom; row++) {
             System.arraycopy(bits, at(row, left), out, (row - up) * (high - low + 1) + left - low, right - left + 1);
         }
+        shelf.gives(bits);
         bits = out;
-        firstRow = up;
-        tall = down - up + 1;
-        firstWord = low;
-        wide = high - low + 1;
+        lies(up, down, low, high);
+    }
+
+    private void lies(int north, int south, int west, int east) {
+        firstRow = north;
+        tall = south - north + 1;
+        firstWord = west;
+        wide = east - west + 1;
+    }
+
+    private void spans(int north, int south, int west, int east) {
+        spans(SHELF.get().take((south - north + 1) * (east - west + 1)), north, south, west, east);
+    }
+
+    private void spans(long[] room, int north, int south, int west, int east) {
+        bits = room;
+        lies(north, south, west, east);
+        bounds(north, south, west, east);
+    }
+
+    void ends() {
+        SHELF.get().gives(bits);
+        bits = NOTHING;
+        lies(0, -1, 0, -1);
+        bounds(grid.rows, -1, grid.words, -1);
     }
 
     StepPatch packed() {
-        return empty() ? new StepPatch(grid) : copy();
+        StepPatch out = new StepPatch(grid);
+        if (!empty()) {
+            out.spans(new long[(bottom - top + 1) * (right - left + 1)], top, bottom, left, right);
+            out.fills(this);
+        }
+        return out;
     }
 
     StepPatch copy() {
         StepPatch out = new StepPatch(grid);
         if (top <= bottom) {
-            out.room(top, bottom, left, right);
-            for (int row = top; row <= bottom; row++) {
-                System.arraycopy(bits, at(row, left), out.bits, (row - top) * out.wide, out.wide);
-            }
-            out.bounds(top, bottom, left, right);
+            out.spans(top, bottom, left, right);
+            out.fills(this);
         }
         return out;
+    }
+
+    private void fills(StepPatch from) {
+        for (int row = top; row <= bottom; row++) {
+            System.arraycopy(from.bits, from.at(row, left), bits, (row - top) * wide, wide);
+        }
     }
 
     StepPatch both(StepPatch other) {
@@ -96,8 +153,7 @@ final class StepPatch {
         if (north > south || low > high) {
             return out;
         }
-        out.room(north, south, low, high);
-        out.bounds(north, south, low, high);
+        out.spans(north, south, low, high);
         for (int row = north; row <= south; row++) {
             int to = out.at(row, low);
             int here = at(row, low);
@@ -116,8 +172,7 @@ final class StepPatch {
             int south = Math.min(grid.rows - 1, bottom + 1);
             int low = Math.max(0, left - 1);
             int high = Math.min(grid.words - 1, right + 1);
-            out.room(north, south, low, high);
-            out.bounds(north, south, low, high);
+            out.spans(north, south, low, high);
             Arrays.fill(out.bits, -1L);
         }
         return out;
@@ -274,7 +329,9 @@ final class StepPatch {
     }
 
     void drop(double[] rect) {
-        drop(new StepPatch(grid).add(rect, false));
+        StepPatch cells = new StepPatch(grid).add(rect, false);
+        drop(cells);
+        cells.ends();
     }
 
     StepPatch drop(StepWalls walls) {
@@ -343,17 +400,14 @@ final class StepPatch {
         int low = left > 0 && (west & 1L) != 0L ? left - 1 : left;
         int high = right + 1 < grid.words && east < 0L ? right + 1 : right;
         int span = high - low + 1;
-        int size = (south - north + 1) * span;
-        long[] out = spare.length < size ? new long[size + size / 2] : spare;
+        Shelf shelf = SHELF.get();
+        long[] out = shelf.take((south - north + 1) * span);
         for (int word = low; word <= high; word++) {
             column(out, word - low, span, north, south, word, corners, walls);
         }
-        spare = bits;
+        shelf.gives(bits);
         bits = out;
-        firstRow = north;
-        tall = south - north + 1;
-        firstWord = low;
-        wide = span;
+        lies(north, south, low, high);
         bounds(north, south, low, high);
     }
 

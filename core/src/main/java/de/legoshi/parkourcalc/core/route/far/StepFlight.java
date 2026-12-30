@@ -288,6 +288,7 @@ final class StepFlight {
                 drifts(leg);
                 climbs(leg);
             }
+            leg.cells.ends();
         }
     }
 
@@ -320,6 +321,8 @@ final class StepFlight {
                     low.y = Math.max(leg.y, roof - StepBlocks.TALL);
                     low.vy = DROP;
                     due.add(low);
+                } else {
+                    hit.ends();
                 }
             }
         } else {
@@ -397,6 +400,7 @@ final class StepFlight {
         beside.keep(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         up.cells.keep(beside);
+        beside.ends();
         if (!up.cells.empty()) {
             up.vy = land.jump;
             up.speed = Math.max(leg.speed, run) + MovementRules.SPRINT_JUMP_PUSH;
@@ -406,6 +410,8 @@ final class StepFlight {
             up.blipped = true;
             up.blipsAgain = again;
             due.add(up);
+        } else {
+            up.cells.ends();
         }
     }
 
@@ -481,6 +487,8 @@ final class StepFlight {
             in.speed = Math.min(in.speed, SWUM);
             if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && launch.bounce > 0.0) {
                 due.add(in);
+            } else {
+                in.cells.ends();
             }
         }
     }
