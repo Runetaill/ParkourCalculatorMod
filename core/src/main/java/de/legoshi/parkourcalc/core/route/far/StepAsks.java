@@ -277,7 +277,7 @@ final class StepAsks {
             boolean[] lands = {false};
             BooleanSupplier ends = () -> lands[0] || over.getAsBoolean() || until.over();
             HopSearch search = new HopSearch(scenes, true, new FastWorld[]{world}, begins(edge, at, heading(run, at), speed), goal(run.get(0).to), ends, (keys, yaws, line) -> lands[0] = true);
-            search.shorterThan(MOST_TICKS);
+            search.within(MOST_TICKS);
             search.run(ends);
             if (lands[0]) {
                 return Answer.YES;

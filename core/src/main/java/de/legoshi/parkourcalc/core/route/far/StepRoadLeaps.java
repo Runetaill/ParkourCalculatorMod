@@ -465,7 +465,7 @@ final class StepRoadLeaps {
                 landing = landing == null ? flown(from, rest, to, keys.clone(), yaws.clone()) : landing;
                 return landing != null;
             });
-            out.shorterThan(MOST_TICKS);
+            out.within(MOST_TICKS);
             return out;
         }
 
@@ -643,7 +643,7 @@ final class StepRoadLeaps {
             out[0] = out[0] == null ? flown(from, rest, to, keys.clone(), yaws.clone()) : out[0];
             return out[0] != null;
         });
-        search.shorterThan(MOST_TICKS);
+        search.within(MOST_TICKS);
         search.run(ends);
         return out[0];
     }
