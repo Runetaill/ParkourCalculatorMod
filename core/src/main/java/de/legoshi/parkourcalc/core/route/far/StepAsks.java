@@ -163,7 +163,7 @@ final class StepAsks {
             boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
             return lands ? Answer.YES : over.getAsBoolean() || !glances ? Answer.UNKNOWN : Answer.MAYBE;
         }
-        StepClock until = StepClock.after((glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1));
+        StepClock until = StepClock.after(glances ? GLANCE + (run.size() - 1) * GLANCE / 2 : LONGEST);
         StepLand.Node edge = run.get(0).edge;
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));

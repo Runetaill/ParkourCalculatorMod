@@ -69,6 +69,7 @@ final class StepRoadLeaps {
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
     private static final long THROWING = 1_500_000_000L;
+    private static final int URGENT = 1;
     private static final long HARD = 4_000_000_000L;
     private static final int MOST_HARD = 10_000_000;
     private static final long STARTING = 3_500_000_000L;
@@ -156,12 +157,13 @@ final class StepRoadLeaps {
 
     synchronized StepMap.Step next(int hands, Predicate<StepMap.Step> landed, List<Long> ahead) {
         long most = FIRST + (System.nanoTime() - began) / SHARE * hands;
-        if (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most) {
+        StepMap.Step urgent = busy >= Math.max(1, hands / PER_LEAP) + 1 ? null : planned(open, ahead.subList(0, Math.min(URGENT, ahead.size())));
+        if (urgent == null && (busy >= Math.max(1, hands / PER_LEAP) || spent > MOST_AHEAD * most)) {
             return null;
         }
         later.removeIf(landed.or(open::contains));
         deep.keySet().removeIf(landed);
-        StepMap.Step out = planned(open, ahead.subList(0, Math.min(NEXT, ahead.size())));
+        StepMap.Step out = urgent != null ? urgent : planned(open, ahead.subList(0, Math.min(NEXT, ahead.size())));
         out = out == null ? planned(later, ahead.subList(0, Math.min(NEXT, ahead.size()))) : out;
         if (out == null && spent <= most) {
             boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
