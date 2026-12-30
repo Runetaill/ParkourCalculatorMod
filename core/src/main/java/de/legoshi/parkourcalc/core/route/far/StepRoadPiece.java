@@ -166,6 +166,7 @@ final class StepRoadPiece {
         learns();
         Map<Long, Double> prices = new HashMap<Long, Double>();
         road.misses(misses(prices), prices);
+        flyer.weak().forEach(road::bouncesTooWeakly);
     }
 
     private Map<Long, int[]> misses(Map<Long, Double> prices) {
