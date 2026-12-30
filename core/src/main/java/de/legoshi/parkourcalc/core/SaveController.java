@@ -172,14 +172,19 @@ public final class SaveController {
     public void applySnapshot(SaveFile f) {
         if (f == null || f.start == null) return;
         if (solverEngine != null) solverEngine.onProblemReplaced();
-        boolean incremental = retriggerFrom != null && startMatches(f.start) && SaveIO.blockOverridesMatch(f, inputData);
+        boolean incremental = retriggerFrom != null && startMatches(f.start);
         int dirtyTick = incremental ? firstChangedRow(f.rows) : -1;
+        boolean sameBlocks = SaveIO.blockOverridesMatch(f, inputData);
         SaveIO.applyRowsTo(f, inputData);
         SaveIO.applyBlockOverridesTo(f, inputData);
         SaveIO.applyAngleSolverTo(f, angleSolver);
         if (angleSolver != null) angleSolver.clampTicks(Math.max(1, inputData.size()));
         resolveGraphPreset();
         markDirty();
+        if (incremental && !sameBlocks) {
+            dirtyTick = firstRowWithOtherBlocks(dirtyTick);
+            incremental = dirtyTick > 0;
+        }
         if (!incremental) {
             runner.invalidate();
             runner.setStartPosition(SaveIO.posOf(f.start));
@@ -191,6 +196,12 @@ public final class SaveController {
         } else if (dirtyTick >= 0) {
             retriggerFrom.accept(dirtyTick);
         }
+    }
+
+    private int firstRowWithOtherBlocks(int dirtyTick) {
+        int row = dirtyTick < 0 ? inputData.size() - 1 : dirtyTick;
+        int blocks = runner.firstRowChangedBy(inputData.getBlockOverrides());
+        return blocks < 0 ? row : Math.min(row, blocks);
     }
 
     private boolean startMatches(SaveFile.Start s) {

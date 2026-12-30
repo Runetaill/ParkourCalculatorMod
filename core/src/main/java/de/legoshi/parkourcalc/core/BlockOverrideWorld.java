@@ -253,7 +253,7 @@ public final class BlockOverrideWorld {
             BlockOverride.Spec want = BlockOverride.Spec.parse(e.getValue().block);
             if (!want.valid() || changedByTheServer(want) && row + 1 < b.startTick + SERVER_CHANGE_TICKS) continue;
             String actual = reader.blockAt(b.x, b.y, b.z);
-            if (actual == null || matches(want, BlockOverride.Spec.parse(actual))) continue;
+            if (actual == null || want.fits(actual)) continue;
             if (row + 1 > b.startTick && alreadyAsInTheNextTick(b, actual)) continue;
             boolean expectedPlaced = b.activeAtRow(row);
             replayProblems.put(BlockPatch.posKey(b.x, b.y, b.z), (expectedPlaced ? "Not placed at tick " : "Still there at tick ") + (row + 1));
@@ -263,19 +263,27 @@ public final class BlockOverrideWorld {
 
     private boolean alreadyAsInTheNextTick(BlockOverride b, String actual) {
         BlockPatch next = inputData.getBlockOverrides().blockAtRow(b.x, b.y, b.z, replayRow);
-        return next != null && matches(BlockOverride.Spec.parse(next.block), BlockOverride.Spec.parse(actual));
+        return next != null && BlockOverride.Spec.parse(next.block).fits(actual);
     }
 
     private static boolean changedByTheServer(BlockOverride.Spec want) {
         return want.id.endsWith("lever") || want.id.endsWith("_button");
     }
 
-    static boolean matches(BlockOverride.Spec want, BlockOverride.Spec have) {
-        if (!have.valid() || !want.id.equals(have.id)) return false;
-        for (Map.Entry<String, String> e : want.properties.entrySet()) {
-            if (!e.getValue().equals(have.properties.get(e.getKey()))) return false;
+    public String restingBlockAt(int x, int y, int z) {
+        String[] applied = appliedBefore.get(BlockPatch.posKey(x, y, z));
+        if (applied != null) return applied[0];
+        return reader == null ? null : reader.blockAt(x, y, z);
+    }
+
+    public List<BlockPatch> leavingBlocks() {
+        if (appliedBefore.isEmpty()) return Collections.emptyList();
+        Map<Long, BlockOverride> bases = inputData.getBlockOverrides().basesByPosition();
+        List<BlockPatch> out = new ArrayList<BlockPatch>();
+        for (Map.Entry<Long, String[]> e : appliedBefore.entrySet()) {
+            if (!bases.containsKey(e.getKey())) out.add(unpack(e.getKey(), e.getValue()));
         }
-        return true;
+        return out;
     }
 
     public void refresh(boolean force) {
