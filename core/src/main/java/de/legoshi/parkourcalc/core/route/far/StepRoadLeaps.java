@@ -340,6 +340,7 @@ final class StepRoadLeaps {
             StepArrival still = fresh ? stands.lands(now, PER_TURN) : null;
             keeps(StepRoad.key(step), stands);
             if (still == null && fresh && !stands.isThrough() && !over.getAsBoolean()) {
+                StepRoad.says("ROAD leaps %s > %s waits after %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), stands.spent / 1.0e9);
                 waits(step);
                 return true;
             }
