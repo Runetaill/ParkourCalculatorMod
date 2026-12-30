@@ -149,6 +149,7 @@ final class StepRoad {
         List<StepLand.Node> chain = Collections.emptyList();
         boolean refused;
         boolean clicks;
+        private StepMap.Step again;
 
         private Job(Place from) {
             this.from = from;
@@ -555,7 +556,7 @@ final class StepRoad {
     }
 
     private void misses(StepMap.Step step) {
-        if (step.to.aim || step.to.slime || landed.contains(key(step)) || isles.stream().anyMatch(isle -> isle.places.containsKey(step.to.part))) {
+        if (step.to.aim || step.to.slime || landed.contains(key(step)) || isles.stream().anyMatch(isle -> isle.places.containsKey(step.to.part) && isle.starts.get(0).node.part != step.to.part)) {
             return;
         }
         Set<Integer> from = takeoffs.computeIfAbsent(step.to.part, part -> new HashSet<Integer>());
@@ -913,6 +914,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.again = next.stuck;
             out.clicks = !next.stuck.doors.isEmpty();
             out.chain = next.chain;
             out.line.add(next.stuck.from);
@@ -1411,6 +1413,8 @@ final class StepRoad {
         if (piece.end == null && !gains && job.chain.isEmpty()) {
             roots(job, piece);
             fails(from, start, piece);
+        } else if (piece.end == null && !gains && !over()) {
+            closes(job.again, Math.min(UNKNOWN, dear.getOrDefault(key(job.again), 0.0) + BY_TAKEOFF));
         } else if (piece.end != null) {
             vain.remove(job.to.part);
             stale |= rooted.remove(job.to.part) != null;
