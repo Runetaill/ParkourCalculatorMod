@@ -164,11 +164,7 @@ final class StepSpread {
         slotted = slot;
     }
 
-    Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around) {
-        return reach(still, more, wanted, around, null);
-    }
-
-    Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around, int[][] proven) {
+    Reach reach(StepPrices prices, boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around, int[][] proven) {
         Reach out = new Reach(springs.length, slots, slotted);
         Heap open = new Heap();
         for (StepLand.Node aim : aims) {
@@ -185,7 +181,7 @@ final class StepSpread {
             if (at < 0) {
                 int way = -1 - at;
                 if (tick <= out.beyond(out.step[way], out.needs[way])) {
-                    reaches(out, open, out.step[way], tick, out.needs[way], still, more);
+                    reaches(out, open, out.step[way], tick, out.needs[way], prices, still, more);
                 }
                 continue;
             }
@@ -202,20 +198,20 @@ final class StepSpread {
                 most = Math.min(most, tick + around);
             }
             for (int i = first[at]; i < first[at + 1]; i++) {
-                reaches(out, open, steps[i], tick, 0.0, still, more);
+                reaches(out, open, steps[i], tick, 0.0, prices, still, more);
             }
         }
         return out;
     }
 
-    private void reaches(Reach out, Heap open, int id, double after, double need, boolean[] still, ToDoubleFunction<StepMap.Step> more) {
+    private void reaches(Reach out, Heap open, int id, double after, double need, StepPrices prices, boolean[] still, ToDoubleFunction<StepMap.Step> more) {
         int node = from[id];
         if (still != null && !still[node] || !springs[node] && after + least[id] >= out.left[node]) {
             return;
         }
         StepMap.Step step = all[id];
         double ticks = after + more.applyAsDouble(step);
-        double there = ticks + step.cost(step.from.bounce);
+        double there = ticks + prices.cost(step, step.from.bounce);
         if (there < out.left[node]) {
             out.left[node] = there;
             open.add(there, node);
@@ -223,24 +219,25 @@ final class StepSpread {
         if (!springs[node]) {
             return;
         }
-        double least = Math.max(need, step.weakest());
-        double unfailed = step.unfailed();
+        double least = Math.max(need, prices.weakest(step));
+        double unfailed = prices.unfailed(step);
         for (int i = first[node]; i < first[node + 1]; i++) {
             StepMap.Step into = all[steps[i]];
-            if (still != null && !still[into.from.id] || !step.carried(into.bounce) || into.bounce < need) {
+            if (still != null && !still[into.from.id] || !prices.carried(step, into.bounce) || into.bounce < need) {
                 continue;
             }
-            springs(out, open, into, least, ticks + step.cost(least), step);
+            springs(out, open, into, least, ticks + prices.cost(step, least), step, prices);
             if (unfailed > least && into.bounce >= unfailed) {
-                springs(out, open, into, unfailed, ticks + step.cost(unfailed), step);
+                springs(out, open, into, unfailed, ticks + prices.cost(step, unfailed), step, prices);
             }
         }
     }
 
-    private void springs(Reach out, Heap open, StepMap.Step into, double least, double ticks, StepMap.Step step) {
-        boolean strong = step.carried(into.springs()) && into.springs() >= least;
-        double rest = Math.max(ticks + (strong ? 0.0 : into.stronger()), into.after());
-        double speed = springs[into.from.id] ? into.bouncing(least) : 0.0;
+    private void springs(Reach out, Heap open, StepMap.Step into, double least, double ticks, StepMap.Step step, StepPrices prices) {
+        double speeds = prices.springs(into);
+        boolean strong = prices.carried(step, speeds) && speeds >= least;
+        double rest = Math.max(ticks + (strong ? 0.0 : prices.stronger(into)), prices.after(into));
+        double speed = springs[into.from.id] ? prices.bouncing(into, least) : 0.0;
         if (rest < out.beyond(into.id(), speed)) {
             open.add(rest, -1 - out.adds(into.id(), speed, rest));
         }
