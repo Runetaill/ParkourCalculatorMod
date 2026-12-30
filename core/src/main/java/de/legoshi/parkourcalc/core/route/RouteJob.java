@@ -218,13 +218,14 @@ final class RouteJob {
             group.halt();
             return;
         }
+        RunGroup own = group;
         Thread ends = new Thread(() -> {
             try {
                 Thread.sleep(STOP_MILLIS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            group.halt();
+            own.halt();
         }, "pkc-route-stop");
         ends.setDaemon(true);
         ends.start();
