@@ -35,6 +35,7 @@ final class StepScout {
     private static final int LEVELS = 9;
     private static final int DETOURS = 2;
     private static final double SAME_BOUNCE = 1.0e5;
+    private static final int TIGHTENED = 2;
     private static final double SURELY_SPENT = 3.0e9;
     private static final int FAR_TICKS = 20;
     private static final int CREW = 2;
@@ -776,6 +777,26 @@ final class StepScout {
     }
 
     private boolean leadsOn() {
+        boolean leads = follows();
+        for (int i = 0; i < TIGHTENED && tightens(); i++) {
+            leads = follows();
+        }
+        return leads;
+    }
+
+    private boolean tightens() {
+        boolean out = false;
+        for (StepMap.Step step : plan) {
+            if (StepBounces.springs(step.from)) {
+                double least = step.weakest();
+                step.tightens();
+                out |= step.weakest() > least;
+            }
+        }
+        return out;
+    }
+
+    private boolean follows() {
         Map<StepMap.Step, Double> known = around;
         reach = board.steps.reach(step -> risks(step) + known.getOrDefault(step, 0.0), null, 0.0);
         chains = chains(reach);

@@ -64,6 +64,7 @@ final class StepMap {
 
         private volatile double carrying = Double.MAX_VALUE;
         private volatile double weakest = -1.0;
+        private volatile byte[] grades = {};
         private volatile double[] bounces;
         private double cost;
         private boolean asked;
@@ -114,6 +115,7 @@ final class StepMap {
         private final double rises;
         private final double weaker;
         final boolean rushed;
+        private final StepLand.Hop leaves;
         private final boolean guessed;
         final Alike alike;
         private final Alike rung;
@@ -143,6 +145,7 @@ final class StepMap {
             this.weaker = way.weaker;
             this.rushed = way.rushed;
             this.guessed = way.guessed;
+            this.leaves = way.leaves;
             this.alike = alike;
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
@@ -188,7 +191,34 @@ final class StepMap {
         }
 
         private boolean carriedUp(double speed) {
-            return falls() || speed >= tried.carrying || carries(speed);
+            return (falls() || speed >= tried.carrying || carries(speed)) && flown(speed);
+        }
+
+        private boolean flown(double speed) {
+            if (leaves == null || speed <= StepLand.JUMP) {
+                return true;
+            }
+            int grade = StepLand.grade(speed);
+            Tried now = tried();
+            byte known = grade < now.grades.length ? now.grades[grade] : 0;
+            if (known == 0) {
+                known = (byte) (map.lands(leaves, grade) ? 1 : 2);
+                synchronized (this) {
+                    if (grade >= now.grades.length) {
+                        now.grades = Arrays.copyOf(now.grades, grade + 1);
+                    }
+                    now.grades[grade] = known;
+                }
+            }
+            return known == 1;
+        }
+
+        void tightens() {
+            double least = weakest();
+            while (leaves != null && least < from.bounce && !flown(least + FINE)) {
+                least = StepLand.JUMP + StepLand.grade(least + FINE) * StepLand.GRADE;
+            }
+            tried().weakest = least;
         }
 
         private boolean falls() {
@@ -523,6 +553,7 @@ final class StepMap {
         private final List<StepLand.Hop> springs;
         private final double rises;
         private final double weaker;
+        private final StepLand.Hop leaves;
         private final boolean rushed;
         private final boolean guessed;
         private final List<StepDoors.Door> doors;
@@ -541,6 +572,7 @@ final class StepMap {
             this.springs = Collections.emptyList();
             this.rises = 0.0;
             this.weaker = 0.0;
+            this.leaves = null;
             this.rushed = false;
             this.guessed = false;
             this.edge = null;
@@ -555,6 +587,7 @@ final class StepMap {
             this.springs = shut.springs;
             this.rises = shut.rises;
             this.weaker = shut.weaker;
+            this.leaves = shut.leaves;
             this.rushed = shut.rushed;
             this.guessed = shut.guessed;
             this.edge = shut.edge;
@@ -570,6 +603,7 @@ final class StepMap {
             this.left = before.left || !alongside(hop.from, hop.to);
             this.rises = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.rises, hop.by.soaked - hop.from.height) : before.rises;
             this.weaker = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.weaker, hop.by.weaker) : before.weaker;
+            this.leaves = hop.from.slime && hop.by.weaker > 0.0 ? hop : before.leaves;
             this.rushed = before.rushed || hop.by.rushed;
             this.guessed = before.guessed || hop.by.guessed;
             if (before.at.bounce > 0.0 && !hop.by.swims) {
