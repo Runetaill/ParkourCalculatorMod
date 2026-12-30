@@ -446,6 +446,18 @@ final class LineDesk {
         System.arraycopy(bestZ, 0, inputs, count, count);
         end.before.sides = sides;
         end.before.inputs = inputs;
+        end.before.stills = stills();
+    }
+
+    private byte[] stills() {
+        byte[] out = null;
+        for (int i = 0; i < 2 * ticks; i++) {
+            if (Math.abs(bestMode[i]) == STILL) {
+                out = out == null ? new byte[2 * ticks] : out;
+                out[i] = (byte) Integer.signum(bestMode[i]);
+            }
+        }
+        return out;
     }
 
     private void begins(Fit from) {

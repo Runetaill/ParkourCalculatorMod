@@ -52,6 +52,7 @@ final class HopNode {
     double[] flow;
     double[] shore;
     HopCarry carry;
+    byte[] stills;
     boolean caught;
     boolean hits;
     boolean slow;

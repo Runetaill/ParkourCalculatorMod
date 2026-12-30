@@ -38,6 +38,11 @@ final class StepMap {
     private static final double CLOSER = 2.0;
     private static final double FAILED_ALIKE = 0.5;
     private static final double SPENT_ALIKE = 0.15;
+    private static final double INTO_DOUBLES = 2.5;
+    private static final double INTO_SHARE = 0.017;
+    private static final int INTO_ASKERS = 3;
+    private static final double INTO_WIDE = 4.0;
+    private static final double INTO_UP = 0.6;
     private static final double DOUBLES = 1.5;
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
@@ -61,6 +66,7 @@ final class StepMap {
     private static final double TOO_LATE = 30.0;
 
     private volatile double doubles = DOUBLES;
+    private volatile double intoDoubles = INTO_DOUBLES;
 
     private static final class Tried {
         private static final Tried NOTHING = new Tried();
@@ -234,7 +240,8 @@ final class StepMap {
         }
 
         boolean carriedUp(double speed) {
-            return falls() || speed >= tried.carrying || carries(speed);
+            Tried now = tried;
+            return falls() || speed >= now.carrying || (now.weakest < StepLand.JUMP || speed >= now.weakest) && carries(speed);
         }
 
         private boolean falls() {
@@ -307,6 +314,43 @@ final class StepMap {
             if (!landed()) {
                 tried().spent += nanos;
                 alike.learned().spent += nanos;
+                misses(nanos);
+            }
+        }
+
+        private void misses(long nanos) {
+            for (StepLand.Node node : map.nodes) {
+                if (near(node, to) && !reached[node.id]) {
+                    synchronized (intos) {
+                        Into one = intos[node.id] == null ? new Into() : intos[node.id];
+                        one.misses(id, nanos);
+                        intos[node.id] = one;
+                    }
+                }
+            }
+        }
+
+        private void reaches() {
+            if (!reached[to.id]) {
+                reached[to.id] = true;
+                map.nodes.stream().filter(node -> near(node, to)).forEach(node -> intos[node.id] = null);
+            }
+        }
+
+        private double around() {
+            Into one = intos[to.id];
+            return one == null ? 0.0 : one.price(intoDoubles);
+        }
+
+        void seeks(long nanos, boolean lands) {
+            if (later != null) {
+                later.seeks(nanos, lands);
+                return;
+            }
+            if (lands) {
+                reaches();
+            } else if (!landed()) {
+                misses(nanos);
             }
         }
 
@@ -347,7 +391,7 @@ final class StepMap {
             for (Step leg : legs) {
                 failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
             }
-            return failed + (seconds <= 0.0 ? doubts : Math.max(doubts, Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0))));
+            return failed + Math.max(around(), seconds <= 0.0 ? doubts : Math.max(doubts, Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0))));
         }
 
         void bounces(boolean once) {
@@ -523,6 +567,7 @@ final class StepMap {
             Learned known = alike.learned();
             known.known = true;
             known.more = Math.min(known.more, real - ticks);
+            reaches();
         }
 
         void unlands(double ticks, double speed) {
@@ -606,6 +651,27 @@ final class StepMap {
 
     void worked(long nanos) {
         doubles = Math.max(DOUBLES, SHARE * nanos / 1.0e9);
+        intoDoubles = Math.max(INTO_DOUBLES, INTO_SHARE * nanos / 1.0e9);
+    }
+
+    private static boolean near(StepLand.Node a, StepLand.Node b) {
+        return a == b || a.kind == b.kind && Math.abs(a.height - b.height) <= INTO_UP && Math.hypot(a.x - b.x, a.z - b.z) <= INTO_WIDE;
+    }
+
+    private static final class Into {
+        private final Set<Integer> askers = new HashSet<Integer>();
+        private volatile boolean asked;
+        private volatile double seconds;
+
+        private void misses(int step, long nanos) {
+            askers.add(step);
+            seconds += nanos / 1.0e9;
+            asked = askers.size() >= INTO_ASKERS;
+        }
+
+        private double price(double doubles) {
+            return asked ? Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0)) : 0.0;
+        }
     }
 
     static final class Alike {
@@ -780,6 +846,8 @@ final class StepMap {
     private final Map<StepLand.Node, List<Step>> steps = new ConcurrentHashMap<StepLand.Node, List<Step>>();
     private final Map<StepLand.Node, List<Step>> untried = new HashMap<StepLand.Node, List<Step>>();
     private final Map<Long, Alike> alike = new ConcurrentHashMap<Long, Alike>();
+    private final Into[] intos;
+    private final boolean[] reached;
     private final Map<Long, Alike> rungs = new ConcurrentHashMap<Long, Alike>();
     private final Queue<Notes> notes = new ConcurrentLinkedQueue<Notes>();
     private final List<List<Step>> back = new ArrayList<List<Step>>();
@@ -806,6 +874,8 @@ final class StepMap {
 
     StepMap(StepLand map, AABB goal, StepMap old) {
         this.map = map;
+        this.intos = old == null ? new Into[map.nodes.size()] : Arrays.copyOf(old.intos, map.nodes.size());
+        this.reached = old == null ? new boolean[map.nodes.size()] : Arrays.copyOf(old.reached, map.nodes.size());
         if (old != null) {
             alike.putAll(old.alike);
             rungs.putAll(old.rungs);
@@ -818,6 +888,8 @@ final class StepMap {
             steps.clear();
             alike.clear();
             rungs.clear();
+            Arrays.fill(intos, null);
+            Arrays.fill(reached, false);
             back.clear();
             count = 0;
             connects();
