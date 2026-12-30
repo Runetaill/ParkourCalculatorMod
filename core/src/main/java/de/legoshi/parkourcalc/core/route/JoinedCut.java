@@ -331,6 +331,10 @@ final class JoinedCut {
     }
 
     private HopGoal stand() {
+        return stand(goal);
+    }
+
+    static HopGoal stand(RouteGoal goal) {
         AABB pad = goal.region();
         return HopGoal.stand(Math.max(pad.min.x, -FARTHEST), Math.min(pad.max.x, FARTHEST), Math.max(pad.min.z, -FARTHEST), Math.min(pad.max.z, FARTHEST), pad.min.y);
     }
