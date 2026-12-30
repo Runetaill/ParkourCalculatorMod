@@ -37,7 +37,9 @@ final class StepProof {
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
     private static final double PACES = 0.05;
-    private static final long FREE_NANOS = 8_000_000_000L;
+    private static final long FREE_NANOS = 1_000_000_000L;
+    private static final int FREE_CREW = 4;
+    private static final long TURN_NANOS = 300_000_000L;
     private static final int DETOUR_TICKS = 12;
     private static final long DETOUR_NANOS = 1_000_000_000L;
 
@@ -122,8 +124,9 @@ final class StepProof {
 
     void leaves() {
         List<StepMap.Step> never = new ArrayList<StepMap.Step>();
-        long told = StepClock.nanos();
-        while (!board.task.over() && !rests()) {
+        long began = StepClock.nanos();
+        long told = began;
+        while (!board.task.over() && !rests() && StepClock.nanos() - began < TURN_NANOS) {
             StepMap.Step step = leaving.poll();
             if (step == null) {
                 break;
@@ -151,7 +154,7 @@ final class StepProof {
     }
 
     boolean rests() {
-        return left.get() > FREE_NANOS + (board.worked() + beside.get()) / SHARE;
+        return left.get() > free() + (board.worked() + beside.get()) / SHARE;
     }
 
     void works(long nanos) {
@@ -159,12 +162,13 @@ final class StepProof {
     }
 
     void asks() {
-        for (boolean fewer = true; fewer && !board.task.over() && !waits(); ) {
+        long began = StepClock.nanos();
+        for (boolean fewer = true; fewer && !board.task.over() && !waits() && StepClock.nanos() - began < TURN_NANOS; ) {
             List<StepMap.Step> plan = board.way();
             fewer = false;
             for (int i = 0; i < plan.size(); i++) {
                 StepMap.Step step = plan.get(i);
-                if (isNew(step, parts(i)) && !board.task.over() && !waits()) {
+                if (isNew(step, parts(i)) && !board.task.over() && !waits() && StepClock.nanos() - began < TURN_NANOS) {
                     asked.put(step, parts(i));
                     rules(step, parts(i));
                     fewer |= step.never();
@@ -320,8 +324,12 @@ final class StepProof {
         return out;
     }
 
+    private long free() {
+        return FREE_NANOS * Math.min(FREE_CREW, board.workers());
+    }
+
     boolean waits() {
-        return spent.get() > FREE_NANOS + (board.worked() + beside.get()) / SHARE;
+        return spent.get() > free() + (board.worked() + beside.get()) / SHARE;
     }
 
     private void tells(StepMap.Step step, String answer, long began) {
