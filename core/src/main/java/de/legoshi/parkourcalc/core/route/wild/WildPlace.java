@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.route.wild;
 
-import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 
 import java.util.Arrays;
@@ -12,6 +11,7 @@ final class WildPlace {
     private static final double FAST = 0.13;
     private static final double COASTS = 7.0;
     private static final double GAINS = 0.002;
+    private static final double ASLANT = Math.sqrt(2.0) - 1.0;
     private static final double[] X = new double[SIDES];
     private static final double[] Z = new double[SIDES];
 
@@ -25,11 +25,21 @@ final class WildPlace {
     int tries;
     private final WildArrival[] soonest = new WildArrival[17];
     private final WildArrival[] furthest = new WildArrival[SIDES];
+    private final double[] reached = new double[SIDES];
+
+    WildPlace() {
+        Arrays.fill(reached, Double.NEGATIVE_INFINITY);
+    }
+
+    static int floor(double at) {
+        int down = (int) at;
+        return at < down ? down - 1 : down;
+    }
 
     static long of(FastPlayer p) {
-        long height = (long) Math.floor(p.posY * 16.0 + 0.5) + 0x8000L;
+        long height = floor(p.posY * 16.0 + 0.5) + 0x8000L;
         long kind = p.onGround ? 1L : p.inWater ? 2L : 3L;
-        return ((long) Math.floor(p.posX) & 0xFFFFFL) << 42 | ((long) Math.floor(p.posZ) & 0xFFFFFL) << 22 | (height & 0xFFFFFL) << 2 | kind;
+        return (floor(p.posX) & 0xFFFFFL) << 42 | (floor(p.posZ) & 0xFFFFFL) << 22 | (height & 0xFFFFFL) << 2 | kind;
     }
 
     boolean wants(FastPlayer p, int tick) {
@@ -38,7 +48,7 @@ final class WildPlace {
             return true;
         }
         for (int i = 0; p.onGround && i < SIDES; i++) {
-            if (reaches(furthest[i], p, i)) {
+            if (reached[i] < reach(p, i) - GAINS) {
                 return true;
             }
         }
@@ -55,20 +65,27 @@ final class WildPlace {
             soonest[way] = next;
         }
         for (int i = 0; p.onGround && i < SIDES; i++) {
-            if (reaches(furthest[i], p, i)) {
+            double reach = reach(p, i);
+            if (reached[i] < reach - GAINS) {
                 old[i] = furthest[i];
                 furthest[i] = next;
+                reached[i] = reach;
             }
         }
         for (WildArrival one : old) {
-            if (one != null && Arrays.stream(soonest).noneMatch(kept -> kept == one) && Arrays.stream(furthest).noneMatch(kept -> kept == one)) {
+            if (one != null && !holds(soonest, one) && !holds(furthest, one)) {
                 one.dropped = true;
             }
         }
     }
 
-    private static boolean reaches(WildArrival known, FastPlayer p, int side) {
-        return known == null || reach(known.player, side) < reach(p, side) - GAINS;
+    private static boolean holds(WildArrival[] all, WildArrival one) {
+        for (WildArrival kept : all) {
+            if (kept == one) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static double reach(FastPlayer p, int side) {
@@ -76,11 +93,17 @@ final class WildPlace {
     }
 
     private static int way(FastPlayer p) {
-        double speed = Far.of(p.motionX, p.motionZ);
-        if (speed < STILL) {
-            return 0;
+        double speed = p.motionX * p.motionX + p.motionZ * p.motionZ;
+        return speed < STILL * STILL ? 0 : 1 + side(p.motionX, p.motionZ) + (speed > FAST * FAST ? 8 : 0);
+    }
+
+    private static int side(double x, double z) {
+        if (Math.abs(z) < ASLANT * Math.abs(x)) {
+            return x > 0.0 ? 4 : 0;
         }
-        int side = (int) Math.floor((Math.atan2(p.motionZ, p.motionX) / Math.PI + 1.0) * 4.0 + 0.5) & 7;
-        return 1 + side + (speed > FAST ? 8 : 0);
+        if (Math.abs(x) < ASLANT * Math.abs(z)) {
+            return z > 0.0 ? 6 : 2;
+        }
+        return z > 0.0 ? x > 0.0 ? 5 : 7 : x > 0.0 ? 3 : 1;
     }
 }

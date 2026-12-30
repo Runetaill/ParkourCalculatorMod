@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.smooth;
 
+import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -14,15 +15,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class RouteCalmed implements RouteCalmer {
 
     private static final double TICKS = 50.0;
-    private static final long QUICK_NANOS = 1_600_000_000L;
-    private static final long SHAKE_NANOS = 700_000_000L;
-    private static final long LAST_NANOS = 13_000_000_000L;
+    private static final long QUICK_NANOS = 1_000_000_000L;
+    private static final long SHAKE_NANOS = 200_000_000L;
+    private static final long LAST_NANOS = 8_000_000_000L;
 
     private final List<Path> raws = new ArrayList<Path>();
     private volatile int round;
 
     @Override
-    public void calm(RouteEngine.Task task, Path path, boolean quick, RouteEngine.Found calmer) {
+    public void calm(RouteEngine.Task asked, Path path, boolean quick, RouteEngine.Found calmer) {
+        RouteEngine.Task task = spinning(asked, path);
+        if (path.keys.length > RouteStretches.LONG) {
+            if (!quick) new RouteStretches(task, path, calmer, round).calm();
+            return;
+        }
         if (quick) {
             keep(0, path);
             Path[] now = {path};
@@ -71,7 +77,15 @@ public final class RouteCalmed implements RouteCalmer {
         }
     }
 
-    private static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
+    private static RouteEngine.Task spinning(RouteEngine.Task task, Path path) {
+        FastPlayer origin = task.origin();
+        if (FacingTurn.spins(origin.yaw, path.yaws).length == 0 || on(task, path, 0L).lands(path.keys, path.yaws)) return task;
+        origin.follows = false;
+        FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
+        return task.to(task.goal, worlds, origin, () -> 0, () -> false).on(task.threads);
+    }
+
+    static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
         new RouteShake(seed).smooth(on(task, path, SHAKE_NANOS), better);
     }
 
@@ -100,7 +114,7 @@ public final class RouteCalmed implements RouteCalmer {
         return on(task, path, 0L).worth(path.keys, path.yaws);
     }
 
-    private static RouteSmoother.Task on(RouteEngine.Task task, Path path, long nanos) {
+    static RouteSmoother.Task on(RouteEngine.Task task, Path path, long nanos) {
         int[] keys = path.keys.clone();
         FastPlayer origin = task.origin();
         origin.turnRate = path.turnBefore;

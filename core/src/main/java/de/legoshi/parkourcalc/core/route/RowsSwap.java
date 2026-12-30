@@ -38,7 +38,7 @@ final class RowsSwap {
     private static final double PACE = 0.37;
     private static final double HEAD_START = 1.5;
     private static final double SAME_PLACE = 0.1;
-    private static final int MOST_WORK = 60_000;
+    private static final int MOST_WORK = 3_000;
 
     private final FastWorld[] worlds;
     private final RouteGoal goal;

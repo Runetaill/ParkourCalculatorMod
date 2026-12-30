@@ -49,7 +49,7 @@ final class HopCast {
         }
         if (spanned[ticks] != turn) {
             spanned[ticks] = turn;
-            from.spans(HopGuide.LEAD[ticks], HopGuide.PUSH[ticks], span);
+            spans(from, HopGuide.LEAD[ticks], HopGuide.PUSH[ticks], span);
         }
         for (int i = 0; i < SIDES; i += 2) {
             if (span[i] > sides[i + 1] || span[i + 1] < sides[i]) {
@@ -57,6 +57,23 @@ final class HopCast {
             }
         }
         return true;
+    }
+
+    private static void spans(HopShade from, double lead, double push, double[] out) {
+        double[] all = from.corners();
+        int half = from.half();
+        for (int way = 0, i = 0; way < HopShade.WAYS; way++) {
+            double low = Double.POSITIVE_INFINITY;
+            double high = Double.NEGATIVE_INFINITY;
+            for (int end = from.end(way); i < end; i++) {
+                double v = all[i] + lead * all[half + i];
+                low = v < low ? v : low;
+                high = v > high ? v : high;
+            }
+            double wide = way < 2 ? push : push * DIAGONAL;
+            out[2 * way] = low - wide;
+            out[2 * way + 1] = high + wide;
+        }
     }
 
     int runup(HopShade from, int gone, HopEdge edge, int most) {

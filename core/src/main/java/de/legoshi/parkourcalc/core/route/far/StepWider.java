@@ -6,19 +6,23 @@ final class StepWider {
 
     private static final long LOOK_MILLIS = 50L;
 
+    interface Maker {
+        StepBoard board(RouteEngine.Task task, StepScope scope, StepLand than);
+    }
+
     private final RouteEngine.Task task;
-    private final RouteEngine.Found found;
+    private final Maker maker;
     private volatile StepBoard now;
     private volatile StepBoard wider;
     private volatile boolean over;
 
-    StepWider(RouteEngine.Task task, RouteEngine.Found found) {
+    StepWider(RouteEngine.Task task, Maker maker) {
         this.task = task;
-        this.found = found;
+        this.maker = maker;
     }
 
     StepBoard next(StepBoard old) {
-        StepBoard next = old == null ? RouteSteps.board(task.until(() -> wider != null), found) : wider;
+        StepBoard next = old == null ? maker.board(task.until(() -> wider != null), StepScope.FIRST, null) : wider;
         if (old != null && next != null) {
             next.takesOver(old);
         }
@@ -41,7 +45,7 @@ final class StepWider {
                     return;
                 }
             }
-            StepBoard next = over ? null : RouteSteps.board(task.until(() -> over || wider != null), found, scope, now.map);
+            StepBoard next = over ? null : maker.board(task.until(() -> over || wider != null), scope, now.map);
             if (over) {
                 return;
             }

@@ -16,6 +16,8 @@ final class StepBounces {
     private static final double ROUND = 1.0e5;
     private static final double ALIKE = 1.0e3;
     private static final int LONGEST = 120;
+    private static final double DETOUR = 20.0;
+    private static final double WEAKER = 0.03;
 
     static final class Way {
         final StepMap.Step next;
@@ -71,6 +73,18 @@ final class StepBounces {
 
     Way way(StepLand.Node node, double vy) {
         return known.computeIfAbsent(node, k -> new HashMap<Long, Way>()).computeIfAbsent(Math.round(vy * ROUND), k -> looks(node, vy));
+    }
+
+    double least(StepLand.Node node, double weakest, double strongest) {
+        if (way(node, weakest).next == null) {
+            return weakest;
+        }
+        double most = way(node, strongest).left + DETOUR;
+        double out = strongest;
+        while (out - WEAKER > weakest && way(node, out - WEAKER).left <= most) {
+            out -= WEAKER;
+        }
+        return out - WEAKER > weakest ? out : weakest;
     }
 
     double left(StepMap.Step step, double vy) {

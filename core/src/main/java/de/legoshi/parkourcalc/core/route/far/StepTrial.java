@@ -29,6 +29,7 @@ final class StepTrial {
     private long looks;
     private boolean ended = true;
     private boolean over;
+    private final double least;
     private double weak;
     private boolean best;
     private int asks;
@@ -42,13 +43,13 @@ final class StepTrial {
         this.step = step;
         this.kinds = goals.length;
         List<HopSearch> searches = new ArrayList<HopSearch>();
-        double least = board.leastBounce(step);
+        this.least = board.leastBounce(step);
         for (boolean aims : least > goals[0].rises ? new boolean[]{true, false} : new boolean[]{false}) {
             for (int waits = from.springs() ? 1 : 0; waits >= 0; waits--) {
                 for (HopGoal goal : goals) {
                     FastPlayer start = from.player.copy();
                     start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
-                    searches.add(new HopSearch(board.scenes, true, board.worlds.from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
+                    searches.add(new HopSearch(board.scenes, true, board.worlds(from).from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
                 }
             }
         }
@@ -153,9 +154,9 @@ final class StepTrial {
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        boolean enough = board.ends(step) || end.motionY >= board.leastBounce(step);
+        boolean enough = board.ends(step) || end.motionY >= least;
         enough &= board.leadsOn(step.to, end.motionY);
-        enough &= !step.to.hangs() || board.worlds.holds(end, from.tick + keys.length);
+        enough &= !step.to.hangs() || board.worlds(from).holds(end, from.tick + keys.length);
         if (!enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }

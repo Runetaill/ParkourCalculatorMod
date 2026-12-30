@@ -7,10 +7,16 @@ public final class NearGoal implements RouteGoal {
 
     private final Vec3dCore at;
     private final double near;
+    public final double rises;
 
     public NearGoal(double x, double y, double z, double near) {
+        this(x, y, z, near, Double.NEGATIVE_INFINITY);
+    }
+
+    public NearGoal(double x, double y, double z, double near, double rises) {
         at = new Vec3dCore(x, y, z);
         this.near = near;
+        this.rises = rises;
     }
 
     @Override

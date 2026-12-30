@@ -136,11 +136,11 @@ final class StepSight implements Consumer<RouteSight> {
     private double[] plays(StepArrival to) {
         StepArrival from = to.before;
         FastPlayer p = from.player.copy();
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         List<double[]> places = new ArrayList<double[]>();
         places.add(new double[]{p.posX, p.posY, p.posZ});
         for (int i = 0; i < to.keys.length; i++) {
-            board.worlds.tick(movement, p, from.tick + i, to.keys[i], to.yaws[i]);
+            board.worlds(from).tick(movement, p, from.tick + i, to.keys[i], to.yaws[i]);
             places.add(new double[]{p.posX, p.posY, p.posZ});
         }
         return RouteSight.flat(places);

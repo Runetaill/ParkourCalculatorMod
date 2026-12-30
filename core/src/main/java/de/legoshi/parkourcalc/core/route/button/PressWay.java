@@ -230,7 +230,42 @@ final class PressWay {
             from = soon ? click : i + 1 == clicks.length && goesOn ? Math.max(click, Math.min(click + RAMP, keys.length - 1)) : click + RAMP;
             look(pitches, click, (float) p.pitch, from, now);
         }
-        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks(), this::over);
+        return new RoutePresser.Pressed(keys.clone(), yaws.clone(), pitches, clicks, blocks(), new RoutePresser.Blocks() {
+            @Override
+            public FastWorld[] on(FastWorld[] worlds, int firstTick) {
+                return over(worlds, firstTick);
+            }
+
+            @Override
+            public RoutePresser.Pressed moved(FastPlayer from, FastWorld[] plain, int[] keys, float[] yaws, int[] clicks) {
+                PressWay way = clicking(new PressWay(from, plain), keys, yaws, clicks);
+                return way == null ? null : way.pressed(rest, goesOn);
+            }
+        });
+    }
+
+    private PressWay clicking(PressWay start, int[] keys, float[] yaws, int[] clicks) {
+        PressWay out = start;
+        for (int i = 0; i < clicks.length; i++) {
+            Press p = done.get(i);
+            int from = out.keys.length;
+            int click = clicks[i];
+            if (click < Math.max(from, out.free(p.blocks.button)) || !p.finds(ModelReplay.at(out.worlds, click - from))) {
+                return null;
+            }
+            int[] some = Arrays.copyOfRange(keys, from, click + 1);
+            float[] turns = Arrays.copyOfRange(yaws, from, click + 1);
+            out = out.press(p.blocks, click - from, some, turns, out.stillHits(p, click - from, some, turns) ? p.pitch : Double.NaN);
+            if (!out.isSeen()) {
+                return null;
+            }
+        }
+        out = out.walk(Arrays.copyOfRange(keys, out.keys.length, keys.length), Arrays.copyOfRange(yaws, out.keys.length, yaws.length));
+        return out.clear ? out : null;
+    }
+
+    private boolean stillHits(Press known, int click, int[] keys, float[] yaws) {
+        return ButtonRay.hits(ModelReplay.at(worlds, click), ModelReplay.states(worlds, 0, player, keys, yaws)[click], yaws[click], known.pitch, known.blocks.button);
     }
 
     private static void look(Float[] pitches, int from, float before, int to, float after) {

@@ -4,7 +4,6 @@ import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
-import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -14,7 +13,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
-import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.route.smooth.RouteSpot;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -40,7 +39,6 @@ final class RowsBack {
     private static final int[] NUDGED = {20, 40, 10, 80};
     private static final int[] ROOMS = {0, 15, 30};
     private static final double CLEARLY = 0.1;
-    private static final double AIMED = 3.0e-5;
     private static final int SEEN_BEHIND = 12;
 
     final RouteAsk ask;
@@ -142,11 +140,11 @@ final class RowsBack {
         double[] best = {RouteCalmed.worth(task, all)};
         if (ask.smooths) {
             Played were = whole(new Fit(ask.old, ask.later.subList(0, 1), 0.0, 0), whole.worlds);
-            best[0] = Math.min(best[0], RouteCalmed.worth(task, all.with(were.keys, were.yaws)));
+            best[0] = Math.min(best[0], RouteJob.NOTICED * RouteCalmed.worth(task, all.with(were.keys, were.yaws)));
         }
         for (int room : ROOMS) {
             int rest = Math.min(most, Math.max(1, fit.ticks()) + room);
-            RouteEngine.Task on = task.to(new Spot(old.states[rest]), whole.worlds, from, () -> 0, () -> false).on(task.threads);
+            RouteEngine.Task on = task.to(new RouteSpot(old.states[rest]), whole.worlds, from, () -> 0, () -> false).on(task.threads);
             Path way = new Path(Arrays.copyOf(now.keys, n + rest), FacingTurn.unwound(from.yaw, Arrays.copyOf(now.yaws, n + rest)), turnBefore, n, goal.region(), clicks == null ? null : clicks.views, behind(now, n, rest));
             double bar = best[0] - (room == 0 ? 0.0 : CLEARLY * RouteCalmed.worth(on, way));
             calmer.calm(on, way, (keys, yaws) -> {
@@ -169,7 +167,7 @@ final class RowsBack {
             place[0][t - from] = now.states[t + 1].posX;
             place[1][t - from] = now.states[t + 1].posZ;
         }
-        return new Behind(new Spot(old.states[rest - 1]).region(), Arrays.copyOfRange(now.keys, from, to), Arrays.copyOfRange(now.yaws, from, to), place);
+        return new Behind(new RouteSpot(old.states[rest - 1]).region(), Arrays.copyOfRange(now.keys, from, to), Arrays.copyOfRange(now.yaws, from, to), place);
     }
 
     private Played whole(Fit fit, FastWorld[] worlds) {
@@ -177,24 +175,6 @@ final class RowsBack {
         rows.addAll(fit.after);
         rows.addAll(ask.later.subList(fit.after.size(), Math.max(fit.after.size(), most)));
         return RouteRows.play(rows, from, worlds);
-    }
-
-    private static final class Spot implements RouteGoal {
-        private final FastPlayer p;
-
-        private Spot(FastPlayer p) {
-            this.p = p;
-        }
-
-        @Override
-        public boolean reached(RouteProbe probe) {
-            return probe.onGround == p.onGround && Math.abs(probe.position.x - p.posX) <= Path.LOOSE && Math.abs(probe.position.z - p.posZ) <= Path.LOOSE;
-        }
-
-        @Override
-        public AABB region() {
-            return new AABB(new Vec3dCore(p.posX - AIMED, p.posY, p.posZ - AIMED), new Vec3dCore(p.posX + AIMED, p.posY, p.posZ + AIMED));
-        }
     }
 
     static final class Fit {
@@ -311,7 +291,9 @@ final class RowsBack {
                 InputRow row = all.get(i);
                 if (i < ticks) RouteRows.press(row, newKeys[i]);
                 float want = i < ticks ? newYaws[i] : yaws[i];
-                float turn = RouteRows.turn(facing, want);
+                boolean wasSpin = FacingTurn.isSpin(i == 0 ? start.yaw : yaws[i - 1], yaws[i]);
+                if (i < ticks && !wasSpin && FacingTurn.isSpin(facing, want)) want = FacingTurn.follow(facing, want);
+                float turn = FacingTurn.by(facing, want);
                 if (i > 0) largest = Math.max(largest, Math.abs(Math.IEEEremainder(turn, 360.0)));
                 row.setYaw(row.isYawLocked() ? Float.valueOf(want) : turn == 0.0F ? null : Float.valueOf(turn));
                 facing = row.isYawLocked() ? want : facing + turn;

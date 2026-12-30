@@ -5,8 +5,8 @@ import de.legoshi.parkourcalc.core.route.wild.WildArrival;
 import de.legoshi.parkourcalc.core.route.wild.WildRuns;
 import de.legoshi.parkourcalc.core.route.wild.WildSearch;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class StepWild implements WildSearch.Route {
@@ -16,12 +16,16 @@ final class StepWild implements WildSearch.Route {
     private static final int MOST_JOINS = 12;
 
     private static final class Given {
-        private int count;
-        private int soonest = Integer.MAX_VALUE;
+        private volatile int count;
+        private volatile int soonest = Integer.MAX_VALUE;
+
+        private boolean enough(int tick) {
+            return count >= MOST_GIVEN && tick >= soonest;
+        }
     }
 
     private final StepBoard board;
-    private final Map<StepLand.Node, Given> given = new HashMap<StepLand.Node, Given>();
+    private final Map<StepLand.Node, Given> given = new ConcurrentHashMap<StepLand.Node, Given>();
     private final ThreadLocal<WildRuns> runs;
     private final AtomicInteger seeds = new AtomicInteger();
     private volatile WildSearch search;
@@ -38,6 +42,10 @@ final class StepWild implements WildSearch.Route {
             begins();
         }
         runs.get().run(NANOS);
+    }
+
+    void leaves() {
+        runs.remove();
     }
 
     private void begins() {
@@ -80,6 +88,10 @@ final class StepWild implements WildSearch.Route {
         if (!ends && node == null) {
             return;
         }
+        Given known = ends ? null : given.computeIfAbsent(node, k -> new Given());
+        if (!ends && known.enough(next.tick)) {
+            return;
+        }
         WildArrival from = next.before;
         int ticks = next.keys.length;
         for (; from.known == null; from = from.before) {
@@ -97,9 +109,11 @@ final class StepWild implements WildSearch.Route {
             board.ends(start, keys, yaws);
             return;
         }
+        if (node == start.node && start.near(next.player)) {
+            return;
+        }
         synchronized (board) {
-            Given known = given.computeIfAbsent(node, k -> new Given());
-            if (known.count >= MOST_GIVEN && next.tick >= known.soonest || node == start.node && start.near(next.player)) {
+            if (known.enough(next.tick)) {
                 return;
             }
             if (board.steps.left(node) >= StepMap.NEVER && start.node != node && joins < MOST_JOINS) {

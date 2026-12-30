@@ -82,14 +82,14 @@ final class StepAims {
 
     private boolean lands(double x, double z, double turn) {
         FastPlayer p = landed.player.copy();
-        Movement189.on(board.worlds.at(landed.tick)).setPosition(p, x, p.posY, z);
+        Movement189.on(board.worlds(landed).at(landed.tick)).setPosition(p, x, p.posY, z);
         double vx = p.motionX;
         double vz = p.motionZ;
         p.motionX = vx * Math.cos(turn) - vz * Math.sin(turn);
         p.motionZ = vz * Math.cos(turn) + vx * Math.sin(turn);
         boolean[] lands = {false};
         long most = StepClock.nanos() + LOOK_NANOS;
-        HopSearch search = new HopSearch(board.scenes, true, board.worlds.from(landed.tick), p, goal, () -> lands[0] || StepClock.nanos() > most || board.task.over(), (keys, yaws, end) -> lands[0] = true);
+        HopSearch search = new HopSearch(board.scenes, true, board.worlds(landed).from(landed.tick), p, goal, () -> lands[0] || StepClock.nanos() > most || board.task.over(), (keys, yaws, end) -> lands[0] = true);
         search.shorterThan(StepGoals.flies(next, p.motionY) + StepGoals.LANDING + 1);
         search.run(() -> lands[0] || StepClock.nanos() > most || board.task.over());
         return lands[0];

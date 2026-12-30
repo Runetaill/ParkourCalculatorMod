@@ -13,6 +13,11 @@ final class HopProof {
     int[] tick = new int[8];
     double[] limit = new double[8];
     boolean open;
+    double least;
+
+    HopProof(double least) {
+        this.least = least;
+    }
 
     void add(int s, int t, double least) {
         for (int k = 0; k < count; k++) {

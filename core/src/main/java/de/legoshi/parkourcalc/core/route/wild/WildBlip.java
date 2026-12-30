@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 final class WildBlip extends WildAim {
 
     private static final double SAME = 1.0e-6;
-    private static final int TRIES = 400000;
+    private static final int TRIES = 100000;
     private static final double INSIDE = 2.0e-5;
 
     final WildTops.Top floor;
@@ -60,6 +60,14 @@ final class WildBlip extends WildAim {
             sum += off[i] * off[i];
         }
         return Math.sqrt(sum);
+    }
+
+    double low(int axis) {
+        return (axis < 2 ? rect : past)[axis % 2 * 2] + INSIDE;
+    }
+
+    double high(int axis) {
+        return (axis < 2 ? rect : past)[axis % 2 * 2 + 1] - INSIDE;
     }
 
     private double least(double from, double to, int side) {

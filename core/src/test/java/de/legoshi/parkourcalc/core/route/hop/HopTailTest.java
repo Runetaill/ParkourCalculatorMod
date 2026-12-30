@@ -66,7 +66,7 @@ public class HopTailTest {
         HopGoal goal = HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y);
         long end = System.nanoTime() + MOST_NANOS;
         BooleanSupplier over = () -> System.nanoTime() > end;
-        HopTail line = HopTail.of(task.world, states, goal, over);
+        HopTail line = HopTail.of(new HopScenes(), task.world, states, goal, over);
         assertTrue("the route is not rebuilt, stuck at " + line.stuck(), line.works());
         HopTail eased = line.eased(0.0);
         int half = course.keys.length / 2;

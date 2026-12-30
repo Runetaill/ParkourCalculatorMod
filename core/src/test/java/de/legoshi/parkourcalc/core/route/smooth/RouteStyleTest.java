@@ -120,6 +120,36 @@ public class RouteStyleTest {
         assertTrue(bent[0] > 0.0);
     }
 
+    @Test
+    public void aFlickInTheMiddleOfATurnCostsMoreThanOneBeforeOrAfterIt() {
+        double before = turningFlick(6, 11);
+        double after = turningFlick(20, 25);
+        double through = turningFlick(9, 14) + turningFlick(16, 21) - turningFlick(0, 0);
+        assertEquals(turningFlick(2, 7), before, 0.5);
+        assertEquals(turningFlick(22, 27), after, 0.5);
+        assertTrue(turned(9, 14, 16, 21) > through + 1.0);
+    }
+
+    private static double turningFlick(int from, int to) {
+        return turned(from, to, 0, 0);
+    }
+
+    private static double turned(int from, int to, int again, int until) {
+        double[] yaws = new double[30];
+        int[] keys = new int[30];
+        double yaw = 0.0;
+        for (int t = 0; t < 30; t++) {
+            yaw += t >= from && t < to || t >= again && t < until ? 6.0 : 0.0;
+            yaws[t] = yaw + (t == 14 ? 45.0 : 0.0);
+        }
+        keys[14] = FastMovement.JUMP;
+        double[][] place = new double[2][31];
+        for (int t = 1; t <= 30; t++) {
+            place[1][t] = place[1][t - 1] + 0.2;
+        }
+        return RouteStyle.near(0.0, 0.0, yaws, keys, place, null, null);
+    }
+
     private static double flicked(double bends, double[] bent) {
         double[] yaws = new double[30];
         int[] keys = new int[30];

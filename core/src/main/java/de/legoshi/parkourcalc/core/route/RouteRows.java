@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
-import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
@@ -76,11 +75,6 @@ final class RouteRows {
         for (int i = 0; i < KEYS.length; i++) row.setKeyActive(KEYS[i], (keys & BITS[i]) != 0);
     }
 
-    static float turn(float facing, float want) {
-        float turn = (float) ((double) want - facing);
-        return facing + turn == want ? turn : FacingTurn.to(facing, want);
-    }
-
     static Played play(List<InputRow> rows, FastPlayer from, FastWorld[] worlds) {
         return new Played(rows, from, worlds);
     }
@@ -109,6 +103,13 @@ final class RouteRows {
                 sim.tick();
             }
             states[n] = sim.player().copy();
+        }
+
+        Played(int[] keys, float[] yaws, FastPlayer from, FastWorld... worlds) {
+            this.keys = keys;
+            this.yaws = yaws;
+            states = ModelReplay.states(worlds, 0, from, keys, yaws);
+            for (int i = 1; i < states.length; i++) states[i].yaw = yaws[i - 1];
         }
 
         FastPlayer end() {

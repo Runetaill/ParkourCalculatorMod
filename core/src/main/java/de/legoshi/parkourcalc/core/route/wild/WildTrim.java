@@ -59,11 +59,13 @@ final class WildTrim {
     private final List<Line> lines = new ArrayList<Line>();
     private final List<Line> refused = new ArrayList<Line>();
     private final FastPlayer[] at;
+    private final FastPlayer[] tried;
     private final FastPlayer p = new FastPlayer();
     private final WildWay next = new WildWay();
     private final WildWay kept = new WildWay();
     private final double[][] by;
     private final int[] stageAt;
+    private final int[] stageTried;
     private final WildBend bend;
     private final double[] off = new double[AXES];
     private final double[] turns = new double[AXES];
@@ -85,12 +87,15 @@ final class WildTrim {
         known.adds(keys, yaws, keys.length);
         old = new FastPlayer[keys.length + 1];
         at = new FastPlayer[keys.length + 1];
+        tried = new FastPlayer[keys.length + 1];
         stageAt = new int[keys.length + 1];
+        stageTried = new int[keys.length + 1];
         by = new double[keys.length + 1][AXES];
         bend = new WildBend(keys.length + 1, movement);
         old[0] = task.origin().copy();
         for (int i = 0; i < at.length; i++) {
             at[i] = new FastPlayer();
+            tried[i] = new FastPlayer();
         }
         for (int i = 0; i < keys.length; i++) {
             old[i + 1] = old[i].copy();
@@ -189,19 +194,27 @@ final class WildTrim {
         WildWay way = line.way;
         double now = plays(line, way, 0, true);
         double least = now;
+        int end = crossed;
         kept.takes(way);
         for (int run = 0; run < changes && System.nanoTime() < until; run++) {
             next.takes(way);
             int since = next.changes(random);
             since = random.nextInt(2) == 0 ? since : Math.min(since, next.changes(random));
             next.size = way.size;
-            double away = plays(line, next, since, false);
+            if (next.follows(way, since, end)) {
+                random.nextDouble();
+                way.takes(next);
+                continue;
+            }
+            double away = plays(next, since, tried, stageTried);
             if (away < least) {
                 asks(line, next, away);
             }
             if (away <= now + WARM * -Math.log(1.0 - random.nextDouble()) * now && away < Double.POSITIVE_INFINITY) {
                 way.takes(next);
-                now = plays(line, way, since, true);
+                now = away;
+                end = crossed;
+                keeps(since, end);
                 if (now < least) {
                     least = now;
                     kept.takes(way);
@@ -221,11 +234,24 @@ final class WildTrim {
         found.take(way.keys(crossed), way.yaws(crossed));
     }
 
+    private void keeps(int since, int end) {
+        for (int i = since + 1; i < end; i++) {
+            FastPlayer was = at[i];
+            at[i] = tried[i];
+            tried[i] = was;
+            stageAt[i] = stageTried[i];
+        }
+    }
+
     private double plays(Line line, WildWay way, int since, boolean keeps) {
         if (since == 0) {
             at[0].copyFrom(old[0]);
             stageAt[0] = line.free ? landings.size() - 1 : 0;
         }
+        return plays(way, since, keeps ? at : null, stageAt);
+    }
+
+    private double plays(WildWay way, int since, FastPlayer[] kept, int[] stages) {
         p.copyFrom(at[since]);
         stage = stageAt[since];
         ended = false;
@@ -244,9 +270,9 @@ final class WildTrim {
             } else if (p.posY < to.posY - BELOW && y >= to.posY - BELOW && !stood || i + 1 == way.size) {
                 return lands(to, i + 1);
             }
-            if (keeps) {
-                at[i + 1].copyFrom(p);
-                stageAt[i + 1] = stage;
+            if (kept != null) {
+                kept[i + 1].copyFrom(p);
+                stages[i + 1] = stage;
             }
         }
         return Double.POSITIVE_INFINITY;

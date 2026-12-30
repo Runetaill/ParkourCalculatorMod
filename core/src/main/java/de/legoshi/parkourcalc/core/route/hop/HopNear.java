@@ -13,14 +13,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
 public final class HopNear {
 
     private static final double[] SLACKS = {0.002, 0.02, 0.15};
     private static final double AROUND = 1.5;
-    private static final double SEED_NANOS = 2.0e8;
+    private static final double SEED_NANOS = 2.5e7;
     private static final double SEED_TICKS = 16.0;
     private static final double STEP_NANOS = 3.0e8;
     private static final double STEP_TICKS = 28.0;
@@ -32,7 +31,7 @@ public final class HopNear {
     private static final double FIRST_NANOS = 1.0e8;
     private static final double BARE = 0.05;
     private static final double INSIDE = 0.3;
-    private static final double[] SHARES = {1.0, 1.0, 1.0};
+    private static final double[] SHARES = {3.0, 1.0, 1.0};
     private static final double FELT = 0.01;
     private static final double CLOSER = 0.95;
     private static final double CLOSE = 0.9;
@@ -40,18 +39,20 @@ public final class HopNear {
     private static final double LEAST = 2.0e-4;
     private static final double ROUGHLY = 1.0e-3;
     private static final double TIGHTER = 0.7;
-    private static final int TIGHTENED = 8;
     private static final double REFUSED = 3.0e-3;
     private static final double DUE = 1.0e-5;
     private static final double WAITS = 4.0;
     private static final double FARTHEST = 0.3;
     private static final double BESIDE = 0.01;
-    private static final double SHIFTED = 0.25;
+    private static final double SHIFTED = 4.0;
     private static final int PAIRS = 30;
+    private static final int LOOPS = 60;
+    private static final double CARRIES = 5.0;
+    private static final int LANDED = 3;
     private static final long MOST_SOLVES = 20L;
-    private static final long MORE_SOLVES = 80L;
+    private static final long MORE_SOLVES = 40L;
     private static final int LONGEST = 64;
-    private static final int TRIES = 3;
+    private static final int TRIES = 4;
     private static final long EXACT_NANOS = 800_000_000L;
     private static final int GONE = 99;
     private static final long MOST_CLIMBS = Runtime.getRuntime().maxMemory() / 1_000_000L;
@@ -113,19 +114,23 @@ public final class HopNear {
     }
 
     private final FastWorld world;
-    private final HopScenes scenes = new HopScenes();
+    private final HopScenes scenes;
     private final Way old;
     private final List<Window> windows = new ArrayList<Window>();
     private final Set<Object> done = new HashSet<Object>();
     private final List<Climb> fresh = new ArrayList<Climb>();
     private final List<Climb> climbs = new ArrayList<Climb>();
+    private final Map<Object, Double> refused = new HashMap<Object, Double>();
     private int next;
     private final double[] spent = new double[3];
     private volatile boolean won;
     private volatile int parts = 1;
-    private final AtomicBoolean dropped = new AtomicBoolean();
+    private final HopTail loose;
+    private final List<int[]> cuts;
+    private int cut;
 
-    public HopNear(FastWorld world, HopTail tail, FastPlayer[] states) {
+    public HopNear(HopScenes scenes, FastWorld world, HopTail tail, FastPlayer[] states) {
+        this.scenes = scenes;
         this.world = world;
         double[][][] spots = new double[2][2][states.length];
         for (int i = 0; i < states.length; i++) {
@@ -135,6 +140,8 @@ public final class HopNear {
             spots[1][1][i] = states[i].motionZ;
         }
         old = new Way(tail, 0.0, spots, null);
+        loose = tail.eased(FARTHEST);
+        cuts = cuts(old);
         scenes.covers(world, states);
         List<Integer> joints = joints(old.line);
         for (int from : joints) {
@@ -165,8 +172,10 @@ public final class HopNear {
     public boolean next(BooleanSupplier over, HopSearch.Keys taken) {
         Window window = null;
         Climb climb = null;
-        if (dropped.compareAndSet(false, true)) {
-            drops(over);
+        HopNode less = less();
+        if (less != null) {
+            drops(less, () -> won || over.getAsBoolean(), taken);
+            return true;
         }
         int lane = -1;
         synchronized (this) {
@@ -219,9 +228,13 @@ public final class HopNear {
     }
 
     private synchronized void enters(Climb climb) {
-        if (done.add(HopTail.mark(climb.way.tail.end()))) {
+        if (isNew(climb)) {
             keeps(fresh, climb);
         }
+    }
+
+    private synchronized boolean isNew(Climb climb) {
+        return done.add(HopTail.mark(climb.way.tail.end()));
     }
 
     private synchronized void keeps(List<Climb> open, Climb climb) {
@@ -237,7 +250,8 @@ public final class HopNear {
         if (isLanded(climb, over, taken)) {
             return true;
         }
-        if (!climb.shifted) {
+        Window window = best(climb);
+        if (!climb.shifted && (window == null || window.cost / 1.0e9 > SHIFTED)) {
             climb.shifted = true;
             climb.cost = SHIFTED;
             List<Way> next = shifts(way, over);
@@ -245,7 +259,6 @@ public final class HopNear {
             keeps(climbs, climb);
             return false;
         }
-        Window window = best(climb);
         climb.cost = Double.POSITIVE_INFINITY;
         if (window == null) {
             return false;
@@ -274,15 +287,82 @@ public final class HopNear {
             return false;
         }
         climb.failed = way.miss;
+        List<Way> shorter = shorter(way, over);
+        for (int i = shorter.size() - 1; i >= Math.max(0, shorter.size() - LANDED); i--) {
+            if (lands(shorter.get(i), over, taken)) {
+                return true;
+            }
+        }
         return lands(way, over, taken);
     }
 
-    private void drops(BooleanSupplier over) {
-        HopTail tail = old.tail.eased(FARTHEST);
-        for (int i = 1; tail != null && i < old.line.length && !over.getAsBoolean(); i++) {
-            Way way = measure(old.tail, less(tail, i), FARTHEST, TIGHTENED, over);
-            if (way != null) {
-                enters(new Climb(way, new double[1]));
+    private static List<int[]> cuts(Way way) {
+        List<int[]> out = new ArrayList<int[]>();
+        List<int[]> loops = new ArrayList<int[]>();
+        Map<int[], Double> apart = new HashMap<int[], Double>();
+        int n = way.line.length - 1;
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                if (!HopTail.isLevel(way.line[i], way.line[j])) {
+                    continue;
+                }
+                int[] cut = {i, j};
+                if (j == i + 1) {
+                    out.add(cut);
+                    continue;
+                }
+                double[] off = new double[2];
+                for (int kind = 0; kind < 2; kind++) {
+                    double x = way.spots[kind][0][i] - way.spots[kind][0][j];
+                    double z = way.spots[kind][1][i] - way.spots[kind][1][j];
+                    off[kind] = Math.sqrt(x * x + z * z);
+                }
+                loops.add(cut);
+                apart.put(cut, (off[0] + CARRIES * off[1]) / (j - i));
+            }
+        }
+        loops.sort(Comparator.comparingDouble(apart::get));
+        out.addAll(loops.subList(0, Math.min(LOOPS, loops.size())));
+        return out;
+    }
+
+    private synchronized HopNode less() {
+        HopNode out = null;
+        while (out == null && loose != null && cut < cuts.size()) {
+            int[] next = cuts.get(cut++);
+            out = loose.after(loose.end().line()[next[0]], next[1]);
+        }
+        return out;
+    }
+
+    private List<Way> shorter(Way way, BooleanSupplier over) {
+        List<Way> out = new ArrayList<Way>();
+        HopTail tail = way.tail.eased(FARTHEST);
+        int n = way.line.length;
+        for (int i = 1; tail != null && i < n - 1 && !over.getAsBoolean(); ) {
+            Way next = measure(old.tail, tail.after(tail.end().line()[i - 1], i), FARTHEST, 0L, over);
+            if (next == null || next.miss >= DUE) {
+                i++;
+                continue;
+            }
+            out.add(next);
+            tail = next.tail.eased(FARTHEST);
+            n = next.line.length;
+        }
+        return out;
+    }
+
+    private void drops(HopNode less, BooleanSupplier over, HopSearch.Keys taken) {
+        Way way = measure(old.tail, less, FARTHEST, MORE_SOLVES, over);
+        Climb climb = way == null ? null : new Climb(way, new double[1]);
+        if (climb == null || !isNew(climb)) {
+            return;
+        }
+        if (way.miss < DUE && climbs(climb, over, taken)) {
+            won = true;
+        } else if (way.miss >= DUE) {
+            synchronized (this) {
+                keeps(fresh, climb);
             }
         }
     }
@@ -297,8 +377,8 @@ public final class HopNear {
         double[] drop = new double[n];
         double[] add = new double[n];
         for (int i = 0; i < n && !over.getAsBoolean(); i++) {
-            Way less = measure(way.tail, less(tail, i), way.miss + FARTHEST, 1, over);
-            Way more = measure(way.tail, more(tree, tail, i), way.miss, 1, over);
+            Way less = measure(way.tail, less(tail, i), way.miss + FARTHEST, 0L, over);
+            Way more = measure(way.tail, more(tree, tail, i), way.miss, 0L, over);
             drop[i] = less == null ? Double.NaN : less.miss - way.miss;
             add[i] = more == null ? Double.NaN : more.miss - way.miss;
         }
@@ -316,7 +396,7 @@ public final class HopNear {
         for (int k = 0; k < Math.min(PAIRS, pairs.size()) && !over.getAsBoolean(); k++) {
             int i = (int) pairs.get(k)[1];
             int j = (int) pairs.get(k)[2];
-            Way both = measure(way.tail, more(tree, tail.like(less(tail, i)), j > i ? j - 1 : j), way.miss + BESIDE, TIGHTENED, over);
+            Way both = measure(way.tail, more(tree, tail.like(less(tail, i)), j > i ? j - 1 : j), way.miss + BESIDE, MORE_SOLVES, over);
             if (both != null) {
                 out.add(both);
             }
@@ -345,27 +425,25 @@ public final class HopNear {
         return out[0] == null ? null : tail.after(out[0], i);
     }
 
-    private static Way measure(HopTail tail, HopNode end, double slack, int tries, BooleanSupplier over) {
+    private Way measure(HopTail tail, HopNode end, double slack, long more, BooleanSupplier over) {
         if (end == null) {
             return null;
         }
-        HopPath path = new HopPath(tail.start, tail.goal, over);
-        path.cap = MOST_SOLVES;
-        Way out = null;
-        double least = slack;
-        for (int i = 0; i < tries; i++) {
-            path.eases(least);
-            if (!path.opens(end, null) || path.margin < -least) {
-                break;
-            }
-            out = new Way(tail.like(end), -path.margin, path.spots(), path.weight());
-            least = out.miss * TIGHTER;
-            path.cap = MORE_SOLVES;
-            if (out.miss < DUE) {
-                break;
+        Object mark = HopTail.mark(end);
+        synchronized (this) {
+            if (more > 0L && done.contains(mark) || refused.getOrDefault(mark, -1.0) >= slack) {
+                return null;
             }
         }
-        return out;
+        HopPath path = new HopPath(tail.start, tail.goal, over);
+        path.cap = MOST_SOLVES;
+        HopPath.Closest out = path.closest(end, slack, TIGHTER, more);
+        if (out == null && !over.getAsBoolean()) {
+            synchronized (this) {
+                refused.merge(mark, slack, Math::max);
+            }
+        }
+        return out == null ? null : new Way(tail.like(end), out.miss, out.spots, out.weight);
     }
 
     private Window best(Climb climb) {
@@ -410,6 +488,7 @@ public final class HopNear {
     private Way search(Way way, Window window, int sooner, boolean[] spent, BooleanSupplier over) {
         HopTail tail = way.tail.eased(window.slack);
         if (tail == null) {
+            spent[0] = true;
             return null;
         }
         HopNode end = way.line[window.to];
@@ -427,7 +506,7 @@ public final class HopNear {
             out[0] = new Way(way.tail.like(full), miss, spots, weight);
             return miss > 0.0 ? miss * CLOSE : miss - SAFER;
         });
-        spent[0] = search.run(() -> System.nanoTime() > until || over.getAsBoolean());
+        spent[0] = search.run(() -> System.nanoTime() > until || out[0] != null && out[0].miss < 0.0 || over.getAsBoolean());
         return out[0];
     }
 

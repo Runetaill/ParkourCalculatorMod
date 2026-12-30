@@ -34,6 +34,8 @@ public final class RouteStyle {
     private static final int STRAIGHT_TICKS = 8;
     private static final double BENT = 8.5;
     private static final double SLANTED = 1.0;
+    private static final double SPUN = 0.06;
+    private static final int SPUN_TICKS = 5;
     private static final double BENT_OFF = 0.1;
     private static final double BENT_SIZE = 0.02;
     static final int AHEAD = 9;
@@ -108,6 +110,8 @@ public final class RouteStyle {
                 flick[t] = true;
                 flick[t + 1] = true;
                 double weaker = Math.min(Math.abs(turn[t]), Math.abs(turn[t + 1]));
+                double after = turned(turn, t + 2, t + 2 + SPUN_TICKS);
+                out += SPUN * (t < SPUN_TICKS ? after : Math.min(after, turned(turn, t - SPUN_TICKS, t)));
                 out += 0.4 + Math.max(0.0, FLICK_FULL - weaker) * 0.12 + Math.abs(turn[t] + turn[t + 1]) * 0.05 + SLANTED * Math.max(0.0, bend(place, t) - STRAIGHT);
                 if (bent != null) {
                     bent[0] += Math.max(0.0, bent(place, t));
@@ -147,6 +151,14 @@ public final class RouteStyle {
             last = t;
         }
         out += back(massBefore, mass, rest);
+        return out;
+    }
+
+    private static double turned(double[] turn, int from, int to) {
+        double out = 0.0;
+        for (int t = from; t < Math.min(to, turn.length); t++) {
+            out += Math.abs(turn[t]);
+        }
         return out;
     }
 

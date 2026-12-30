@@ -61,7 +61,7 @@ public class HopReachTest {
         }
         FastPlayer end = states[states.length - 1];
         assertTrue(end.onGround && end.posZ > 2.0);
-        HopTail line = HopTail.of(world, states, HopGoal.stand(-0.3, 1.3, 2.7, 4.3, 1.0), () -> false);
+        HopTail line = HopTail.of(new HopScenes(), world, states, HopGoal.stand(-0.3, 1.3, 2.7, 4.3, 1.0), () -> false);
         assertTrue("stuck at " + line.stuck(), line.works());
         HopTail eased = line.eased(0.002);
         assertNotNull(eased.root(eased.end().line()[0].scene, states[0], 0));

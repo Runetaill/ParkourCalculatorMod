@@ -38,7 +38,7 @@ public class HopRestTest {
         FastPlayer[] old = play(task, course.keys, course.yaws, course.keys.length);
         int landing = landing(old);
         FastPlayer[] played = turned(task, course, landing);
-        HopRest rest = new HopRest(task.world, old, landing, null);
+        HopRest rest = new HopRest(new HopScenes(), task.world, old, landing, null);
         int from = landing;
         int[] back = {0};
         assertTrue(rest.joins(played, () -> false, (keys, yaws, rejoined) -> {
@@ -62,7 +62,7 @@ public class HopRestTest {
         RouteEngine.Task task = course.task(() -> 0, () -> false);
         FastPlayer[] old = play(task, course.keys, course.yaws, course.keys.length);
         int landing = landing(old);
-        HopRest rest = new HopRest(task.world, old, landing, task.goal);
+        HopRest rest = new HopRest(new HopScenes(), task.world, old, landing, task.goal);
         int[] rows = {0};
         assertTrue(rest.joins(turned(task, course, landing), () -> false, (keys, yaws, rejoined) -> {
             rows[0] = keys.length;

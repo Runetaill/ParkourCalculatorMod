@@ -37,7 +37,7 @@ final class HopEdge {
                 }
                 out = Math.min(out, open.at(ticks, q - edge, steps[i]));
                 if (dim != null) {
-                    double from = Math.min(q, dark);
+                    double from = q < dark ? q : dark;
                     int walks = (int) ((q - from) / HopRunup.FASTEST);
                     if (walks < out) {
                         out = Math.min(out, walks + dim.at(dips, from - edge, walks > 0 ? HopRunup.FASTEST : speeds[i]));

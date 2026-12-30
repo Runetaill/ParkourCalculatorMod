@@ -213,6 +213,10 @@ public final class PressedBlocks {
         return isButton(k) || isLever(k) || isMoving(k) && !name(k).startsWith("iron_");
     }
 
+    public static boolean isPassage(BlockKind k) {
+        return isDoor(k) || isGate(k);
+    }
+
     private static boolean isMoving(BlockKind k) {
         return isTrapdoor(k) || isDoor(k) || isGate(k);
     }

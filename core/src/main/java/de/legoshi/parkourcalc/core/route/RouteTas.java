@@ -147,7 +147,7 @@ final class RouteTas {
         a.lead = isClosing(next) && first <= last ? lead(first) : 0;
         a.before = RouteRows.copies(inputs.getRows().subList(Math.max(0, first - Math.max(1, a.lead)), first));
         a.between = new ArrayList<Constraint>(constraints(first));
-        for (int i = next; !isClosing(next) && i < Math.min(inputs.size(), next + RouteAsk.MOST_TICKS); i++) {
+        for (int i = next; !isClosing(next) && i < Math.min(inputs.size(), next + RouteAsk.BEHIND_TICKS); i++) {
             Vec3dCore place = placeAt.apply(i + 1);
             if (place == null || inputs.get(i).isTeleportEnabled()) break;
             a.later.add(inputs.get(i).copy());

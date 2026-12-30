@@ -83,7 +83,7 @@ final class StepRuns {
 
     void search(StepArrival from) {
         FastPlayer p = from.player;
-        boolean wet = board.worlds.wet(from);
+        boolean wet = board.worlds(from).wet(from);
         boolean jumps = p.onGround && !wet;
         if (jumps && from.crowd > 1 || !known.add(from)) {
             return;
@@ -112,7 +112,7 @@ final class StepRuns {
     private void fan(StepArrival from, float firstYaw, int firstKeys, int[] styles, boolean jumps, int ownX, int ownZ, Map<Object, Ends> found) {
         FastPlayer p = from.player.copy();
         FastPlayer q = from.player.copy();
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         for (int tick = 0; tick < LONGEST; tick++) {
             if (tick == 0 && !jumps) {
                 q.copyFrom(p);
@@ -125,7 +125,7 @@ final class StepRuns {
                 }
             }
             int keys = pressed(firstKeys, p, tick == 0 && jumps);
-            board.worlds.tick(movement, p, from.tick + tick, keys, faces(keys, firstYaw));
+            board.worlds(from).tick(movement, p, from.tick + tick, keys, faces(keys, firstYaw));
             if (p.onGround || p.posY < from.player.posY - TURNS_ABOVE) {
                 return;
             }
@@ -135,11 +135,11 @@ final class StepRuns {
     private void flies(StepArrival from, Movement189 movement, FastPlayer p, Run run, int ownX, int ownZ, Map<Object, Ends> found) {
         for (int tick = run.turn; tick < LONGEST && p.posY >= from.player.posY - DEEPEST; tick++) {
             int keys = pressed(run.keys, p, false);
-            board.worlds.tick(movement, p, from.tick + tick, keys, faces(keys, run.yaw));
-            FastWorld world = board.worlds.at(from.tick + tick);
+            board.worlds(from).tick(movement, p, from.tick + tick, keys, faces(keys, run.yaw));
+            FastWorld world = board.worlds(from).at(from.tick + tick);
             boolean own = !p.onGround && (int) Math.floor(p.posX) == ownX && (int) Math.floor(p.posZ) == ownZ;
             StepLand.Node node = own ? null : board.ground.under(p, world);
-            boolean dries = p.onGround && board.worlds.wet(from) && !board.worlds.wet(p, from.tick + tick + 1);
+            boolean dries = p.onGround && board.worlds(from).wet(from) && !board.worlds(from).wet(p, from.tick + tick + 1);
             if (node != null && (node != from.node || node.stands() && (dries || !from.near(p)))) {
                 run.ticks = tick + 1;
                 run.speed = Math.hypot(p.motionX, p.motionZ);
@@ -156,12 +156,12 @@ final class StepRuns {
         int[] keys = new int[run.ticks];
         float[] yaws = new float[run.ticks];
         FastPlayer p = from.player.copy();
-        Movement189 movement = Movement189.on(board.worlds.at(from.tick));
+        Movement189 movement = Movement189.on(board.worlds(from).at(from.tick));
         for (int tick = 0; tick < run.ticks; tick++) {
             boolean first = tick < run.turn;
             keys[tick] = pressed(first ? run.firstKeys : run.keys, p, tick == 0 && jumps);
             yaws[tick] = faces(keys[tick], first ? run.firstYaw : run.yaw);
-            board.worlds.tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
+            board.worlds(from).tick(movement, p, from.tick + tick, keys[tick], yaws[tick]);
         }
         board.plays(from, keys, yaws);
     }

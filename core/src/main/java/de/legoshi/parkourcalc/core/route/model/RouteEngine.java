@@ -98,6 +98,10 @@ public interface RouteEngine {
             return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew, tries).with(hands);
         }
 
+        public Task untilOnly(BooleanSupplier ends) {
+            return new Task(world, worlds, origin, goal, threads, best, ends, crew, tries);
+        }
+
         public Task with(IntSupplier hands) {
             this.hands = hands;
             return this;

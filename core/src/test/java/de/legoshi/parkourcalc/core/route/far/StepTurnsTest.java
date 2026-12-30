@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepTurnsTest {
@@ -37,6 +39,22 @@ public class StepTurnsTest {
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
         RouteEngine.Task task = new RouteEngine.Task(world, null, stands(0.5), goal, workers, () -> 0, () -> false, Thread::new);
         return RouteSteps.board(task, (keys, yaws) -> true);
+    }
+
+    private StepBoard finished() {
+        StepBoard out = board(1);
+        assertTrue(RouteSteps.run(out));
+        return out;
+    }
+
+    @Test(timeout = 60000)
+    public void aFinishedSearchLetsGoOfItsMapWhileItsThreadGoesOn() throws InterruptedException {
+        WeakReference<StepBoard> board = new WeakReference<StepBoard>(finished());
+        for (int i = 0; i < 100 && board.get() != null; i++) {
+            System.gc();
+            Thread.sleep(20L);
+        }
+        assertNull(board.get());
     }
 
     private StepBoard crowded(int workers) {

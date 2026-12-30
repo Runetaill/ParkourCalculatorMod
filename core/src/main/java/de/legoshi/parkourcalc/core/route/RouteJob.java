@@ -4,31 +4,40 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Progress;
 import de.legoshi.parkourcalc.core.route.RouteAsk.Route;
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.route.button.PressLeg;
 import de.legoshi.parkourcalc.core.route.button.PressSearch;
 import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.far.StepShorten;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
+import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.HeldViews;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
+import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
@@ -37,6 +46,9 @@ final class RouteJob {
     static final String FULL = "Route search failed: Ran out of memory";
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
+    static final double LONG_TICKS = 250.0;
+    private static final double APART = 48.0;
+    private static final long LATE_NANOS = 10_000_000_000L;
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
@@ -68,8 +80,10 @@ final class RouteJob {
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH_ROUTE = 1.0;
     private static final double CALM_ROUTE = 0.05;
-    private static final double NOTICED = 0.99;
+    static final double NOTICED = 0.99;
     private static final int IDLE_ROUNDS = 2;
+    private static final int AHEAD_SHARE = 4;
+    private static final long AHEAD_NANOS = 1_500_000_000L;
 
     interface Told {
         void route(Route route);
@@ -94,6 +108,7 @@ final class RouteJob {
     private final FastWorld[] later;
     private final FastPlayer origin;
     private final float turnBefore;
+    private final int[] spins;
     private final RouteCalmed calmer = new RouteCalmed();
     private final RowsBack back;
     private final RowsClicks clicks;
@@ -113,7 +128,11 @@ final class RouteJob {
     private long searchedUntil;
     private volatile RowsBack.Fit fit;
     private volatile boolean pressed;
+    private volatile RoutePresser.Pressed newest;
     private volatile boolean pressEnds;
+    private volatile boolean roams;
+    private volatile long roamsAfter = Long.MAX_VALUE;
+    private volatile RoutePresser.Pressed walked;
     private volatile int stops;
     private volatile boolean hurries;
     private volatile Played current;
@@ -129,6 +148,7 @@ final class RouteJob {
         if (!views()) viewer.ends();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
+        spins = ask.shortens || ask.smooths || isKnownWithClicks() ? FacingTurn.spins(origin.yaw, RouteRows.play(ask.old, origin, worlds).yaws) : new int[0];
         later = seen.later == null ? null : seen.later.timeline();
         clicks = RowsClicks.of(ask, origin, worlds);
         back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline(), clicks);
@@ -145,7 +165,7 @@ final class RouteJob {
 
     private boolean spent() {
         long now = System.nanoTime() - began;
-        return now > (ticks == 0 ? mostNanos() : ask.budget - Math.min(ask.budget / SMOOTH_SHARE, calmNanos(ticks)));
+        return now > (ticks == 0 ? mostNanos() : walked != null && pressed ? ask.budget : ask.budget - Math.min(ask.budget / SMOOTH_SHARE, calmNanos(ticks)));
     }
 
     private boolean calmed(int size) {
@@ -262,7 +282,7 @@ final class RouteJob {
     private void sees() {
         synchronized (looking) {
             try {
-                if (ticks == 0) shows(viewer.looks(presser));
+                if (ticks == 0) shows(viewer.looks(roams ? null : presser));
             } catch (RuntimeException e) {
                 e.printStackTrace();
             }
@@ -314,7 +334,7 @@ final class RouteJob {
             return;
         }
         Played old = RouteRows.play(ask.old, origin, worlds);
-        Path way = new Path(old.keys, FacingTurn.followed(origin.yaw, old.yaws), turnBefore, 0, null, clicks == null ? null : clicks.views, null);
+        Path way = laid(old.keys, old.yaws, clicks == null ? null : clicks.views);
         List<InputRow> rows = rows(way);
         Offer offer = rows == null ? null : offer(rows, worlds, UnaryOperator.identity());
         if (offer == null) return;
@@ -324,33 +344,178 @@ final class RouteJob {
     }
 
     private void search() throws InterruptedException {
-        Thread press = ask.presses ? task(1, this::over).beside(this::press) : null;
+        boolean apart = isApart();
+        RouteSteps.Doors doors = apart ? doors() : null;
+        boolean gone = doors != null && doors.left >= LONG_TICKS;
+        if (gone) {
+            roams = true;
+            doors.run();
+            doors = null;
+            if (walked != null && !over()) shorten(walked);
+            if (ticks > 0 || over()) return;
+            roams = false;
+        }
+        Thread parts = null;
+        if (isKnownWithClicks()) {
+            FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
+            RoutePresser.Pressed known = presser.pressed(pressing(1, free(), plain, this::over), ask.pitch, back != null, known());
+            if (known != null && (ask.old.size() > LONG_TICKS || spins.length > 0)) {
+                walks(known);
+                shorten(known);
+                if (ticks > 0 || over()) return;
+            } else if (known != null) parts = task(1, this::over).beside(() -> shorten(known, partsThreads(), presser::hears));
+        }
+        int taken = parts == null ? 0 : partsThreads();
+        AtomicReference<RouteSteps.Doors> near = new AtomicReference<RouteSteps.Doors>();
+        Thread maps = apart ? null : task(1, this::over).beside(() -> near.set(doors()));
+        Thread press = ask.presses ? task(1, this::over).beside(() -> press(taken)) : null;
         if (ask.known != null) {
             Played known = RouteRows.play(ask.known, origin, worlds);
             if (goal.reached(known.probe(known.keys.length, worlds[0]))) lands(known.keys, known.yaws);
         }
         Thread given = ask.shortens ? task(1, this::over).beside(() -> shorten(ask.old)) : null;
         BooleanSupplier ends = () -> over() || settled();
-        hands = isKnownWithClicks() ? 1 : ask.threads;
+        boolean ahead = given == null && !isKnownWithClicks();
+        hands = isKnownWithClicks() ? 1 : ahead ? Math.max(1, ask.threads - ask.threads / AHEAD_SHARE) : ask.threads;
         RouteEngine hops = new RouteHops(this::hands);
         boolean far = ask.shortens && ask.old.size() > WHOLE_TICKS;
         Thread first = far ? given : task(1, ends).beside(() -> hops.search(task(ask.threads, ends).until(() -> ticks == 0 && hops.firstPossibleTick() >= FAR_TICKS), this::lands));
-        while (first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS) first.join(LOOK_MILLIS);
+        BooleanSupplier alone = () -> first.isAlive() && ticks == 0 && System.nanoTime() - began < ALONE_NANOS;
+        BooleanSupplier late = () -> ends.getAsBoolean() || ticks == 0 && System.nanoTime() - began > AHEAD_NANOS;
+        Thread steps = ahead ? task(1, ends).beside(ask.presses ? () -> RouteSteps.throwsAhead(task(ask.threads, late).until(() -> ticks > 0), this::lands) : () -> steps(ends, alone)) : null;
+        if (maps != null) {
+            maps.join();
+            doors = near.getAndSet(null);
+        }
+        while (doors == null && alone.getAsBoolean()) first.join(LOOK_MILLIS);
         hands = 1;
+        if (steps != null && !ask.presses) steps.join();
         if (given != null) given.join();
-        if (ticks == 0 && !far && !over() && !isKnownWithClicks()) new RouteSteps().search(task(ask.threads, ends).with(() -> presser.needsAll() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        roams = doors != null && doors.left >= LONG_TICKS;
+        roamsAfter = doors == null ? Long.MAX_VALUE : LATE_NANOS;
+        if (ticks == 0 && doors != null && !over()) {
+            doors.run();
+            doors = null;
+            if (walked != null && (roams || ticks > LONG_TICKS)) {
+                roams = true;
+                if (!over()) shorten(walked);
+                return;
+            }
+        } else if ((steps == null || ask.presses) && ticks == 0 && !far && !over() && !isKnownWithClicks()) steps(ends, () -> false);
         hands = ticks <= WHOLE_TICKS ? Math.max(1, ask.threads / 2) : 1;
         for (int known = 0; given == null && !pressed && ticks != known && !ends.getAsBoolean(); ) {
             Path from = best();
             known = from.keys.length;
+            if (known > LONG_TICKS) shorten(from, ends);
             if (known > WHOLE_TICKS) {
-                shorten(rows(from));
+                if (!ends.getAsBoolean()) shorten(rows(best()));
                 break;
             }
             new StepShorten().shorten(task(Math.max(1, ask.threads - hands), ends), seeds -> seeds.take(from.keys, from.yaws), this::lands);
         }
         first.join();
+        if (steps != null) steps.join();
         if (press != null) press.join();
+        if (parts != null) parts.join();
+    }
+
+    private boolean isApart() {
+        AABB to = GoalArea.closed(goal.region(), origin);
+        return Far.of(Far.of(to.min.x - origin.posX, to.min.z - origin.posZ), to.min.y - origin.posY) >= APART;
+    }
+
+    private boolean roams() {
+        roams |= ticks == 0 && System.nanoTime() - began > roamsAfter;
+        return roams;
+    }
+
+    private boolean isLate() {
+        return System.nanoTime() - began > LATE_NANOS;
+    }
+
+    private RouteSteps.Doors doors() {
+        if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
+        FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, found -> {
+            boolean taken = takes(found, plain);
+            if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
+            return taken;
+        });
+    }
+
+    private boolean takes(RoutePresser.Pressed found, FastWorld[] plain) {
+        return found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain);
+    }
+
+    private synchronized void walks(RoutePresser.Pressed found) {
+        walked = walked == null || found.keys.length < walked.keys.length ? found : walked;
+    }
+
+    private int partsThreads() {
+        return Math.max(1, ask.threads / 2);
+    }
+
+    private void shorten(RoutePresser.Pressed way) {
+        shorten(way, ask.threads, found -> {
+        });
+    }
+
+    private void shorten(RoutePresser.Pressed way, int threads, Consumer<RoutePresser.Pressed> tells) {
+        FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
+        RouteEngine.Task task = pressing(threads, plain, this::over);
+        RoutePresser.Pressed[] now = {way};
+        new RowsParts(whole(way, plain), goal, ask.hints, (keys, yaws, clicks) -> {
+            RoutePresser.Pressed next = now[0].worlds.moved(free(), plain, keys, spins.length == 0 ? yaws : FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()), clicks);
+            if (next == null || !takes(next, plain)) return null;
+            now[0] = next;
+            tells.accept(next);
+            return whole(next, plain);
+        }, () -> {
+            RoutePresser.Pressed other = newest;
+            if (other == null || other.keys.length >= now[0].keys.length) return null;
+            now[0] = other;
+            return whole(other, plain);
+        }).shorten(task);
+    }
+
+    private FastPlayer free() {
+        FastPlayer from = origin.copy();
+        from.follows = spins.length == 0;
+        return from;
+    }
+
+    private void shorten(Path way, BooleanSupplier over) {
+        FastWorld[] plain = RouteWorld.stretched(worlds, way.keys.length + 1);
+        RowsParts.Whole whole = whole(way, plain);
+        if (whole == null) return;
+        new RowsParts(whole, goal, ask.hints, (keys, yaws, clicks) -> lands(keys, yaws) ? whole(laid(keys, yaws, null), plain) : null).shorten(task(ask.threads, over));
+    }
+
+    private RowsParts.Whole whole(Path way, FastWorld[] plain) {
+        List<InputRow> rows = rows(way);
+        return rows == null ? null : new RowsParts.Whole(rows, origin, new int[0], plain);
+    }
+
+    private RowsParts.Whole whole(RoutePresser.Pressed way, FastWorld[] plain) {
+        FastWorld[] seen = way.worlds.on(plain, 0);
+        return new RowsParts.Whole(rows(way, seen), origin, way.clicks, seen);
+    }
+
+    private List<InputRow> rows(RoutePresser.Pressed way, FastWorld[] seen) {
+        List<InputRow> rows = rows(new Path(way.keys, way.yaws, turnBefore, 0, null), seen, origin);
+        for (int i = 0; i < way.pitches.length; i++) {
+            if (way.pitches[i] == null) continue;
+            rows.get(i).setPitchLocked(true);
+            rows.get(i).setPitch(way.pitches[i]);
+        }
+        for (int click : way.clicks) rows.get(click).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        return rows;
+    }
+
+    private void steps(BooleanSupplier ends, BooleanSupplier alone) {
+        RouteSteps blocks = new RouteSteps(alone, ends);
+        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
@@ -374,7 +539,7 @@ final class RouteJob {
                 way[0] = now == null ? old : now;
                 return seeds.take(way[0].keys, way[0].yaws);
             }, (keys, yaws) -> {
-                Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
+                Path fresh = laid(keys, yaws, null);
                 Played next = played(fresh);
                 if (next == null || !lands(keys, yaws) && !parts.carries(next, way[0], () -> now(old), this::lands)) return false;
                 way[0] = next;
@@ -401,17 +566,22 @@ final class RouteJob {
         return ask.presses && ask.most < ask.old.size();
     }
 
-    private void press() {
+    private void press(int taken) {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = pressing(plain, () -> over() || !pressed && settled());
+        int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1 - taken) : (ask.threads + 1) / PRESS_SHARE;
+        RouteEngine.Task task = pressing(threads, plain, () -> over() || roams() || !pressed && settled());
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         long found = System.nanoTime();
-        presser.calm(pressing(plain, () -> stops > 0 || calmed(found, ticks, Math.max(LATE_CALM_NANOS, ticks * LATE_ROW_NANOS))));
-        pressEnds = pressed;
+        presser.calm(pressing(threads, plain, () -> stops > 0 || calmed(found, ticks, Math.max(LATE_CALM_NANOS, ticks * LATE_ROW_NANOS))));
+        pressEnds = pressed && !roams;
     }
 
-    private RouteEngine.Task pressing(FastWorld[] plain, BooleanSupplier over) {
-        return new RouteEngine.Task(plain[0], plain, origin, goal, isKnownWithClicks() ? Math.max(1, ask.threads - 1) : (ask.threads + 1) / PRESS_SHARE, this::bound, over, work -> group.thread("pkc-route-press", work));
+    private RouteEngine.Task pressing(int threads, FastWorld[] plain, BooleanSupplier over) {
+        return pressing(threads, origin, plain, over);
+    }
+
+    private RouteEngine.Task pressing(int threads, FastPlayer from, FastWorld[] plain, BooleanSupplier over) {
+        return new RouteEngine.Task(plain[0], plain, from, goal, threads, this::bound, over, work -> group.thread("pkc-route-press", work));
     }
 
     private RoutePresser.Known known() {
@@ -432,14 +602,8 @@ final class RouteJob {
         FastWorld[] seen = found.worlds.on(plain, 0);
         RouteEngine.Task task = new RouteEngine.Task(seen[0], seen, origin, goal, 1, () -> 0, this::stopped, Thread::new);
         Path way = new Path(found.keys, found.yaws, turnBefore, 0, null);
-        List<InputRow> rows = rows(way, seen, task.origin());
+        List<InputRow> rows = rows(found, seen);
         if (played(rows, way, seen, task.origin()) == null) return false;
-        for (int i = 0; i < found.pitches.length; i++) {
-            if (found.pitches[i] == null) continue;
-            rows.get(i).setPitchLocked(true);
-            rows.get(i).setPitch(found.pitches[i]);
-        }
-        for (int click : found.clicks) rows.get(click).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
         Offer offer = offer(rows, seen, after -> found.worlds.on(after, size));
         if (offer == null) return false;
         offer.route.clicks = found.clicks;
@@ -449,6 +613,7 @@ final class RouteJob {
         synchronized (this) {
             if (isBeaten(found) || offer.isOutdone()) return false;
             pressed = true;
+            newest = found;
             gains(size);
             shows(offer);
         }
@@ -461,7 +626,7 @@ final class RouteJob {
 
     private boolean lands(int[] keys, float[] yaws, boolean joins) {
         if (keys.length > ask.most || ticks > 0 && keys.length > ticks) return false;
-        Path fresh = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null);
+        Path fresh = laid(keys, yaws, null);
         if (keys.length == ticks) {
             calmer.also(fresh);
             return false;
@@ -589,11 +754,21 @@ final class RouteJob {
         return seen == null ? worlds : seen;
     }
 
+    private Path laid(int[] keys, float[] yaws, HeldViews views) {
+        Path way = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null, views, null);
+        if (spins.length == 0 || played(way) != null) return way;
+        Path spun = way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
+        if (played(spun) == null) return spun;
+        float[] flat = RowsUnspun.laid(origin, keys, spun.yaws, worlds);
+        return flat == null || played(way.with(keys, flat)) == null ? spun : way.with(keys, flat);
+    }
+
     private List<InputRow> rows(Path way, FastWorld[] seen, FastPlayer from) {
         List<InputRow> rows = new ArrayList<InputRow>(way.keys.length);
         float facing = from.yaw;
+        float[] yaws = FacingTurn.followed(facing, way.yaws, spins, ask.old.size());
         for (int i = 0; i < way.keys.length; i++) {
-            float turn = RouteRows.turn(facing, FacingTurn.follow(facing, way.yaws[i]));
+            float turn = FacingTurn.by(facing, yaws[i]);
             facing += turn;
             InputRow row = RouteRows.blankLike(ask.template);
             RouteRows.press(row, way.keys[i]);
@@ -708,9 +883,13 @@ final class RouteJob {
         }
     }
 
+    static boolean isCalmer(double worth, double before, boolean first) {
+        return worth < (first ? NOTICED : 1.0) * before;
+    }
+
     private boolean calms(int size, Path calm) {
         synchronized (calming) {
-            boolean worse = ask.smooths && RouteCalmed.worth(task(best()), calm) >= (calmings == 0 ? NOTICED : 1.0) * RouteCalmed.worth(task(best()), best());
+            boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), calmings == 0);
             if (ticks != size || pressed || worse) return false;
             Offer offer = offer(calm);
             if (offer == null) return false;

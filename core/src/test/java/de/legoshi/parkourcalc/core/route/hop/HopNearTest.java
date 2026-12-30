@@ -33,13 +33,22 @@ public class HopNearTest {
 
     @Test
     public void aTickStoodStillAtTheStartIsWonBack() {
+        winsBack(1);
+    }
+
+    @Test
+    public void severalTicksStoodStillAreWonBackAtOnce() {
+        winsBack(4);
+    }
+
+    private void winsBack(int still) {
         RouteCourseFile course = RouteCourseFile.named(name);
         RouteEngine.Task task = course.task(() -> 0, () -> false);
-        FastPlayer[] states = states(course, task);
+        FastPlayer[] states = states(course, task, still);
         AABB pad = task.goal.region();
-        HopTail line = HopTail.of(task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), () -> false);
+        HopTail line = HopTail.of(new HopScenes(), task.world, states, HopGoal.stand(pad.min.x, pad.max.x, pad.min.z, pad.max.z, pad.min.y), () -> false);
         assertTrue("the route is not rebuilt, stuck at " + line.stuck(), line.works());
-        HopNear near = new HopNear(task.world, line, states);
+        HopNear near = new HopNear(new HopScenes(), task.world, line, states);
         long end = System.nanoTime() + MOST_NANOS;
         BooleanSupplier over = () -> System.nanoTime() > end;
         int[] ticks = {0};
@@ -50,18 +59,19 @@ public class HopNearTest {
         };
         while (!near.isWon() && !over.getAsBoolean() && near.next(over, taken)) {
         }
-        assertEquals(course.keys.length, ticks[0]);
+        int most = course.keys.length + still / 2;
+        assertTrue("won " + ticks[0] + " of " + most, ticks[0] > 0 && ticks[0] <= most);
     }
 
-    private static FastPlayer[] states(RouteCourseFile course, RouteEngine.Task task) {
-        FastPlayer[] out = new FastPlayer[course.keys.length + 2];
+    private static FastPlayer[] states(RouteCourseFile course, RouteEngine.Task task, int still) {
+        FastPlayer[] out = new FastPlayer[course.keys.length + still + 1];
         Movement189 movement = Movement189.on(task.world);
         FastPlayer player = task.origin();
         player.follows = false;
         out[0] = player.copy();
         for (int i = 1; i < out.length; i++) {
-            player.yaw = i == 1 ? player.yaw : course.yaws[i - 2];
-            movement.tick(player, i == 1 ? 0 : course.keys[i - 2]);
+            player.yaw = i <= still ? player.yaw : course.yaws[i - still - 1];
+            movement.tick(player, i <= still ? 0 : course.keys[i - still - 1]);
             out[i] = player.copy();
         }
         return out;

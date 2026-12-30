@@ -55,6 +55,15 @@ final class WildWay {
         this.size = size;
     }
 
+    boolean follows(WildWay other, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (keys[i] != other.keys[i] || yaws[i] != other.yaws[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void drops(int at) {
         shifts(at + 1, at, size - at - 1);
         size--;

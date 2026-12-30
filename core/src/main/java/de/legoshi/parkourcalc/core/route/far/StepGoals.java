@@ -23,6 +23,7 @@ final class StepGoals {
     private static final double LEAST_RUN_UP = 0.1;
     private static final double FASTEST_FALL = 0.29;
     static final int LANDING = 2;
+    private static final double SHORT = 0.3;
 
     private StepGoals() {
     }
@@ -52,6 +53,17 @@ final class StepGoals {
             }
         }
         return least > 0.0 ? out : null;
+    }
+
+    static boolean tooSlow(StepMap.Step next, FastPlayer p, double pace) {
+        int ticks = flies(next, p.motionY);
+        if (ticks <= 0) {
+            return false;
+        }
+        double[] off = StepFlight.offSlime(ticks, pace);
+        double x = p.posX + off[0] * p.motionX;
+        double z = p.posZ + off[0] * p.motionZ;
+        return gap(new double[]{x, x, z, z}, next.to.region) - off[1] > SHORT;
     }
 
     static boolean reaches(StepMap.Step next, double vy, double pace) {

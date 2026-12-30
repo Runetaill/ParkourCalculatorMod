@@ -76,6 +76,10 @@ public final class HopGoal {
         return out;
     }
 
+    public double[] middle() {
+        return new double[]{(box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0};
+    }
+
     boolean ends(HopNode node) {
         boolean dips = node.side >= 0 && node.side / 2 != this.dips / 2 && (node.before.flow == null || node.before.before.flow == null);
         return level(node.y) && floats(node.y, node.vy) && node.ground != climbs && rises(node.vy) && (this.dips < 0 || dips) && (!climbs || swims || node.stays());
@@ -177,7 +181,7 @@ public final class HopGoal {
         return holds(p) && dipsInto(p, world);
     }
 
-    boolean reached(FastPlayer p, FastWorld world) {
+    public boolean reached(FastPlayer p, FastWorld world) {
         boolean inside = p.posX >= box[0] - EDGE && p.posX <= box[1] + EDGE && p.posZ >= box[2] - EDGE && p.posZ <= box[3] + EDGE;
         if (!inside || p.onGround == climbs || !rises(p.motionY) || !level(p.posY) || !floats(p.posY, p.motionY) || !carries(p) || carry != null && !carry.holds(p)) {
             return false;

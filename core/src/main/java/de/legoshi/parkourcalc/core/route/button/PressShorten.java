@@ -67,6 +67,7 @@ final class PressShorten {
     private final Supplier<PressWay> best;
     private final Predicate<PressWay> found;
     private final HopScenes scenes = new HopScenes();
+    private final PressSpots spots = new PressSpots();
     private final Map<List<Object>, Known> known = new HashMap<List<Object>, Known>();
     private final Set<Known> resting = new LinkedHashSet<Known>();
     private volatile long throughAt = Long.MAX_VALUE;
@@ -105,7 +106,7 @@ final class PressShorten {
                 FastWorld[] worlds = way.over(start.worlds, 0);
                 int end = from;
                 while (end < size && ModelReplay.at(worlds, end) == ModelReplay.at(worlds, from)) end++;
-                return new HopRest(ModelReplay.at(worlds, from), Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
+                return new HopRest(scenes, ModelReplay.at(worlds, from), Arrays.copyOf(states, end + 1), from, end == size ? task.goal : null);
             });
         }
 
@@ -330,7 +331,7 @@ final class PressShorten {
                 stands.accept(way);
             }
             return joins;
-        }).on(scenes);
+        }).on(scenes).on(spots);
     }
 
     long throughAt() {

@@ -9,7 +9,7 @@ public class Movement189 implements FastMovement {
 
     private static final double HALF_WIDTH = MovementRules.HALF_WIDTH;
     private static final double HEIGHT = MovementRules.HEIGHT;
-    private static final double STEP_HEIGHT = MovementRules.STEP_HEIGHT;
+    static final double STEP_HEIGHT = MovementRules.STEP_HEIGHT;
     private static final double BASE_SPEED = 0.10000000149011612D;
     private static final double SPRINT_MODIFIER = 0.30000001192092896D;
     private static final double SPEED_MODIFIER = 0.20000000298023224D;
@@ -17,6 +17,7 @@ public class Movement189 implements FastMovement {
     private FastWorld world;
     private final MovementRules rules;
     private final boolean later;
+    private final Glide glide;
     final int climbNear;
     double outX, outY, outZ;
     private double[] list = new double[6 * 4];
@@ -31,6 +32,7 @@ public class Movement189 implements FastMovement {
         this.world = world;
         this.rules = rules;
         later = rules.later;
+        glide = new Glide(rules);
         climbNear = later ? BlockKind.LADDER | FastWorld.NEAR_HATCH : BlockKind.LADDER;
     }
 
@@ -95,6 +97,12 @@ public class Movement189 implements FastMovement {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);
             p.facing = p.yaw;
         }
+        if (!glide.plays(p, keys, world)) {
+            walk(p, keys);
+        }
+    }
+
+    final void walk(FastPlayer p, int keys) {
         FastWorld w = world;
         int near;
         if (seenWorld == w && seenVersion == w.version() && p.minX == seenMinX && p.minY == seenMinY && p.minZ == seenMinZ
@@ -273,7 +281,7 @@ public class Movement189 implements FastMovement {
         }
     }
 
-    private static double clamp(double v) {
+    static double clamp(double v) {
         return Math.max(-MovementRules.LADDER_SPEED, Math.min(MovementRules.LADDER_SPEED, v));
     }
 
@@ -328,9 +336,11 @@ public class Movement189 implements FastMovement {
     }
 
     private static float aiMoveSpeed(FastPlayer p) {
-        int speed = Math.max(0, Math.min(p.speed, 15));
-        int slow = Math.max(0, Math.min(p.slowness, 15));
-        return SPEED_CACHE[p.sprinting ? 1 : 0][speed][slow];
+        return moveSpeed(p.sprinting, p.speed, p.slowness);
+    }
+
+    static float moveSpeed(boolean sprinting, int speed, int slowness) {
+        return SPEED_CACHE[sprinting ? 1 : 0][Math.max(0, Math.min(speed, 15))][Math.max(0, Math.min(slowness, 15))];
     }
 
     private static float attributeSpeed(boolean sprinting, int speed, int slowness) {
