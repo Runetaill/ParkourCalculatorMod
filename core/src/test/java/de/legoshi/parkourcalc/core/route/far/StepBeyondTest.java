@@ -127,4 +127,54 @@ public class StepBeyondTest {
         StepLand land = land(14);
         assertFalse(land.guesses(new HashSet<StepLand.Node>(Collections.singletonList(at(land, BESIDE + 0.5, 0.5))), MOST, node -> 0.0));
     }
+
+    @Test
+    public void aLargerMapWithoutAWayIsTakenWhenItReachesMorePlaces() {
+        FastWorld world = new FastWorld(-20, -10, -100, 100, 50, 20);
+        for (int z = 0; z >= -80; z -= BESIDE) {
+            world.set(0, 0, z, STONE);
+        }
+        world.set(60, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepScope widest = StepScope.FIRST;
+        while (widest.wider() != null) {
+            widest = widest.wider();
+        }
+        StepLand small = new StepLand(world, null, start, goal(60), StepScope.FIRST, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        StepLand large = new StepLand(world, null, start, goal(60), widest, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        assertFalse(small.leads());
+        assertFalse(large.leads());
+        assertTrue(large.leadsFurtherThan(small));
+        assertFalse(small.leadsFurtherThan(large));
+        assertFalse(large.leadsFurtherThan(large));
+    }
+
+    @Test
+    public void aPlaceOfferedOftenMakesRoomForAnother() {
+        FastWorld world = new FastWorld(-20, -10, -20, 60, 50, 20);
+        for (int z = 0; z < 6; z += 2) {
+            world.set(0, 0, z, STONE);
+        }
+        world.set(6, 0, 0, STONE);
+        world.set(-6, 0, 0, STONE);
+        for (int z = -20; z <= 20; z++) {
+            for (int y = -10; y < 6; y++) {
+                world.set(3, y, z, STONE);
+                world.set(-3, y, z, STONE);
+            }
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, goal(30), () -> false);
+        HashSet<StepLand.Node> reached = new HashSet<StepLand.Node>(Arrays.asList(land.start, at(land, 0.5, 2.5), at(land, 0.5, 4.5)));
+        assertTrue(land.guesses(reached, 1, node -> 0.0));
+        assertFalse(at(land, 6.5, 0.5).back.isEmpty());
+        assertTrue(at(land, -5.5, 0.5).back.isEmpty());
+        assertTrue(land.guesses(reached, 1, node -> 0.0));
+        assertTrue(land.guesses(reached, 1, node -> 0.0));
+        assertFalse(at(land, -5.5, 0.5).back.isEmpty());
+    }
 }
