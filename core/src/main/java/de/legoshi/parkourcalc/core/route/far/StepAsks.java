@@ -69,6 +69,11 @@ final class StepAsks {
         return null;
     }
 
+    List<StepMap.Step> one(StepMap.Step step) {
+        List<StepMap.Step> run = Collections.singletonList(step);
+        return !step.from.slime && !step.to.slime && step.from.part != step.to.part && known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run)) ? run : null;
+    }
+
     private boolean known(List<StepMap.Step> run) {
         StepLand.Node edge = run.get(0).edge;
         boolean dry = run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips() && !climbs(step.to));
