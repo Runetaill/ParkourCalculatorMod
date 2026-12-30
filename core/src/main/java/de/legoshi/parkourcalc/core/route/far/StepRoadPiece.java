@@ -25,10 +25,10 @@ final class StepRoadPiece {
     private static final long LONGEST = 4_000_000_000L;
     private static final long SEARCHING = 2_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
-    private static final long CHAINS = 5_000_000_000L;
-    private static final long DRY_CHAINS = 800_000_000L;
-    private static final long LONG_CHAINS = 1_600_000_000L;
-    private static final long BOUNCED_CHAINS = 4_000_000_000L;
+    private static final long CHAINS = 2_500_000_000L;
+    private static final long DRY_CHAINS = 400_000_000L;
+    private static final long LONG_CHAINS = 500_000_000L;
+    private static final long BOUNCED_CHAINS = 1_600_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
