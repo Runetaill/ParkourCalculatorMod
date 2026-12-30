@@ -498,10 +498,6 @@ final class StepBoard {
         quietUntil = ended + GUESS_RESTS * (ended - began);
     }
 
-    synchronized long standing() {
-        return worked - newest;
-    }
-
     synchronized void done(Job job) {
         active--;
         narrowing -= job.window == null ? 0 : 1;

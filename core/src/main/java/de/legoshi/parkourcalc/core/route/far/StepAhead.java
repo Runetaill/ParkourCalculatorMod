@@ -29,6 +29,8 @@ final class StepAhead implements StepDarts.Taker {
     private volatile boolean spent;
     private long thrown;
     private double allowed = FIRST_NANOS;
+    private int places;
+    private long standing;
     private long slices;
 
     StepAhead(StepBoard board, BooleanSupplier over) {
@@ -97,9 +99,11 @@ final class StepAhead implements StepDarts.Taker {
     }
 
     void searched(long nanos) {
-        double share = board.map.isOpen() ? OPEN_SHARE : share(board.standing());
+        int reached = board.places();
         synchronized (this) {
-            allowed += share * nanos;
+            standing = reached > places ? 0L : standing + nanos;
+            places = Math.max(places, reached);
+            allowed += (board.map.isOpen() ? OPEN_SHARE : share(standing)) * nanos;
         }
     }
 
