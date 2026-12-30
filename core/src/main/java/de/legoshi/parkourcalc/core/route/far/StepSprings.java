@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 final class StepSprings {
 
     private static final double[][] ANYWHERE = {};
+    static final double[][] NOWHERE = {};
     private static final double CELL = 0.06;
     private static final int MOST_CELLS = 24;
     private static final int LOOKS = 5;
@@ -30,7 +31,11 @@ final class StepSprings {
 
     double[][] pads(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double[][] lands, double bounce) {
         List<Object> key = Arrays.<Object>asList(into.from.id, into.to.id, next.to.id, Math.round(bounce / SAME_BOUNCE), System.identityHashCode(worlds.at(tick)));
-        return known.computeIfAbsent(key, asked -> new Look(worlds, tick, into, next, lands, bounce).pads());
+        double[][] pads = known.computeIfAbsent(key, asked -> new Look(worlds, tick, into, next, lands, bounce).pads());
+        if (pads == NOWHERE) {
+            board.weigh.misses(next, bounce);
+        }
+        return pads;
     }
 
     static double off(double[][] pads, double x, double z) {
@@ -123,7 +128,7 @@ final class StepSprings {
                     }
                 }
             }
-            return out.toArray(ANYWHERE);
+            return out.isEmpty() && !until.over() ? NOWHERE : out.toArray(ANYWHERE);
         }
 
         private boolean nearest(Boolean[][] works, int row, int i) {

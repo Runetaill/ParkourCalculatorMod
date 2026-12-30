@@ -161,7 +161,7 @@ final class StepAsks {
         StepMap.Step only = run.get(0);
         if (run.size() == 1 && StepToss.asks(only.edge, only.to)) {
             boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
-            return lands ? Answer.YES : over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : Answer.NO;
+            return lands ? Answer.YES : over.getAsBoolean() || !glances ? Answer.UNKNOWN : Answer.MAYBE;
         }
         StepClock until = StepClock.after((glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1));
         StepLand.Node edge = run.get(0).edge;

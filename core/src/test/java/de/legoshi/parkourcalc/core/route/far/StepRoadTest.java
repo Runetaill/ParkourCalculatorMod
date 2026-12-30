@@ -38,6 +38,23 @@ public class StepRoadTest {
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
         assertTrue(runs(new StepRoad(board, null, true), board));
+        replays(board);
+    }
+
+    @Test
+    public void whatTheOrdinarySearchReachedCountsForThePiecesToo() {
+        StepBoard board = board(3);
+        RouteSteps.runs(board, () -> board.arrivals().size() > 12);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        double before = road.least(road.realStart());
+        road.hears();
+        assertTrue(road.least(road.realStart()) < before - 20.0);
+        assertTrue(runs(road, board));
+        replays(board);
+    }
+
+    private void replays(StepBoard board) {
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {

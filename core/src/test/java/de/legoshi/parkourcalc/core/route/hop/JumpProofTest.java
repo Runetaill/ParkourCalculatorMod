@@ -6,6 +6,9 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
@@ -13,6 +16,8 @@ import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 public class JumpProofTest {
@@ -66,6 +71,28 @@ public class JumpProofTest {
             }
         }
         assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(4, 0, 0), 1.0));
+    }
+
+    @Test
+    public void aBlockOnTheWayThatNobodyKnowsLeavesTheJumpOpen() {
+        floor(-9, 0);
+        world.set(4, 0, 0, STONE);
+        world.set(7, 0, 0, STONE);
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(7, 0, 0), 1.0));
+        assertTrue(touches(top(7, 0, 0), Collections.<double[]>emptyList()));
+        assertFalse(touches(top(7, 0, 0), Collections.singletonList(top(4, 0, 0)[0])));
+        world.set(4, 1, 0, STONE);
+        world.set(4, 2, 0, STONE);
+        assertFalse(touches(top(7, 0, 0), Collections.<double[]>emptyList()));
+    }
+
+    @Test
+    public void aFallOntoTheFloorBesideABlockStepsUpOntoIt() {
+        floor(-9, 0);
+        world.set(7, -1, 0, STONE);
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(7, -1, 0), 0.0));
+        world.set(6, -2, 0, STONE);
+        assertEquals(15, ticks(tops(-9, 0), top(7, -1, 0), 0.0));
     }
 
     @Test
@@ -132,6 +159,53 @@ public class JumpProofTest {
         assertEquals(JumpProof.NEVER, proof().leastTicksFrom(bounced(-0.3), top(5, 3, 0), 4.0, false, NODES));
     }
 
+    @Test
+    public void aWideFloorGetsTheAnswerOfItsParts() {
+        FastWorld wide = new FastWorld(-2, -10, -2, 60, 20, 60);
+        for (int x = 0; x < 48; x++) {
+            for (int z = 0; z < 48; z++) {
+                wide.set(x, 0, z, STONE);
+            }
+        }
+        JumpProof proof = new JumpProof(new FastPlayer(), wide);
+        Random random = new Random(3);
+        int never = 0;
+        for (int i = 0; i < 40; i++) {
+            double[][] goal = top(48 + random.nextInt(9), 0, random.nextInt(48));
+            double height = 1.0 + random.nextInt(5) - 3;
+            boolean parts = true;
+            List<double[]> floor = new ArrayList<double[]>();
+            for (int part = 0; part < 64; part++) {
+                int at = part;
+                double[][] some = IntStream.range(0, 36).mapToObj(k -> top(6 * (at / 8) + k / 6, 0, 6 * (at % 8) + k % 6)[0]).toArray(double[][]::new);
+                floor.addAll(Arrays.asList(some));
+                parts &= proof.leastTicks(some, 1.0, 0.0, goal, height, false, NODES) == JumpProof.NEVER;
+            }
+            assertEquals("goal " + Arrays.toString(goal[0]) + " at " + height, parts, proof.leastTicks(floor.toArray(new double[0][]), 1.0, 0.0, goal, height, false, NODES) == JumpProof.NEVER);
+            never += parts ? 1 : 0;
+        }
+        assertTrue("never " + never, never > 5 && never < 35);
+    }
+
+    @Test
+    public void aStoppedProofEndsAtOnceAndNeverSaysNever() {
+        FastWorld world = new FastWorld(-2, -10, -2, 30, 20, 30);
+        world.set(0, 0, 0, STONE);
+        JumpProof proof = new JumpProof(new FastPlayer(), world);
+        double[][] floor = top(0, 0, 0);
+        double[][] goal = top(4, 0, 4);
+        int[] asked = new int[1];
+        assertEquals(JumpProof.NEVER, proof.until(() -> asked[0]++ < 0).leastTicks(floor, 1.0, 0.0, goal, 2.0, false, NODES));
+        int all = asked[0];
+        assertTrue("asked " + all, all > 20);
+        for (int stop = 0; stop < all; stop += Math.max(1, all / 20)) {
+            int at = stop;
+            asked[0] = 0;
+            assertNotEquals("stopped after " + stop, JumpProof.NEVER, proof.until(() -> asked[0]++ >= at).leastTicks(floor, 1.0, 0.0, goal, 2.0, false, NODES));
+            assertTrue("asked " + asked[0] + " times, stopped after " + stop, asked[0] <= stop + 4);
+        }
+    }
+
     private static FastPlayer bounced(double x) {
         FastPlayer out = new FastPlayer();
         out.posX = 0.5;
@@ -184,6 +258,21 @@ public class JumpProofTest {
 
     private JumpProof proof() {
         return new JumpProof(new FastPlayer(), world);
+    }
+
+    private boolean touches(double[][] goal, List<double[]> known) {
+        JumpTouch.Places places = new JumpTouch.Places() {
+            @Override
+            public List<double[]> floors(double[] rect, double height) {
+                return known;
+            }
+
+            @Override
+            public boolean hangs(int x, int y, int z) {
+                return false;
+            }
+        };
+        return new JumpProof(JumpProof.EXACT, 0, 0, 0, null, world).mayTouch(tops(-9, 0), 1.0, null, goal, 1.0, false, places, 12, NODES, () -> false);
     }
 
     private void floor(int first, int last) {

@@ -184,9 +184,13 @@ final class StepDirect implements HeapFloor.Eased {
             return;
         }
         try {
+            long began = StepClock.nanos();
             lists(jump, board.start, from, step, PROOF_NANOS);
             jump.listed = 0L;
             jump.proven = true;
+            if (board.why != null) {
+                board.why.helped(jump.shut > 0.0 ? "flights no" : jump.spent ? "flights spent" : "flights open", 0, step, StepClock.nanos() - began, 0, false);
+            }
         } finally {
             jump.busy.unlock();
         }

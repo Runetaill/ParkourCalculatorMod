@@ -61,6 +61,7 @@ final class StepLand {
         Node above;
         int part;
         double bounce;
+        int wet;
         boolean near;
         boolean aim;
         volatile double off;
@@ -76,6 +77,7 @@ final class StepLand {
         private double launched = Double.NaN;
         StepLaunches.Job jobs;
         private volatile Map<Double, Flown> flown;
+        private final Map<Integer, Set<Node>> graded = new ConcurrentHashMap<Integer, Set<Node>>(2);
         private volatile int[] beside;
         private volatile double soaked = Double.NEGATIVE_INFINITY;
         volatile int[] box;
@@ -99,6 +101,7 @@ final class StepLand {
             this.door = like.door;
             this.passes = like.passes;
             this.slime = like.slime;
+            this.wet = like.wet;
             this.bounce = like.bounce;
             this.sides = like.sides;
             this.kicks = like.kicks;
@@ -407,6 +410,7 @@ final class StepLand {
     private static final double DRIFTS_BELOW = 12.0;
     private static final int DRIFTS = 10;
     static final double JUMP = 0.42;
+    static final double GRADE = 0.02;
     private static final double IN = 0.001;
     private static final double WEAKER = 0.05;
     private static final double FINE = 0.001;
@@ -748,6 +752,9 @@ final class StepLand {
                 }
                 node.cells = cells.packed();
                 node.slime = slime;
+                while (slime && this.blocks.wets((int) Math.floor(node.x), (int) Math.floor(node.height) + node.wet, (int) Math.floor(node.z))) {
+                    node.wet++;
+                }
                 node.when = first.when;
                 node.door = first.door;
                 node.group = surface;
@@ -1154,7 +1161,7 @@ final class StepLand {
             Runnable flight = () -> {
                 StepFlight up = new StepFlight(this, out);
                 if (node.slime) {
-                    up.bounces(node.cells.copy(), node.height, bounce);
+                    up.bounces(new StepPatch(blocks.grid).add(node.region, false).keep(node.cells), node.height, bounce);
                 } else {
                     up.leaps(node.cells.copy(), node.height, bounce, StepFlight.running(pace), false, 0);
                 }
@@ -1465,6 +1472,34 @@ final class StepLand {
         return flies(bounce, hop) > 0;
     }
 
+    static int grade(double bounce) {
+        return (int) Math.ceil((bounce - JUMP) / GRADE - SAME);
+    }
+
+    boolean lands(Hop hop, int grade) {
+        Node node = hop.from;
+        double bounce = JUMP + grade * GRADE;
+        if (!node.slime || node == start || hop.by.weaker <= 0.0 || grade <= 0 || bounce >= node.bounce || !hop.by.doors.isEmpty()) {
+            return true;
+        }
+        Set<Node> there = node.graded.get(grade);
+        if (there == null) {
+            Notes known = notes();
+            Launch out = new Launch(node, bounce, StepDoors.NONE, known);
+            Flown flown = out.flies(() -> new StepFlight(this, out).bounces(node.cells.copy(), node.height, bounce));
+            notes.add(known);
+            there = new HashSet<Node>();
+            for (Seen seen : flown.seen) {
+                there.add(seen.to);
+                if (dives(node, seen.to)) {
+                    there.add(seen.to.dip);
+                }
+            }
+            node.graded.put(grade, there);
+        }
+        return there.contains(hop.to);
+    }
+
     static int flies(double bounce, Hop hop) {
         if (Math.max(bounce, JUMP) <= hop.by.weaker) {
             return 0;
@@ -1474,8 +1509,10 @@ final class StepLand {
         int high = 0;
         double vy = Math.max(bounce, JUMP);
         for (int tick = 1; vy > 0.0 || y > rise; tick++) {
+            boolean wet = StepFlight.soaks(y, hop.from.wet);
+            vy = wet ? StepFlight.paddles(vy) : vy;
             y += vy;
-            vy = StepFlight.falling(vy);
+            vy = wet ? StepFlight.wades(vy) : StepFlight.falling(vy);
             high = y >= rise ? tick : high;
         }
         return high > 0 && high >= hop.by.needs ? high + 1 : 0;

@@ -16,6 +16,7 @@ final class StepCorners {
 
     private static final long NANOS = 250_000_000L;
     private static final int LONGER = 4;
+    private static final int SPRUNG = 2;
     private static final int RESTING = 3;
     private static final int MOST_RESTING = 60;
     private static final int ANEW = 8;
@@ -36,18 +37,22 @@ final class StepCorners {
     }
 
     static boolean asks(StepArrival via, StepMap.Step step) {
-        return (rests(via) || via.springs() && via.node.stands() && via.before != null && rests(via.before)) && (step.to.hangs() || step.to.stands()) && step.doors.isEmpty() && !step.beside && !step.to.aim;
+        return (rests(via) || climbs(via, step) || via.springs() && via.node.stands() && via.before != null && rests(via.before)) && (step.to.hangs() && !step.to.aim || step.to.stands()) && step.doors.isEmpty() && !step.beside;
+    }
+
+    private static boolean climbs(StepArrival via, StepMap.Step step) {
+        return via.node.hangs() && !via.slips && step.to.stands();
     }
 
     private static boolean rests(StepArrival at) {
-        return at.node.stands() && !at.node.slime && at.player.onGround && !at.springs();
+        return (at.node.stands() || at.node.kind == StepLand.Kind.START) && !at.node.slime && at.player.onGround && !at.springs();
     }
 
     StepArrival lands(StepArrival via, StepMap.Step step, int level) {
         double springs = springs(via, step);
         StepArrival from = via;
         List<StepLand.Node> between = new ArrayList<StepLand.Node>();
-        for (int back = via.springs() ? 1 : BACKS[ThreadLocalRandom.current().nextInt(BACKS.length)]; back > 0 && from.before != null && rests(from.before); back--) {
+        for (int back = via.node.hangs() ? 0 : via.springs() ? 1 : BACKS[ThreadLocalRandom.current().nextInt(BACKS.length)]; back > 0 && from.before != null && rests(from.before); back--) {
             between.add(0, from.node);
             from = from.before;
         }
@@ -59,7 +64,7 @@ final class StepCorners {
         StepCorner rested = resumed(key);
         ThreadLocalRandom luck = ThreadLocalRandom.current();
         StepCorner corner = rested != null ? rested : new StepCorner(board, from, between, step.to, Collections.singleton(step.to), luck.nextInt(StepStroll.MOST_SPOTS), springs, luck.nextLong());
-        StepClock end = StepClock.after(NANOS << Math.min(LONGER, level));
+        StepClock end = StepClock.after(NANOS << Math.min(LONGER, via.springs() ? level + SPRUNG : level));
         List<StepArrival> found = new ArrayList<StepArrival>();
         corner.lands(() -> end.over() || board.task.over(), 1, found);
         if (found.isEmpty()) {
@@ -67,6 +72,9 @@ final class StepCorners {
             return null;
         }
         StepArrival one = found.get(0);
+        if (step.to.aim && !StepWorlds.on(one.player, board.task.goal)) {
+            return null;
+        }
         return between.isEmpty() ? one : legs(one, between);
     }
 

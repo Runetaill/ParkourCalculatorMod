@@ -238,6 +238,7 @@ final class StepBack implements HeapFloor.Eased {
         int longer;
         int chained;
         int calls;
+        int vain;
         int stepped;
         long flown;
         final List<Way> ways = new ArrayList<Way>();
@@ -485,9 +486,13 @@ final class StepBack implements HeapFloor.Eased {
     }
 
     private static List<StepLand.Node> steppedTo(StepBoard board, StepLand.Node at) {
+        return stepsAside(board, at, at);
+    }
+
+    static List<StepLand.Node> stepsAside(StepBoard board, StepLand.Node at, StepLand.Node to) {
         List<StepLand.Node> out = new ArrayList<StepLand.Node>();
         synchronized (board) {
-            for (StepMap.Step step : board.steps.into(at)) {
+            for (StepMap.Step step : board.steps.into(to)) {
                 StepLand.Node side = step.from;
                 boolean close = side != at && side.stands() && !side.slime && step.doors.isEmpty() && Math.abs(side.height - at.height) <= STEP_UP && Math.hypot(side.x - at.x, side.z - at.z) <= STEP_ALONG;
                 if (close && !out.contains(side) && board.step(at, side) != null) {
@@ -495,7 +500,7 @@ final class StepBack implements HeapFloor.Eased {
                 }
             }
         }
-        out.sort(Comparator.comparingDouble(side -> Math.hypot(side.x - at.x, side.z - at.z)));
+        out.sort(Comparator.comparingDouble(side -> Math.hypot(side.x - to.x, side.z - to.z)));
         return out.subList(0, Math.min(STEPPED, out.size()));
     }
 
@@ -869,6 +874,13 @@ final class StepBack implements HeapFloor.Eased {
         return bounces && strongest(jump(via, to), via, new HashSet<Long>(), least) != null;
     }
 
+    int vain(StepArrival via, StepLand.Node to) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            return jump.vain;
+        }
+    }
+
     Answer sprung(StepArrival via, StepLand.Node to, HopGoal goal, double least) {
         boolean bounces = asks(via, to) && via.before != null && place(via) != null && place(via).slime && via.player.motionY > SPRUNG;
         List<StepArrival> out = Collections.<StepArrival>emptyList();
@@ -886,6 +898,11 @@ final class StepBack implements HeapFloor.Eased {
             out = sprung(jump, sprung, from, to, goal, reached, least > 0.0 ? SPRUNG_SHORT_NANOS : SPRUNG_ASKS_NANOS);
             if (sprung.next + sprung.asked.size() > had && (least <= 0.0 || until.over())) {
                 break;
+            }
+        }
+        if (jump != null && out.isEmpty()) {
+            synchronized (jump) {
+                jump.vain++;
             }
         }
         return new Answer(out, reached, out.isEmpty() ? 0 : 1, out.isEmpty() ? Double.POSITIVE_INFINITY : 0.0);
@@ -1458,7 +1475,7 @@ final class StepBack implements HeapFloor.Eased {
         return low + INSIDE + (high - low - 2.0 * INSIDE) * share;
     }
 
-    private static FastPlayer fresh(FastPlayer p, double vx, double vz) {
+    static FastPlayer fresh(FastPlayer p, double vx, double vz) {
         p.motionX = vx;
         p.motionZ = vz;
         p.collidedHorizontally = false;
