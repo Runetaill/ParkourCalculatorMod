@@ -394,7 +394,7 @@ final class StepScout {
 
     void misses(StepArrival via, StepMap.Step step) {
         Look look = step.look;
-        if (look != null && look.trusts && !via.guessed && look.lands.size() == 1 && look.lands.get(0) == step.sure && ++look.lost >= DISTRUSTS) {
+        if (look != null && look.trusts && !via.guessed && look.lands.size() == 1 && look.lands.get(0) == step.sure() && ++look.lost >= DISTRUSTS) {
             unlands(step, look, via.player.motionY);
         }
     }
@@ -1122,9 +1122,9 @@ final class StepScout {
             springs(ahead.step, look);
             return;
         }
-        if (ahead.step.sure != null && !look.trusts) {
+        if (ahead.step.sure() != null && !look.trusts) {
             look.trusts = true;
-            look.lands.add(ahead.step.sure);
+            look.lands.add(ahead.step.sure());
             look.level = Math.max(1, look.level);
             ahead.step.lands(look.least());
             return;

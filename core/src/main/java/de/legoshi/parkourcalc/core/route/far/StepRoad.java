@@ -1019,7 +1019,7 @@ final class StepRoad {
             return StepMap.NEVER;
         }
         double after = step.to.aim ? 0.0 : steps.ends(step, plan.reach, speed);
-        after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond[step.id()]) : after;
+        after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond(step.id())) : after;
         return step.cost(speed) + price(step, plan.costs) + after;
     }
 
