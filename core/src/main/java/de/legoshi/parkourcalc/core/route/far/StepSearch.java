@@ -70,6 +70,10 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int ALONG = -1;
     private static final int ONWARD = -7;
     private static final int CLIMB = -2;
+    private static final int OVER = -8;
+    private static final int PAST = -9;
+    private static final int MOST_BACK = 2;
+    private static final int MOST_OVER = 40;
     private static final int CLIMBS = 4;
     private static final double UNDER = 2.0;
     private static final long RUNG_NANOS = 300_000_000L;
@@ -153,6 +157,7 @@ final class StepSearch implements HeapFloor.Eased {
 
     private int presses(StepArrival via, StepMap.Step step, int level) {
         StepArrival next = board.presses.lands(this, via, via, step, level);
+        next = next == null && unreached(step) ? pressesOver(via, step, level) : next;
         told(via, step, next == null ? 0 : next.keys.length, 0, Math.min(level, MOST_LEVELS - 1));
         if (next != null) {
             between(via, next);
@@ -173,6 +178,44 @@ final class StepSearch implements HeapFloor.Eased {
             told(via, step, landing.keys.length, 0, 0);
             takes(via, step, landing);
         }
+    }
+
+    private StepArrival pressesOver(StepArrival via, StepMap.Step step, int level) {
+        StepArrival from = via.before == null || StepBounces.springs(via.node) ? null : placeBefore(via);
+        boolean asks = from != null && via.tick - from.tick <= MOST_OVER && from.notes().vainBefore.add(Arrays.asList(OVER, step.to.id, via.node.id, level));
+        return asks ? board.presses.landsOver(from, step, level) : null;
+    }
+
+    private boolean pressesPast(StepArrival via, StepMap.Step step, int level) {
+        StepArrival landing = unreached(step) ? past(via, step, level) : null;
+        if (landing == null) {
+            return false;
+        }
+        told(via, step, Math.max(1, landing.tick - via.tick), 0, 0);
+        between(via, landing);
+        return board.takes(landing);
+    }
+
+    StepArrival past(StepArrival via, StepMap.Step step, int level) {
+        int round = level > 0 ? 1 : 0;
+        if (board.presses == null || StepBounces.springs(via.node) || !step.to.stands() && !step.to.hangs()) {
+            return null;
+        }
+        List<StepArrival> froms = new ArrayList<StepArrival>();
+        for (StepArrival from = via; from != null && froms.size() <= MOST_BACK && via.tick - from.tick <= MOST_OVER; from = from.before == null ? null : placeBefore(from)) {
+            froms.add(step.rushed && froms.size() == 1 ? 0 : froms.size(), from);
+        }
+        for (StepArrival from : froms) {
+            for (int turn = 0; turn <= StepPresses.MOST_PAST && !board.task.over(); turn++) {
+                boolean asks = from.notes().vainBefore.add(Arrays.asList(PAST, step.to.id, via.node.id, turn, round));
+                StepArrival landing = asks ? board.presses.landsPast(from, via, step, turn, round) : null;
+                if (landing != null) {
+                    landing.asks(landing.before, step);
+                    return landing;
+                }
+            }
+        }
+        return null;
     }
 
     private boolean direct(StepArrival via, StepMap.Step step, int level, long began) {
@@ -261,7 +304,11 @@ final class StepSearch implements HeapFloor.Eased {
                 takes(paired.get(0).before, step, paired.get(0));
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
-            if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
+            boolean off = (StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF;
+            if ((off || step.rushed) && pressesPast(via, step, level)) {
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
+            if (off) {
                 told(via, step, 0, 0, level);
                 if (!via.notes().vain.contains(step.to.id)) {
                     return level + 1;
@@ -334,7 +381,7 @@ final class StepSearch implements HeapFloor.Eased {
         if (trial.landsBest()) {
             return board.ends(step) ? StepBoard.DONE : StepBoard.FIRST_PART;
         }
-        if (direct(via, step, level, began)) {
+        if (direct(via, step, level, began) || !lands && pressesPast(via, step, level)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
         if (via.before == null && !lands && !trial.paused() && !StepBounces.springs(via.node)) {
