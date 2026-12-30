@@ -80,6 +80,34 @@ public class StepRoadTest {
         assertTrue(ends.onGround);
     }
 
+    @Test
+    public void aPlayerWhoWouldSlideOffTheBlockStillStops() {
+        FastPlayer from = stands(0.95);
+        from.motionX = 0.25;
+        stopsAt(from, stands(0.5));
+    }
+
+    @Test
+    public void aSpotBehindAWallCornerAndAGapIsReached() {
+        world.set(1, 0, 1, STONE);
+        world.set(0, 1, 1, STONE);
+        world.set(0, 2, 1, STONE);
+        FastPlayer from = stands(1.5);
+        Movement189.on(world).setPosition(from, 1.5, 1.0, 1.5);
+        stopsAt(from, stands(0.5));
+    }
+
+    private void stopsAt(FastPlayer from, FastPlayer spot) {
+        StepBoard board = board(1);
+        StepArrival at = new StepArrival(board.map.start, from);
+        StepWorlds worlds = new StepWorlds(board.task);
+        StepPark.Stop stop = StepPark.onto(worlds, at, spot);
+        assertNotNull(stop);
+        FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
+        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), 1.0e-4);
+        assertTrue(StepPark.rests(ends));
+    }
+
     private StepBoard board(int threads) {
         for (int i = 0; i < STONES; i++) {
             world.set(APART * i, 0, 0, STONE);
