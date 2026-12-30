@@ -443,6 +443,9 @@ final class StepRoad {
         if (kept != null && failure == null) {
             guards(this::keeps);
         }
+        if (first.why != null) {
+            real.places.values().forEach(place -> first.why.reaches(place.at.node));
+        }
         if (!taken) {
             guards(this::tells);
         }
@@ -657,6 +660,7 @@ final class StepRoad {
                     leaps(leap);
                 }
                 says("ROAD turn %s > %s took %.1f s", at(leap.from), at(leap.to), (System.nanoTime() - began) / 1.0e9);
+                StepWhy.asked(leap, landed.contains(key(leap)), System.nanoTime() - began);
                 first.proof.works(StepClock.nanos() - busy);
                 spends(1, began);
                 continue;
