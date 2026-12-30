@@ -53,7 +53,7 @@ final class StepAsks {
                 run.clear();
             }
             run.add(step);
-            if (!step.to.slime && known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run))) {
+            if (known(run) && !landed.containsAll(keys(run)) && asked.add(keys(run))) {
                 return new ArrayList<StepMap.Step>(run);
             }
         }

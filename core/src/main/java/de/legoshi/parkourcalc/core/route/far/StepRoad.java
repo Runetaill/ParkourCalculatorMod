@@ -33,6 +33,7 @@ final class StepRoad {
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
     private static final double NO = 600.0;
+    private static final double WARY = 3000.0;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -115,6 +116,7 @@ final class StepRoad {
         private Isle isle;
         StepLand.Node to;
         long free;
+        boolean refused;
 
         private Job(Place from) {
             this.from = from;
@@ -142,14 +144,16 @@ final class StepRoad {
         }
     }
 
+    private enum Costs { KNOWN, OTHERS, WARY }
+
     private static final class Plan {
         private final StepSpread.Reach reach;
-        private final boolean others;
+        private final Costs costs;
         private final int asked;
 
-        private Plan(StepSpread.Reach reach, boolean others, int asked) {
+        private Plan(StepSpread.Reach reach, Costs costs, int asked) {
             this.reach = reach;
-            this.others = others;
+            this.costs = costs;
             this.asked = asked;
         }
     }
@@ -166,7 +170,7 @@ final class StepRoad {
     private final Map<Integer, Integer> targets = new HashMap<Integer, Integer>();
     private final Map<Long, Integer> tried = new ConcurrentHashMap<Long, Integer>();
     private final boolean[] marked = new boolean[1 << MARKS];
-    private final Set<Long> landed = new HashSet<Long>();
+    private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Deque<Again> agains = new ArrayDeque<Again>();
     private final Map<Long, Integer> agained = new HashMap<Long, Integer>();
     private final Deque<Join> joins = new ArrayDeque<Join>();
@@ -181,6 +185,8 @@ final class StepRoad {
     private final StepRoadKept kept;
     private int recalled;
     private boolean taken;
+    private final List<Isle> aside = new ArrayList<Isle>();
+    private int warned = -1;
     private int helpers;
     private int left;
     private int unbroken;
@@ -445,42 +451,59 @@ final class StepRoad {
         asking--;
         says("ROAD says %s to %s > %s", lands ? "yes" : "no", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (!lands) {
-            says("ROAD says no to %s > %s", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
-            costs(key(asked.get(asked.size() - 1)), NO, Math::max);
+            StepMap.Step last = asked.get(asked.size() - 1);
+            costs(key(landed.contains(key(last)) ? asked.get(0) : last), NO, Math::max);
             priced++;
             stale = true;
         }
     }
 
     private Job picks() {
-        boolean renews;
-        boolean picks;
         int[][] proven;
         int asked;
         synchronized (this) {
-            if (done) {
-                return null;
-            }
             if (known == null) {
                 renews();
             }
-            renews = stale;
+            proven = stale ? proven() : null;
             stale = false;
-            picks = !tried.isEmpty() && isles.stream().anyMatch(isle -> front(isle, false) != null);
-            proven = renews || picks ? proven() : null;
             asked = ++plans;
         }
-        Plan now = renews ? plans(false, proven, asked) : null;
-        Plan beside = picks ? plans(true, proven, asked) : null;
+        Plan now = proven == null ? null : plans(Costs.KNOWN, proven, asked);
+        boolean picks;
+        boolean warns;
         synchronized (this) {
             if (now != null && now.asked > known.asked) {
                 renews(now);
             }
-            return done ? null : picks(beside);
+            if (done) {
+                return null;
+            }
+            picks = !tried.isEmpty() && isles.stream().anyMatch(isle -> front(isle, false) != null);
+            warns = warns();
+            proven = picks || warns ? proven() : null;
+        }
+        Plan beside = picks ? plans(Costs.OTHERS, proven, asked) : null;
+        Plan wary = warns ? plans(Costs.WARY, proven, asked) : null;
+        synchronized (this) {
+            return done ? null : picks(beside, wary);
         }
     }
 
-    private Job picks(Plan beside) {
+    private boolean warns() {
+        if (warned == priced) {
+            return false;
+        }
+        Place lead = front(real, true);
+        if (lead != null && line(lead, null).stream().anyMatch(this::refuses)) {
+            return true;
+        }
+        warned = priced;
+        aside.clear();
+        return false;
+    }
+
+    private Job picks(Plan beside, Plan wary) {
         Job again = again();
         if (again != null) {
             return again;
@@ -494,9 +517,12 @@ final class StepRoad {
         if (lead != null) {
             places(line(lead, null));
             line(lead, on);
+            if (wary != null) {
+                asides(wary);
+            }
         }
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
-                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
         boolean whole = on.stream().anyMatch(isle -> isle.end != null);
         if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
             return job(front, beside);
@@ -508,6 +534,20 @@ final class StepRoad {
             }
         }
         return front == null ? null : job(front, beside);
+    }
+
+    private void asides(Plan wary) {
+        warned = priced;
+        aside.clear();
+        plan = wary;
+        Place lead = real.places.values().stream().min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player))).get();
+        places(line(lead, null));
+        line(lead, aside);
+        plan = known;
+    }
+
+    private boolean refuses(StepMap.Step step) {
+        return dear.getOrDefault(key(step), 0.0) >= NO && !landed.contains(key(step));
     }
 
     private Place leads(Isle isle) {
@@ -639,6 +679,7 @@ final class StepRoad {
             out.line.add(step.to);
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
+                out.refused |= refuses(step);
             }
             out.to = step.to;
             Isle isle = isle(step.to.part);
@@ -702,11 +743,11 @@ final class StepRoad {
             return;
         }
         stale = false;
-        renews(plans(false, proven(), ++plans));
+        renews(plans(Costs.KNOWN, proven(), ++plans));
     }
 
-    private Plan plans(boolean others, int[][] proven, int asked) {
-        return new Plan(first.steps.reach(step -> price(step, others), proven), others, asked);
+    private Plan plans(Costs costs, int[][] proven, int asked) {
+        return new Plan(first.steps.reach(step -> price(step, costs), proven), costs, asked);
     }
 
     private void renews(Plan now) {
@@ -717,9 +758,13 @@ final class StepRoad {
         }
     }
 
-    private double price(StepMap.Step step, boolean others) {
+    private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
-        return !marked[mark(key)] ? 0.0 : dear.getOrDefault(key, 0.0) + (others ? TRIED * tried.getOrDefault(key, 0) : 0.0);
+        if (!marked[mark(key)]) {
+            return 0.0;
+        }
+        double price = dear.getOrDefault(key, 0.0);
+        return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= NO && !landed.contains(key) ? WARY : 0.0);
     }
 
     private int[][] proven() {
@@ -764,7 +809,7 @@ final class StepRoad {
         }
         double after = step.to.aim ? 0.0 : first.steps.ends(step, plan.reach, speed);
         after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond[step.id()]) : after;
-        return step.cost(speed) + price(step, plan.others) + after;
+        return step.cost(speed) + price(step, plan.costs) + after;
     }
 
     List<StepMap.Step> line(Place from, List<Isle> on) {
@@ -928,15 +973,16 @@ final class StepRoad {
         if (stuck == null) {
             return;
         }
-        boolean rested = !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        double old = dear.getOrDefault(key(stuck), 0.0);
+        boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             return;
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
-        says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, dear.getOrDefault(key(stuck), 0.0));
+        says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
         asksAgain(from, stuck);
-        costs(key(stuck), more, (old, added) -> 2.0 * old + added);
+        costs(key(stuck), 2.0 * old + more, (before, now) -> now);
         priced++;
         stale = true;
     }
