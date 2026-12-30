@@ -347,8 +347,8 @@ final class StepRoadLeaps {
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
-        boolean quick = isLanded(step);
-        if (!quick && round(step) > 0 && after(step).isEmpty()) {
+        boolean sure = isLanded(step);
+        if (!sure && round(step) > 0 && after(step).isEmpty()) {
             long throwing = StepClock.nanos();
             if (round(step) == 1 && thrown.add(StepRoad.key(step)) && throwsAround(step, HARD, ROUNDS_AROUND, Integer.MAX_VALUE, lands)) {
                 ends(throwing);
@@ -361,6 +361,11 @@ final class StepRoadLeaps {
         }
         long before = StepClock.nanos();
         Parts parts = new Parts(step);
+        StepArrival rested = sure && after(step).isEmpty() ? still(HopScenes.narrow(), step) : null;
+        boolean quick = sure && (rested != null || !after(step).isEmpty());
+        if (sure) {
+            parts.took("rest", rested != null);
+        }
         if (!quick && took(step) == 0L && after(step).isEmpty() && (parts.took("climbs", climbs(steps, step, reached, lands)) || parts.took("throws", throwsOnto(steps, step, reached, lands)) || parts.took("runs in", runsIn(steps, step, lands, RUNNING_IN / SHARE)) || parts.took("every spot", throwsAround(step, AROUND, 0, ROUNDS_AROUND, lands)))) {
             ends(before);
             return true;
@@ -379,7 +384,7 @@ final class StepRoadLeaps {
         try {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
-            StepArrival still = after.isEmpty() && (quick || begins(step.from, step.to)) ? still(scenes, step) : null;
+            StepArrival still = rested != null ? rested : after.isEmpty() && !sure && begins(step.from, step.to) ? still(scenes, step) : null;
             parts.took("still", still != null);
             if (still != null) {
                 landed++;
@@ -411,7 +416,7 @@ final class StepRoadLeaps {
                 }
                 turn += StepClock.nanos() - chaining;
             }
-            boolean own = quick && still == null && after.isEmpty() && asksOwn(steps, step, reached);
+            boolean own = sure && still == null && after.isEmpty() && asksOwn(steps, step, reached);
             first = own || begins && !quick ? new Deep(steps, step, reached, own ? OWN_FIRST : MOST_NANOS, own) : takes(step);
             boolean soon = still == null && first != null && !first.hadItsTurn() && first.lands(turn, PER_TURN, lands);
             parts.took("deep", soon);
@@ -479,10 +484,10 @@ final class StepRoadLeaps {
         }
         StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > aside ? "lands" : aside > 0 ? "lands aside" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
         if (landed == aside && after(step).isEmpty()) {
-            again(step, quick);
+            again(step, sure);
             keeps(step, first);
         }
-        return landed > 0 || tries == 0 || quick || over.getAsBoolean();
+        return landed > 0 || tries == 0 || sure || over.getAsBoolean();
     }
 
     private static List<List<StepMap.Step>> sorted(StepMap steps, StepMap.Step step, List<StepMap.Step> after, IntPredicate reached) {
