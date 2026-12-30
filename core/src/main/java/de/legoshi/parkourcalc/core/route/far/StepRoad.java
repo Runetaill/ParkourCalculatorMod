@@ -70,6 +70,8 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final int MARKS = 16;
+    private static final long FORGIVES = Long.getLong("pkc.forgives", 200L) * 1_000_000_000L;
+    private static final double HEADWAY = 20.0;
 
     static final class Start {
         FastPlayer player;
@@ -240,6 +242,10 @@ final class StepRoad {
     private int warned = -1;
     private volatile boolean begun;
     private int unbroken;
+    private final Map<Long, Double> said = new ConcurrentHashMap<Long, Double>();
+    private double closest = StepMap.NEVER;
+    private long worked;
+    private long forgives = FORGIVES;
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
@@ -355,6 +361,9 @@ final class StepRoad {
     }
 
     void knows(long key, double price) {
+        if (price >= StepDirect.CLOSED) {
+            said.merge(key, price, Math::max);
+        }
         costs(key, price, Math::max);
     }
 
@@ -552,10 +561,41 @@ final class StepRoad {
 
     private synchronized void spends(int kind, long since) {
         times[kind] += System.nanoTime() - since;
+        worked += kind == 3 ? 0L : System.nanoTime() - since;
+        forgives();
         if (System.nanoTime() - timed > TIMES) {
             timed = System.nanoTime();
             says("ROAD time %.0f s checks, %.0f s leaps, %.0f s plans, %.0f s idle, %.0f s pieces", times[0] / 1.0e9, times[1] / 1.0e9, times[2] / 1.0e9, times[3] / 1.0e9, times[4] / 1.0e9);
         }
+    }
+
+    private void forgives() {
+        double left = real.places.values().stream().mapToDouble(place -> steps.plain(place.at.node)).min().orElse(StepMap.NEVER);
+        if (left < closest - HEADWAY) {
+            closest = left;
+            worked = 0L;
+            forgives = FORGIVES;
+        }
+        if (worked < forgives || over()) {
+            return;
+        }
+        says("ROAD forgives %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
+        worked = 0L;
+        forgives += FORGIVES / 2;
+        dear.clear();
+        dear.putAll(said);
+        spent.clear();
+        vain.clear();
+        rooted.clear();
+        shut.clear();
+        agained.clear();
+        for (Isle isle : isles) {
+            isle.misses = 0;
+            isle.places.values().forEach(place -> place.fails = 0);
+        }
+        leaps.forgives();
+        priced++;
+        stale = true;
     }
 
     private void works(Job job) {
@@ -633,8 +673,9 @@ final class StepRoad {
         asking--;
         checked += System.nanoTime() - since;
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
-        if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
-            stale = true;
+        if (answer == StepAsks.Answer.YES) {
+            said.remove(key(asked.get(asked.size() - 1)), MAYBE);
+            stale |= dear.remove(key(asked.get(asked.size() - 1)), MAYBE);
         }
         if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
             leaps.lands(asked.get(0));
@@ -643,7 +684,9 @@ final class StepRoad {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
-            costs(key, answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN, Math::max);
+            double price = answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
+            said.merge(key, price, Math::max);
+            costs(key, price, Math::max);
             if (answer == StepAsks.Answer.NO) {
                 denied.add(key);
             }
@@ -1225,6 +1268,7 @@ final class StepRoad {
                 says("ROAD hop %d > %d landed, was %.0f", key >> 32, key & 0xFFFFFFFFL, dear.get(key));
             }
             spent.remove(key);
+            said.remove(key);
             stale |= dear.remove(key) != null;
         });
     }

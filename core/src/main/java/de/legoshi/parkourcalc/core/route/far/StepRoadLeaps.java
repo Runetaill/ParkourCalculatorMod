@@ -149,6 +149,10 @@ final class StepRoadLeaps {
         return out;
     }
 
+    synchronized void forgives() {
+        asked.clear();
+    }
+
     synchronized void drops() {
         busy--;
     }
