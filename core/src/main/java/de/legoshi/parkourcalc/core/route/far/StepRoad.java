@@ -444,9 +444,7 @@ final class StepRoad {
             StepMap.Step leap = steps == null ? null : leaps.next(hands);
             long began = System.nanoTime();
             if (leap != null) {
-                if (!leaps.leaps(steps, leap, this::reaches, this::leapt)) {
-                    closes(leap);
-                }
+                leaps(leap);
                 spends(1, began);
                 continue;
             }
@@ -479,11 +477,24 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void closes(StepMap.Step leap) {
+    private void leaps(StepMap.Step leap) {
+        Set<Integer> from = new HashSet<Integer>();
+        boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
+            from.add(node.part);
+            leapt(node, rest, at);
+        });
+        if (!lands) {
+            closes(leap, NO);
+        } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
+            closes(leap, UNKNOWN);
+        }
+    }
+
+    private synchronized void closes(StepMap.Step leap, double price) {
         if (landed.contains(key(leap))) {
             return;
         }
-        costs(key(leap), NO, Math::max);
+        costs(key(leap), price, Math::max);
         priced++;
         stale = true;
     }
