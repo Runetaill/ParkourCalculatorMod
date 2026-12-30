@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.function.BooleanSupplier;
@@ -164,6 +165,9 @@ final class StepToss {
     private double rise;
     private FastPlayer start;
     private int ticks;
+    private int crossed;
+    private Line[] kept;
+    private double[] missed;
     private double miss;
     private boolean within;
     private double onward = Double.NaN;
@@ -213,9 +217,44 @@ final class StepToss {
         double takes(int start, FastPlayer end, int[] keys, float[] yaws);
     }
 
+    static final class Near {
+
+        final int start;
+        final FastPlayer from;
+        final double miss;
+        final int[] keys;
+        final float[] yaws;
+
+        private Near(int start, FastPlayer from, double miss, int[] keys, float[] yaws) {
+            this.start = start;
+            this.from = from;
+            this.miss = miss;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+    }
+
+    List<Near> nears(double most) {
+        List<Near> out = new ArrayList<Near>();
+        for (int slot = 0; kept != null && slot < LINES; slot++) {
+            if (kept[slot] != null && missed[slot] > 0.0 && missed[slot] < most) {
+                miss = NEVER;
+                crossed = 0;
+                plays(kept[slot]);
+                if (crossed > 0) {
+                    out.add(new Near(kept[slot].start, start.copy(), miss, Arrays.copyOf(keys, crossed), Arrays.copyOf(yaws, crossed)));
+                }
+            }
+        }
+        out.sort(Comparator.comparingDouble((Near one) -> one.miss));
+        return out;
+    }
+
     void gathers(int most, int first, BooleanSupplier over, Taker taker) {
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
+        kept = best;
+        missed = misses;
         Arrays.fill(misses, NEVER);
         boolean good = false;
         int until = first;
@@ -251,6 +290,8 @@ final class StepToss {
         List<double[]> spots = spots();
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
+        kept = best;
+        missed = misses;
         Arrays.fill(misses, NEVER);
         for (int round = 0; round < most && !spots.isEmpty(); round++) {
             if (round % ASKS == 0 && over.getAsBoolean()) {
@@ -494,7 +535,10 @@ final class StepToss {
             ticks++;
             air += flew ? 1 : 0;
             blocked = flew && player.collidedHorizontally && !hangs ? BLOCKED : blocked;
-            miss = beside >= 0.0 && player.posY < to.height + EDGE ? Math.min(miss, beside + blocked) : miss;
+            if (beside >= 0.0 && player.posY < to.height + EDGE && beside + blocked < miss) {
+                miss = beside + blocked;
+                crossed = ticks;
+            }
             boolean soaks = (player.medium & (Movement189.MEDIUM_WEB | Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) != 0 && !hangs && !to.hangs();
             if (soaks || hops > 0 && player.posY < from.height - BELOW || hops == 0 && flies && !player.onGround && !(hangs && StepWorlds.climbs(player, world)) && player.motionY < 0.0 && player.posY < to.height - BELOW) {
                 return false;
