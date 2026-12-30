@@ -1115,7 +1115,7 @@ final class StepRoad {
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
         double old = dear.getOrDefault(key(stuck), 0.0);
-        boolean rested = old < UNKNOWN && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             asksAgain(from, stuck);
@@ -1127,7 +1127,7 @@ final class StepRoad {
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
         says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
-        if (!refuses(stuck)) {
+        if (old < NO) {
             asksAgain(from, stuck);
         }
         costs(key(stuck), Math.max(old, Math.min(MOST, 2.0 * old + more)), (before, now) -> now);
