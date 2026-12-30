@@ -463,7 +463,7 @@ final class StepDart {
         return slope * (45.0 + (1.0 - slope) * (ROUND + ROUNDER * slope));
     }
 
-    private static double aside(double part) {
+    static double aside(double part) {
         return Math.sqrt(1.0 - part) * (90.0 + part * (ASIDE_1 + part * (ASIDE_2 + part * ASIDE_3)));
     }
 
