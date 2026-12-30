@@ -358,6 +358,26 @@ final class StepScout {
     }
 
     private Ahead first(StepMap.Step step, Look before, int tick) {
+        Ahead clicked = clicked(step, before, tick);
+        return clicked == null ? asked(step, before, tick) : clicked;
+    }
+
+    private Ahead clicked(StepMap.Step step, Look before, int tick) {
+        if (!step.doors.isEmpty() || step.landed() || look(step).tries == 0 && step.spent() == 0L) {
+            return null;
+        }
+        for (StepMap.Step other : board.steps.others(step)) {
+            if (!other.doors.isEmpty() && !other.landed() && other.spent() == 0L && look(other).tries == 0) {
+                Ahead out = asked(other, before, tick);
+                if (out != null) {
+                    return out;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Ahead asked(StepMap.Step step, Look before, int tick) {
         Look look = look(step);
         StepArrival from = look.level < LEVELS && opens(step, look) ? from(step, before, look, tick) : null;
         if (from == null) {
