@@ -55,6 +55,8 @@ final class StepBoard {
     private static final double SOAKS = 0.3;
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
+    private static final long PROVING = 4L;
+    private static final long PROVES_AFTER = 1_000_000_000L;
     private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
     private static final int MOST_RENEWED = 4;
@@ -104,6 +106,7 @@ final class StepBoard {
         private boolean runs;
         private boolean first;
         StepLand.Node walks;
+        StepMap.Step proves;
 
         private Job() {
             this(null, null);
@@ -137,7 +140,7 @@ final class StepBoard {
         }
 
         boolean wild() {
-            return from == null && window == null && ahead == null;
+            return from == null && window == null && ahead == null && proves == null;
         }
 
         boolean runs() {
@@ -157,7 +160,7 @@ final class StepBoard {
         }
 
         String name() {
-            return window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
+            return proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
         }
     }
 
@@ -192,6 +195,7 @@ final class StepBoard {
     final StepLeaps leaps = new StepLeaps(this);
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
+    final StepDirect direct = new StepDirect(this);
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
@@ -213,6 +217,7 @@ final class StepBoard {
     private int picks;
     private long worked;
     private long scouted;
+    private long proved;
     private long waded;
     private long webbed;
     private int soaking;
@@ -224,6 +229,7 @@ final class StepBoard {
     private boolean mendedRun;
     private int active;
     private int scouting;
+    private int proving;
     private int running;
     private int narrowing;
     private int straying;
@@ -332,6 +338,7 @@ final class StepBoard {
             }
         }
         drifted.addAll(old.drifted);
+        direct.takesOver(old.direct);
         if (scout != null && old.scout != null) {
             scout.takesOver(old.scout);
         }
@@ -424,6 +431,8 @@ final class StepBoard {
                 job.began = StepClock.nanos();
                 if (job.window != null) {
                     narrowing++;
+                } else if (job.proves != null) {
+                    proving++;
                 } else if (job.ahead != null) {
                     scouting++;
                 } else if (job.wild()) {
@@ -446,7 +455,7 @@ final class StepBoard {
                 }
                 return job;
             }
-            if (!full && active == narrowing + straying + scouting && (active == straying || renewed < MOST_RENEWED)) {
+            if (!full && active == narrowing + straying + scouting + proving && (active == straying || renewed < MOST_RENEWED)) {
                 if (best < Integer.MAX_VALUE && renewed >= MOST_RENEWED && strayed - gained >= WILD_QUIET) {
                     notifyAll();
                     return null;
@@ -491,6 +500,12 @@ final class StepBoard {
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
         searched += nanos;
+        if (job.proves != null) {
+            proving--;
+            proved += nanos;
+            notifyAll();
+            return;
+        }
         if (job.wild()) {
             straying--;
             strayed += nanos;
@@ -545,6 +560,12 @@ final class StepBoard {
         Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > worked + scouted || !scout.leads() ? null : webs();
         if (web != null) {
             return web;
+        }
+        StepMap.Step doubt = scout == null || !spreads || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
+        if (doubt != null) {
+            Job proof = new Job();
+            proof.proves = doubt;
+            return proof;
         }
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
