@@ -584,7 +584,7 @@ final class StepRoad {
         }
     }
 
-    private static boolean isBeside(StepLand.Node one, StepLand.Node other) {
+    static boolean isBeside(StepLand.Node one, StepLand.Node other) {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
     }
 
