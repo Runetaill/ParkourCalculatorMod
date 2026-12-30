@@ -115,6 +115,8 @@ final class StepRoad {
     private static final double SHORT = 60.0;
     private static final int MOST_IDLE = 4;
     private static final int MARKS = 16;
+    private static final double LONG_WAY = 3000.0;
+    private static final double PER_TICK = 0.15e9;
     private static final long FORGIVES = Long.getLong("forgives", 200L) * 1_000_000_000L;
     private static final double HEADWAY = 20.0;
 
@@ -910,15 +912,19 @@ final class StepRoad {
         if (left < closest - HEADWAY) {
             closest = left;
             worked = 0L;
-            forgives = FORGIVES;
+            forgives = patience();
         }
         if (worked < forgives || over()) {
             return;
         }
         says("ROAD forgives at most %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
         worked = 0L;
-        forgives += FORGIVES / 2;
+        forgives += patience() / 2;
         forgets();
+    }
+
+    private long patience() {
+        return Math.max(FORGIVES, (long) (Math.max(0.0, steps.plain(first.map.start) - LONG_WAY) * PER_TICK));
     }
 
     void forgets() {
