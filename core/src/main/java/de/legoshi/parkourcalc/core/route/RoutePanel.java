@@ -21,7 +21,7 @@ public final class RoutePanel {
     private static final String[] STAGES = {"Search", "Improve", "Smooth"};
     private static final int MOST_CLICKS = 3;
     private static final String NOTHING_TO_PRESS = "No button, lever or wooden trapdoor nearby can move anything.";
-    private static final String KEEPS_FAILING = "The way it knows needs a jump that keeps failing.";
+    private static final String KEEPS_FAILING = "A jump keeps failing.";
     private static final String NO_WAY = "No known way over the blocks it reached leads to the goal.";
     private static final int LONG_TICKS = 150;
     private static final long MILLION = 1_000_000L;
@@ -107,7 +107,11 @@ public final class RoutePanel {
         if (sight != null && sight.reached + sight.clicked > 0) panel.row("Reached", reached(sight));
         if (sight != null && sight.tries > 0L) panel.row("Clicks", tries(sight) + (sight.mostClicks == 0 ? "" : " · up to " + clicks(sight.mostClicks)));
         if (Double.isNaN(search.closest())) return panel;
-        return panel.row("Closest", far() + " from the goal").row("Last gain", ago(search.secondsSinceGain()));
+        return near(panel).row("Last gain", ago(search.secondsSinceGain()));
+    }
+
+    private Panel near(Panel panel) {
+        return Double.isNaN(search.closest()) ? panel : panel.row("Closest", far() + " from the goal");
     }
 
     private static String reached(RouteSight sight) {
@@ -209,7 +213,7 @@ public final class RoutePanel {
                 return runtime(panel.text(unchanged()));
             }
             panel.text("No route yet. Your rows are unchanged.");
-            return runtime(closest(missing(panel)));
+            return runtime(missing(panel));
         }
         if (end == End.BROKEN) {
             return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure)));
@@ -221,32 +225,32 @@ public final class RoutePanel {
         }
         int tick = search.ask().first + 1;
         Panel panel = new Panel(Tone.FAILED, "No route found");
-        if (search.ask().startsInAir && Double.isNaN(search.closest())) panel.text("The search starts in the air at tick " + tick + ". Check the row before it.");
-        else if (search.nothingToPress()) panel.text(NOTHING_TO_PRESS);
-        else missing(panel);
+        boolean inAir = search.ask().startsInAir && Double.isNaN(search.closest());
+        if (!inAir && !search.nothingToPress()) return runtime(missing(panel));
+        panel.text(inAir ? "The search starts in the air at tick " + tick + ". Check the row before it." : NOTHING_TO_PRESS);
         return runtime(closest(panel));
     }
 
     private Panel missing(Panel panel) {
         RouteSight sight = search.sight();
-        if (sight == null) return panel;
-        if (sight.offMap || sight.stuck != null) panel.text(sight.offMap ? NO_WAY : KEEPS_FAILING);
-        return sight.stuck == null ? panel : panel.row("Failing jump", jump(sight)).row("Tried", triedFor(sight));
+        if (sight != null && sight.offMap) panel.text(NO_WAY);
+        if (sight == null || sight.stuck == null) return closest(panel);
+        if (panel.lines.isEmpty()) panel.text(KEEPS_FAILING);
+        return near(panel.row("Jump from", takeoff(sight)).row("Jump to", place(sight.stuck[3], sight.stuck[4], sight.stuck[5])).row("Tried", triedFor(sight)));
     }
 
-    static String jump(RouteSight sight) {
-        double[] to = sight.stuck;
+    static String takeoff(RouteSight sight) {
+        double[] at = sight.stuck;
         double[] pad = sight.stuckPad;
-        String from = pad == null ? place(to[0], to[1], to[2]) : place((pad[0] + pad[1]) / 2.0, pad[4], (pad[2] + pad[3]) / 2.0);
-        return from + " to " + place(to[3], to[4], to[5]);
+        return pad == null ? place(at[0], at[1], at[2]) : place((pad[0] + pad[1]) / 2.0, pad[4], (pad[2] + pad[3]) / 2.0);
     }
 
     static String triedFor(RouteSight sight) {
         String tries = sight.stuckTries == 1 ? "1 time" : sight.stuckTries + " times";
-        return Double.isNaN(sight.stuckShort) ? tries : String.format(Locale.ROOT, "%s · %.2fb short at best", tries, sight.stuckShort);
+        return Double.isNaN(sight.stuckShort) ? tries : String.format(Locale.ROOT, "%s, %.2fb short", tries, sight.stuckShort);
     }
 
-    private static String place(double x, double y, double z) {
+    static String place(double x, double y, double z) {
         String height = y == Math.rint(y) ? String.valueOf((long) y) : String.format(Locale.ROOT, "%.2f", y);
         return (long) Math.floor(x) + " " + height + " " + (long) Math.floor(z);
     }

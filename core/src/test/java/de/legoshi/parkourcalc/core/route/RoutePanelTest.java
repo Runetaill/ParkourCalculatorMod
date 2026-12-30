@@ -16,16 +16,17 @@ public class RoutePanelTest {
     }
 
     @Test
-    public void aFailingJumpNamesItsBlocksAndHeights() {
+    public void aFailingJumpNamesItsBlocksAndTheirHeights() {
         RouteSight sight = sight(3, 0.1);
-        assertEquals("-1 65 -2154 to 1188 66.50 -2150", RoutePanel.jump(sight));
+        assertEquals("-1 65 -2154", RoutePanel.takeoff(sight));
         sight.stuckPad = new double[]{1183.2, 1184.6, -2154.1, -2152.9, 65.0};
-        assertEquals("1183 65 -2154 to 1188 66.50 -2150", RoutePanel.jump(sight));
+        assertEquals("1183 65 -2154", RoutePanel.takeoff(sight));
+        assertEquals("1188 66.50 -2150", RoutePanel.place(1188.5, 66.5, -2149.5));
     }
 
     @Test
     public void triesTellHowFarTheNearestOneMissed() {
-        assertEquals("412 times · 0.07b short at best", RoutePanel.triedFor(sight(412, 0.067)));
+        assertEquals("412 times, 0.07b short", RoutePanel.triedFor(sight(412, 0.067)));
         assertEquals("1 time", RoutePanel.triedFor(sight(1, Double.NaN)));
     }
 }
