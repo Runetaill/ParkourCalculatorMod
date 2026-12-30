@@ -549,9 +549,13 @@ final class RouteJob {
         return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
     }
 
+    private boolean pressRests() {
+        return waitsForMap() || late && !pressesNow();
+    }
+
     private boolean pressIsOver() {
         try {
-            while ((waitsForMap() || late && !pressesNow()) && !over()) {
+            while (pressRests() && !over()) {
                 Thread.sleep(LOOK_MILLIS);
             }
         } catch (InterruptedException e) {
@@ -722,7 +726,7 @@ final class RouteJob {
     private void press(int taken) {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1 - taken) : (ask.threads + 1) / PRESS_SHARE;
-        RouteEngine.Task task = pressing(threads, plain, this::pressIsOver);
+        RouteEngine.Task task = pressing(threads, plain, this::pressIsOver).resting(this::pressRests);
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         if (isLongWay()) presser.forgetsAll();
         long found = System.nanoTime();
