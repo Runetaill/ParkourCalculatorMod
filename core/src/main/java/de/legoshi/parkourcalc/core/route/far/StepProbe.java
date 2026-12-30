@@ -74,6 +74,9 @@ final class StepProbe {
             synchronized (board) {
                 board.checked(StepClock.nanos() - worked);
                 checking.remove(step);
+                if (lands && board.scout.trusts(step)) {
+                    board.scout.learns();
+                }
                 if (lands ? missed > 0 : !step.landed()) {
                     closed.add(step);
                     step.refuses(lands ? 0.0 : price(step));
@@ -200,7 +203,7 @@ final class StepProbe {
     }
 
     private static boolean sure(StepMap.Step step, FastPlayer from, int[] keys, float[] yaws, FastPlayer end) {
-        step.sure = new StepArrival(StepArrival.guess(step.from, from.copy(), 0), step.to, end.copy(), keys, yaws);
+        step.sure(new StepArrival(StepArrival.guess(step.from, from.copy(), 0), step.to, end.copy(), keys, yaws));
         return true;
     }
 

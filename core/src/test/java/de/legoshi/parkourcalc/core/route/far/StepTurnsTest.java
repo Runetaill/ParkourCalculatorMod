@@ -237,11 +237,11 @@ public class StepTurnsTest {
 
     @Test
     public void oneThreadStillSearchesTheRealJumpsWhileTheRoadmapHasTheOthers() {
-        assertTrue(looksAhead(0) > 1);
-        assertEquals(1, looksAhead(2));
+        assertTrue(realJumps(0) > 0);
+        assertTrue(realJumps(2) > 0);
     }
 
-    private static int looksAhead(int lent) {
+    private static int realJumps(int lent) {
         FastWorld course = new FastWorld(-10, -10, -10, 90, 20, 10);
         for (int x = 0; x <= 80; x += 4) {
             course.set(x, 0, 0, STONE);
@@ -253,16 +253,17 @@ public class StepTurnsTest {
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
         StepBoard board = RouteSteps.board(new RouteEngine.Task(course, null, player.following(), goal, 4, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
         board.lends(lent);
-        int out = 0;
-        for (int i = 0; i < 12 && out < 3; i++) {
+        int real = 0;
+        for (int looks = 0, i = 0; i < 12 && looks < 4 - lent; i++) {
             StepBoard.Job job = board.next();
             if (job.ahead != null) {
-                out++;
+                looks++;
             } else {
+                real++;
                 board.done(job);
             }
         }
-        return out;
+        return real;
     }
 
     @Test

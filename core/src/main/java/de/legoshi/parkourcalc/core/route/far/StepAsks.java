@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 final class StepAsks {
 
@@ -28,7 +30,9 @@ final class StepAsks {
     private static final long SHORT_NANOS = 120_000_000L;
     private static final long LONGER_NANOS = 500_000_000L;
     private static final int FIRST_SPOTS = 1;
+    private static final int OWN_HOPS = 2;
     private static final double[] SEARCHED = {0.2, 0.32};
+    private static final long GLIDE_NANOS = 1_000_000_000L;
     private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
     private static final int MOST_SPOTS = 6;
@@ -45,6 +49,7 @@ final class StepAsks {
     private final Set<List<Long>> open = ConcurrentHashMap.newKeySet();
     private final Set<List<Long>> closed = new HashSet<List<Long>>();
     private final Set<Long> landed = new HashSet<Long>();
+    private Predicate<StepMap.Step> never = step -> false;
 
     StepAsks(FastWorld world, FastPlayer like, BooleanSupplier over) {
         this.world = world;
@@ -113,9 +118,17 @@ final class StepAsks {
         return out;
     }
 
+    StepAsks with(Predicate<StepMap.Step> proof) {
+        never = proof;
+        return this;
+    }
+
     Answer lands(List<StepMap.Step> run) {
         boolean glances = !open.contains(keys(run));
         Answer out = lands(run, glances);
+        if (glances && out == Answer.MAYBE && run.size() == 1 && never.test(run.get(0))) {
+            return Answer.NO;
+        }
         if (glances && out == Answer.MAYBE) {
             open.add(keys(run));
         }
@@ -128,7 +141,7 @@ final class StepAsks {
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
-        List<double[]> spots = spots(edge, run.get(0).to);
+        List<double[]> spots = spots(world, edge, run.get(0).to);
         boolean whole = true;
         for (double[] one : tries(edge, spots.size())) {
             if (until.over()) {
@@ -176,6 +189,12 @@ final class StepAsks {
 
     private Answer searches(List<StepMap.Step> run, double[] spot, boolean whole) {
         StepLand.Node edge = run.get(0).edge;
+        if (run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null) {
+            return Answer.YES;
+        }
+        if (run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot)) {
+            return Answer.YES;
+        }
         for (double speed : run.size() > 1 || edge.hangs() ? new double[0] : SEARCHED) {
             StepClock until = StepClock.after(SEARCH_NANOS);
             boolean[] lands = {false};
@@ -189,6 +208,24 @@ final class StepAsks {
             whole &= !until.over();
         }
         return whole && !over.getAsBoolean() ? Answer.NO : Answer.UNKNOWN;
+    }
+
+    private boolean hops(List<StepMap.Step> run, double[] spot) {
+        StepLand.Node edge = run.get(0).edge;
+        List<HopGoal> places = new ArrayList<HopGoal>(Arrays.asList(goal(edge), goal(run.get(0).to)));
+        for (int i = 0; i < OWN_HOPS && !over.getAsBoolean(); i++) {
+            places.add(0, goal(edge));
+            StepClock ends = StepClock.after(LONGER_NANOS);
+            if (HopChain.lands(scenes, world, begins(edge, spot, heading(run, spot), 0.0), places, () -> over.getAsBoolean() || ends.over(), (keys, yaws, line) -> true, HopChain.ROUNDS)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static StepArrival glides(FastWorld world, StepArrival from, StepLand.Node to) {
+        StepWorlds worlds = new StepWorlds(world, null, 0);
+        return StepGlide.asks(from, to, worlds) ? new StepGlide(worlds, from, to, 0L).lands(GLIDE_NANOS) : null;
     }
 
     private FastPlayer begins(StepLand.Node edge, double[] spot, double heading, double speed) {
@@ -206,7 +243,7 @@ final class StepAsks {
         return out;
     }
 
-    private List<double[]> spots(StepLand.Node edge, StepLand.Node to) {
+    static List<double[]> spots(FastWorld world, StepLand.Node edge, StepLand.Node to) {
         List<double[]> free = new ArrayList<double[]>();
         for (double[] rect : edge.hangs() ? new double[0][] : edge.rects) {
             for (int i = 0; i <= SPOTS * SPOTS; i++) {

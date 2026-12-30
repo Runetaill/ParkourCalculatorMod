@@ -17,10 +17,10 @@ import java.util.Set;
 final class StepRoadPiece {
 
     static final int LATER = 420;
-    private static final long PATIENCE = 3_000_000_000L;
+    private static final long PATIENCE = 1_500_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
-    private static final long LONGEST = 10_000_000_000L;
+    private static final long LONGEST = 4_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -44,7 +44,8 @@ final class StepRoadPiece {
     final StepRoad.Place best;
     private double nearest;
     private final long began = System.nanoTime();
-    private long gained;
+    private StepClock rest;
+    private long flying;
     private long looked;
     private int looks;
     private int priced;
@@ -63,7 +64,7 @@ final class StepRoadPiece {
         this.known = road.places(start);
         this.best = road.best(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : Math.max(road.stood(job), PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
+        this.patience = (long) Math.min(LONGEST, job.refused ? PATIENCE : PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
     }
 
     void run() {
@@ -71,12 +72,13 @@ final class StepRoadPiece {
         FastWorld world = around();
         FastWorld[] worlds = start.running.isEmpty() ? null : new StepWorlds(world, null, 0).clicked(0, RUNS, start.running).from(0);
         RouteEngine.Task task = new RouteEngine.Task(worlds == null ? world : worlds[0], worlds, start.player, goal, 1, () -> 0, this::over, road.task::made).with(() -> 1);
-        gained = System.nanoTime() + LONGEST;
+        rest = StepClock.after(2 * LONGEST);
         StepLand map = map(goal);
         if (map == null || over()) {
             return;
         }
-        gained = System.nanoTime();
+        rest = StepClock.after(LONGEST);
+        flying = System.nanoTime();
         parts = map.nodes.stream().mapToInt(node -> node.part).toArray();
         StepBoard next = new StepBoard(task, (keys, yaws) -> ends = true, map, null, StepSearch.MOST_LEVELS, 1);
         if (road.first.presses != null) {
@@ -95,10 +97,11 @@ final class StepRoadPiece {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
         new StepFlyer(next, this::over).flies();
-        flown = System.nanoTime() - gained;
-        gained = Math.max(gained, System.nanoTime());
+        flown = System.nanoTime() - flying;
+        rest = StepClock.after(patience);
+        flying = 0L;
         RouteSteps.runs(next, this::over);
-        vain = !ends && !road.over() && System.nanoTime() - gained < patience;
+        vain = !ends && !road.over() && !rest.over();
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
         if (end != null && !job.to.aim) {
@@ -134,7 +137,7 @@ final class StepRoadPiece {
             harvests();
             ends |= road.passes(job);
         }
-        return now - gained > patience;
+        return rest.over();
     }
 
     private void harvests() {
@@ -171,7 +174,7 @@ final class StepRoadPiece {
         road.lands(start, at);
         if (left < nearest - BETTER) {
             nearest = left;
-            gained = System.nanoTime();
+            rest = StepClock.after(flying > 0L ? LONGEST : patience);
         }
     }
 
@@ -221,7 +224,7 @@ final class StepRoadPiece {
     }
 
     String ending() {
-        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : System.nanoTime() - gained > patience ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
     }
 
     boolean isVain() {

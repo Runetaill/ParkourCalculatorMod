@@ -34,15 +34,14 @@ final class WayChains {
     private static final double SOONER = 0.3;
     private static final int MOST_LATER = 8;
     private static final int MOST_SOONER = 3;
-    private static final int BEHIND = 6;
     private static final int MOST_LANDED = 3;
 
     static final class Chain {
-        private final StepArrival root;
-        private final List<StepLand.Node> nodes;
+        final StepArrival root;
+        final List<StepLand.Node> nodes;
         private final int most;
         private final double worth;
-        private final int later;
+        final int later;
         private final int sooner;
 
         private Chain(StepArrival root, List<StepLand.Node> nodes, int most, double worth, int later, int sooner) {
@@ -290,7 +289,7 @@ final class WayChains {
         }
         StepArrival root = last;
         nodes.add(0, root.node);
-        for (int i = 0; i < BEHIND && root.before != null && next - root.before.tick <= WayLines.LONGEST; i++) {
+        while (root != chain.root && root.before != null && next - root.before.tick <= WayLines.LONGEST) {
             root = root.before;
             nodes.add(0, root.node);
         }

@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
+import java.util.function.BooleanSupplier;
+
 final class StepWider {
 
     private static final long LOOK_MILLIS = 50L;
@@ -15,10 +17,15 @@ final class StepWider {
     private volatile StepBoard now;
     private volatile StepBoard wider;
     private volatile boolean over;
+    private BooleanSupplier elsewhere = () -> false;
 
     StepWider(RouteEngine.Task task, Maker maker) {
         this.task = task;
         this.maker = maker;
+    }
+
+    void leavesWidest(BooleanSupplier builds) {
+        elsewhere = builds;
     }
 
     StepBoard now() {
@@ -55,8 +62,8 @@ final class StepWider {
     }
 
     void looks() {
-        for (StepScope scope = now.map.scope.wider(); scope != null && !(now.map.leads() && scope.everywhere()); scope = scope.wider()) {
-            while (!now.stuck()) {
+        for (StepScope scope = now.map.scope.wider(now.map.leads()); scope != null && !(now.map.leads() && scope.everywhere()); scope = scope.wider(now.map.leads())) {
+            while (!now.stuck() || scope.everywhere() && elsewhere.getAsBoolean()) {
                 if (over || task.over()) {
                     return;
                 }

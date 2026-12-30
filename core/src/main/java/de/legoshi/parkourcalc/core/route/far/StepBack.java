@@ -72,6 +72,7 @@ final class StepBack implements HeapFloor.Eased {
     private static final long WAY_TURN_NANOS = 1_000_000_000L;
     private static final int WAY_ROUNDS = 1;
     private static final long QUICK_WAY_NANOS = 250_000_000L;
+    private static final long OWN_FLOOR_NANOS = 600_000_000L;
     private static final int LONGER = 2;
     private static final double SPRUNG = 0.3;
     private static final double SPRUNG_STEP = 0.025;
@@ -97,14 +98,14 @@ final class StepBack implements HeapFloor.Eased {
     private static final int ROOMY = 4;
     private static final long LOOK_NANOS = 25_000_000L;
     private static final long SPRUNG_ASK_NANOS = 1_300_000_000L;
-    private static final long SPRUNG_ASKS_NANOS = 5_000_000_000L;
+    private static final long SPRUNG_ASKS_NANOS = 3_000_000_000L;
     private static final long SPRUNG_END_NANOS = 100_000_000L;
-    private static final long SPRUNG_TURN_NANOS = 3_500_000_000L;
-    private static final long SPRUNG_NANOS = 10_000_000_000L;
-    private static final long SPRUNG_JUMP_NANOS = 6_000_000_000L;
-    private static final long SPRUNG_CALL_NANOS = 10_000_000_000L;
+    private static final long SPRUNG_TURN_NANOS = 2_000_000_000L;
+    private static final long SPRUNG_NANOS = 5_000_000_000L;
+    private static final long SPRUNG_JUMP_NANOS = 3_500_000_000L;
+    private static final long SPRUNG_CALL_NANOS = 4_000_000_000L;
     private static final long SPRUNG_SHORT_NANOS = 2_500_000_000L;
-    private static final long SPRUNG_ALL_NANOS = 24_000_000_000L;
+    private static final long SPRUNG_ALL_NANOS = 10_000_000_000L;
     private static final long SPRUNG_TURNS_NANOS = 500_000_000L;
     private static final int TURNS_PER_BACK = 1000;
 
@@ -146,15 +147,21 @@ final class StepBack implements HeapFloor.Eased {
         final StepArrival from;
         final List<StepLand.Node> over;
         final boolean landsFirst;
+        final boolean onOwnFloor;
 
         Way(StepArrival from, List<StepLand.Node> over) {
             this(from, over, false);
         }
 
         Way(StepArrival from, List<StepLand.Node> over, boolean landsFirst) {
+            this(from, over, landsFirst, false);
+        }
+
+        private Way(StepArrival from, List<StepLand.Node> over, boolean landsFirst, boolean onOwnFloor) {
             this.from = from;
             this.over = over;
             this.landsFirst = landsFirst;
+            this.onOwnFloor = onOwnFloor;
         }
 
         private List<Object> key() {
@@ -448,6 +455,9 @@ final class StepBack implements HeapFloor.Eased {
                 }
             }
         }
+        if (via != null && via.player.onGround && at != null && at.stands()) {
+            near.add(new Way(via, Collections.singletonList(at), false, true));
+        }
         List<Way> out = new ArrayList<Way>();
         for (int i = 0; i < Math.max(Math.max(near.size(), sides.size()), Math.max(far.size(), loops.size())); i++) {
             for (List<Way> kind : Arrays.asList(near, sides, far, loops)) {
@@ -593,7 +603,7 @@ final class StepBack implements HeapFloor.Eased {
                 break;
             }
             long began = StepClock.nanos();
-            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : flown(way.from, way.over, to, goal, quick);
+            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : way.onOwnFloor ? chained(way.from, way.over, to, goal, WAY_ROUNDS, OWN_FLOOR_NANOS) : flown(way.from, way.over, to, goal, quick);
             synchronized (jump) {
                 jump.flown += quick ? 0L : StepClock.nanos() - began;
             }
@@ -714,7 +724,11 @@ final class StepBack implements HeapFloor.Eased {
         List<Way> found = ways.apply(via, to);
         synchronized (jump) {
             for (Way way : found) {
-                if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
+                if (way.onOwnFloor) {
+                    if (jump.waysKnown.add(way.key())) {
+                        jump.quick.add(way);
+                    }
+                } else if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
                     jump.ways.add(way);
                     jump.fresh.add(way);
                     if (way.over.size() == 1) {
@@ -899,7 +913,18 @@ final class StepBack implements HeapFloor.Eased {
     boolean barren(StepArrival via, StepLand.Node to) {
         Jump jump = jump(via, to);
         synchronized (jump) {
-            return jump.sprung.entrySet().stream().anyMatch(known -> known.getValue().barren && known.getKey() >= strength(via));
+            return barren(jump, via);
+        }
+    }
+
+    private static boolean barren(Jump jump, StepArrival at) {
+        return jump.sprung.entrySet().stream().anyMatch(known -> known.getValue().barren && known.getKey() >= strength(at));
+    }
+
+    int strengths(StepArrival via, StepLand.Node to) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            return jump.sprung.size();
         }
     }
 
@@ -917,6 +942,9 @@ final class StepBack implements HeapFloor.Eased {
                 continue;
             }
             synchronized (jump) {
+                if (barren(jump, at)) {
+                    continue;
+                }
                 Sprung had = jump.sprung.get(strength(at));
                 long spent = 0L;
                 for (Sprung other : jump.sprung.values()) {
