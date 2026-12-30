@@ -23,6 +23,7 @@ public class RowsLoopsTest {
     private static final int ROUND = 72;
     private static final int BEHIND = 50;
     private static final int LEFT_OVER = 20;
+    private static final int OUT = 40;
     private static final double SAME = 1.0e-3;
 
     @Test
@@ -45,6 +46,24 @@ public class RowsLoopsTest {
     }
 
     @Test
+    public void aWayThatComesBackAndStandsStillIsJoinedByAShortSearch() {
+        FastWorld[] worlds = {ArrayWorldAccess.floor(80)};
+        FastPlayer start = standing(worlds[0]);
+        start.motionX = 0.1;
+        Played way = RouteRows.play(outAndBack(), start, worlds);
+        FastPlayer end = way.end();
+        int[] size = {way.keys.length};
+        assertTrue(new RowsLoops(worlds[0], () -> false, (keys, yaws) -> {
+            FastPlayer last = new Played(keys, yaws, start, worlds).end();
+            assertEquals(end.posX, last.posX, SAME);
+            assertEquals(end.posZ, last.posZ, SAME);
+            size[0] = keys.length;
+            return true;
+        }).hops(way));
+        assertTrue("still " + size[0], size[0] <= BEHIND + LEFT_OVER);
+    }
+
+    @Test
     public void aLoopWithAChangeOfTheWorldInsideIsLeftAlone() {
         FastWorld[] worlds = {ArrayWorldAccess.floor(80)};
         Played way = RouteRows.play(looped(), standing(worlds[0]), worlds);
@@ -58,6 +77,20 @@ public class RowsLoopsTest {
         List<InputRow> rows = new ArrayList<InputRow>();
         for (int i = 0; i < BEFORE + ROUND + BEHIND; i++) {
             rows.add(row(i == 0 ? -90.0F : i >= BEFORE && i < BEFORE + ROUND ? 360.0F / ROUND : 0.0F, i > BEFORE + ROUND + 10 && i % 13 == 0));
+        }
+        return rows;
+    }
+
+    private static List<InputRow> outAndBack() {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 2 * OUT + BEHIND; i++) {
+            InputRow row = new InputRow();
+            row.setKeyActive(InputRow.Key.W, i % OUT < OUT / 2);
+            row.setKeyActive(InputRow.Key.SPRINT, i % OUT < OUT / 2);
+            row.setKeyActive(InputRow.Key.JUMP, i > 2 * OUT && i % 13 == 0);
+            if (i == OUT) row.setYaw(180.0F);
+            if (i > 2 * OUT && i % 13 == 0) row.setYaw(i % 26 == 0 ? 70.0F : -70.0F);
+            rows.add(row);
         }
         return rows;
     }
