@@ -136,6 +136,11 @@ final class StepAsks {
     }
 
     private Answer lands(List<StepMap.Step> run, boolean glances) {
+        StepMap.Step only = run.get(0);
+        if (run.size() == 1 && StepToss.asks(only.edge, only.to)) {
+            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over);
+            return lands ? Answer.YES : over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : Answer.NO;
+        }
         StepClock until = StepClock.after((glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1));
         StepLand.Node edge = run.get(0).edge;
         List<HopGoal> places = new ArrayList<HopGoal>();
