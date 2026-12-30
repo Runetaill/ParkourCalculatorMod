@@ -73,7 +73,7 @@ final class StepRoadLine {
             return out;
         }
         out.add(first);
-        for (int on = leg + 1; step.to.stands() && on < Math.min(line.size(), leg + 3); on++) {
+        for (int on = leg + 1; (step.to.stands() || step.to.hangs()) && on < Math.min(line.size(), leg + 3); on++) {
             nearer(from, leg, on, goal, first, out);
         }
         return out;
