@@ -56,6 +56,7 @@ final class StepRoad {
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
     private static final int MARKS = 16;
+    private static final double WHOLE = 2000.0;
 
     static final class Start {
         FastPlayer player;
@@ -167,6 +168,7 @@ final class StepRoad {
     final RouteEngine.Task task;
     final StepGround ground;
     private final StepAsks asks;
+    private final long patience;
     private final int hands;
     private StepMap steps;
     private final List<Isle> isles = new ArrayList<Isle>();
@@ -216,6 +218,7 @@ final class StepRoad {
         this.hands = hands;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
+        this.patience = first.steps.left(first.map.start) < WHOLE ? PATIENCE / hands : PATIENCE;
         this.asks = new StepAsks(task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -228,7 +231,7 @@ final class StepRoad {
     }
 
     boolean over() {
-        return done || first.best() < Integer.MAX_VALUE || task.over() || System.nanoTime() - gained > PATIENCE / hands;
+        return done || first.best() < Integer.MAX_VALUE || task.over() || System.nanoTime() - gained > patience;
     }
 
     static long key(StepMap.Step step) {
@@ -735,7 +738,7 @@ final class StepRoad {
             }
             out.to = step.to;
             Isle isle = isle(step.to.part);
-            if (step.to.aim || isle != null && isle != own && ticks > AHEAD || ticks >= STRETCH && step.to.stands() && !step.to.slime && !own.places.containsKey(step.to.part)) {
+            if (step.to.aim || isle != null && isle != own && (ticks > AHEAD || goesOn(isle)) || ticks >= STRETCH && step.to.stands() && !step.to.slime && !own.places.containsKey(step.to.part)) {
                 break;
             }
         }
@@ -744,6 +747,10 @@ final class StepRoad {
             from.fails++;
         }
         return out;
+    }
+
+    private static boolean goesOn(Isle isle) {
+        return isle.end != null || isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node.part != isle.starts.get(0).node.part;
     }
 
     private synchronized void ends(Job job, long took) {
@@ -870,11 +877,9 @@ final class StepRoad {
     List<StepMap.Step> line(Place from, List<Isle> on) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>();
         Set<Integer> seen = new HashSet<Integer>();
-        Set<Integer> nodes = new HashSet<Integer>();
         StepLand.Node at = from.at.node;
         double speed = StepBounces.springs(at) ? Math.max(StepLand.JUMP, from.at.player.motionY) : StepLand.JUMP;
-        while (!at.aim && nodes.add(at.id)) {
-            seen.add(at.part);
+        while (!at.aim && seen.add(at.id)) {
             Isle isle = out.isEmpty() ? null : isle(at.part);
             if (isle != null) {
                 if (on != null) {
@@ -887,7 +892,7 @@ final class StepRoad {
                 if (there != at) {
                     at = there;
                     speed = StepLand.JUMP;
-                    if (at.aim || !seen.add(at.part)) {
+                    if (at.aim || !seen.add(at.id)) {
                         return out;
                     }
                 }
@@ -895,7 +900,7 @@ final class StepRoad {
             StepMap.Step best = null;
             double least = StepMap.NEVER;
             for (StepMap.Step step : steps.from(at)) {
-                double left = seen.contains(step.to.part) && step.to.part != at.part || nodes.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
+                double left = seen.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
                 if (left < least) {
                     least = left;
                     best = step;
@@ -1049,6 +1054,10 @@ final class StepRoad {
 
     private void fails(Place from, StepRoadPiece piece) {
         from.fails++;
+        if (!piece.searched() && from.fails <= MOST_AGAINS) {
+            says("ROAD has no way on a piece's map from %s", at(from.at.node));
+            return;
+        }
         StepMap.Step stuck = null;
         for (StepMap.Step step : line(from, null)) {
             boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
