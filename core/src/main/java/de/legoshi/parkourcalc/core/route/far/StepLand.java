@@ -1276,6 +1276,10 @@ final class StepLand {
         return isOpen() && node.there == Double.POSITIVE_INFINITY;
     }
 
+    boolean isDoubted() {
+        return doubted;
+    }
+
     boolean isOpen() {
         return doubted || !leads();
     }
