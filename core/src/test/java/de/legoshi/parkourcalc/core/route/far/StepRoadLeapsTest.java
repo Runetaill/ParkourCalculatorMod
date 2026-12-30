@@ -85,6 +85,16 @@ public class StepRoadLeapsTest {
         assertSame(high, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
     }
 
+    @Test
+    public void theWayWithTheLongestRunUpIsAskedFirst() {
+        world.set(-5, 0, 0, STONE);
+        world.set(-2, 0, 0, STONE);
+        StepMap.Step jump = jumps().stream().filter(step -> step.from != land.start && step.from.x > 0.0 && step.from.x < 1.5 && step.to.x > 3.5 && step.to.x < 5.5).findFirst().get();
+        List<List<StepMap.Step>> lines = StepRoadLeaps.lines(steps, jump, Collections.emptyList());
+        assertTrue(lines.stream().anyMatch(line -> line.get(0).from.x > -2.5));
+        assertTrue(lines.get(0).get(0).from.x < -3.5);
+    }
+
     private static StepMap.Step to(List<StepMap.Step> jumps, double height) {
         return jumps.stream().filter(step -> step.from.x < 1.5 && step.to.x > 3.5 && step.to.x < 5.5 && step.to.height == height).findFirst().get();
     }

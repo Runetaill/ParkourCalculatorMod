@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -37,6 +38,9 @@ final class StepRoadLeaps {
     private static final int MOST_TICKS = 70;
     private static final int MOST_STARTS = 10;
     private static final int MOST_LINES = 40;
+    private static final double LEAST_ROOM = 4.0;
+    private static final double MOST_ROOM = 8.0;
+    private static final long PER_ROOMY_CHAIN = 250_000_000L;
     private static final int NOWHERE = Integer.MIN_VALUE;
     private static final int PER_LEAP = 2;
     private static final int FIRST_LOOKS = 2;
@@ -922,7 +926,7 @@ final class StepRoadLeaps {
     }
 
     private StepArrival chains(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line) {
-        return chains(scenes, rest, line, PER_CHAIN);
+        return chains(scenes, rest, line, room(line.get(0).from, line.get(line.size() - 1)) >= LEAST_ROOM ? PER_ROOMY_CHAIN : PER_CHAIN);
     }
 
     private StepArrival chains(HopScenes scenes, FastPlayer rest, List<StepMap.Step> line, long nanos) {
@@ -1018,8 +1022,21 @@ final class StepRoadLeaps {
         Map<Leg, Integer> turns = new HashMap<Leg, Integer>();
         List<Leg> all = found.values().stream().sorted(Comparator.comparingDouble(leg -> leg.ticks - STRAIGHT * straight(leg.step.from, step))).collect(Collectors.toList());
         all.forEach(leg -> turns.put(leg, ranks.merge(leg.via, 1, Integer::sum)));
-        all.stream().sorted(Comparator.comparing(turns::get)).limit(MOST_LINES).forEach(leg -> out.add(leg.line()));
+        Iterator<Leg> nearest = all.stream().sorted(Comparator.comparing(turns::get)).iterator();
+        Iterator<Leg> roomy = all.stream().filter(leg -> room(leg.step.from, step) >= LEAST_ROOM).sorted(Comparator.comparingDouble((Leg leg) -> -Math.min(MOST_ROOM, room(leg.step.from, step))).thenComparingDouble(leg -> leg.ticks)).iterator();
+        Set<Leg> picked = new LinkedHashSet<Leg>();
+        while (picked.size() < MOST_LINES && nearest.hasNext()) {
+            if (roomy.hasNext()) {
+                picked.add(roomy.next());
+            }
+            picked.add(nearest.next());
+        }
+        picked.forEach(leg -> out.add(leg.line()));
         return out;
+    }
+
+    static double room(StepLand.Node from, StepMap.Step step) {
+        return straight(from, step) * Math.hypot(step.from.x - from.x, step.from.z - from.z);
     }
 
     private static double needs(StepMap.Step into, double wanted) {
