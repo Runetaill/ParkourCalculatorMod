@@ -2021,14 +2021,15 @@ final class StepRoad {
             }
             int via = !StepBounces.springs(at) ? reach.via(at.id) : into == null ? StepSpread.NONE : reach.then(into.id(), speed);
             int place = StepSpread.Reach.place(via);
-            if (place != StepSpread.NONE && !out.isEmpty()) {
+            boolean own = place != StepSpread.NONE && out.isEmpty() && from.from.isle.places.containsKey(first.map.nodes.get(place).part);
+            if (place != StepSpread.NONE && !own) {
                 Place there = isle == null ? null : isle.places.values().stream().filter(known -> known.at.node.id == place).findFirst().orElse(null);
                 at = first.map.nodes.get(place);
                 speed = there == null ? StepLand.JUMP : speed(there);
                 into = null;
                 continue;
             }
-            into = via == StepSpread.NONE || place != StepSpread.NONE ? best(at, speed) : reach.step(via);
+            into = via == StepSpread.NONE || own ? best(at, speed) : reach.step(via);
             if (onto != null && StepBounces.springs(at)) {
                 promises(onto, at, speed, promised);
             }
