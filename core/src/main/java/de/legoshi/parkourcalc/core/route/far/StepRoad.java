@@ -81,6 +81,8 @@ final class StepRoad {
     private static final int MOST_OTHERS = 6;
     private static final int MOST_SAID = 6;
     private static final int MOST_REFUSED = 3;
+    private static final int MOST_UNREACHED = 3;
+    private static final double SAME_ENTRY = 8.0;
     private static final int MOST_JOINS = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
@@ -150,6 +152,7 @@ final class StepRoad {
         private Isle into;
         private int misses;
         private int refused;
+        private int unreached;
         private int busy;
         private long spent;
 
@@ -2031,6 +2034,9 @@ final class StepRoad {
                 joinsAt(there, isle);
             }
         }
+        if (piece.end == null && !gains && !job.to.aim && piece.searched() && !over()) {
+            unreached(job.to);
+        }
         if (piece.end == null && !gains && job.chain.isEmpty()) {
             if (!goesOn(start) || from.rests) {
                 roots(job, piece);
@@ -2043,6 +2049,19 @@ final class StepRoad {
             stale |= rooted.remove(job.to.part) != null;
         }
         finishes();
+    }
+
+    private void unreached(StepLand.Node node) {
+        Isle isle = isles.stream().filter(one -> one != real && one.starts.get(0).node.part == node.part).findFirst().orElse(null);
+        if (isle == null || ++isle.unreached < MOST_UNREACHED) {
+            return;
+        }
+        isle.unreached = 0;
+        Start next = next(isle, true);
+        if (next != null) {
+            advances(isle, next);
+            says("ROAD enters the part at %s later, at %s, %d of its places are left", at(node), at(next.node), isle.places.size());
+        }
     }
 
     private void finishes() {
@@ -2416,25 +2435,39 @@ final class StepRoad {
                 && Math.abs(a.motionX - b.motionX) < most && Math.abs(a.motionY - b.motionY) < most && Math.abs(a.motionZ - b.motionZ) < most;
     }
 
-    private void advances(Isle isle) {
+    static Start next(Isle isle, boolean further) {
         Start old = isle.starts.get(0);
         Start best = null;
         long most = 0L;
         for (Start start : isle.starts) {
-            long behind = start == old || start.moves || !start.running.isEmpty() ? 0L : isle.places.values().stream().filter(place -> after(place.from, start)).count();
+            boolean fits = start != old && !start.moves && (further ? apart(start.node, old.node) > SAME_ENTRY : start.running.isEmpty());
+            long behind = fits ? isle.places.values().stream().filter(place -> after(place.from, start)).count() : 0L;
             if (behind > most) {
                 most = behind;
                 best = start;
             }
         }
-        isle.refused = 0;
-        stale = true;
-        if (best == null) {
-            isles.remove(isle);
-            isle.starts.forEach(start -> start.lost = true);
+        return best;
+    }
+
+    private static double apart(StepLand.Node a, StepLand.Node b) {
+        return Math.hypot(Math.hypot(a.x - b.x, a.z - b.z), a.height - b.height);
+    }
+
+    private void advances(Isle isle) {
+        Start next = next(isle, false);
+        if (next != null) {
+            advances(isle, next);
             return;
         }
-        Start next = best;
+        stale = true;
+        isles.remove(isle);
+        isle.starts.forEach(start -> start.lost = true);
+    }
+
+    private void advances(Isle isle, Start next) {
+        isle.refused = 0;
+        stale = true;
         isle.places.values().removeIf(place -> !after(place.from, next));
         isle.starts.stream().filter(start -> !after(start, next)).forEach(start -> start.lost = true);
         isle.starts.removeIf(start -> start == next || start.lost);

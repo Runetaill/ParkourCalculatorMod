@@ -22,6 +22,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
@@ -325,6 +326,24 @@ public class StepRoadTest {
         Arrays.fill(yaws, -90.0F);
         FastPlayer out = new StepWorlds(cut, null, 0).plays(new StepArrival(null, player), keys, yaws);
         assertTrue(out.posX < 14.0);
+    }
+
+    @Test
+    public void aPartWhoseEntryIsNeverReachedIsEnteredFurtherAlong() {
+        StepBoard board = board(1);
+        StepRoad.Isle isle = new StepRoad.Isle();
+        StepRoad.Place before = null;
+        for (int stone = 10; stone < 16; stone++) {
+            double x = APART * stone + 0.5;
+            StepLand.Node node = board.map.nodes.stream().filter(one -> one != board.map.start && one.stands() && Math.abs(one.x - x) < 0.6).findFirst().get();
+            StepRoad.Start start = new StepRoad.Start(stands(x), node, false);
+            start.before = before;
+            isle.starts.add(start);
+            before = new StepRoad.Place(start, new StepArrival(node, start.player), 0.0);
+            isle.places.put(node.part, before);
+        }
+        assertSame(isle.starts.get(1), StepRoad.next(isle, false));
+        assertSame(isle.starts.get(3), StepRoad.next(isle, true));
     }
 
     private StepArrival bounces(StepLand.Node slime, double up) {
