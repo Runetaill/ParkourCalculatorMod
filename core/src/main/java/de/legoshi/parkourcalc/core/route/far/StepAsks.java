@@ -39,7 +39,7 @@ final class StepAsks {
     private static final long GLIDE_NANOS = 1_000_000_000L;
     private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
-    private static final double OFF_THE_EDGE = 0.04;
+    private static final double OFF_THE_EDGE = Double.parseDouble(System.getProperty("pkc.off", "0.04"));
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
