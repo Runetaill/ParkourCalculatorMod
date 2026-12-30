@@ -204,7 +204,11 @@ public final class RoutePanel {
         if (end == End.EDITED) return runtime(new Panel(Tone.PLAIN, "Stopped").text("The TAS changed."));
         if (end == End.STOPPED) {
             Panel panel = new Panel(Tone.PLAIN, "Stopped");
-            return runtime(span.running() != Run.SEARCH ? panel.text(unchanged()) : closest(panel.text("No route yet. Your rows are unchanged.")));
+            if (span.running() != Run.SEARCH) {
+                return runtime(panel.text(unchanged()));
+            }
+            panel.text("No route yet. Your rows are unchanged.");
+            return runtime(closest(search.sight() != null && search.sight().offMap ? panel.text(NO_WAY) : panel));
         }
         if (end == End.BROKEN) {
             return runtime(new Panel(Tone.FAILED, "Route search failed").text(reason(failure)));
