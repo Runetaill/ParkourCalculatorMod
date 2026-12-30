@@ -180,6 +180,7 @@ final class StepRoad {
         StepLand.Node to;
         long free;
         List<StepLand.Node> chain = Collections.emptyList();
+        int chained;
         boolean refused;
         boolean clicks;
         private StepMap.Step again;
@@ -1366,6 +1367,7 @@ final class StepRoad {
             out.again = next.stuck;
             out.clicks = !next.stuck.doors.isEmpty();
             out.chain = next.chain;
+            out.chained = Math.max(0, chained.getOrDefault(key(next.stuck), 0) - 1);
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
