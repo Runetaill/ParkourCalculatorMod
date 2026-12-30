@@ -227,6 +227,7 @@ final class StepRoad {
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
     private final Map<Integer, Integer> vain = new HashMap<Integer, Integer>();
+    private volatile List<Long> ahead = new ArrayList<Long>();
     private final Map<Integer, Set<Integer>> takeoffs = new HashMap<Integer, Set<Integer>>();
     private final Map<Integer, Double> rooted = new ConcurrentHashMap<Integer, Double>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
@@ -484,7 +485,7 @@ final class StepRoad {
                 spends(0, since);
                 continue;
             }
-            StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
+            StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)), ahead);
             long began = System.nanoTime();
             if (leap != null) {
                 if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
@@ -783,7 +784,7 @@ final class StepRoad {
         List<Isle> on = new ArrayList<Isle>();
         if (lead != null) {
             places(line(lead, null));
-            line(lead, on);
+            ahead = line(lead, on).stream().filter(step -> !landed.contains(key(step))).map(StepRoad::key).collect(Collectors.toList());
             if (wary != null) {
                 asides(wary);
             }

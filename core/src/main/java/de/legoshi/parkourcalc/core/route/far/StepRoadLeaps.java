@@ -136,17 +136,29 @@ final class StepRoadLeaps {
         return step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs()) && !step.to.moved();
     }
 
-    synchronized StepMap.Step next(int hands, Predicate<StepMap.Step> landed) {
+    synchronized StepMap.Step next(int hands, Predicate<StepMap.Step> landed, List<Long> ahead) {
         if (busy >= Math.max(1, hands / PER_LEAP) || spent > FIRST + (System.nanoTime() - began) / SHARE * hands) {
             return null;
         }
         later.removeIf(landed.or(open::contains));
         deep.keySet().removeIf(landed);
         boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
-        StepMap.Step out = waits ? later.pollFirst() : open.pollLast();
+        StepMap.Step out = waits ? later(ahead) : open.pollLast();
         busy += out == null ? 0 : 1;
         turns += out == null ? 0 : 1;
         return out;
+    }
+
+    private StepMap.Step later(List<Long> ahead) {
+        for (long key : ahead) {
+            for (StepMap.Step step : later) {
+                if (StepRoad.key(step) == key) {
+                    later.remove(step);
+                    return step;
+                }
+            }
+        }
+        return later.pollFirst();
     }
 
     synchronized void drops() {
