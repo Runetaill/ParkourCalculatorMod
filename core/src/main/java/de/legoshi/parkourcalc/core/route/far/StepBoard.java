@@ -339,6 +339,7 @@ final class StepBoard {
                 remembers(old, from, next);
             }
         }
+        steps.takesOver(old.steps);
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
         probed.putAll(old.probed);

@@ -610,6 +610,30 @@ final class StepMap {
         }
     }
 
+    void takesOver(StepMap old) {
+        Map<List<Object>, StepLand.Node> places = new HashMap<List<Object>, StepLand.Node>();
+        map.nodes.forEach(node -> places.put(place(node), node));
+        for (Map.Entry<StepLand.Node, List<Step>> all : old.steps.entrySet()) {
+            StepLand.Node from = places.get(place(all.getKey()));
+            for (Step was : from == null ? Collections.<Step>emptyList() : all.getValue()) {
+                if (was.landed() || was.failures == 0 && was.spent == 0L || was.beside) {
+                    continue;
+                }
+                StepLand.Node to = places.get(place(was.to));
+                for (Step now : known(from)) {
+                    if (now.to == to && !now.beside && !now.landed() && now.doors.equals(was.doors)) {
+                        now.recalls(was);
+                        now.look = null;
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<Object> place(StepLand.Node node) {
+        return Arrays.<Object>asList(node.kind, node.height, Arrays.hashCode(node.region));
+    }
+
     private void recalls(StepMap old) {
         for (Map.Entry<StepLand.Node, List<Step>> all : steps.entrySet()) {
             for (Step was : old.steps.getOrDefault(all.getKey(), Collections.<Step>emptyList())) {
