@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.known.KnownWays;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
@@ -101,6 +103,7 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final double WET = 300.0;
+    private static final double EVEN = 0.05;
     private static final double SHORT = 60.0;
     private static final int MOST_IDLE = 4;
     private static final int MARKS = 16;
@@ -270,6 +273,7 @@ final class StepRoad {
     private final Set<Integer> exited = new HashSet<Integer>();
     private final Map<Integer, Integer> vain = new HashMap<Integer, Integer>();
     private volatile List<Long> ahead = new ArrayList<Long>();
+    private final Map<Integer, List<StepMap.Step>> unlanded = new ConcurrentHashMap<Integer, List<StepMap.Step>>();
     private final Map<Integer, Set<Integer>> takeoffs = new HashMap<Integer, Set<Integer>>();
     private final Map<Integer, Double> rooted = new ConcurrentHashMap<Integer, Double>();
     private final Deque<Again> agains = new ArrayDeque<Again>();
@@ -804,6 +808,7 @@ final class StepRoad {
             return;
         }
         Set<Integer> from = takeoffs.computeIfAbsent(step.to.part, part -> new HashSet<Integer>());
+        unlanded.computeIfAbsent(step.to.part, part -> new CopyOnWriteArrayList<StepMap.Step>()).add(step);
         if (from.add(step.from.part) && from.size() > 1) {
             double price = Math.min(UNKNOWN, BY_TAKEOFF * from.size());
             rooted.merge(step.to.part, price, Math::max);
@@ -900,6 +905,7 @@ final class StepRoad {
         vain.clear();
         rooted.clear();
         takeoffs.clear();
+        unlanded.clear();
         chained.clear();
         shut.clear();
         agained.clear();
@@ -1676,7 +1682,7 @@ final class StepRoad {
 
     private double price(StepMap.Step step, Costs costs) {
         long key = key(step);
-        double root = (rooted.isEmpty() || step.from.part == step.to.part ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
+        double root = (rooted.isEmpty() || step.from.part == step.to.part || isEasier(step) ? 0.0 : rooted.getOrDefault(step.to.part, 0.0)) + risk(step, key);
         if (!marked[mark(key)]) {
             return root;
         }
@@ -2165,6 +2171,7 @@ final class StepRoad {
         costs(key(stuck), landed.contains(key(stuck)) || needsSpeed.contains(key(stuck)) ? Math.max(old, Math.min(UNKNOWN, old + more)) : Math.max(refuses(stuck) ? NO : old, Math.min(MOST, old + Math.min(DEAREST, old) + more)), (before, now) -> now);
         pricesColumn(stuck, more);
         pricesWet(stuck);
+        pricesOnto(stuck);
         misses(stuck);
         priced++;
         stale = true;
@@ -2191,6 +2198,37 @@ final class StepRoad {
             }
         }
         says("ROAD prices %d jumps out of water onto %s, %.0f ticks", count, at(stuck.to), price);
+    }
+
+    private void pricesOnto(StepMap.Step stuck) {
+        if (landed.contains(key(stuck)) || !takesOff(stuck)) {
+            return;
+        }
+        double price = Math.min(UNKNOWN, dear.getOrDefault(key(stuck), 0.0));
+        int count = 0;
+        for (StepMap.Step step : steps.into(stuck.to)) {
+            if (step.from.part != stuck.from.part && isHarder(step, stuck) && !isLanded(key(step)) && dear.getOrDefault(key(step), 0.0) < price) {
+                costs(key(step), price, Math::max);
+                count++;
+            }
+        }
+        if (count > 0) {
+            says("ROAD prices %d harder jumps onto %s like the missed one, %.0f ticks", count, at(stuck.to), price);
+        }
+    }
+
+    private boolean isEasier(StepMap.Step step) {
+        List<StepMap.Step> missed = unlanded.get(step.to.part);
+        return missed != null && takesOff(step) && missed.stream().allMatch(one -> takesOff(one) && one.from.part != step.from.part && isHarder(one, step));
+    }
+
+    static boolean isHarder(StepMap.Step step, StepMap.Step than) {
+        return takesOff(step) && step.to.height - step.from.height >= than.to.height - than.from.height - EVEN
+                && HopRects.gap(step.from.rects, step.to.rects) >= HopRects.gap(than.from.rects, than.to.rects) - EVEN;
+    }
+
+    private static boolean takesOff(StepMap.Step step) {
+        return step.from.stands() && !step.from.slime && !step.from.swims();
     }
 
     private static boolean isWet(StepMap.Step step) {
