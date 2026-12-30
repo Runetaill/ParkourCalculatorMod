@@ -265,7 +265,7 @@ final class StepRoad {
     private volatile boolean begun;
     private int unbroken;
     private final Object flight = new Object();
-    private StepVoyagePlan flights;
+    private volatile StepVoyagePlan flights;
     private long aloft;
     private double flownTo = StepMap.NEVER;
 
@@ -323,16 +323,28 @@ final class StepRoad {
         aloft += start.isle == real ? 0L : nanos;
     }
 
+    private double besides(StepMap.Step step) {
+        return step.doors.isEmpty() && !landed.contains(key(step)) ? dear.getOrDefault(key(step), 0.0) : 0.0;
+    }
+
+    private synchronized void shuns(StepMap.Step step) {
+        if (step.doors.isEmpty() && !landed.contains(key(step))) {
+            costs(key(step), NO, Math::max);
+            priced++;
+            stale = true;
+        }
+    }
+
     private StepVoyage voyage(Start start) {
         synchronized (flight) {
             if (flights == null) {
-                flights = new StepVoyagePlan(first);
+                flights = new StepVoyagePlan(first, this::besides);
             }
             FastPlayer player = start.player;
             if (start.voyage == null || start.flies != player) {
                 boolean origin = start == real.starts.get(0);
                 start.flies = player;
-                start.voyage = new StepVoyage(first, flights, origin ? first.start : new StepArrival(start.node, player), this::over, at -> flown(start, at));
+                start.voyage = new StepVoyage(first, flights, origin ? first.start : new StepArrival(start.node, player), this::over, at -> flown(start, at), this::shuns);
             }
             flying(start).forEach(start.voyage::meets);
             return start.voyage;
@@ -393,6 +405,9 @@ final class StepRoad {
                 return;
             }
             lands(start, whole);
+            if (landed.add(key(at.before.node.part, at.node.part)) && dear.getOrDefault(key(at.before.node.part, at.node.part), 0.0) > 0.0) {
+                stale = true;
+            }
             if (start.isle == real && left < flownTo - BETTER) {
                 flownTo = left;
                 gained = System.nanoTime();
@@ -499,7 +514,12 @@ final class StepRoad {
 
     private void costs(long key, double price, BinaryOperator<Double> both) {
         marks(key);
-        dear.merge(key, price, both);
+        double before = dear.getOrDefault(key, 0.0);
+        double after = dear.merge(key, price, both);
+        StepVoyagePlan known = flights;
+        if (known != null && after != before) {
+            known.reprices((int) (key >> 32), (int) key);
+        }
     }
 
     private void marks(long key) {
@@ -698,6 +718,10 @@ final class StepRoad {
     }
 
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
+        StepVoyagePlan known = flights;
+        if (known != null) {
+            known.lands(from.part, at.node.part);
+        }
         Start start = begun(from, rest, false);
         if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
             lands(start, at);
@@ -810,6 +834,10 @@ final class StepRoad {
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer == StepAsks.Answer.YES && (dear.remove(key(asked.get(asked.size() - 1)), MAYBE) || dear.remove(key(asked.get(asked.size() - 1)), BESIDE))) {
             stale = true;
+        }
+        StepVoyagePlan known = flights;
+        if (known != null && answer == StepAsks.Answer.YES && asked.size() == 1) {
+            known.lands(asked.get(0).from.part, asked.get(0).to.part);
         }
         if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
             leaps.lands(asked.get(0));
@@ -1463,7 +1491,11 @@ final class StepRoad {
             }
         });
         landed.addAll(lands);
+        StepVoyagePlan known = flights;
         lands.forEach(key -> {
+            if (known != null) {
+                known.lands((int) (key >> 32), (int) (long) key);
+            }
             if (dear.getOrDefault(key, 0.0) > 100.0) {
                 says("ROAD hop %d > %d landed, was %.0f", key >> 32, key & 0xFFFFFFFFL, dear.get(key));
             }

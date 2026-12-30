@@ -13,11 +13,14 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.ToDoubleFunction;
 
 final class StepVoyagePlan {
 
     static final int NEVER = 1 << 28;
     private static final int REFUSED = 3000;
+    private static final int DOUBTED = 60;
     private static final int PER_MISS = 12;
     private static final int PER_MISS_FROM = 15;
     private static final int PER_TIRED = 40;
@@ -39,6 +42,7 @@ final class StepVoyagePlan {
         private final Map<Long, Integer> special = new HashMap<Long, Integer>();
         private final boolean[] marked;
         private int version;
+        private int dropped;
         private long built;
         private long took;
 
@@ -116,6 +120,7 @@ final class StepVoyagePlan {
 
     private final StepLand.Node[] nodes;
     private final StepMap.Step[][] steps;
+    private final ToDoubleFunction<StepMap.Step> beside;
     private final int[][] prices;
     private final List<Into>[] into;
     private final Map<Integer, Set<Integer>> edges = new HashMap<Integer, Set<Integer>>();
@@ -125,10 +130,18 @@ final class StepVoyagePlan {
     private final Map<Long, Boolean> judged = new ConcurrentHashMap<Long, Boolean>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Set<Integer> marked = ConcurrentHashMap.newKeySet();
-    private volatile int version;
+    private final AtomicInteger version = new AtomicInteger();
     private volatile Left left;
+    private final AtomicInteger dropped = new AtomicInteger();
+    private final Set<Long> doubted = ConcurrentHashMap.newKeySet();
+    private final Map<Integer, List<Integer>> parts = new HashMap<Integer, List<Integer>>();
 
     StepVoyagePlan(StepBoard board) {
+        this(board, step -> 0.0);
+    }
+
+    StepVoyagePlan(StepBoard board, ToDoubleFunction<StepMap.Step> beside) {
+        this.beside = beside;
         Set<StepLand.Node> all = new LinkedHashSet<StepLand.Node>(board.map.nodes);
         all.add(board.start.node);
         int size = 1 + all.stream().mapToInt(node -> node.id).max().orElse(0);
@@ -138,6 +151,7 @@ final class StepVoyagePlan {
         into = lists(size);
         for (StepLand.Node node : all) {
             nodes[node.id] = node;
+            parts.computeIfAbsent(node.part, k -> new ArrayList<Integer>()).add(node.id);
             List<StepMap.Step> out = new ArrayList<StepMap.Step>();
             for (StepMap.Step step : board.steps.from(node)) {
                 if (!step.beside && step.to != node) {
@@ -218,9 +232,22 @@ final class StepVoyagePlan {
 
     void judges(StepMap.Step step, boolean lands) {
         judged.put(asked(step), lands);
-        if (!lands) {
+        boolean cheaper = doubted.remove(asked(step)) && lands;
+        if (!lands || cheaper) {
             reprices(step);
         }
+        if (cheaper) {
+            drops();
+        }
+    }
+
+    boolean isDoubted(StepMap.Step step) {
+        return doubted.contains(asked(step));
+    }
+
+    void doubts(StepMap.Step step) {
+        doubted.add(asked(step));
+        reprices(step);
     }
 
     void lands(StepArrival at) {
@@ -229,6 +256,47 @@ final class StepVoyagePlan {
         if (tired.remove(key) != null) {
             prices(at.before.node.id);
         }
+        for (StepMap.Step step : steps[at.before.node.id]) {
+            if (step.to == at.node) {
+                proves(step);
+            }
+        }
+    }
+
+    void lands(int from, int to) {
+        for (int node : parts.getOrDefault(from, Collections.<Integer>emptyList())) {
+            for (StepMap.Step step : steps[node]) {
+                if (step.to.part == to && step.doors.isEmpty()) {
+                    proves(step);
+                }
+            }
+        }
+    }
+
+    void reprices(int from, int to) {
+        for (int node : parts.getOrDefault(from, Collections.<Integer>emptyList())) {
+            if (Arrays.stream(steps[node]).anyMatch(step -> step.to.part == to)) {
+                prices(node);
+            }
+        }
+        version.incrementAndGet();
+    }
+
+    private void proves(StepMap.Step step) {
+        if (isDoubted(step) || Boolean.FALSE.equals(judged(step))) {
+            doubted.add(asked(step));
+            judges(step, true);
+        } else {
+            judged.put(asked(step), true);
+        }
+    }
+
+    private void drops() {
+        dropped.incrementAndGet();
+    }
+
+    int dropped() {
+        return dropped.get();
     }
 
     void misses(int before, StepMap.Step step) {
@@ -245,9 +313,7 @@ final class StepVoyagePlan {
     private void reprices(StepMap.Step step) {
         prices(step.from.id);
         edges.get(step.edge.id).forEach(this::prices);
-        synchronized (this) {
-            version++;
-        }
+        version.incrementAndGet();
     }
 
     private void prices(int node) {
@@ -257,7 +323,7 @@ final class StepVoyagePlan {
     private int price(StepMap.Step step) {
         long key = key(step.from.id, step.to.id);
         int worn = tired.getOrDefault(key, 0) - AWAKE;
-        return step.ticks + (int) Math.min(REFUSED, step.soaked()) + PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + (Boolean.FALSE.equals(judged.get(asked(step))) ? REFUSED : 0);
+        return step.ticks + (int) Math.min(REFUSED, step.soaked() + (Boolean.TRUE.equals(judged(step)) ? 0.0 : beside.applyAsDouble(step))) + PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + (Boolean.FALSE.equals(judged.get(asked(step))) ? REFUSED : doubted.contains(asked(step)) ? DOUBTED : 0);
     }
 
     private int after(int before, StepMap.Step step) {
@@ -269,7 +335,7 @@ final class StepVoyagePlan {
     }
 
     int version() {
-        return version;
+        return version.get();
     }
 
     int cost(StepArrival at, List<StepMap.Step> way) {
@@ -307,7 +373,7 @@ final class StepVoyagePlan {
     }
 
     private boolean fresh(Left known, double worn) {
-        return known != null && (known.version == version || System.nanoTime() - known.built < worn * known.took);
+        return known != null && (known.dropped == dropped.get() && (known.version == version.get() || System.nanoTime() - known.built < worn * known.took));
     }
 
     private Left left() {
@@ -321,7 +387,8 @@ final class StepVoyagePlan {
         }
         long began = System.nanoTime();
         Left out = new Left(nodes.length);
-        out.version = version;
+        out.version = version.get();
+        out.dropped = dropped.get();
         marked.forEach(id -> out.marked[id] = true);
         PriorityQueue<Spot> open = new PriorityQueue<Spot>(1024, (a, b) -> Integer.compare(a.ticks, b.ticks));
         for (StepLand.Node node : nodes) {
