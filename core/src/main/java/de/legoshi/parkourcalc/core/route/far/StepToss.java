@@ -191,6 +191,7 @@ final class StepToss {
     private boolean strays;
     private int webbed;
     private boolean within;
+    private boolean shakes = true;
     private double onward = Double.NaN;
     private double pullX;
     private double pullZ;
@@ -249,12 +250,12 @@ final class StepToss {
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
         Arrays.fill(misses, NEVER);
-        boolean good = false;
         boolean landed = false;
-        for (int round = 0; round < (good ? most : first); round++) {
+        for (int round = 0; round < (landed ? most : first); round++) {
             if (round % ASKS == 0 && over.getAsBoolean()) {
                 return;
             }
+            shakes = !landed && round > first / 2;
             int slot = random.nextInt(LINES);
             boolean fresh = round < FRESH || best[slot] == null || random.nextInt(4) == 0;
             Line line = fresh ? fresh(null, slot) : changed(best[slot]);
@@ -266,7 +267,6 @@ final class StepToss {
                 if (Double.isNaN(worth)) {
                     return;
                 }
-                good |= worth + LATE * ticks >= 0.0;
                 miss = slot % 2 == 0 ? 0.0 : -LANDED - worth;
             } else if (strays && !landed) {
                 taker.strays(line.start, player, keys(), yaws());
@@ -522,7 +522,7 @@ final class StepToss {
     }
 
     private Line changed(Line of) {
-        if (of.views != null && random.nextInt(8) < (of.replays ? 7 : 4)) {
+        if (shakes && of.views != null && random.nextInt(8) < (of.replays ? 7 : 4)) {
             return shaken(of);
         }
         Line line = of.copy();
