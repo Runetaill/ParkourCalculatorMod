@@ -25,6 +25,9 @@ public class StepCornerTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
+    private static final BlockKind PANE = BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.4375, 0, 0.4375, 0.5625, 1, 0.5625});
+    private static final BlockKind SOUTH_LADDER = BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+    private static final int CATCHES = 8;
     private static final long SLICE_NANOS = 100_000_000L;
     private static final int SLICES = 200;
 
@@ -75,6 +78,62 @@ public class StepCornerTest {
         Movement189.on(world).setPosition(beside, 6.0, 1.0, 0.5);
         assertTrue(around.left(behind, 2.3) > 4.0);
         assertEquals(1.3, around.left(beside, 1.3), 1.0e-9);
+    }
+
+    @Test
+    public void aLadderCaughtOneRungLowerCountsForThatRung() {
+        StepBoard board = lowCatch();
+        StepArrival via = pane(board);
+        StepMap.Step low = rung(board, via, 1);
+        StepMap.Step high = rung(board, via, 2);
+        StepSearch steps = new StepSearch(board);
+        for (int i = 0; i < CATCHES && !low.landed(); i++) {
+            assertFalse(steps.corners(via, high, 1));
+        }
+        assertTrue(low.landed());
+        assertFalse(board.there(low.to).isEmpty());
+        assertFalse(high.landed());
+        assertTrue(board.there(high.to).isEmpty());
+    }
+
+    @Test
+    public void theLookAheadNotesACatchAtTheRungWhereThePlayerHangs() {
+        StepBoard board = lowCatch();
+        StepArrival via = pane(board);
+        StepMap.Step low = rung(board, via, 1);
+        StepMap.Step high = rung(board, via, 2);
+        StepScout scout = new StepScout(board);
+        high.look = new StepScout.Look();
+        low.look = new StepScout.Look();
+        StepSearch steps = new StepSearch(board);
+        for (int i = 0; i < CATCHES && !low.landed(); i++) {
+            scout.search(steps, new StepScout.Ahead(high, via, high.look, StepScout.LEAP_LEVELS, false));
+        }
+        assertTrue(low.landed());
+        assertFalse(low.look.lands.isEmpty());
+        assertTrue(low.look.lands.stream().allMatch(landing -> landing.node == low.to));
+        assertTrue(high.look.lands.stream().allMatch(landing -> landing.node == high.to));
+    }
+
+    private StepBoard lowCatch() {
+        world.set(0, 0, 0, PANE);
+        world.set(3, 1, 2, SOUTH_LADDER);
+        world.set(3, 2, 2, SOUTH_LADDER);
+        world.set(3, 2, 1, STONE);
+        return board(0.5, 1.0, 3, 3.0);
+    }
+
+    private StepArrival pane(StepBoard board) {
+        FastPlayer player = new FastPlayer();
+        Movement189.on(world).reset(player, 0.360, 1.0, 0.455, 0.128, -0.0784000015258789, -0.029, -90.0F);
+        player.onGround = true;
+        player.sprinting = true;
+        StepLand.Node pane = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.0).findFirst().get();
+        return new StepArrival(board.start, pane, player, new int[0], new float[0]);
+    }
+
+    private static StepMap.Step rung(StepBoard board, StepArrival via, int height) {
+        return board.steps.from(via.node).stream().filter(step -> step.to.hangs() && step.to.height == height && !step.beside).findFirst().get();
     }
 
     private StepArrival sliced(StepBoard board, List<StepLand.Node> between, StepLand.Node to) {

@@ -42,6 +42,9 @@ final class StepMap {
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
     private static final int COUNTED = 8;
+    private static final double SHORT = 0.5;
+    private static final int SHORT_TRIES = 2;
+    private static final double SAME_GAP = 1.0e-6;
     private static final int ENOUGH = 3;
     private static final int HORIZON = 200;
     private static final int ASIDE = 5;
@@ -68,6 +71,7 @@ final class StepMap {
         private double cost;
         private boolean asked;
         private int[] missed;
+        private int deep;
         private int failures;
         private long spent;
         private int starts;
@@ -86,6 +90,7 @@ final class StepMap {
             asked = was.asked;
             cost = was.cost;
             missed = was.missed == null ? null : was.missed.clone();
+            deep = was.deep;
             failures = was.failures;
             spent = was.spent;
             starts = was.starts;
@@ -148,6 +153,7 @@ final class StepMap {
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
             this.doubts = !way.guessed ? 0.0 : map.isOpen() ? GUESSED : DOUBTED;
+            this.refused = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
         }
 
         Step opened() {
@@ -269,7 +275,25 @@ final class StepMap {
         }
 
         private double price() {
-            return price(Math.max(doubts, refused));
+            return price(Math.max(Math.max(doubts, refused), outOfReach() ? DEAREST : 0.0));
+        }
+
+        private boolean outOfReach() {
+            return alike.outOfReach && alike.more >= NEVER && gap() >= alike.shortGap - SAME_GAP;
+        }
+
+        private double gap() {
+            return HopRects.gap(from.rects, to.rects);
+        }
+
+        void fallsShort(double off, boolean fast) {
+            if (later != null) {
+                later.fallsShort(off, fast);
+                return;
+            }
+            if (!landed() && off < UNKNOWN) {
+                alike.fallsShort(off, gap(), fast);
+            }
         }
 
         private double price(double doubts) {
@@ -468,6 +492,25 @@ final class StepMap {
             return out;
         }
 
+        int[] missed() {
+            int[] known = tried.missed;
+            return known == null ? new int[0] : known.clone();
+        }
+
+        int deep() {
+            return tried.deep;
+        }
+
+        void deepens(int[] before) {
+            int level = tried.deep;
+            while (level + 1 < before.length && before[level] >= ENOUGH) {
+                level++;
+            }
+            if (level > tried.deep) {
+                tried().deep = level;
+            }
+        }
+
         void misses(int possible, int level, double speed) {
             if (later != null) {
                 later.misses(possible, level, speed);
@@ -502,17 +545,35 @@ final class StepMap {
         private long spent;
         private double more = UNKNOWN;
         private double least = UNKNOWN;
+        private int shorts;
+        private boolean fastShort;
+        private double shortBy = UNKNOWN;
+        private volatile double shortGap = UNKNOWN;
+        private volatile boolean outOfReach;
 
         int busy() {
             return busy;
         }
 
-        private void forgets() {
+        private synchronized void fallsShort(double off, double gap, boolean fast) {
+            shorts++;
+            fastShort |= fast;
+            shortBy = Math.min(shortBy, off);
+            shortGap = Math.min(shortGap, gap);
+            outOfReach = shorts >= SHORT_TRIES && fastShort && shortBy >= SHORT;
+        }
+
+        private synchronized void forgets() {
             known = false;
             failures = 0;
             spent = 0L;
             more = UNKNOWN;
             least = UNKNOWN;
+            shorts = 0;
+            fastShort = false;
+            shortBy = UNKNOWN;
+            shortGap = UNKNOWN;
+            outOfReach = false;
         }
     }
 

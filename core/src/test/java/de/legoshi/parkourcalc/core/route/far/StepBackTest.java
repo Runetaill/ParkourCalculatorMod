@@ -147,6 +147,34 @@ public class StepBackTest {
     }
 
     @Test(timeout = 60000)
+    public void aJumpThatNeedsSpeedUnderALowCeilingJumpsOnItsOwnFloorFirst() {
+        for (int x = -3; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int x = -3; x <= 1; x++) {
+            world.set(x, 3, 0, STONE);
+        }
+        world.set(6, 1, 0, STONE);
+        StepBoard board = board(-2.5, 1.0, 0.5, 6, 2.0);
+        StepLand.Node takeoff = top(board, 0);
+        StepLand.Node far = top(board, 6);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        List<StepBack.Way> ways = StepBack.ways(board, takeoff, takeoff, far, board.start);
+        StepBack.Way way = ways.get(0);
+        assertSame(board.start, way.from);
+        assertEquals(Arrays.asList(takeoff), way.over);
+        StepBack.Answer got = board.back.along(board, way, step);
+        assertTrue(got.lands());
+        assertEquals(2, got.landings.size());
+        assertSame(takeoff, got.landings.get(0).node);
+        StepArrival last = got.landings.get(1);
+        assertSame(far, last.node);
+        replays(board, last, 2.0);
+        assertTrue(last.keys.length + " ticks", got.landings.get(0).tick + last.keys.length > 12);
+    }
+
+    @Test(timeout = 60000)
     public void aRunUpBlockNobodyStandsOnYetIsLandedOnFirst() {
         for (int x = 0; x <= 2; x++) {
             world.set(x, 0, 0, STONE);

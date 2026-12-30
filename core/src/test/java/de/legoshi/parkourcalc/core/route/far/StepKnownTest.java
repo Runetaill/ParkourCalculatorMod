@@ -17,6 +17,7 @@ import org.junit.rules.TemporaryFolder;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -67,6 +68,43 @@ public class StepKnownTest {
         StepBoard board = RouteSteps.board(task, (keys, yaws) -> (found[0] = keys) != null);
         assertNotNull(StepKnown.starts(ways, board));
         return board.arrivals().stream().mapToDouble(at -> at.node.x).max().orElse(0.0);
+    }
+
+    private StepBoard overAGap() {
+        FastWorld gap = new FastWorld(-20, -20, -20, 30, 30, 30);
+        gap.set(0, 0, 0, STONE);
+        gap.set(5, 1, 3, STONE);
+        return overAGap(gap);
+    }
+
+    private StepBoard overAGap(FastWorld gap) {
+        FastPlayer player = new FastPlayer();
+        Movement189.on(gap).reset(player, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        RouteGoal onto = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true),
+                Constraint.range(Constraint.Field.Z, 2.7, 4.3, true, true)), 2.0);
+        return RouteSteps.board(new RouteEngine.Task(gap, null, player.following(), onto, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+    }
+
+    private static StepMap.Step jump(StepBoard board) {
+        return board.map.nodes.stream().flatMap(to -> board.steps.into(to).stream()).filter(step -> step.to.height == 2.0 && StepDirect.asks(step.from, step)).findFirst().get();
+    }
+
+    @Test
+    public void aJumpProvenImpossibleStaysSoUntilABlockThereChanges() {
+        StepBoard first = overAGap();
+        first.direct.proves(jump(first));
+        assertTrue(first.direct.isShut(jump(first)));
+        first.direct.keeps(ways, first.worlds.at(0));
+        StepBoard second = overAGap();
+        assertFalse(second.direct.isShut(jump(second)));
+        StepKnown.starts(ways, second);
+        assertTrue(second.direct.isShut(jump(second)));
+        FastWorld changed = second.worlds.at(0).copy();
+        changed.set(2, 0, 1, STONE);
+        StepBoard third = overAGap(changed);
+        StepKnown.starts(ways, third);
+        assertFalse(third.direct.isShut(jump(third)));
     }
 
     @Test
