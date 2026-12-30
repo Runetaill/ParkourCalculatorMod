@@ -21,7 +21,7 @@ import java.util.List;
 
 final class RouteAsk {
 
-    static final int MOST_TICKS = 12000;
+    static final int MOST_TICKS = 60000;
     static final int BEHIND_TICKS = 1000;
 
     boolean shortens;

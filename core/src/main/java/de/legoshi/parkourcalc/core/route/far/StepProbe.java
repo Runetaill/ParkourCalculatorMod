@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,10 +19,14 @@ import java.util.concurrent.ConcurrentHashMap;
 final class StepProbe {
 
     static final double FAILS = 3000.0;
+    static final double UNKNOWN = 100.0;
+    private static final int SURE = 2;
+    static final int LANDED = 100;
+    private static final int REPLANS = 3;
     private static final long QUICK_NANOS = 60_000_000L;
-    private static final long LONG_NANOS = 150_000_000L;
-    private static final long FIRST_NANOS = 250_000_000L;
-    private static final long MOST_NANOS = 450_000_000L;
+    private static final long[] LONG_NANOS = {150_000_000L, 400_000_000L};
+    private static final long[] FIRST_NANOS = {250_000_000L, 1_000_000_000L};
+    private static final long[] MOST_NANOS = {450_000_000L, 3_000_000_000L};
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final double[] SPEEDS_ON_LADDERS = {0.0, 0.1};
     private static final double[] TURNS = {0.0, 35.0, -35.0, 70.0, -70.0};
@@ -31,43 +36,100 @@ final class StepProbe {
     private static final double SAME = 0.05;
     private static final double SLOW = 0.1;
     private static final double GRIP = 0.3;
-    private static final double SURELY = 0.03;
     private static final double RESTING = -0.0784000015258789;
 
     private final StepBoard board;
-    private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
+    private final Map<Object, Integer> misses;
+    private final Set<Object> unanswered;
+    private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
+    private final Set<StepMap.Step> refused = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
         this.board = board;
+        this.misses = board.probed;
+        this.unanswered = board.unanswered;
     }
 
     boolean checks() {
         StepMap.Step step;
         synchronized (board) {
-            step = board.scout == null ? null : board.scout.plan().stream().filter(next -> !next.landed() && next.legs.isEmpty() && asks(next) && !checking.contains(next)).findFirst().orElse(null);
+            closes();
+            step = next();
             if (step == null) {
                 return false;
             }
             checking.add(step);
         }
         long began = System.nanoTime();
+        long worked = StepClock.nanos();
+        int missed = misses.getOrDefault(key(step), 0);
         boolean lands = false;
         try {
             lands = lands(step);
+            if (!lands && unanswered.contains(key(step)) && !board.direct.isProven(step)) {
+                board.direct.proves(step);
+            }
         } finally {
             synchronized (board) {
+                board.checked(StepClock.nanos() - worked);
                 checking.remove(step);
-                if (!lands && !step.landed()) {
-                    step.doubts(FAILS, step.from.bounce);
+                if (lands && board.scout.trusts(step)) {
+                    board.scout.learns();
+                }
+                if (lands ? missed > 0 : !step.landed()) {
+                    closed.add(step);
+                    step.refuses(lands ? 0.0 : price(step));
                     board.scout.learns();
                 }
                 if (board.why != null) {
-                    board.why.helped(lands ? "check yes" : "check no", 0, step, System.nanoTime() - began, 0, false);
+                    board.why.helped(lands ? "check yes" : "check no", missed, step, System.nanoTime() - began, 0, false);
                 }
             }
+            board.steps.respread();
         }
         return true;
+    }
+
+    double price(StepMap.Step step) {
+        return unanswered.contains(key(step)) ? UNKNOWN : FAILS;
+    }
+
+    private StepMap.Step next() {
+        StepMap.Step again = null;
+        for (StepMap.Step step : board.scout == null ? Collections.<StepMap.Step>emptyList() : board.scout.plan()) {
+            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step) || board.direct.isShut(step)) {
+                continue;
+            }
+            if (!misses.containsKey(key(step))) {
+                return step;
+            }
+            again = again == null ? step : again;
+        }
+        return again;
+    }
+
+    private void closes() {
+        for (int round = 0; board.scout != null && round < REPLANS; round++) {
+            boolean shuts = false;
+            for (StepMap.Step step : board.scout.plan()) {
+                if (!step.landed() && fails(step) && closed.add(step)) {
+                    step.refuses(price(step));
+                    shuts = true;
+                }
+                if (board.direct.isShut(step) && refused.add(step)) {
+                    board.direct.closes(step);
+                    shuts = true;
+                }
+            }
+            if (shuts) {
+                board.scout.learns();
+            }
+            board.scout.replans();
+            if (!shuts) {
+                return;
+            }
+        }
     }
 
     HopGoal goal(StepLand.Node to) {
@@ -75,69 +137,81 @@ final class StepProbe {
         return to.hangs() ? StepTrial.holding(to) : StepTrial.on(goal, to);
     }
 
-    private static long key(StepMap.Step step) {
-        return (long) step.edge.id << 32 | step.to.id & 0xFFFFFFFFL;
+    static Object key(StepMap.Step step) {
+        return Arrays.<Object>asList(step.edge.kind, step.edge.height, Arrays.hashCode(step.edge.region), step.to.kind, step.to.height, Arrays.hashCode(step.to.region), step.weakest() > StepLand.JUMP);
     }
 
     boolean asks(StepMap.Step step) {
-        return step.doors.isEmpty() && !step.swims && !step.edge.slime && (step.edge.stands() || step.edge.hangs()) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && !known.containsKey(key(step));
+        return step.doors.isEmpty() && !step.swims && (step.edge.stands() || step.edge.hangs()) && !StepBounces.springs(step.edge) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && misses.getOrDefault(key(step), 0) < SURE;
     }
 
     boolean fails(StepMap.Step step) {
-        return Boolean.FALSE.equals(known.get(key(step)));
+        int missed = misses.getOrDefault(key(step), 0);
+        return missed > 0 && missed < LANDED;
     }
 
     boolean lands(StepMap.Step step) {
-        Boolean had = known.get(key(step));
-        if (had == null) {
-            had = tries(step);
-            known.put(key(step), had);
+        int missed = misses.getOrDefault(key(step), 0);
+        if (missed >= SURE) {
+            return missed == LANDED;
         }
-        return had;
+        boolean lands = tries(step, missed);
+        misses.put(key(step), lands ? LANDED : missed + 1);
+        return lands;
     }
 
-    private boolean tries(StepMap.Step step) {
+    private boolean tries(StepMap.Step step, int missed) {
         StepLand.Node from = step.edge;
         StepLand.Node to = step.to;
         List<HopGoal> places = Arrays.asList(goal(from), goal(to));
         List<double[]> spots = spots(from, to);
-        double strong = Math.max(StepLand.JUMP, step.weakest());
-        double[] rises = from.bounce > 0.0 ? new double[]{from.bounce, strong + SURELY, (from.bounce + strong) / 2.0} : new double[]{RESTING};
         FastWorld world = board.worlds.at(0);
-        long began = System.nanoTime();
+        long began = StepClock.nanos();
+        boolean open = false;
         for (int round = 0; round < 2; round++) {
-            long until = began + (round == 0 ? FIRST_NANOS : MOST_NANOS);
+            long until = began + (round == 0 ? FIRST_NANOS : MOST_NANOS)[missed];
             boolean late = false;
+            open = false;
             for (double speed : from.hangs() ? SPEEDS_ON_LADDERS : SPEEDS) {
                 for (double turn : TURNS) {
                     if (late || speed <= SLOW && turn != 0.0) {
                         continue;
                     }
-                    for (double rise : rises) {
-                        for (double[] spot : spots) {
-                            late |= System.nanoTime() > until || board.task.over();
-                            if (late) {
-                                break;
-                            }
-                            double heading = Math.atan2(to.z - spot[1], to.x - spot[0]) + Math.toRadians(turn);
-                            FastPlayer p = starts(world, from, spot, speed * Math.cos(heading), rise, speed * Math.sin(heading));
-                            long ends = System.nanoTime() + (round == 0 ? QUICK_NANOS : LONG_NANOS);
-                            if (HopChain.lands(board.scenes, world, p, places, () -> System.nanoTime() > ends || board.task.over(), (keys, yaws, end) -> true, round == 0 ? 1 : HopChain.ROUNDS)) {
-                                return true;
-                            }
+                    for (double[] spot : spots) {
+                        late |= StepClock.nanos() > until || board.task.over();
+                        if (late) {
+                            break;
                         }
+                        double heading = Math.atan2(to.z - spot[1], to.x - spot[0]) + Math.toRadians(turn);
+                        FastPlayer p = starts(world, from, spot, speed * Math.cos(heading), speed * Math.sin(heading));
+                        StepClock ends = StepClock.after(round == 0 ? QUICK_NANOS : LONG_NANOS[missed]);
+                        if (HopChain.lands(board.scenes, world, p, places, () -> ends.over() || board.task.over(), (keys, yaws, end) -> sure(step, p, keys, yaws, end), round == 0 ? 1 : HopChain.ROUNDS)) {
+                            return true;
+                        }
+                        open |= ends.over();
                     }
                 }
             }
+            open |= late;
+        }
+        if (open) {
+            unanswered.add(key(step));
+        } else {
+            unanswered.remove(key(step));
         }
         return board.task.over();
     }
 
-    private FastPlayer starts(FastWorld world, StepLand.Node from, double[] spot, double vx, double vy, double vz) {
+    private static boolean sure(StepMap.Step step, FastPlayer from, int[] keys, float[] yaws, FastPlayer end) {
+        step.sure(new StepArrival(StepArrival.guess(step.from, from.copy(), 0), step.to, end.copy(), keys, yaws));
+        return true;
+    }
+
+    private FastPlayer starts(FastWorld world, StepLand.Node from, double[] spot, double vx, double vz) {
         FastPlayer p = board.task.origin();
         Movement189.on(world).setPosition(p, spot[0], from.height + (from.hangs() ? GRIP : 0.0), spot[1]);
         p.motionX = vx;
-        p.motionY = vy;
+        p.motionY = RESTING;
         p.motionZ = vz;
         p.onGround = from.stands();
         p.inWeb = false;
@@ -147,35 +221,54 @@ final class StepProbe {
         return p;
     }
 
-    private static List<double[]> spots(StepLand.Node from, StepLand.Node to) {
-        double[] in = {from.region[0] + INSIDE, from.region[1] - INSIDE, from.region[2] + INSIDE, from.region[3] - INSIDE};
-        double[] near = {held(to.x, in[0], in[1]), held(to.z, in[2], in[3])};
-        double far = Math.max(1.0e-9, Math.hypot(to.x - near[0], to.z - near[1]));
-        List<double[]> out = new ArrayList<double[]>();
-        adds(out, near[0], near[1]);
-        for (int side = 0; side < 4; side++) {
-            adds(out, held(to.region[side % 2], in[0], in[1]), held(to.region[2 + side / 2], in[2], in[3]));
-        }
-        for (double x : new double[]{in[0], (in[0] + in[1]) / 2.0, in[1]}) {
-            for (double z : new double[]{in[2], (in[2] + in[3]) / 2.0, in[3]}) {
-                if (Math.hypot(x - near[0], z - near[1]) < AROUND) {
-                    adds(out, x, z);
-                }
+    static double[] onto(StepLand.Node node, double x, double z) {
+        double[] out = {node.x, node.z};
+        double least = Double.POSITIVE_INFINITY;
+        for (double[] rect : node.rects) {
+            double[] at = within(rect, x, z);
+            double off = Math.hypot(at[0] - x, at[1] - z);
+            if (off < least) {
+                least = off;
+                out = at;
             }
-        }
-        for (double back : BACK) {
-            adds(out, held(near[0] - (to.x - near[0]) / far * back, in[0], in[1]), held(near[1] - (to.z - near[1]) / far * back, in[2], in[3]));
         }
         return out;
     }
 
-    private static void adds(List<double[]> spots, double x, double z) {
-        if (spots.stream().noneMatch(spot -> Math.hypot(spot[0] - x, spot[1] - z) < SAME)) {
-            spots.add(new double[]{x, z});
+    static double[] within(double[] rect, double x, double z) {
+        return new double[]{held(x, rect[0] + INSIDE, rect[1] - INSIDE), held(z, rect[2] + INSIDE, rect[3] - INSIDE)};
+    }
+
+    static List<double[]> spots(StepLand.Node from, StepLand.Node to) {
+        double[] near = onto(from, to.x, to.z);
+        double[] in = from.region;
+        double far = Math.max(1.0e-9, Math.hypot(to.x - near[0], to.z - near[1]));
+        List<double[]> out = new ArrayList<double[]>();
+        adds(out, near);
+        for (int side = 0; side < 4; side++) {
+            adds(out, onto(from, to.region[side % 2], to.region[2 + side / 2]));
+        }
+        for (double x : new double[]{in[0], (in[0] + in[1]) / 2.0, in[1]}) {
+            for (double z : new double[]{in[2], (in[2] + in[3]) / 2.0, in[3]}) {
+                double[] at = onto(from, x, z);
+                if (Math.hypot(at[0] - near[0], at[1] - near[1]) < AROUND) {
+                    adds(out, at);
+                }
+            }
+        }
+        for (double back : BACK) {
+            adds(out, onto(from, near[0] - (to.x - near[0]) / far * back, near[1] - (to.z - near[1]) / far * back));
+        }
+        return out;
+    }
+
+    private static void adds(List<double[]> spots, double[] at) {
+        if (spots.stream().noneMatch(spot -> Math.hypot(spot[0] - at[0], spot[1] - at[1]) < SAME)) {
+            spots.add(at);
         }
     }
 
     private static double held(double value, double low, double high) {
-        return Math.max(low, Math.min(high, value));
+        return low > high ? (low + high) / 2.0 : Math.max(low, Math.min(high, value));
     }
 }

@@ -6,8 +6,11 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class KnownWays {
 
@@ -99,12 +102,17 @@ public final class KnownWays {
     }
 
     public void says(FastWorld world, double[] from, double[] to, int doors, boolean never, double asked) {
-        int[] box = new int[6];
-        for (int i = 0; i < 3; i++) {
-            box[i] = (int) Math.floor(Math.min(from[i], to[i])) - AROUND;
-            box[i + 3] = (int) Math.floor(Math.max(from[i], to[i])) + AROUND;
+        says(world, from, to, doors, box(Arrays.asList(from, to)), never, asked);
+    }
+
+    public static int[] box(List<double[]> places) {
+        int[] out = new int[6];
+        for (int side = 0; side < 3; side++) {
+            int at = side;
+            out[side] = (int) Math.floor(places.stream().mapToDouble(place -> place[at]).min().orElse(0.0)) - AROUND;
+            out[side + 3] = (int) Math.floor(places.stream().mapToDouble(place -> place[at]).max().orElse(0.0)) + AROUND;
         }
-        says(world, from, to, doors, box, never, asked);
+        return out;
     }
 
     public void says(FastWorld world, double[] from, double[] to, int doors, int[] box, boolean never, double asked) {
@@ -113,6 +121,10 @@ public final class KnownWays {
         synchronized (file) {
             file.hops(rules).put(KnownHop.key(ends, doors), hop);
         }
+    }
+
+    public static long blocks(FastWorld world, int[] box) {
+        return KnownHop.blocks(world, box);
     }
 
     public KnownHop hop(FastWorld world, double[] from, double[] to, int doors) {
@@ -125,6 +137,23 @@ public final class KnownWays {
         }
         hop.used = press;
         return hop;
+    }
+
+    public Set<List<Float>> begins() {
+        Set<List<Float>> out = new HashSet<List<Float>>();
+        synchronized (file) {
+            file.hops(rules).values().forEach(hop -> out.add(begin(hop.ends[0], hop.ends[1], hop.ends[2])));
+        }
+        return out;
+    }
+
+    public static List<Float> begin(double x, double y, double z) {
+        return Arrays.asList((float) x, (float) y, (float) z);
+    }
+
+    public boolean shut(FastWorld world, double[] from, double[] to) {
+        KnownHop hop = hop(world, from, to, 0);
+        return hop != null && hop.never;
     }
 
     public void write() throws IOException {

@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 
@@ -29,6 +30,7 @@ public final class StepDoors {
     private static final double BELOW = 1.0;
     private static final double ABOVE = 3.1;
     private static final int MOST_MORE = 4;
+    private static final double RUN_UP = 1.0;
 
     static final class Door {
         final int id;
@@ -47,7 +49,7 @@ public final class StepDoors {
     private final Map<List<Integer>, Door> cells = new HashMap<List<Integer>, Door>();
 
     private StepDoors(FastWorld world, List<PressedBlocks> switches) {
-        FastWorld out = world;
+        FastWorld out = switches.isEmpty() ? world : world.copy();
         for (PressedBlocks press : switches) {
             out = press.opened(out);
             for (int[] at : press.moved()) {
@@ -85,6 +87,14 @@ public final class StepDoors {
         return out == null ? NONE : out.id;
     }
 
+    boolean together(int a, int b) {
+        return a == b || all.get(a).switches.stream().anyMatch(all.get(b).switches::contains);
+    }
+
+    boolean blocks(int over, int under, boolean opens) {
+        return together(over, under) ? !opens : goesBack(all.get(over));
+    }
+
     List<Door> between(StepLand.Node from, StepLand.Node to) {
         List<Door> out = new ArrayList<Door>();
         for (Door door : all) {
@@ -105,6 +115,12 @@ public final class StepDoors {
                 && within(door.at[2] + 0.5, node.region[2] - AROUND, node.region[3] + AROUND, node.region[2], node.region[3]));
     }
 
+    List<Door> runUps(StepLand.Node from, FastWorld world) {
+        return all.stream().filter(door -> door.at[1] + 1.0 == from.height && !isMoved(door, world) && PressedBlocks.isHatch(world.at(door.at[0], door.at[1], door.at[2]).id)
+                && within(door.at[0] + 0.5, from.region[0] - RUN_UP, from.region[1] + RUN_UP, from.region[0], from.region[1])
+                && within(door.at[2] + 0.5, from.region[2] - RUN_UP, from.region[3] + RUN_UP, from.region[2], from.region[3])).collect(Collectors.toList());
+    }
+
     private static boolean within(double at, double a, double b, double c, double d) {
         return at >= Math.min(a, c) - SIDE && at <= Math.max(b, d) + SIDE;
     }
@@ -113,22 +129,33 @@ public final class StepDoors {
         return all.get(door).switches.get(0).opened(start);
     }
 
+    private static boolean goesBack(Door door) {
+        return door.switches.stream().noneMatch(PressedBlocks::stays);
+    }
+
     boolean isMoved(Door door, FastWorld world) {
         int[] at = door.at;
         return world.at(at[0], at[1], at[2]) != start.at(at[0], at[1], at[2]);
     }
 
     List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
-        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved())).collect(Collectors.toList());
+        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved()) && !(isMoved(door, world) && goesBack(door))).collect(Collectors.toList());
         List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
+        int first = 0;
         for (Door door : between(from, to)) {
             if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {
                 List<Door> more = new ArrayList<Door>(needed);
                 more.add(door);
-                out.add(more);
+                out.add(fills(door, to) ? first++ : out.size(), more);
             }
         }
         return out.stream().map(all -> all.stream().map(door -> door.switches).collect(Collectors.toList())).collect(Collectors.toList());
+    }
+
+    private static boolean fills(Door door, StepLand.Node to) {
+        return door.at[0] + 1.0 > to.region[0] - MovementRules.HALF_WIDTH && door.at[0] < to.region[1] + MovementRules.HALF_WIDTH
+                && door.at[2] + 1.0 > to.region[2] - MovementRules.HALF_WIDTH && door.at[2] < to.region[3] + MovementRules.HALF_WIDTH
+                && door.at[1] >= to.height && door.at[1] < to.height + MovementRules.HEIGHT;
     }
 
     BitSet seen(StepLand.Node node) {

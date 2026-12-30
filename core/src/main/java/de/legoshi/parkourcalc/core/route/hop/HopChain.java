@@ -26,7 +26,6 @@ public final class HopChain {
 
     private static final int STAY = 10;
     private static final int SHORT_STAY = 4;
-    private static final int LONG_STAY = 7;
     private static final int MOST_HANGS = 3;
     private static final int FIRST_HANGS = 12;
     private static final int[] MOST_TURNS = {1, 1, 2, 3};
@@ -74,6 +73,7 @@ public final class HopChain {
     private static final double NEAR_PER_TICK = 0.15;
     private static final double EASED = 0.3;
     private static final double FARTHEST = 3.0;
+    private static final double ALMOST = 0.02;
     private static final double BETTER = 1.0e-4;
     private static final double SPARE = 0.004;
     private static final double NEARLY = 5.0e-3;
@@ -315,6 +315,7 @@ public final class HopChain {
         private LineDesk.Fit fit;
         private int next;
         private boolean asked;
+        private boolean settled;
 
         private Line(HopLines lines, double before) {
             this.lines = lines;
@@ -610,6 +611,15 @@ public final class HopChain {
         HopNode[] line = way.leg.tail.end().line();
         boolean same = from.y == line[way.leg.from].y && from.vy == line[way.leg.from].vy;
         way.node = same ? way.leg.tail.after(from, way.leg.from) : again(way.before, line, way.leg.from, way.leg.to == null);
+        boolean lands = way.leg.tail.end().ground;
+        for (int i = 0; way.node == null && same && lands && i < SHORT_STAY && !over.getAsBoolean(); i++) {
+            HopNode stood = from;
+            from = nexts(stood).stream().filter(next -> next.kind == HopNode.Kind.LAND && next.ground && next.pad == stood.pad && next.y == stood.y && next.vy == stood.vy).findFirst().orElse(null);
+            if (from == null || from.tick + way.leg.soonest() > most.getAsInt()) {
+                break;
+            }
+            way.node = way.leg.tail.after(from, way.leg.from);
+        }
         if (way.node != null && way.leg.to != null) {
             if (!isSoft(way.node) || way.leg.to.reaches(way.node, alike)) {
                 goesOn(way, way.leg.to);
@@ -800,18 +810,33 @@ public final class HopChain {
         if (line.fit.miss > slack(line.lines.shape.ticks(line.shift))) {
             return false;
         }
-        for (int i = 0; i < line.shift.length * SHIFTS.length && !over.getAsBoolean(); i++) {
+        boolean isTimed = most.getAsInt() < NEVER;
+        int[] best = null;
+        LineDesk.Fit least = line.fit;
+        for (int i = 0; i < line.shift.length * SHIFTS.length && !over.getAsBoolean() && (best == null || isTimed); i++) {
             int[] to = line.shifted();
             if (line.lines.shape.ticks(to) > most.getAsInt()) {
                 continue;
             }
-            LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, line.fit.miss, MORE_STEPS);
-            if (fit != null && fit.miss < line.fit.miss - BETTER && line.lines.shifted(to) != null) {
-                line.takes(to, fit);
-                return true;
+            LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, least.miss, line.settled ? FIRST_STEPS : MORE_STEPS);
+            if (fit != null && fit.miss < least.miss - BETTER && line.lines.shifted(to) != null) {
+                best = to;
+                least = fit;
             }
         }
-        return false;
+        if (best != null) {
+            line.takes(best, least);
+            line.settled = false;
+            return true;
+        }
+        if (!isTimed || line.settled || over.getAsBoolean()) {
+            return false;
+        }
+        line.settled = true;
+        LineDesk.Fit fit = desk.fit(line.lines.shape, line.shift, null, null, line.fit.miss, FIRST_STEPS);
+        boolean isBetter = fit != null && fit.miss < line.fit.miss - BETTER;
+        line.fit = isBetter ? fit : line.fit;
+        return isBetter || line.fit.miss < ALMOST;
     }
 
     private boolean lands(Line line, HopLine.Landed landed) {
@@ -868,10 +893,11 @@ public final class HopChain {
         if (at.ground && next.ground && next.kind == HopNode.Kind.LAND && next.pad == at.pad && next.y == at.y && next.vy <= 0.0) {
             if (part.stay < STAY) {
                 opens(new Part(part.from, nodes, part.stay + 1, 0));
+                runs(part, nodes);
             }
             return;
         }
-        if (at.ground && part.stay != 0 && part.stay != STAY && (part.from != first || part.stay > SHORT_STAY && part.stay != LONG_STAY)) {
+        if (at.ground && part.stay != 0 && part.stay != STAY && part.from != first) {
             return;
         }
         boolean last = place + 2 == places.size();
@@ -915,6 +941,24 @@ public final class HopChain {
             }
         } else if (part.air < MOST_AIR && (next.vy > 0.0 || next.y > Math.min(low(place), low(place + 1)) - LEVEL || isOverWater(next))) {
             opens(new Part(part.from, nodes, 0, part.air + (next.caught ? 0 : 1), part.turns, presses));
+        }
+    }
+
+    private void runs(Part part, List<HopNode> nodes) {
+        int place = part.from.place + 1;
+        boolean last = place + 1 == places.size();
+        for (HopNode node : nodes) {
+            if (isOn(node, place) && (last || !isOn(part.first(), place))) {
+                if (last) {
+                    ends(part.from, node);
+                } else {
+                    Stop to = stop(place, node, part.from.extra);
+                    if (to != null) {
+                        part.from.legs.add(new Leg(root.like(node), part.from.node.tick, to, 0));
+                    }
+                    return;
+                }
+            }
         }
     }
 

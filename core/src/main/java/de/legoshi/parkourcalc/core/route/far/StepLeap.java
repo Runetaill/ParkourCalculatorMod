@@ -102,6 +102,7 @@ final class StepLeap {
         private boolean leaps;
         private boolean edge;
         private boolean climbs;
+        private boolean slides;
         private boolean swims;
         private boolean walks;
         private double sway;
@@ -119,6 +120,7 @@ final class StepLeap {
             leaps = other.leaps;
             edge = other.edge;
             climbs = other.climbs;
+            slides = other.slides;
             swims = other.swims;
             walks = other.walks;
             sway = other.sway;
@@ -458,6 +460,7 @@ final class StepLeap {
         double[] at = on(legs[leg].pads);
         double aim = toward(ready.posX, ready.posZ, at);
         plan.climbs = false;
+        plan.slides = false;
         plan.swims = legs[leg].to.boosts() && random.nextBoolean();
         plan.edge = !springs && random.nextDouble() < EDGES;
         plan.ahead = 0.5 + 1.5 * random.nextDouble();
@@ -519,6 +522,7 @@ final class StepLeap {
     private void climbs(double aim) {
         plan.edge = true;
         plan.climbs = true;
+        plan.slides = random.nextBoolean();
         plan.leaps = false;
         plan.runs = FORWARD;
         plan.ahead = 0.4 * random.nextDouble() - 0.1;
@@ -664,10 +668,11 @@ final class StepLeap {
             float yaw = (float) (share == 0.0 ? plan.turns[knot] : plan.turns[knot] * (1.0 - share) + plan.turns[knot + 1] * share);
             yaw += n < Math.min(left, SWAY_TICKS) ? (float) (n == 0 ? plan.sway : -plan.sway) : 0.0F;
             boolean caught = !p.onGround && grips(next.to);
-            if (caught) {
+            boolean slides = !caught && plan.slides && n < left && !p.onGround && !p.collidedHorizontally && p.motionY <= 0.0 && StepWorlds.climbs(p, worlds.at(from.tick));
+            if (caught || slides) {
                 yaw = clings();
             }
-            int key = caught ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
+            int key = caught || slides ? LEFT | FastMovement.SNEAK : n < left ? plan.climbs && !p.collidedHorizontally && p.motionY <= 0.0 ? plan.runs ^ FastMovement.SPRINT | FastMovement.SNEAK : plan.runs : n == left && plan.leaps ? plan.jumps | FastMovement.JUMP : plan.flies;
             key |= soaked || wet && p.inWater ? FastMovement.JUMP : 0;
             if (plan.swims && (p.inWater || !p.onGround) && soaks(next.to)) {
                 yaw = toward(p.posX, p.posZ, on(next.presses));

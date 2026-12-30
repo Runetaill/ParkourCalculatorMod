@@ -12,7 +12,11 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -110,6 +114,33 @@ public class StepWiderTest {
         fill(STONE, 30, 1, 0, 30, 4, 0);
         fill(LADDER, 29, 1, 0, 29, 4, 0);
         lands(on(0, 4, 0));
+    }
+
+    @Test(timeout = 60000)
+    public void theLargestMapWaitsWhileAnotherOneIsBuiltAndNoRoomIsReadTwice() throws InterruptedException {
+        fill(STONE, -1, 0, -1, 1, 0, 1);
+        block(-1, 30, 0);
+        AtomicBoolean builds = new AtomicBoolean(true);
+        List<StepScope> asked = Collections.synchronizedList(new ArrayList<StepScope>());
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), on(-1, 30, 0), 1, () -> 0, () -> false, Thread::new);
+        StepBoard first = RouteSteps.board(task, (keys, yaws) -> false, StepScope.FIRST, null);
+        StepWider wider = new StepWider(task, (now, scope, than) -> {
+            asked.add(scope);
+            return than == null ? first : null;
+        });
+        wider.leavesWidest(builds::get);
+        assertTrue(wider.begins());
+        Thread looks = new Thread(wider::looks);
+        looks.start();
+        looks.join(3000L);
+        assertTrue(looks.isAlive());
+        assertFalse(asked.get(asked.size() - 1).everywhere());
+        for (int i = 1; i < asked.size(); i++) {
+            assertTrue(asked.get(i).room > asked.get(i - 1).room);
+        }
+        builds.set(false);
+        looks.join();
+        assertTrue(asked.get(asked.size() - 1).everywhere());
     }
 
     @Test

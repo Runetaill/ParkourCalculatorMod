@@ -15,6 +15,8 @@ import java.util.List;
 
 public final class StepWorlds {
 
+    private static final int STEERS = 20;
+    private static final double SLIDES = 8.0;
     private static final int HOLDS = 4;
     private static final int CLINGS = 12;
     private static final float FULL_TURN = 360.0F;
@@ -42,6 +44,10 @@ public final class StepWorlds {
 
     FastWorld[] later(int tick) {
         return worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(Math.max(0, tick - since), worlds.length - 1), worlds.length);
+    }
+
+    boolean changes(int tick) {
+        return Arrays.stream(from(tick)).distinct().count() > 1;
     }
 
     FastWorld[] from(int tick) {
@@ -90,8 +96,39 @@ public final class StepWorlds {
         movement.tick(p, keys);
     }
 
+    /** whether the player can stay on the ladder he just touched, or get off it over its top */
     boolean holds(FastPlayer player, int tick) {
-        return holds(player, tick, FastMovement.W, HOLDS) || holds(player, tick, FastMovement.W | FastMovement.SNEAK, CLINGS);
+        return steers(Movement189.on(at(tick)), player, tick) == STEERS || holds(player, tick, FastMovement.W, HOLDS) || holds(player, tick, FastMovement.W | FastMovement.SNEAK, CLINGS);
+    }
+
+    public static boolean holds(FastWorld[] worlds, FastPlayer player) {
+        return new StepWorlds(worlds[0], worlds, 0).holds(player, 0);
+    }
+
+    double slips(Movement189 movement, FastPlayer player, int tick) {
+        return 1.0 - (double) steers(movement, player, tick) / STEERS;
+    }
+
+    private int steers(Movement189 movement, FastPlayer player, int tick) {
+        FastPlayer p = player.copy();
+        double x = Math.floor(p.posX) + 0.5;
+        double z = Math.floor(p.posZ) + 0.5;
+        for (int held = 0; held < STEERS; held++) {
+            double wayX = x - p.posX - SLIDES * p.motionX;
+            double wayZ = z - p.posZ - SLIDES * p.motionZ;
+            float yaw = (float) Math.toDegrees(Math.atan2(-wayX, wayZ));
+            FastPlayer free = p.copy();
+            tick(movement, free, tick + held, FastMovement.W | FastMovement.SPRINT, yaw);
+            if (!climbs(free, at(tick + held + 1))) {
+                tick(movement, p, tick + held, FastMovement.W | FastMovement.SNEAK, yaw);
+                if (!climbs(p, at(tick + held + 1))) {
+                    return held;
+                }
+            } else {
+                p = free;
+            }
+        }
+        return STEERS;
     }
 
     private boolean holds(FastPlayer player, int tick, int keys, int ticks) {

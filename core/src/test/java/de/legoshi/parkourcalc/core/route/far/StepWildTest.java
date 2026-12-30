@@ -110,6 +110,33 @@ public class StepWildTest {
         return best;
     }
 
+    private static FastWorld ledge(double rise) {
+        FastWorld world = floor();
+        world.play(MovementRules.V1_8_9);
+        world.set(1, 0, 0, stone(0, 0, 0, 1, 0.0625, 1));
+        world.set(0, 0, 1, STONE);
+        world.set(0, 1, 1, stone(0, 0, 0, 1, rise - 1.0, 1));
+        return world;
+    }
+
+    private static boolean leadsUp(double rise) {
+        FastWorld world = ledge(rise);
+        return new StepLand(world, null, start(world, 0.5, -1.5), goal(-0.29, 1.29, 0.71, 2.29, rise).region(), () -> false).leads();
+    }
+
+    @Test
+    public void aLedgeTwoStepUpsHighIsLanded() {
+        FastWorld world = ledge(1.4375);
+        assertTrue(search(new RouteSteps(), world, start(world, 0.5, -1.5), goal(-0.29, 1.29, 0.71, 2.29, 1.4375), 0)[0] != null);
+    }
+
+    @Test
+    public void aLedgeIsReachedByTwoStepUpsInARow() {
+        assertTrue(leadsUp(1.34));
+        assertTrue(leadsUp(1.4375));
+        assertFalse(leadsUp(1.55));
+    }
+
     @Test
     public void aStepUpWithNothingBelowIsFound() {
         FastWorld world = wallBlip();

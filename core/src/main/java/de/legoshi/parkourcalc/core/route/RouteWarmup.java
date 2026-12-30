@@ -1,9 +1,12 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.route.far.RouteSteps;
+import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -20,6 +23,8 @@ import java.util.function.Consumer;
 final class RouteWarmup {
 
     private static final long BUDGET_NANOS = 15_000_000_000L;
+    private static final long MAPS_NANOS = 3_000_000_000L;
+    private static final int CROWD = 900;
     private static final int MOST_THREADS = 4;
     private static final int SPARSE = 6;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
@@ -35,7 +40,7 @@ final class RouteWarmup {
     private static final int[][] BLOCKS = {{0, 0, 0}, {4, 0, 1}, {8, 1, -1}, {12, 0, 1}, {15, 1, 4}, {19, 1, 3}, {23, 3, 2}, {27, 2, 3}, {30, 1, 0}, {34, 0, 1}};
 
     private final MovementRules rules;
-    private boolean over;
+    private volatile boolean over;
     volatile int routes;
     volatile RouteJob job;
 
@@ -53,7 +58,33 @@ final class RouteWarmup {
         }
     }
 
+    private void maps() {
+        long end = System.nanoTime() + MAPS_NANOS;
+        RouteAsk ask = ask();
+        for (long seed = 0L; !over && System.nanoTime() < end; seed++) {
+            FastWorld world = crowded(seed);
+            RouteEngine.Task task = new RouteEngine.Task(world, null, ask.start.player(world, ask.template), new ConstraintGoal(ask.goal, ask.surface), ask.threads, () -> 0, () -> over, Thread::new);
+            RouteSteps.practises(task);
+        }
+    }
+
+    private FastWorld crowded(long seed) {
+        FastWorld world = new FastWorld(-6, 0, -10, 36, 24, 12).play(rules);
+        SplittableRandom random = new SplittableRandom(seed);
+        for (int i = 0; i < CROWD; i++) {
+            BlockKind kind = random.nextInt(3) == 0 ? STONE : AROUND[random.nextInt(AROUND.length)];
+            world.set(random.nextInt(-6, 37), random.nextInt(16), random.nextInt(-10, 13), kind);
+        }
+        for (int[] at : new int[][]{BLOCKS[0], BLOCKS[BLOCKS.length - 1]}) {
+            world.set(at[0], at[1], at[2], STONE);
+            world.set(at[0], at[1] + 1, at[2], BlockKind.EMPTY);
+            world.set(at[0], at[1] + 2, at[2], BlockKind.EMPTY);
+        }
+        return world;
+    }
+
     private void practises() throws IOException {
+        maps();
         RouteAsk.Route[] found = new RouteAsk.Route[1];
         practises(ask(), world(false), route -> {
             found[0] = route;

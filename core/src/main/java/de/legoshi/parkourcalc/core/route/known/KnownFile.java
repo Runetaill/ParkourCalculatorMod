@@ -25,7 +25,8 @@ final class KnownFile {
     private static final int FORMAT = 1;
     static final int MOST_LEGS = 40_000;
     private static final int MOST_HOPS = 60_000;
-    private static final int MOST_KEYS = 4_000;
+    private static final int MOST_TICKS = 2_000_000;
+    private static final int MOST_KEYS = 500_000;
     private static final long MOST_BYTES = 64L << 20;
     static final String END = ".ways";
     private static final Map<Path, KnownFile> OPEN = new HashMap<Path, KnownFile>();
@@ -116,8 +117,9 @@ final class KnownFile {
                 leg.before.used = leg.used;
             }
         }
-        int least = least(all.stream().map(leg -> leg.used).collect(Collectors.toList()), MOST_LEGS);
-        int same = Math.max(0, MOST_LEGS - (int) all.stream().filter(leg -> leg.used > least).count());
+        int tooOld = least(all);
+        int least = Math.max(least(all.stream().map(leg -> leg.used).collect(Collectors.toList()), MOST_LEGS), tooOld);
+        int same = least == tooOld && tooOld > 0 ? 0 : Math.max(0, MOST_LEGS - (int) all.stream().filter(leg -> leg.used > least).count());
         for (List<KnownLeg> legs : kept.values()) {
             Map<KnownLeg, Boolean> stays = new IdentityHashMap<KnownLeg, Boolean>();
             for (KnownLeg leg : legs) {
@@ -129,6 +131,19 @@ final class KnownFile {
         }
         int last = least(hops.values().stream().flatMap(some -> some.values().stream()).map(hop -> hop.used).collect(Collectors.toList()), MOST_HOPS);
         hops.values().forEach(some -> some.values().removeIf(hop -> hop.used < last));
+    }
+
+    private static int least(List<KnownLeg> all) {
+        List<KnownLeg> newest = new ArrayList<KnownLeg>(all);
+        newest.sort(Comparator.comparingInt((KnownLeg leg) -> -leg.used));
+        int ticks = 0;
+        for (KnownLeg leg : newest) {
+            ticks += leg.keys == null ? 0 : leg.keys.length;
+            if (ticks > MOST_TICKS) {
+                return leg.used;
+            }
+        }
+        return 0;
     }
 
     private static int least(List<Integer> used, int most) {

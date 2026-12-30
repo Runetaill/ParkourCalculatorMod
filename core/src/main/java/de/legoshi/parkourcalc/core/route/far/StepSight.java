@@ -63,6 +63,7 @@ final class StepSight implements Consumer<RouteSight> {
         }
         sight.stage = RouteSight.Stage.BLOCKS;
         sight.reached = reached.size();
+        sight.offMap = board.map.isDoubted() || board.map.isOpen() && !board.map.scope.tight();
         sight.way = joined(chain);
         for (Reached one : reached.subList(0, Math.min(MOST_PADS, reached.size()))) {
             StepLand.Node node = one.first.node;

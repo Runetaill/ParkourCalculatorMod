@@ -377,7 +377,7 @@ public final class PressSearch implements RoutePresser {
                 List<PressWay> stood = new CopyOnWriteArrayList<PressWay>();
                 PressTimes onto = new PressTimes(start, top.goal, near, this::limit, false, way -> stood.stream().noneMatch(other -> beside(other, way)) && landed(top, way) && (climbed = stood.add(way))).on(scenes).on(spots).tells(sight);
                 crew.add(task.beside(() -> {
-                    onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), () -> rests() ? 0 : Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size()), Math.max(all, beside), task::beside);
+                    onto.run(() -> over() || gainedAt != 0L || known(top, MOST_TICKS), task.awake(() -> rests() ? 0 : Math.max(1, needsAll() ? all / (busy.get() + 1) : beside / 2 / tops.size())), Math.max(all, beside), task::beside);
                     onto.forgets();
                     busy.decrementAndGet();
                     ends(timing);
@@ -388,12 +388,12 @@ public final class PressSearch implements RoutePresser {
                 crew.add(task.beside(this::dives));
             }
             crew.add(task.beside(() -> {
-                times.run(this::over, () -> rests() ? 0 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside), Math.max(all, beside), task::beside);
+                times.run(this::over, task.awake(() -> rests() ? 0 : gainedAt != 0L ? Math.max(1, beside / 4) : shared(needsAll() ? all / (busy.get() + 1) : busy.get() > 0 ? beside - beside / 2 : beside)), Math.max(all, beside), task::beside);
                 ends(timing);
             }));
         } else if (timed && !leads && task.threads > HANDS) {
             int hands = Math.max(1, beside - beside / 2);
-            crew.add(task.beside(() -> times.run(this::over, () -> hands, hands, task::beside)));
+            crew.add(task.beside(() -> times.run(this::over, task.awake(() -> hands), hands, task::beside)));
         }
         for (int i = 0; i < (old == null ? all / 2 : 0); i++) {
             crew.add(task.beside(() -> {
@@ -1105,7 +1105,7 @@ public final class PressSearch implements RoutePresser {
             }
             long until = System.nanoTime() + (LIFT_NANOS << job.turn);
             int hands = job.hops && job == lead ? all : 1;
-            boolean ends = job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), () -> hands, hands, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
+            boolean ends = job.times.run(() -> over() || System.nanoTime() >= until || known(job.to, MOST_TICKS), task.awake(() -> hands), hands, task::beside) || job.turn + 1 == (job.hops ? HOP_TURNS : TURNS);
             return ends && !job.times.isOff();
         }
         FastWorld[] worlds = job.press == null ? at.worlds : job.then == null ? job.press.openFrom(at.worlds, 1)
