@@ -419,19 +419,22 @@ final class StepSearch implements HeapFloor.Eased {
         return true;
     }
 
-    private boolean corners(StepArrival via, StepMap.Step step, int level) {
+    boolean corners(StepArrival via, StepMap.Step step, int level) {
         StepArrival landing = board.corners.lands(via, step, level);
         if (landing == null) {
             return false;
         }
+        boolean wanted = landing.node == step.to;
         for (StepArrival leg = landing; leg.before != null && !isBefore(leg, via); leg = leg.before) {
-            StepMap.Step into = leg == landing ? step : board.step(leg.before.node, leg.node);
+            StepMap.Step into = leg == landing && wanted ? step : board.step(leg.before.node, leg.node);
             leg.asks(leg.before, into == null ? step : into);
-            leg.further = leg != landing;
+            leg.further = leg != landing || !wanted;
         }
-        told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        if (wanted) {
+            told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        }
         between(via, landing);
-        return board.takes(landing);
+        return board.takes(landing) && wanted;
     }
 
     private boolean unreached(StepMap.Step step) {
