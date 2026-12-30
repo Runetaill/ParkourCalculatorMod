@@ -23,6 +23,7 @@ public class StepLeapsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final long NANOS = 3_000_000_000L;
     private static final long SHORT_NANOS = 30_000_000L;
@@ -212,5 +213,33 @@ public class StepLeapsTest {
         assertFalse(landings.isEmpty());
         replays(board.start, landings.get(0));
         assertEquals(2.0, landings.get(0).player.posY, 0.0);
+    }
+
+    @Test
+    public void aLadderCaughtAtItsOpenEdgeIsClimbed() {
+        world.set(-3, 0, 0, STONE);
+        world.set(-4, 0, 0, STONE);
+        for (int y = 1; y <= 3; y++) {
+            world.set(0, y, 0, LADDER);
+            world.set(1, y, 0, STONE);
+        }
+        StepBoard board = board(-2.5, 1.0, 1.0, 4.0);
+        StepLand.Node low = rung(board, 1);
+        StepLand.Node high = rung(board, 2);
+        StepMap.Step climb = board.steps.from(low).stream().filter(step -> step.to == high && !step.beside).findFirst().get();
+        for (double[] caught : new double[][]{{0.431, 0.994, -0.087, -0.152}, {0.437, 0.976, -0.090, -0.153}}) {
+            FastPlayer player = new FastPlayer();
+            new Movement189(world).reset(player, caught[0], 1.055, caught[1], caught[2], -0.45, caught[3], 0.0F);
+            StepArrival from = StepArrival.guess(low, player, 0);
+            for (int round = 0; round < ROUNDS; round++) {
+                List<StepArrival> landed = board.leaps.solves(from, climb, Double.NEGATIVE_INFINITY, SHORT_NANOS);
+                assertFalse("round " + round, landed.isEmpty());
+                replays(from, landed.get(0));
+            }
+        }
+    }
+
+    private static StepLand.Node rung(StepBoard board, int height) {
+        return board.map.nodes.stream().filter(node -> node.hangs() && node.height == height && Math.floor(node.x) == 0.0).findFirst().get();
     }
 }
