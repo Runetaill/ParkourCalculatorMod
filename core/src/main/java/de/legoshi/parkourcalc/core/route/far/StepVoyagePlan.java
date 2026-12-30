@@ -23,6 +23,9 @@ final class StepVoyagePlan {
     private static final int[] DOUBTED = {0, 60, 300};
     private static final int PER_MISS = 12;
     private static final int PER_MISS_FROM = 15;
+    private static final int MOST_MISSED = 300;
+    private static final int MISSED_LANDED = 4;
+    private static final int MISSED = 40;
     private static final int PER_TIRED = 40;
     private static final int MOST_TIRED = 2000;
     private static final int AWAKE = 3;
@@ -329,7 +332,7 @@ final class StepVoyagePlan {
         long key = key(step.from.id, step.to.id);
         int worn = tired.getOrDefault(key, 0) - AWAKE;
         int refused = Boolean.FALSE.equals(judged(step)) ? REFUSED : DOUBTED[Math.min(DOUBTED.length - 1, doubts(step))];
-        return PER_MISS * misses.getOrDefault(key, 0) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + refused;
+        return PER_MISS * Math.min(landed.contains(key) ? MISSED_LANDED : MISSED, misses.getOrDefault(key, 0)) + (worn > 0 ? Math.min(MOST_TIRED, PER_TIRED * worn) : 0) + refused;
     }
 
     private int after(int before, StepMap.Step step) {
@@ -337,7 +340,7 @@ final class StepVoyagePlan {
             return 0;
         }
         int missed = missesFrom.getOrDefault(key(before, step.from.id, step.to.id), 0);
-        return PER_MISS_FROM * missed * missed;
+        return Math.min(MOST_MISSED, PER_MISS_FROM * missed * missed);
     }
 
     int version() {
@@ -352,6 +355,19 @@ final class StepVoyagePlan {
             before = step.from.id;
         }
         return out;
+    }
+
+    String dear(StepArrival at, List<StepMap.Step> way) {
+        StringBuilder out = new StringBuilder();
+        int before = before(at);
+        for (StepMap.Step step : way) {
+            int missed = marked.contains(step.from.id) ? missesFrom.getOrDefault(key(before, step.from.id, step.to.id), 0) : 0;
+            if (price(step) + after(before, step) - step.ticks >= 100) {
+                out.append(String.format(java.util.Locale.ROOT, " | %s > %s +%d own %d beside %.0f from %d%s", StepRoad.at(step.from), StepRoad.at(step.to), price(step) - step.ticks, own(step), beside.applyAsDouble(step), PER_MISS_FROM * missed * missed, landed.contains(key(step.from.id, step.to.id)) ? " landed" : ""));
+            }
+            before = step.from.id;
+        }
+        return out.toString();
     }
 
     private static int before(StepArrival at) {

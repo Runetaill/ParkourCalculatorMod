@@ -66,8 +66,11 @@ final class StepWhy {
         this.board = board;
     }
 
+    static volatile StepWhy last;
+
     static StepWhy of(StepBoard board) {
-        return RouteWhy.on() ? new StepWhy(board) : null;
+        StepWhy made = RouteWhy.on() ? new StepWhy(board) : null;
+        return made;
     }
 
     void begins() {
@@ -125,6 +128,7 @@ final class StepWhy {
                 before = node;
             }
         }
+        last = last == null || known.size() >= last.known.size() ? this : last;
         RouteWhy.says("KNOWN WAY %d places on the map, %d landings not on it %s", known.size(), unknown, lost);
         links();
     }
@@ -207,6 +211,26 @@ final class StepWhy {
         for (Map.Entry<StepMap.Step, Tries> entry : most.subList(0, Math.min(MOST_COSTS, most.size()))) {
             RouteWhy.says("NEVER LANDED %s", name(entry.getKey()));
         }
+    }
+
+    String shut(java.util.function.ToDoubleFunction<StepMap.Step> price, java.util.function.Predicate<StepMap.Step> landed) {
+        StringBuilder out = new StringBuilder();
+        int bare = 0;
+        int open = 0;
+        for (int i = 0; i + 1 < known.size(); i++) {
+            Known from = known.get(i);
+            StepLand.Node to = known.get(i + 1).node;
+            StepMap.Step step = board.steps.known(from.node).stream().filter(one -> one.to == to).min(Comparator.comparingDouble(price)).orElse(null);
+            if (step == null || landed.test(step)) {
+                continue;
+            }
+            bare += step.ticks;
+            open++;
+            if (price.applyAsDouble(step) > 0.0) {
+                out.append(String.format(Locale.ROOT, " | row %d %s > %s %d+%.0f", from.row, StepRoad.at(from.node), StepRoad.at(to), step.ticks, price.applyAsDouble(step)));
+            }
+        }
+        return open + " known hops of " + known.size() + " open, " + bare + " bare ticks, dear" + out;
     }
 
     private void doubted() {

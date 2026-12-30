@@ -81,6 +81,7 @@ final class StepRoad {
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final int MARKS = 16;
+    private static final double SAME_STRENGTH = 0.02;
     private static final long LEARNS = 1_000_000_000L;
     private static final double REAL_FLIGHT = 0.33;
 
@@ -270,6 +271,7 @@ final class StepRoad {
     private long aloft;
     private int learnt;
     private long learning;
+    private long replanned;
     private double flownTo = StepMap.NEVER;
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
@@ -310,6 +312,7 @@ final class StepRoad {
         StepSearch search = new StepSearch(first);
         StepVoyageAsks judge = new StepVoyageAsks(first, search, this::over);
         while (!over()) {
+            replans();
             Start start = airs();
             long since = StepClock.nanos();
             if (start == null || !voyage(start).flies(search, judge)) {
@@ -317,6 +320,27 @@ final class StepRoad {
             }
             if (start != null) {
                 flew(start, Math.max(WAIT_NANOS, StepClock.nanos() - since));
+            }
+        }
+    }
+
+    private void replans() {
+        int[][] proven;
+        int asked;
+        synchronized (this) {
+            if (known == null || !stale || System.nanoTime() - replanned < LEARNS) {
+                return;
+            }
+            replanned = System.nanoTime();
+            proven = proven();
+            stale = false;
+            changes++;
+            asked = ++plans;
+        }
+        Plan now = plans(Costs.KNOWN, proven, asked);
+        synchronized (this) {
+            if (now.asked > known.asked) {
+                renews(now);
             }
         }
     }
@@ -373,6 +397,22 @@ final class StepRoad {
             out.append(String.format(java.util.Locale.ROOT, " | %s %.0f > %.0f in %.0f s%s", at(start.node), left(start.node, start.player), isle.least(), isle.flown / 1.0e9, isle.end != null ? " ends" : handsOver(isle) ? " hands over" : ""));
         }
         says("ROAD flights%s", out);
+        if (StepWhy.last != null) {
+            says("ROAD known %s", StepWhy.last.shut(step -> price(step, Costs.KNOWN), step -> isLanded(key(step))));
+        }
+        Place lead = plan == null ? null : front(real, true);
+        if (lead == null) {
+            return;
+        }
+        List<StepMap.Step> open = line(lead, null);
+        StringBuilder gaps = new StringBuilder();
+        int bare = 0;
+        for (StepMap.Step step : open) {
+            boolean known = landed.contains(key(step));
+            bare += step.ticks;
+            gaps.append(String.format(java.util.Locale.ROOT, " | %s > %s %d+%.0f%s", at(step.from), at(step.to), step.ticks, price(step, Costs.KNOWN), known ? " landed" : ""));
+        }
+        says("ROAD open %d hops, %d bare ticks, %s%s", open.size(), bare, !open.isEmpty() && open.get(open.size() - 1).to.aim ? "to the goal" : "broken off", gaps);
     }
 
     private List<Isle> ahead() {
@@ -1393,10 +1433,12 @@ final class StepRoad {
 
     List<StepMap.Step> line(Place from, List<Isle> on) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>();
-        Set<Integer> seen = new HashSet<Integer>();
+        Set<Long> seen = new HashSet<Long>();
+        StepSpread.Reach reach = plan.reach;
         StepLand.Node at = from.at.node;
-        double speed = StepBounces.springs(at) ? Math.max(StepLand.JUMP, from.at.player.motionY) : StepLand.JUMP;
-        while (!at.aim && seen.add(at.id)) {
+        double speed = speed(from);
+        StepMap.Step into = null;
+        while (!at.aim && seen.add(state(at, speed))) {
             Isle isle = out.isEmpty() ? null : isle(at.part);
             if (isle != null) {
                 if (on != null) {
@@ -1405,32 +1447,53 @@ final class StepRoad {
                 if (isle.end != null) {
                     return out;
                 }
-                StepLand.Node there = isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node;
-                if (there != at) {
-                    at = there;
-                    speed = StepLand.JUMP;
-                    if (at.aim || !seen.add(at.id)) {
-                        return out;
-                    }
-                }
             }
-            StepMap.Step best = null;
-            double least = StepMap.NEVER;
-            for (StepMap.Step step : steps.from(at)) {
-                double left = seen.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
-                if (left < least) {
-                    least = left;
-                    best = step;
-                }
+            int via = !StepBounces.springs(at) ? reach.via(at.id) : into == null ? StepSpread.NONE : reach.then(into.id(), speed);
+            int place = StepSpread.Reach.place(via);
+            if (place != StepSpread.NONE) {
+                Place there = isle == null ? null : isle.places.values().stream().filter(known -> known.at.node.id == place).findFirst().orElse(null);
+                at = first.map.nodes.get(place);
+                speed = there == null ? StepLand.JUMP : speed(there);
+                into = null;
+                continue;
             }
-            if (best == null) {
+            into = via == StepSpread.NONE ? best(at, speed) : reach.step(via);
+            if (into == null) {
                 return out;
             }
-            speed = !StepBounces.springs(best.to) ? StepLand.JUMP : StepBounces.springs(at) ? StepBounces.strength(speed, best.to.height - at.height) : best.bounce;
-            at = best.to;
-            out.add(best);
+            speed = after(into, speed);
+            at = into.to;
+            out.add(into);
         }
         return out;
+    }
+
+    private StepMap.Step best(StepLand.Node at, double speed) {
+        StepMap.Step out = null;
+        double least = StepMap.NEVER;
+        for (StepMap.Step step : steps.from(at)) {
+            double left = left(step, speed, plan);
+            if (left < least) {
+                least = left;
+                out = step;
+            }
+        }
+        return out;
+    }
+
+    private static double speed(Place place) {
+        return StepBounces.springs(place.at.node) ? Math.max(StepLand.JUMP, place.at.player.motionY) : StepLand.JUMP;
+    }
+
+    private static double after(StepMap.Step step, double speed) {
+        if (!StepBounces.springs(step.to)) {
+            return StepLand.JUMP;
+        }
+        return StepBounces.springs(step.from) ? StepBounces.strength(speed, step.to.height - step.from.height) : step.bounce;
+    }
+
+    private static long state(StepLand.Node node, double speed) {
+        return StepBounces.springs(node) ? node.id | Math.round(speed / SAME_STRENGTH) + 1L << 32 : node.id;
     }
 
     synchronized double least(Start start) {

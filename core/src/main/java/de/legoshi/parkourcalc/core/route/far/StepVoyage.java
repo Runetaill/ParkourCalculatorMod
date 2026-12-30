@@ -21,6 +21,7 @@ final class StepVoyage {
     private static final double WEIGHT = 1.3;
     private static final double PER_VISIT = 20.0;
     private static final double PER_FAIL = 6.0;
+    private static final double PER_THROWN = 40.0;
     private static final int AHEAD = 4;
     private static final int MOST_SKIPS = 6;
     private static final int LONGEST_BACK = 60;
@@ -43,6 +44,7 @@ final class StepVoyage {
     private static final class Stand {
         private final StepArrival at;
         private int fails;
+        private int thrown;
         private int visited;
         private double rank;
         private List<StepMap.Step> way;
@@ -123,7 +125,7 @@ final class StepVoyage {
         } finally {
             StringBuilder line = new StringBuilder();
             way.stream().limit(4).forEach(step -> line.append(" > ").append(StepRoad.at(step.to)).append(plain(step) ? "" : "~"));
-            StepRoad.says("FLIGHT %s tick %d%s, %s, judged %.2f s, flown %.2f s, %d landings, %d fails, left %d", StepRoad.at(next.at.node), next.at.tick, line, judged ? "flown" : "NO", judging / 1.0e9, (StepClock.nanos() - began - judging) / 1.0e9, made - had, next.fails, next.cost);
+            StepRoad.says("FLIGHT %s tick %d%s, %s, judged %.2f s, flown %.2f s, %d landings, %d fails, left %d%s", StepRoad.at(next.at.node), next.at.tick, line, judged ? "flown" : "NO", judging / 1.0e9, (StepClock.nanos() - began - judging) / 1.0e9, made - had, next.fails, next.cost, next.cost > 3500 ? plan.dear(next.at, way) : "");
             synchronized (stands) {
                 next.busy = false;
             }
@@ -192,6 +194,7 @@ final class StepVoyage {
     private boolean throwsOn(Stand stand) {
         List<StepLand.Node> nodes = nodes(stand);
         int got = beams(stand.at, nodes);
+        stand.thrown = got;
         if (got > 0 && got < nodes.size() - 1) {
             tires(stand, nodes.get(got + 1));
         }
@@ -421,7 +424,7 @@ final class StepVoyage {
     }
 
     private double rank(Stand stand, int left) {
-        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1) + (stand.fails > 0 ? 0.0 : PER_VISIT * visited(stand));
+        return left >= StepVoyagePlan.NEVER ? StepVoyagePlan.NEVER : stand.at.tick + WEIGHT * left + PER_FAIL * stand.fails * (stand.fails + 1) + PER_THROWN * stand.thrown + (stand.fails > 0 ? 0.0 : PER_VISIT * visited(stand));
     }
 
     private void ranks(Stand stand) {
