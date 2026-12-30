@@ -60,7 +60,7 @@ public class HopLineTest {
     public void aSingleStateIsNoLine() {
         RouteCourseFile course = RouteCourseFile.named(name);
         RouteEngine.Task task = course.task(() -> 0, () -> false);
-        assertNull(HopLine.missing(new HopScenes(), task.world, new FastPlayer[]{task.origin()}, goal(task), () -> false));
+        assertNull(HopLine.missing(new HopScenes(), task.world, new FastPlayer[]{task.origin()}, goal(task), false, () -> false));
     }
 
     private static void lands(RouteCourseFile course, RouteEngine.Task task, HopLine line, int ticks) {
