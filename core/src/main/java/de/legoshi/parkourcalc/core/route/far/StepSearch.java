@@ -360,6 +360,9 @@ final class StepSearch implements HeapFloor.Eased {
         if (landings.isEmpty()) {
             landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
         }
+        if (landings.isEmpty() && board.back.unmet(from, step.to)) {
+            board.weigh.misses(step, from);
+        }
         return keeps(step, landings);
     }
 
@@ -414,6 +417,9 @@ final class StepSearch implements HeapFloor.Eased {
         }
         if (landings.isEmpty() && springs && board.back.barren(from, step.to)) {
             step.refutes(from.player.motionY);
+        }
+        if (landings.isEmpty() && springs && board.back.unmet(from, step.to)) {
+            board.weigh.misses(step, from);
         }
         return keeps(step, landings);
     }
