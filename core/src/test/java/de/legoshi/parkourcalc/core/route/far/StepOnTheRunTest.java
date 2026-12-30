@@ -91,6 +91,21 @@ public class StepOnTheRunTest {
     }
 
     @Test
+    public void aSecondThreadDoesNotRepeatTheLookFromStandstillThatRuns() {
+        StepBoard board = board(37);
+        assertTrue(board.scout.next() != null);
+        board.scout.plan().stream().filter(step -> step.look != null).forEach(step -> step.look.level = 1);
+        List<StepMap.Step> looked = new ArrayList<>();
+        for (StepScout.Ahead ahead = board.scout.next(); ahead != null && looked.size() < 60; ahead = board.scout.next()) {
+            if (ahead.step.from != board.map.start) {
+                looked.add(ahead.step);
+            }
+        }
+        assertFalse(looked.isEmpty());
+        assertEquals(looked.size(), looked.stream().distinct().count());
+    }
+
+    @Test
     public void aFallOntoSlimeAndTheBounceBehindItLandTogether() {
         for (int x = -1; x <= 1; x++) {
             world.set(x, 20, 0, STONE);

@@ -102,6 +102,7 @@ final class StepScout {
         private int tries;
         private double speed;
         boolean busy;
+        private int still = -1;
         private StepArrival trusted;
         private boolean rushed;
         private int won;
@@ -383,7 +384,7 @@ final class StepScout {
 
     private Ahead asked(StepMap.Step step, Look before, int tick) {
         Look look = look(step);
-        StepArrival from = look.level < LEVELS && opens(step, look) ? from(step, before, look, tick) : null;
+        StepArrival from = look.level < LEVELS && opens(step, look) ? from(step, before, look, tick, false) : null;
         if (from == null) {
             return null;
         }
@@ -450,7 +451,7 @@ final class StepScout {
             }
             Look look = look(step);
             if (look.lands.isEmpty() && !step.landed()) {
-                StepArrival from = look.level == 0 || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick);
+                StepArrival from = look.level == 0 || look.more * CREW >= board.workers() ? null : from(step, before, look, front.tick, true);
                 if (from != null) {
                     look.tries++;
                     look.more++;
@@ -724,10 +725,11 @@ final class StepScout {
         return StepBounces.springs(step.from) && StepBounces.springs(step.to) ? Math.max(out, left(step.to, bounces(step, speed))) : out;
     }
 
-    private StepArrival from(StepMap.Step step, Look before, Look look, int tick) {
+    private StepArrival from(StepMap.Step step, Look before, Look look, int tick, boolean joins) {
         List<StepArrival> known = known(step, before);
         boolean stands = step.from.stands() && !StepBounces.springs(step.from);
-        if (stands && (known.isEmpty() || look.level % 2 == STANDING)) {
+        if (stands && (known.isEmpty() || look.level % 2 == STANDING) && !(joins && look.still == look.level)) {
+            look.still = look.level;
             return stands(step.from, step.to, tick, look.level % 4 == STANDING);
         }
         if (StepBounces.springs(step.from) && known.stream().anyMatch(at -> step.carried(at.player.motionY))) {
