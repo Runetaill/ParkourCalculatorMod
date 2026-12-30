@@ -266,6 +266,9 @@ final class StepRoad {
 
     void helps() {
         synchronized (this) {
+            if (helpers == 0 && (first.best() < Integer.MAX_VALUE || task.over())) {
+                return;
+            }
             if (helpers++ == 0) {
                 begins();
             }
@@ -1084,7 +1087,7 @@ final class StepRoad {
         if (!refuses(stuck)) {
             asksAgain(from, stuck);
         }
-        costs(key(stuck), 2.0 * old + more, (before, now) -> now);
+        costs(key(stuck), old + Math.min(DEAREST, old) + more, (before, now) -> now);
         priced++;
         stale = true;
     }

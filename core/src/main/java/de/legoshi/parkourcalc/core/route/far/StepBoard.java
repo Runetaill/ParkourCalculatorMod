@@ -195,7 +195,7 @@ final class StepBoard {
     final StepWindows windows;
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
-    final Map<Object, Boolean> probed = new ConcurrentHashMap<Object, Boolean>();
+    final Map<Object, StepAsks.Answer> probed = new ConcurrentHashMap<Object, StepAsks.Answer>();
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
     final StepDirect direct = new StepDirect(this);
@@ -572,7 +572,7 @@ final class StepBoard {
         if (web != null) {
             return web;
         }
-        StepMap.Step doubt = scout == null || !spreads || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
+        StepMap.Step doubt = scout == null || !spreads || scout.opensNext() || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING > worked + scouted - (workers < PROVING ? PROVES_AFTER : 0L) ? null : direct.doubt(scout.plan());
         if (doubt != null) {
             Job proof = new Job();
             proof.proves = doubt;
@@ -1036,6 +1036,14 @@ final class StepBoard {
     StepArrival front() {
         StepArrival out = front(false);
         return out == null ? front(true) : out;
+    }
+
+    synchronized boolean opensNext() {
+        return scout != null && scout.opensNext();
+    }
+
+    synchronized double nearest() {
+        return at.keySet().stream().mapToDouble(steps::plain).min().orElse(StepMap.NEVER);
     }
 
     private StepArrival front(boolean slips) {

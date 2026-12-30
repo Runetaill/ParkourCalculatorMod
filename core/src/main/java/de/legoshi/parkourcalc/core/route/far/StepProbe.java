@@ -11,14 +11,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 final class StepProbe {
 
     static final double FAILS = 3000.0;
     private static final int REPLANS = 40;
+    private static final double UNKNOWN = 100.0;
     private static final long QUICK_NANOS = 60_000_000L;
     private static final long LONG_NANOS = 150_000_000L;
     private static final long FIRST_NANOS = 250_000_000L;
@@ -36,7 +37,7 @@ final class StepProbe {
     private static final double RESTING = -0.0784000015258789;
 
     private final StepBoard board;
-    private final Map<Object, Boolean> known;
+    private final Map<Object, StepAsks.Answer> known;
     private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
@@ -56,19 +57,19 @@ final class StepProbe {
             checking.add(step);
         }
         long began = System.nanoTime();
-        boolean lands = false;
+        StepAsks.Answer answer = StepAsks.Answer.UNKNOWN;
         try {
-            lands = lands(step);
+            answer = answer(step);
         } finally {
             synchronized (board) {
                 checking.remove(step);
-                if (!lands && !step.landed()) {
+                if (answer != StepAsks.Answer.YES && !step.landed()) {
                     closed.add(step);
-                    step.doubts(FAILS, step.from.bounce);
+                    step.doubts(price(answer), step.from.bounce);
                     board.scout.learns();
                 }
                 if (board.why != null) {
-                    board.why.helped(lands ? "check yes" : "check no", 0, step, System.nanoTime() - began, 0, false);
+                    board.why.helped("check " + answer.name().toLowerCase(Locale.ROOT), 0, step, System.nanoTime() - began, 0, false);
                 }
             }
         }
@@ -79,8 +80,9 @@ final class StepProbe {
         for (int round = 0; board.scout != null && round < REPLANS; round++) {
             boolean shuts = false;
             for (StepMap.Step step : board.scout.plan()) {
-                if (!step.landed() && fails(step) && closed.add(step)) {
-                    step.doubts(FAILS, step.from.bounce);
+                StepAsks.Answer had = known.get(key(step));
+                if (!step.landed() && had != null && had != StepAsks.Answer.YES && closed.add(step)) {
+                    step.doubts(price(had), step.from.bounce);
                     shuts = true;
                 }
             }
@@ -92,6 +94,10 @@ final class StepProbe {
                 return;
             }
         }
+    }
+
+    private static double price(StepAsks.Answer answer) {
+        return answer == StepAsks.Answer.NO ? FAILS : UNKNOWN;
     }
 
     HopGoal goal(StepLand.Node to) {
@@ -108,11 +114,15 @@ final class StepProbe {
     }
 
     boolean fails(StepMap.Step step) {
-        return Boolean.FALSE.equals(known.get(key(step)));
+        return known.get(key(step)) == StepAsks.Answer.NO;
     }
 
     boolean lands(StepMap.Step step) {
-        Boolean had = known.get(key(step));
+        return answer(step) == StepAsks.Answer.YES;
+    }
+
+    private StepAsks.Answer answer(StepMap.Step step) {
+        StepAsks.Answer had = known.get(key(step));
         if (had == null) {
             had = tries(step);
             known.put(key(step), had);
@@ -120,7 +130,7 @@ final class StepProbe {
         return had;
     }
 
-    private boolean tries(StepMap.Step step) {
+    private StepAsks.Answer tries(StepMap.Step step) {
         StepLand.Node from = step.edge;
         StepLand.Node to = step.to;
         List<HopGoal> places = Arrays.asList(goal(from), goal(to));
@@ -129,9 +139,11 @@ final class StepProbe {
         double[] rises = from.bounce > 0.0 ? new double[]{from.bounce, strong + SURELY, (from.bounce + strong) / 2.0} : new double[]{RESTING};
         FastWorld world = board.worlds.at(0);
         long began = System.nanoTime();
+        boolean whole = true;
         for (int round = 0; round < 2; round++) {
             long until = began + (round == 0 ? FIRST_NANOS : MOST_NANOS);
             boolean late = false;
+            whole = true;
             for (double speed : from.hangs() ? SPEEDS_ON_LADDERS : SPEEDS) {
                 for (double turn : TURNS) {
                     if (late || speed <= SLOW && turn != 0.0) {
@@ -147,14 +159,16 @@ final class StepProbe {
                             FastPlayer p = starts(world, from, spot, speed * Math.cos(heading), rise, speed * Math.sin(heading));
                             long ends = System.nanoTime() + (round == 0 ? QUICK_NANOS : LONG_NANOS);
                             if (HopChain.lands(board.scenes, world, p, places, () -> System.nanoTime() > ends || board.task.over(), (keys, yaws, end) -> true, round == 0 ? 1 : HopChain.ROUNDS)) {
-                                return true;
+                                return StepAsks.Answer.YES;
                             }
+                            whole &= System.nanoTime() <= ends;
                         }
                     }
                 }
             }
+            whole &= !late;
         }
-        return board.task.over();
+        return whole ? StepAsks.Answer.NO : StepAsks.Answer.UNKNOWN;
     }
 
     private FastPlayer starts(FastWorld world, StepLand.Node from, double[] spot, double vx, double vy, double vz) {
