@@ -72,6 +72,20 @@ public class StepRoadLeapsTest {
     }
 
     @Test
+    public void aJumpSoughtInVainIsKnownWhileAThreadStillAsksIt() {
+        List<StepMap.Step> jumps = jumps();
+        StepMap.Step jump = jumps.get(0);
+        StepRoadLeaps leaps = leaps(() -> false);
+        leaps.asks(jump, Collections.singletonList(jump));
+        assertSame(jump, leaps.next(4 * HANDS, step -> false, Collections.singletonList(StepRoad.key(jump))));
+        assertTrue(leaps.inVain(step -> false, StepRoadLeaps.patience(false) / 2).isEmpty());
+        assertSame(jump, leaps.inVain(step -> false, StepRoadLeaps.patience(false)).get(0));
+        assertTrue(leaps.inVain(step -> true, StepRoadLeaps.patience(false)).isEmpty());
+        leaps.drops();
+        assertTrue(leaps.inVain(step -> false, StepRoadLeaps.patience(true)).isEmpty());
+    }
+
+    @Test
     public void aJumpRightBesideOneThatHasBegunGoesOnWithThatOne() {
         world.set(4, 1, 1, STONE);
         List<StepMap.Step> jumps = jumps();
