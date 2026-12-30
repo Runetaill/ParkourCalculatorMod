@@ -18,6 +18,7 @@ final class StepSoaks {
     static final double OUT_OF_REACH = 5000.0;
     static final double NEEDS_SPEED = 1500.0;
     private static final double NEAR = 2.5;
+    private static final double LIFTS = 2.0;
     private static final double SAME = 1.0e-3;
     private static final double SLOW = 0.2;
     private static final double SMALL = 3.1;
@@ -110,9 +111,9 @@ final class StepSoaks {
         }
         if (isWet(to)) {
             double direct = enters(from, to, nodes, most);
-            return direct == OUT_OF_REACH ? enters(from, nodes, most) : direct;
+            return direct == OUT_OF_REACH ? enters(from, to.height - LIFTS, nodes, most) : direct;
         }
-        return to.height > from.height + apex ? enters(from, nodes, most) : 0.0;
+        return to.height > from.height + apex ? enters(from, to.height - LIFTS, nodes, most) : 0.0;
     }
 
     boolean blips(double height, double goal) {
@@ -142,12 +143,12 @@ final class StepSoaks {
         return pools.flatMap(pool -> Arrays.stream(pool.rects).map(rect -> pool.dips() ? new double[]{Math.rint(rect[0] + MovementRules.HALF_WIDTH), Math.rint(rect[1] - MovementRules.HALF_WIDTH), Math.rint(rect[2] + MovementRules.HALF_WIDTH), Math.rint(rect[3] - MovementRules.HALF_WIDTH)} : rect)).toArray(double[][]::new);
     }
 
-    private double enters(StepLand.Node from, List<StepLand.Node> nodes, long most) {
+    private double enters(StepLand.Node from, double lowest, List<StepLand.Node> nodes, long most) {
         long began = StepClock.nanos();
         double out = Double.POSITIVE_INFINITY;
         boolean open = false;
         for (StepLand.Node pool : from.hops.keySet()) {
-            if (isWet(pool)) {
+            if (isWet(pool) && pool.height >= lowest) {
                 double price = enters(from, pool, nodes, most);
                 open |= Double.isNaN(price);
                 out = Double.isNaN(price) ? out : Math.min(out, price);

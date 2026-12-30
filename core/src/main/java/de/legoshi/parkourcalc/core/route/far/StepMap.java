@@ -155,6 +155,7 @@ final class StepMap {
         final StepLand.Node edge;
         List<Step> legs = Collections.emptyList();
         private final Step soaks;
+        private Step behind;
         StepScout.Look look;
         int freshed;
         private volatile Tried tried = Tried.NOTHING;
@@ -605,10 +606,11 @@ final class StepMap {
         }
 
         boolean needsSpeed() {
-            if (judged || !rushed && !swims || landed()) {
+            Step jump = behind == null ? this : behind;
+            if (judged || !rushed && !jump.swims || landed()) {
                 return false;
             }
-            double soaks = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
+            double soaks = jump.swims ? map.soaks.price(jump.edge, to, map.nodes) : 0.0;
             if (Double.isNaN(soaks)) {
                 return false;
             }
@@ -1138,6 +1140,7 @@ final class StepMap {
             }
             if (!springs(way.at) && step.doors.stream().allMatch(door -> map.doors.seen(way.at).get(door.id))) {
                 Step press = new Step(way.at, step.to, new Way(step.to, way.ticks + step.ticks, step.doors), new Alike(), step.beside);
+                press.behind = step;
                 press.legs = new ArrayList<Step>();
                 for (StepLand.Node at = way.at; at != step.from; at = known.step(at).to) {
                     press.legs.add(known.step(at));

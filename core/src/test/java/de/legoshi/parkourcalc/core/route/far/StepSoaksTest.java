@@ -9,7 +9,10 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertEquals;
@@ -19,6 +22,7 @@ import static org.junit.Assert.assertTrue;
 
 public class StepSoaksTest {
 
+    private static final BlockKind SHUT = BlockKind.of("minecraft:iron_trapdoor", 1, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
@@ -39,6 +43,16 @@ public class StepSoaksTest {
     public void hangingWaterThePlayerOnlyFallsThroughIsDearFromAnyFloor() {
         assertEquals(StepSoaks.NEEDS_SPEED, price(5, 5, 12, false, false), 0.0);
         assertEquals(0.0, price(5, 5, 12, false, false, true), 0.0);
+    }
+
+    @Test
+    public void aPoolFarBelowDoesNotMakeTheWaterAboveItCheap() {
+        FastWorld world = pool(5, 5, 12, false, true);
+        world.set(3, -6, 0, STONE);
+        world.set(3, -5, 0, WATER);
+        StepLand map = map(world, 5, 3.0);
+        assertTrue(at(map, 0.5, 1.0, 0.5).hops.keySet().stream().anyMatch(node -> (node.swims() || node.dips()) && node.height < 0.0));
+        assertEquals(StepSoaks.OUT_OF_REACH, price(map, water(map, 5)), 0.0);
     }
 
     @Test
@@ -75,6 +89,22 @@ public class StepSoaksTest {
         assertTrue(dive.needsSpeed());
         assertTrue(dive.cost() >= StepSoaks.NEEDS_SPEED);
         assertFalse(dive.needsSpeed());
+    }
+
+    @Test
+    public void aJumpIntoWaterBehindATrapdoorIsPricedAsWell() {
+        FastWorld world = pool(5, 5, 1, false, true);
+        for (int y = 1; y < 6; y++) {
+            world.set(1, y, -1, STONE);
+            world.set(1, y, 1, STONE);
+        }
+        world.set(0, 3, -1, BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]));
+        world.set(1, 3, 0, SHUT);
+        StepLand map = new StepLand(world, null, start(world), goal(5, 3.0).region(), StepScope.FIRST, StepDoors.in(world, new ArrayList<>()), StepCrew.ALONE, () -> false);
+        List<StepMap.Step> behind = new StepMap(map, goal(5, 3.0).region()).known(at(map, 0.5, 1.0, 0.5)).stream().filter(step -> !step.doors.isEmpty() && (step.to.swims() || step.to.dips())).collect(Collectors.toList());
+        assertFalse(behind.isEmpty());
+        behind.forEach(step -> assertTrue(IntStream.range(0, 4).anyMatch(i -> step.needsSpeed())));
+        behind.forEach(step -> assertTrue(step.cost() >= StepSoaks.NEEDS_SPEED));
     }
 
     @Test
@@ -124,10 +154,14 @@ public class StepSoaksTest {
     }
 
     private static StepLand map(FastWorld world, int to, double height) {
+        return new StepLand(world, null, start(world), goal(to, height).region(), () -> false);
+    }
+
+    private static FastPlayer start(FastWorld world) {
         FastPlayer start = new FastPlayer();
         Movement189.on(world).reset(start, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
         start.onGround = true;
-        return new StepLand(world, null, start, goal(to, height).region(), () -> false);
+        return start;
     }
 
     private static RouteGoal goal(int to, double height) {
