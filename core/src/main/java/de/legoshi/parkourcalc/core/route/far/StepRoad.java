@@ -601,6 +601,7 @@ final class StepRoad {
         rooted.clear();
         shut.clear();
         agained.clear();
+        chained.clear();
         for (Isle isle : isles) {
             isle.misses = 0;
             isle.places.values().forEach(place -> place.fails = 0);
