@@ -113,6 +113,7 @@ final class StepRoad {
     private static final double FLYING = 0.75;
     private static final double REAL_FLIGHT = 0.33;
     private static final double STANDS_STILL = 3.0e9;
+    private static final double TURN = 2.0e9;
     private static final int[] STARTS_BACK = {0, 1, 0, 2};
     private static final long FORGIVES = Long.getLong("forgives", 200L) * 1_000_000_000L;
     private static final double HEADWAY = 20.0;
@@ -167,6 +168,7 @@ final class StepRoad {
         private int busy;
         private long spent;
         private double flown;
+        private int aloft;
         private double gained;
         private int leads = -1;
         private int turns;
@@ -382,22 +384,25 @@ final class StepRoad {
         private final StepVoyageAsks judge = new StepVoyageAsks(first, search, StepRoad.this::over);
         private final long began = StepClock.nanos();
         private long flown;
+        private Isle over;
 
         private boolean flies() {
             if (flown > (StepClock.nanos() - began) * FLYING) {
                 return false;
             }
             replans();
-            Start start = airs();
+            Start start = airs(this);
             if (start == null) {
                 return false;
             }
             long since = StepClock.nanos();
-            boolean flew = voyage(start).flies(search, judge);
-            long spent = StepClock.nanos() - since;
-            flew(start, Math.max(WAIT_NANOS, spent));
-            flown += spent;
-            return flew;
+            try {
+                return voyage(start).flies(search, judge);
+            } finally {
+                long spent = StepClock.nanos() - since;
+                flew(this, start, Math.max(WAIT_NANOS, spent));
+                flown += spent;
+            }
         }
     }
 
@@ -422,7 +427,7 @@ final class StepRoad {
         }
     }
 
-    private synchronized void flew(Start start, long nanos) {
+    private synchronized void flew(Wings wings, Start start, long nanos) {
         StepVoyagePlan own = flights;
         if (own != null && own.version() != learnt && System.nanoTime() - learning > LEARNS) {
             learnt = own.version();
@@ -430,6 +435,7 @@ final class StepRoad {
             stale = true;
         }
         start.isle.flown += nanos;
+        wings.over.aloft--;
         aloft += start.isle == real ? 0L : nanos;
     }
 
@@ -498,7 +504,7 @@ final class StepRoad {
         return on;
     }
 
-    private synchronized Start airs() {
+    private synchronized Start airs(Wings wings) {
         List<Isle> on = ahead();
         Start out = null;
         double least = Double.POSITIVE_INFINITY;
@@ -508,13 +514,19 @@ final class StepRoad {
             if (start == null || !start.running.isEmpty()) {
                 continue;
             }
-            double spent = isle.flown * (isle == real ? REAL_FLIGHT : 1.0);
+            double spent = (isle.flown + isle.aloft * TURN) * (isle == real ? REAL_FLIGHT : 1.0);
             if (spent < least) {
                 least = spent;
                 out = start;
             }
         }
-        return out == null ? null : before(out);
+        if (out == null) {
+            return null;
+        }
+        out = before(out);
+        wings.over = out.isle;
+        wings.over.aloft++;
+        return out;
     }
 
     private Start before(Start start) {
