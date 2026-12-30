@@ -23,6 +23,7 @@ final class StepRoadKept {
     private static final double FADES = 0.8;
     private static final double LEAST = 4.0;
     private static final int MOST_ALIKE = 3;
+    private static final List<StepAsks.Answer> CHECKED = Arrays.asList(StepAsks.Answer.YES, StepAsks.Answer.UNKNOWN, StepAsks.Answer.NO);
 
     private static final class Way {
         private final StepRoad.Start from;
@@ -63,8 +64,11 @@ final class StepRoadKept {
                     continue;
                 }
                 KnownHop hop = known.asked(step);
+                if (hop != null && hop.never) {
+                    board.direct.knows(step);
+                }
                 if (hop != null) {
-                    road.knows(StepRoad.key(step), hop.never ? StepMap.NEVER : price(FADES * hop.asked));
+                    road.knows(StepRoad.key(step), hop.never ? StepDirect.CLOSED : price(FADES * hop.asked));
                 }
             }
         }
@@ -168,6 +172,29 @@ final class StepRoadKept {
         return out;
     }
 
+    StepAsks.Answer checked(List<StepMap.Step> run) {
+        KnownHop hop = ways.hop(board.worlds.at(0), StepKnown.at(run.get(0).edge), StepKnown.at(run.get(run.size() - 1).to), code(run));
+        return hop == null || hop.asked >= CHECKED.size() ? null : CHECKED.get((int) hop.asked);
+    }
+
+    void checks(List<StepMap.Step> run, StepAsks.Answer answer) {
+        if (!CHECKED.contains(answer)) {
+            return;
+        }
+        List<double[]> places = new ArrayList<double[]>();
+        places.add(StepKnown.at(run.get(0).edge));
+        run.forEach(step -> places.add(StepKnown.at(step.to)));
+        ways.says(board.worlds.at(0), places.get(0), places.get(run.size()), code(run), KnownWays.box(places), false, CHECKED.indexOf(answer));
+    }
+
+    private static int code(List<StepMap.Step> run) {
+        int out = run.size();
+        for (StepMap.Step step : run) {
+            out = 31 * out + Arrays.hashCode(StepKnown.at(step.to));
+        }
+        return out | Integer.MIN_VALUE;
+    }
+
     void keeps(List<StepRoad.Isle> isles, Map<Long, Double> dear) {
         for (KnownLeg leg : ways.all()) {
             if (!leg.isRoot()) {
@@ -188,6 +215,7 @@ final class StepRoadKept {
             isle.starts.stream().filter(start -> start.stop != null).forEach(this::stops);
         }
         prices(dear);
+        board.direct.keeps(ways, board.worlds.at(0));
     }
 
     private void prices(Map<Long, Double> dear) {
@@ -200,6 +228,7 @@ final class StepRoadKept {
                 }
             }
         }
+        steps.values().removeIf(step -> step.doors.isEmpty() && ways.shut(board.worlds.at(0), StepKnown.at(step.from), StepKnown.at(step.to)));
         steps.forEach((key, step) -> ways.says(board.worlds.at(0), StepKnown.at(step.from), StepKnown.at(step.to), StepKnown.doors(step), false, seconds(dear.get(key))));
     }
 

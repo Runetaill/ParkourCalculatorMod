@@ -58,6 +58,8 @@ final class StepBoard {
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
     private static final long CHECKING = 9L;
+    private static final long TOUCHING = 8L;
+    private static final long TOUCHES = 2_000_000_000L;
     private static final long UNASKED_AFTER = 4_000_000_000L;
     private static final double NEARER = 5.0;
     private static final long STOOD_NANOS = 1_000_000_000L;
@@ -234,6 +236,7 @@ final class StepBoard {
     private double before = Double.POSITIVE_INFINITY;
     private long nearedAt;
     private long stoodAt;
+    private long touching;
     private final Deque<StepMap.Step> seen = new ArrayDeque<StepMap.Step>();
     private long proved;
     private long waded;
@@ -553,6 +556,7 @@ final class StepBoard {
         }
         if (job.first) {
             firsts--;
+            touching += nanos;
             notifyAll();
             return;
         }
@@ -640,7 +644,7 @@ final class StepBoard {
     }
 
     private Job chosen() {
-        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers ? null : first();
+        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers || touching * TOUCHING > worked + scouted + TOUCHES * TOUCHING ? null : first();
         if (first != null) {
             return first;
         }
