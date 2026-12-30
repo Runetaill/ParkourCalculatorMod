@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 final class StepScout {
@@ -66,7 +67,8 @@ final class StepScout {
     static final long PAIR_NANOS = 50_000_000L;
     static final long SECOND_NANOS = 100_000_000L;
     static final int LEAP_LEVELS = 3;
-    private static final long RUN_NANOS = Long.getLong("run.ms", 350) * 1_000_000L;
+    private static final long RUN_NANOS = 400_000_000L;
+    private static final int RUNS = 2;
     private static final long EVEN_PARTS = 2L;
     private static final long STRONG_PARTS = 8L;
     private static final int SPRUNG = 2;
@@ -166,6 +168,7 @@ final class StepScout {
     private final Map<StepLand.Node, Double> stood = new HashMap<StepLand.Node, Double>();
     private final Map<Long, Double> sisters = new HashMap<Long, Double>();
     private final Map<Long, Double> sistersFrom = new HashMap<Long, Double>();
+    private final Map<List<Object>, Integer> runs = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<Integer>> vain = new HashMap<List<Object>, List<Integer>>();
     private boolean idle;
     private boolean changed = true;
@@ -742,6 +745,16 @@ final class StepScout {
         return step.doors.isEmpty() ? -toward(p, step) : StepDoors.away(step.doors, p);
     }
 
+    boolean runs(StepSearch steps, StepArrival via, StepMap.Step step, List<StepArrival> landings) {
+        StepArrival from = via.before;
+        if (from == null) {
+            return false;
+        }
+        boolean rests = from.before == null && from.guessed && from.node.stands() && from.player.motionY <= 0.0;
+        int turn = runs.merge(Arrays.<Object>asList(from.node.id, via.node.id, step.to.id, rests), 1, Integer::sum) - 1;
+        return turn < RUNS && steps.onTheRun(rests ? stands(from.node, via.node, from.tick, true) : from, step, RUN_NANOS << turn, landings);
+    }
+
     private static double toward(FastPlayer p, StepMap.Step step) {
         double x = step.to.x - p.posX;
         double z = step.to.z - p.posZ;
@@ -1213,7 +1226,7 @@ final class StepScout {
         }
         StepArrival running = ahead.running == null ? from : ahead.running;
         double chased = steps.bouncesQuick(running, step, null, springs, ahead.level < STANDING ? PAIR : StepLeap.MOST_LEGS, PAIR_NANOS << level(ahead), landings);
-        if (hopeless || landings.isEmpty() && steps.onTheRun(running, step, RUN_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings)) {
+        if (hopeless || landings.isEmpty() && runs(steps, running, step, landings)) {
             return;
         }
         if (landings.isEmpty() && (closest < OFF || springy || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
