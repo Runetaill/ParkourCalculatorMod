@@ -45,6 +45,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final Level[] LEVELS = {new Level(0, 0.06), new Level(0, 0.5), new Level(1, 0.8), new Level(0, 1.0), new Level(2, 1.5), new Level(1, 2.0), new Level(0, 4.0),
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
+    private static final int SLOW_LEVEL = 1;
     private static final long FIRST_NANOS = 8_000_000L;
     private static final long FAN_NANOS = 30_000_000L;
     private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
@@ -196,6 +197,9 @@ final class StepSearch implements HeapFloor.Eased {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
         if (board.direct.refuses(via, step, level)) {
+            if (level == SLOW_LEVEL && unreached(step) && board.direct.slow(via, step) && backs(via, step, level)) {
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
             told(via, step, 0, 0, level);
             return level + 1;
         }

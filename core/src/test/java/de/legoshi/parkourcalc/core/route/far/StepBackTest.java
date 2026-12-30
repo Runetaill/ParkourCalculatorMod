@@ -147,6 +147,30 @@ public class StepBackTest {
     }
 
     @Test(timeout = 60000)
+    public void aJumpTheDirectCheckFoundTooSlowGetsItsRunUpOnTheNextTry() {
+        for (int x = -8; x <= -2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(2, 0, 0, STONE);
+        world.set(6, 0, 0, STONE);
+        world.set(11, 0, 0, STONE);
+        StepBoard board = board(-5.5, 11);
+        StepLand.Node takeoff = top(board, 6);
+        StepMap.Step step = board.step(takeoff, top(board, 11));
+        assertNotNull(step);
+        StepArrival slow = new StepArrival(board.start, takeoff, stands(6.5, 0.5), new int[20], new float[20]);
+        int slot = board.slot(step);
+        slow.notes().direct.put(slot, true);
+        assertTrue(board.direct.refuses(slow, step, 1));
+        StepSearch search = new StepSearch(board);
+        for (int i = 0; i < SLICES && !step.landed(); i++) {
+            slow.notes().levels.put(slot, 1);
+            search.search(slow, step);
+        }
+        assertTrue(step.landed());
+    }
+
+    @Test(timeout = 60000)
     public void aJumpThatNeedsSpeedUnderALowCeilingJumpsOnItsOwnFloorFirst() {
         for (int x = -3; x <= 2; x++) {
             world.set(x, 0, 0, STONE);
