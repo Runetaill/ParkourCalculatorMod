@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 
@@ -140,14 +141,21 @@ public final class StepDoors {
     List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
         List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved()) && !(isMoved(door, world) && goesBack(door))).collect(Collectors.toList());
         List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
+        int first = 0;
         for (Door door : between(from, to)) {
             if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {
                 List<Door> more = new ArrayList<Door>(needed);
                 more.add(door);
-                out.add(more);
+                out.add(fills(door, to) ? first++ : out.size(), more);
             }
         }
         return out.stream().map(all -> all.stream().map(door -> door.switches).collect(Collectors.toList())).collect(Collectors.toList());
+    }
+
+    private static boolean fills(Door door, StepLand.Node to) {
+        return door.at[0] + 1.0 > to.region[0] - MovementRules.HALF_WIDTH && door.at[0] < to.region[1] + MovementRules.HALF_WIDTH
+                && door.at[2] + 1.0 > to.region[2] - MovementRules.HALF_WIDTH && door.at[2] < to.region[3] + MovementRules.HALF_WIDTH
+                && door.at[1] >= to.height && door.at[1] < to.height + MovementRules.HEIGHT;
     }
 
     BitSet seen(StepLand.Node node) {
