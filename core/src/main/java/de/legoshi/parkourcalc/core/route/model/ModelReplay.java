@@ -1,37 +1,98 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 public final class ModelReplay {
 
     private ModelReplay() {
     }
 
-    public static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
-        if (worlds == null || worlds.length == 0) {
-            return world;
-        }
+    public static FastWorld at(FastWorld[] worlds, int tick) {
         return worlds[Math.min(tick, worlds.length - 1)];
     }
 
-    public static double travel(float startYaw, float[] yaws) {
-        double sum = 0.0;
-        double prev = startYaw;
-        for (float yaw : yaws) {
-            sum += Math.abs(wrap(yaw - prev));
-            prev = yaw;
+    public static FastWorld[] until(FastWorld[] worlds, int last) {
+        int end = Math.min(last, worlds.length - 1);
+        while (end > 0 && worlds[end] == worlds[end - 1]) {
+            end--;
         }
-        return sum;
+        return end == worlds.length - 1 ? worlds : Arrays.copyOf(worlds, end + 1);
     }
 
-    public static boolean replay(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
-                                 GoalReach goal) {
-        FastPlayer p = start.copy();
-        Movement189 movement = Movement189.on(world);
-        for (int i = 0; i < keys.length; i++) {
-            p.yaw = yaws[i];
-            movement.world(at(world, worlds, i));
-            movement.tick(p, keys[i]);
+    public static FastWorld steady(FastWorld[] worlds, int from, int to) {
+        FastWorld out = at(worlds, from);
+        for (int t = from + 1; t <= to && t < worlds.length; t++) {
+            if (worlds[t] != out) {
+                return null;
+            }
         }
-        return goal.reached(p);
+        return out;
+    }
+
+    public static List<Object> seen(FastWorld[] worlds, int from, int to) {
+        List<Object> out = new ArrayList<Object>();
+        FastWorld last = null;
+        for (int t = from; t <= to && (t == from || t < worlds.length); t++) {
+            FastWorld now = at(worlds, t);
+            if (now != last) {
+                out.add(t - from);
+                out.add(now);
+                last = now;
+            }
+        }
+        return out;
+    }
+
+    public static FastWorld at(FastWorld world, FastWorld[] worlds, int tick) {
+        return worlds == null || worlds.length == 0 ? world : at(worlds, tick);
+    }
+
+    public static FastPlayer[] states(FastWorld[] worlds, int first, FastPlayer from, int[] keys, float[] yaws) {
+        FastPlayer[] out = new FastPlayer[keys.length + 1];
+        Movement189 movement = Movement189.on(worlds[0]);
+        out[0] = from;
+        for (int i = 0; i < keys.length; i++) {
+            out[i + 1] = out[i].copy();
+            out[i + 1].yaw = yaws[i];
+            movement.world(at(worlds, first + i));
+            movement.tick(out[i + 1], keys[i]);
+        }
+        return out;
+    }
+
+    public static int[] letsGo(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, FastPlayer end) {
+        int last = keys.length - 1;
+        if (!end.onGround || end.jumpTicks <= 1 || last < 0 || (keys[last] & FastMovement.JUMP) == 0) {
+            return keys;
+        }
+        int[] out = keys.clone();
+        out[last] &= ~FastMovement.JUMP;
+        FastPlayer p = states(worlds, 0, from, out, yaws)[keys.length];
+        boolean same = p.onGround && p.posX == end.posX && p.posY == end.posY && p.posZ == end.posZ && p.motionX == end.motionX && p.motionY == end.motionY && p.motionZ == end.motionZ;
+        return same ? out : keys;
+    }
+
+    public static FastPlayer[] still(FastPlayer[] states) {
+        FastPlayer[] out = new FastPlayer[states.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = states[i].copy();
+            out[i].follows = false;
+        }
+        return out;
+    }
+
+    public static List<Integer> landings(FastPlayer[] states) {
+        List<Integer> out = new ArrayList<Integer>();
+        out.add(0);
+        for (int i = 1; i < states.length - 1; i++) {
+            if (states[i].onGround && !states[i - 1].onGround) {
+                out.add(i);
+            }
+        }
+        out.add(states.length - 1);
+        return out;
     }
 
     public static int dropIdleJumps(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
@@ -71,12 +132,5 @@ public final class ModelReplay {
             }
         }
         return dropped;
-    }
-
-    private static double wrap(double yaw) {
-        double v = yaw % 360.0;
-        if (v >= 180.0) v -= 360.0;
-        if (v < -180.0) v += 360.0;
-        return v;
     }
 }

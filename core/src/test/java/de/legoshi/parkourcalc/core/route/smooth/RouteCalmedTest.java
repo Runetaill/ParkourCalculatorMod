@@ -60,7 +60,7 @@ public class RouteCalmedTest {
     }
 
     private double landed(int[] keys, float[] yaws) {
-        assertTrue(ModelReplay.replay(world, null, from, keys, yaws, GoalReach.of(goal())));
+        assertTrue(GoalReach.of(goal()).reached(ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws)[keys.length]));
         return RouteCalmed.worth(task(), shortest.with(keys, yaws));
     }
 
@@ -98,6 +98,46 @@ public class RouteCalmedTest {
             return true;
         });
         assertTrue(least[0] < 0.5 * before);
+    }
+
+    @Test
+    public void theCameraStandsStillWhereItOnlyTrembled() {
+        Path[] now = {shortest};
+        calmed.calm(until(1.0), shortest, true, (keys, yaws) -> {
+            now[0] = shortest.with(keys, yaws);
+            return true;
+        });
+        Path calm = now[0];
+        Path shaky = null;
+        for (float by = 0.4F; shaky == null || !lands(shaky); by /= 2.0F) {
+            float[] yaws = calm.yaws.clone();
+            for (int t = 0; t < yaws.length; t++) yaws[t] += t % 2 == 0 ? by : -by;
+            shaky = calm.with(calm.keys, yaws);
+        }
+        int before = trembles(shaky.yaws);
+        assertTrue(before > shaky.yaws.length / 4);
+        now[0] = shaky;
+        new RouteCalmed().calm(until(3.0).on(2), shaky, false, (keys, yaws) -> {
+            now[0] = shortest.with(keys, yaws);
+            return true;
+        });
+        assertTrue(trembles(now[0].yaws) + " of " + before, trembles(now[0].yaws) <= 1);
+    }
+
+    private boolean lands(Path way) {
+        return GoalReach.of(goal()).reached(ModelReplay.states(new FastWorld[]{world}, 0, from, way.keys, way.yaws)[way.keys.length]);
+    }
+
+    private int trembles(float[] yaws) {
+        int out = 0;
+        double last = 0.0;
+        for (int t = 0; t < yaws.length; t++) {
+            double turn = Math.IEEEremainder(yaws[t] - (t == 0 ? from.yaw : yaws[t - 1]), 360.0);
+            if (turn == 0.0) continue;
+            out += turn * last < 0.0 && Math.min(Math.abs(turn), Math.abs(last)) < 1.0 ? 1 : 0;
+            last = turn;
+        }
+        return out;
     }
 
     private RouteEngine.Task until(double seconds) {

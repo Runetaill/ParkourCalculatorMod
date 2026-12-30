@@ -23,12 +23,16 @@ public final class FastWorld {
     private byte[] nearFlags;
     private final int fx, fy, fz;
     private final int wy;
+    private final char[] blank;
     private long[] boxed;
     private long[] tall;
     private volatile boolean kindsShared;
     private volatile boolean fluidsShared;
     private volatile boolean flagsShared;
     private volatile boolean boxesShared;
+    private volatile boolean roomsShared;
+    private final int tilesX, tilesZ;
+    private Room[][] rooms;
     private int version;
     private boolean overhanging;
     private MovementRules rules = MovementRules.V1_8_9;
@@ -36,6 +40,8 @@ public final class FastWorld {
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
     public static final int NEAR_BOXED = 1 << 6;
     public static final int NEAR_HATCH = 1 << 3;
+    private static final int TILE = 4;
+    private static final int TILE_HIGH = 3;
 
     public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.x0 = minX;
@@ -44,8 +50,11 @@ public final class FastWorld {
         this.sx = maxX - minX + 1;
         this.sy = maxY - minY + 1;
         this.sz = maxZ - minZ + 1;
+        this.tilesX = (sx - 1 >> TILE) + 1;
+        this.tilesZ = (sz - 1 >> TILE) + 1;
         this.layers = new char[sy][];
-        Arrays.fill(layers, new char[sx * sz]);
+        this.blank = new char[sx * sz];
+        Arrays.fill(layers, blank);
         this.cx = (sx + 3) >> 2;
         this.cy = (sy + 3) >> 2;
         this.cz = (sz + 3) >> 2;
@@ -72,9 +81,12 @@ public final class FastWorld {
         this.sx = o.sx;
         this.sy = o.sy;
         this.sz = o.sz;
+        this.tilesX = o.tilesX;
+        this.tilesZ = o.tilesZ;
         o.share();
         share();
         this.layers = o.layers;
+        this.blank = o.blank;
         this.cx = o.cx;
         this.cy = o.cy;
         this.cz = o.cz;
@@ -94,6 +106,7 @@ public final class FastWorld {
         this.lookup = o.lookup;
         this.rules = o.rules;
         this.overhanging = o.overhanging;
+        this.rooms = o.rooms;
     }
 
     private void share() {
@@ -102,6 +115,7 @@ public final class FastWorld {
         fluidsShared = true;
         flagsShared = true;
         boxesShared = true;
+        roomsShared = true;
     }
 
     private char[] own(int layer) {
@@ -150,6 +164,8 @@ public final class FastWorld {
 
     public FastWorld play(MovementRules game) {
         rules = game;
+        rooms = null;
+        roomsShared = false;
         return this;
     }
 
@@ -168,6 +184,37 @@ public final class FastWorld {
     public int maxY() { return y0 + sy - 1; }
     public int maxZ() { return z0 + sz - 1; }
 
+    public interface Runs {
+        void adds(BlockKind kind, int cells);
+    }
+
+    public void runs(Runs out) {
+        int cells = 0;
+        char last = 0;
+        for (char[] layer : layers) {
+            if (layer == blank && last == 0) {
+                cells += layer.length;
+                continue;
+            }
+            int since = 0;
+            for (int i = 0; i < layer.length; i++) {
+                if (layer[i] != last) {
+                    out.adds(lookup[last], cells + i - since);
+                    last = layer[i];
+                    cells = 0;
+                    since = i;
+                }
+            }
+            cells += layer.length - since;
+        }
+        out.adds(lookup[last], cells);
+    }
+
+    public boolean shares(FastWorld other, int y) {
+        boolean here = x0 == other.x0 && y0 == other.y0 && z0 == other.z0 && sx == other.sx && sy == other.sy && sz == other.sz;
+        return here && (y < y0 || y >= y0 + sy || layers[y - y0] == other.layers[y - y0]);
+    }
+
     public BlockKind at(int x, int y, int z) {
         int dx = x - x0, dy = y - y0, dz = z - z0;
         if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return BlockKind.EMPTY;
@@ -183,6 +230,7 @@ public final class FastWorld {
             own(dy)[cell] = (char) id;
         }
         version++;
+        forgets(dx, dy, dz);
         if (kind.overhangs()) overhanging = true;
         boxes((dz * sx + dx) * wy + (dy >> 6), 1L << dy, kind);
         int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0)
@@ -202,6 +250,55 @@ public final class FastWorld {
             if (hot) {
                 lava[bit >> 6] |= 1L << bit;
                 near(lavaNear, dx >> 2, dy >> 2, dz >> 2);
+            }
+        }
+    }
+
+    Room room(int x, int y, int z) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return null;
+        int tile = tile(dx >> TILE, dy >> TILE_HIGH, dz >> TILE);
+        int cell = (dy & (1 << TILE_HIGH) - 1) << TILE + TILE | (dz & (1 << TILE) - 1) << TILE | dx & (1 << TILE) - 1;
+        Room[][] all = rooms;
+        Room[] in = all == null ? null : all[tile];
+        Room room = in == null ? null : in[cell];
+        return room == null ? furnished(x, y, z, tile, cell) : room;
+    }
+
+    private int tile(int tx, int ty, int tz) {
+        return (ty * tilesZ + tz) * tilesX + tx;
+    }
+
+    private Room furnished(int x, int y, int z, int tile, int cell) {
+        Room[][] all = rooms;
+        if (all == null) {
+            all = new Room[((sy - 1 >> TILE_HIGH) + 1) * tilesZ * tilesX][];
+            rooms = all;
+        }
+        Room[] in = all[tile];
+        if (in == null) {
+            in = new Room[1 << TILE + TILE + TILE_HIGH];
+            all[tile] = in;
+        }
+        Room room = Room.of(this, x, y, z);
+        in[cell] = room;
+        return room;
+    }
+
+    private void forgets(int dx, int dy, int dz) {
+        if (rooms == null) {
+            roomsShared = false;
+            return;
+        }
+        if (roomsShared) {
+            rooms = rooms.clone();
+            roomsShared = false;
+        }
+        for (int ty = Math.max(0, dy - Room.ABOVE) >> TILE_HIGH; ty <= Math.min(sy - 1, dy + Room.BELOW + 1) >> TILE_HIGH; ty++) {
+            for (int tz = Math.max(0, dz - Room.WIDE + 1) >> TILE; tz <= dz >> TILE; tz++) {
+                for (int tx = Math.max(0, dx - Room.WIDE + 1) >> TILE; tx <= dx >> TILE; tx++) {
+                    rooms[tile(tx, ty, tz)] = null;
+                }
             }
         }
     }

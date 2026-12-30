@@ -1,5 +1,8 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class HopPad {
 
     static final int NONE = -1;
@@ -7,24 +10,50 @@ final class HopPad {
     final double height;
     final double[][] tops;
     final double[][] core;
+    final double[][] holds;
     final double[] hull;
     final float slip;
     final boolean slime;
     final boolean slows;
+    final double[][] past;
     int id = NONE;
+    private volatile double[][] notches;
 
     HopPad(double height, double[][] tops, double[][] core, float slip, boolean slime, boolean slows) {
+        this(height, tops, core, slip, slime, slows, null);
+    }
+
+    HopPad(double height, double[][] tops, double[][] core, float slip, boolean slime, boolean slows, double[][] past) {
         this.height = height;
         this.tops = tops;
         this.core = core;
-        this.hull = HopRects.hull(tops);
+        this.holds = HopRects.shrunk(tops, HopRects.TOUCH);
+        this.hull = HopRects.hull(holds);
         this.slip = slip;
         this.slime = slime;
         this.slows = slows;
+        this.past = past;
+    }
+
+    double[][] notches() {
+        double[][] out = notches;
+        if (out == null) {
+            List<double[]> open = new ArrayList<double[]>();
+            open.add(hull);
+            for (double[] top : holds) {
+                open = HopRects.without(open, top);
+            }
+            notches = out = open.toArray(new double[0][]);
+        }
+        return out;
     }
 
     double[][] rects() {
         return core == null ? tops : core;
+    }
+
+    double[][] ends() {
+        return past == null ? core : past;
     }
 
     boolean over(double x, double z) {

@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.anglesolver.noturn;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverEngine;
-import de.legoshi.parkourcalc.core.anglesolver.graph.Scoring;
 import de.legoshi.parkourcalc.core.anglesolver.profile.TurnProfile;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.CertifiedBnb;
@@ -26,7 +25,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -515,14 +513,6 @@ public final class SenseFinder {
         public boolean equals(Object o) {
             return o instanceof IntArrayKey && Arrays.equals(a, ((IntArrayKey) o).a);
         }
-    }
-
-    private static double score(Turn turn, int[] pixels, double pixelDeg) {
-        double[] gf = turn.scenario.toGameFacings(quantizedYaws(turn, pixels, pixelDeg));
-        ForwardPath fp = turn.model.forward(turn.scenario, gf);
-        double viol = turn.compiled.maxViolation(gf, fp);
-        if (viol > 0.0) return -MISS_PENALTY - viol;
-        return NoTurnRanking.offset(turn.goalWall, turn.objective, fp.getPos(turn.objective.tick, turn.objective.axis));
     }
 
     private static boolean lands(double score) {

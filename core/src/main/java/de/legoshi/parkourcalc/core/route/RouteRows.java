@@ -1,11 +1,11 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteProbe;
-import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -65,13 +65,14 @@ final class RouteRows {
         return now;
     }
 
-    static void press(InputRow row, int keys) {
-        for (int i = 0; i < KEYS.length; i++) row.setKeyActive(KEYS[i], (keys & BITS[i]) != 0);
+    static double[] pitches(double pitch, List<InputRow> rows) {
+        double[] out = new double[rows.size()];
+        for (int i = 0; i < out.length; i++) out[i] = pitchAfter(i == 0 ? pitch : out[i - 1], rows.subList(i, i + 1));
+        return out;
     }
 
-    static float turn(float facing, float want) {
-        float turn = (float) ((double) want - facing);
-        return facing + turn == want ? turn : FacingTurn.to(facing, want);
+    static void press(InputRow row, int keys) {
+        for (int i = 0; i < KEYS.length; i++) row.setKeyActive(KEYS[i], (keys & BITS[i]) != 0);
     }
 
     static Played play(List<InputRow> rows, FastPlayer from, FastWorld[] worlds) {
@@ -98,10 +99,17 @@ final class RouteRows {
                 states[i].yaw = i == 0 ? from.yaw : yaws[i - 1];
                 keys[i] = sim.keys();
                 yaws[i] = sim.player().yaw;
-                movement.world(worlds[Math.min(i, worlds.length - 1)]);
+                movement.world(ModelReplay.at(worlds, i));
                 sim.tick();
             }
             states[n] = sim.player().copy();
+        }
+
+        Played(int[] keys, float[] yaws, FastPlayer from, FastWorld... worlds) {
+            this.keys = keys;
+            this.yaws = yaws;
+            states = ModelReplay.states(worlds, 0, from, keys, yaws);
+            for (int i = 1; i < states.length; i++) states[i].yaw = yaws[i - 1];
         }
 
         FastPlayer end() {
@@ -115,12 +123,16 @@ final class RouteRows {
         }
     }
 
-    static List<BlockOverride> shifted(List<BlockOverride> rows, int first, int last, int kept) {
+    static List<BlockOverride> shifted(List<BlockOverride> rows, List<BlockOverride> timed, int first, int last, int kept) {
         int cut = last - first + 1 - kept;
         int keptEnd = first + kept;
         int after = last + 2;
         List<BlockOverride> next = new ArrayList<BlockOverride>(rows.size());
         for (BlockOverride o : rows) {
+            if (o.waits() || timed.contains(o)) {
+                next.add(o);
+                continue;
+            }
             int s = o.startTick;
             int e = o.endTick;
             boolean inside = s >= keptEnd + 1 && s < after && e != BlockOverride.NO_END && e < after;

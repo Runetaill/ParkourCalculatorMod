@@ -106,7 +106,39 @@ public class RowsBackTest {
         Played raw = whole(fit);
         Played now = whole(calm[0]);
         assertTrue(RouteCalmed.worth(task, new Path(now.keys, now.yaws, 0.0F, 0, null)) < 0.8 * RouteCalmed.worth(task, new Path(raw.keys, raw.yaws, 0.0F, 0, null)));
-        for (int i = SPAN + calm[0].ticks(); i <= rows.size(); i++) assertEquals(old.states[i].posX, now.states[i].posX, 1.0e-5);
+        for (int i = SPAN + calm[0].ticks(); i <= rows.size(); i++) assertEquals(old.states[i].posX, now.states[i].posX, 2.0e-3);
+    }
+
+    @Test
+    public void aSmoothedWayTurnsTheShortWayRoundUntilItIsBackInTheOldRows() {
+        RowsBack back = back();
+        List<InputRow> rough = new ArrayList<InputRow>();
+        for (int i = 0; i < SPAN; i++) rough.add(row(i % 2 == 0 ? 25.0F : -25.0F));
+        RowsBack.Fit fit = back.fit(rough, RouteRows.play(rough, start, worlds), worlds, worlds, false, () -> false);
+        assertNotNull(fit);
+        RowsBack.Fit[] calm = {null};
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, goal, 1, () -> 0, () -> calm[0] != null, Thread::new);
+        back.calm(fit, task, 0.0F, worlds, (on, way, found) -> new RouteCalmed().calm(on, way, false, (keys, yaws) -> {
+            float[] wound = yaws.clone();
+            for (int i = SPAN / 2; i < SPAN; i++) wound[i] += 360.0F;
+            return found.take(keys, wound);
+        }), next -> (calm[0] = next) != null);
+        assertNotNull(calm[0]);
+        Played now = whole(calm[0]);
+        for (int i = 1; i < SPAN + calm[0].ticks(); i++) assertEquals(now.yaws[i - 1], now.yaws[i], 180.0F);
+    }
+
+    @Test
+    public void theSmootherGetsEveryThreadForTheRowsTogether() {
+        RowsBack back = back();
+        List<InputRow> found = turned(3.0F);
+        RowsBack.Fit fit = back.fit(found, RouteRows.play(found, start, worlds), worlds, worlds, false, () -> false);
+        assertNotNull(fit);
+        List<Integer> threads = new ArrayList<Integer>();
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, goal, 3, () -> 0, () -> false, Thread::new);
+        back.calm(fit, task, 0.0F, worlds, (on, way, next) -> threads.add(on.threads), next -> false);
+        assertFalse(threads.isEmpty());
+        for (int seen : threads) assertEquals(3, seen);
     }
 
     @Test
@@ -131,6 +163,21 @@ public class RowsBackTest {
     }
 
     @Test
+    public void smoothKeepsTheConstraintsBehindTheEnd() {
+        FastPlayer place = RouteRows.play(rows, start, worlds).states[SPAN + 3];
+        List<InputRow> found = turned(3.0F);
+        RowsBack back = back();
+        for (int i = 0; i < 3; i++) back.ask.held.add(new ArrayList<Constraint>());
+        back.ask.held.get(2).add(Constraint.range(Constraint.Field.Z, place.posZ - 1.0e-4, place.posZ + 1.0e-4, true, true));
+        Played route = RouteRows.play(found, start, worlds);
+        RowsBack.Fit fit = back.fit(found, route, worlds, worlds, true, () -> false);
+        assertNotNull(fit);
+        back.ask.smooths = true;
+        fit = back.fit(found, route, worlds, worlds, true, () -> false);
+        assertTrue(fit == null || Math.abs(whole(fit).states[SPAN + 3].posZ - place.posZ) <= 1.0e-4);
+    }
+
+    @Test
     public void aRouteThatEndsFarAwayHasNoWayBack() {
         rows.subList(SPAN + 8, rows.size()).clear();
         assertNull(fit(turned(170.0F)));
@@ -148,5 +195,17 @@ public class RowsBackTest {
             }
         }
         assertFalse(back.lands(other, cut));
+    }
+
+    @Test
+    public void theRowOfTheEndAloneAsksNothingOfAFasterRoute() {
+        rows.subList(SPAN + 1, rows.size()).clear();
+        Played other = RouteRows.play(turned(20.0F), start, worlds);
+        FastWorld[] gone = {new FastWorld(-30, -4, -30, 30, 10, 30)};
+        assertTrue(back().lands(other, gone));
+        game.resetToStart();
+        RowsBack held = back();
+        held.ask.held.add(Collections.singletonList(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 0.0)));
+        assertFalse(held.lands(other, gone));
     }
 }

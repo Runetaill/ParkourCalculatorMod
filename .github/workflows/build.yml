@@ -7,6 +7,8 @@
 # main. The full suite runs on JDK 21
 # everywhere and again on Java 8 only for pull requests to main; every other run
 # gets the java8-smoke job (fast suite plus the closedform/ cases on Java 8).
+# A run started by hand only builds the jars; its commit is tested by the pull
+# request or push run.
 
 name: build
 on:
@@ -57,12 +59,13 @@ jobs:
             loader-forge/versions/*/build/libs/*.jar
 
   core-tests:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         jdk: ${{ fromJSON(github.base_ref == 'main' && '[21, 8]' || '[21]') }}
-        shard: [problems-1, problems-2, problems-3, engine-acceptance-1, engine-acceptance-2, yaw-order-1, yaw-order-2, no-turn-1, no-turn-2, onejump, physics, route-1, route-2, app, solver]
+        shard: [problems-1, problems-2, problems-3, engine-acceptance-1, engine-acceptance-2, yaw-order-1, yaw-order-2, no-turn-1, no-turn-2, onejump, physics, route-1, route-2, route-3, route-4, route-5, app, solver]
         exclude: ${{ fromJSON(github.base_ref == 'main' && '[]' || '[{"shard":"engine-acceptance-1"},{"shard":"engine-acceptance-2"}]') }}
     name: core tests (jdk ${{ matrix.jdk }}, ${{ matrix.shard }})
     steps:
@@ -111,7 +114,7 @@ jobs:
           path: core/build/test-results/**/*.xml
 
   java8-smoke:
-    if: github.base_ref != 'main'
+    if: github.event_name != 'workflow_dispatch' && github.base_ref != 'main'
     runs-on: ubuntu-24.04
     steps:
       - name: checkout repository

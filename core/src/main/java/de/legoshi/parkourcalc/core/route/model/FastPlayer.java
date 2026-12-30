@@ -2,6 +2,9 @@ package de.legoshi.parkourcalc.core.route.model;
 
 public final class FastPlayer {
 
+    private static final double SAME_HEIGHT = 1.0e-9;
+    private static final double SAME = 1.0e-5;
+
     public double posX, posY, posZ;
     public double minX, minY, minZ, maxX, maxY, maxZ;
     public double motionX, motionY, motionZ;
@@ -38,6 +41,31 @@ public final class FastPlayer {
                 + " jmf " + jumpMovementFactor + " fd " + fallDistance + " ps " + prevSneak + " pmf " + prevMoveForward + " stt " + sprintToggleTimer
                 + " stl " + sprintingTicksLeft + " amp " + speed + "/" + slowness + "/" + jumpBoost + " mv " + moveForward + "/" + moveStrafe
                 + " med " + medium + " w " + inWater + "/" + inWeb + (lowBox ? " low" : "");
+    }
+
+    public String exactly() {
+        return describe() + " box " + minX + " " + minY + " " + minZ + " " + maxX + " " + maxY + " " + maxZ + (follows ? " facing " + facing : "");
+    }
+
+    public double place(int axis) {
+        return axis == 0 ? posX : posZ;
+    }
+
+    public double motion(int axis) {
+        return axis == 0 ? motionX : motionZ;
+    }
+
+    public boolean isHeld(int axis) {
+        return collidedHorizontally && motion(axis) == 0.0;
+    }
+
+    public boolean isLevelWith(FastPlayer o) {
+        return onGround == o.onGround && inWater == o.inWater && Math.abs(posY - o.posY) < SAME_HEIGHT && Math.abs(motionY - o.motionY) < SAME_HEIGHT;
+    }
+
+    public boolean isAt(FastPlayer o) {
+        return Math.abs(posX - o.posX) < SAME && Math.abs(posZ - o.posZ) < SAME && Math.abs(posY - o.posY) < SAME && onGround == o.onGround
+                && Math.abs(motionX - o.motionX) < SAME && Math.abs(motionZ - o.motionZ) < SAME && Math.abs(motionY - o.motionY) < SAME;
     }
 
     public FastPlayer following() {

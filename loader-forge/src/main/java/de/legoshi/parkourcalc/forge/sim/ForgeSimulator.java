@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.ChunkRange;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.LazyEntitySimulator;
+import de.legoshi.parkourcalc.core.sim.Hitbox;
 import de.legoshi.parkourcalc.core.sim.ServerSimEvent;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.ServerTickSample;
@@ -17,6 +18,8 @@ import de.legoshi.parkourcalc.forge.sim.paired.PairedCheckpoint;
 import de.legoshi.parkourcalc.forge.sim.paired.PairedServerSim;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
+//? if <1.12
+//import net.minecraft.client.multiplayer.PlayerControllerMP;
 import net.minecraft.client.multiplayer.WorldClient;
 //? if >=1.12 {
 import net.minecraft.entity.SharedMonsterAttributes;
@@ -239,6 +242,7 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
 
     @Override protected void resetEntity(SimulatorEntity e, StartResumeState resume) {
         ensurePair(e);
+        e.setLookPitch(startPitch);
         if (pair != null) {
             pair.resetForFullRun(e, resume);
         } else {
@@ -256,6 +260,8 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
         r.sprinting = c.sprinting;
         r.jumpCooldown = c.jumpTicks;
         r.airSprintFactor = c.jumpMovementFactor;
+        r.hitbox = new Hitbox(c.hitbox.minX, c.hitbox.minY, c.hitbox.minZ, c.hitbox.maxX, c.hitbox.maxY, c.hitbox.maxZ);
+        r.lookedBoxes = c.lookedBoxes;
         if (c.isInWeb) {
             r.stuckMultiplier = new Vec3dCore(0.25, 0.05, 0.25);
         }
@@ -298,20 +304,49 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
     }
 
     @Override
+    protected float getEntityPitch(SimulatorEntity e) {
+        return e.getLookPitch();
+    }
+
+    @Override
+    protected void setEntityPitch(SimulatorEntity e, float pitch) {
+        e.setLookPitch(pitch);
+    }
+
+    @Override
     protected void tickEntity(SimulatorEntity e) {
+        //? if >=1.12 {
+        tickWithPair(e);
+        //?} else {
+        /*Hitbox[] shared = SharedBlockBoxes.current();
+        try {
+            tickWithPair(e);
+        } finally {
+            SharedBlockBoxes.put(shared);
+        }
+        *///?}
+    }
+
+    private void tickClient(SimulatorEntity e) {
+        preloadChunksAround(e);
+        //? if <1.12 {
+        /*PlayerControllerMP controller = Minecraft.getMinecraft().playerController;
+        e.look(controller != null ? controller.getBlockReachDistance() : 4.5);
+        *///?}
+        e.beginSubtickCapture();
+        e.onUpdate();
+    }
+
+    private void tickWithPair(SimulatorEntity e) {
         ensurePair(e);
         if (pair == null) {
-            preloadChunksAround(e);
-            e.beginSubtickCapture();
-            e.onUpdate();
+            tickClient(e);
             return;
         }
         pair.beginTick(e, lastRow);
         boolean ticked = false;
         try {
-            preloadChunksAround(e);
-            e.beginSubtickCapture();
-            e.onUpdate();
+            tickClient(e);
             ticked = true;
         } finally {
             if (ticked) {

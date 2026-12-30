@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ final class StepTrial {
     private long looks;
     private boolean ended = true;
     private boolean over;
+    private final double least;
     private double weak;
     private boolean best;
     private int asks;
@@ -42,22 +44,30 @@ final class StepTrial {
         this.step = step;
         this.kinds = goals.length;
         List<HopSearch> searches = new ArrayList<HopSearch>();
-        double least = board.leastBounce(step);
+        this.least = board.leastBounce(step);
         for (boolean aims : least > goals[0].rises ? new boolean[]{true, false} : new boolean[]{false}) {
             for (int waits = from.springs() ? 1 : 0; waits >= 0; waits--) {
                 for (HopGoal goal : goals) {
                     FastPlayer start = from.player.copy();
                     start.jumpTicks = waits > 0 ? NO_JUMP : start.jumpTicks;
-                    searches.add(new HopSearch(board.scenes, false, board.worlds.from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
+                    searches.add(new HopSearch(board.scenes, true, board.worlds(from).from(from.tick), start, aims ? goal.rising(least) : goal, this::stops, this::lands));
                 }
             }
         }
         this.searches = searches.toArray(new HopSearch[0]);
     }
 
-    static HopGoal on(RouteGoal goal, StepLand.Node node) {
+    static double[] pad(RouteGoal goal, StepLand.Node node) {
+        if (goal == null) {
+            return node.region;
+        }
         AABB pad = goal.region();
-        return HopGoal.stand(side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3]), node.height);
+        return new double[]{side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3])};
+    }
+
+    static HopGoal on(RouteGoal goal, StepLand.Node node) {
+        double[] pad = pad(goal, node);
+        return HopGoal.stand(pad[0], pad[1], pad[2], pad[3], node.height);
     }
 
     private static double side(double wanted, double there) {
@@ -114,6 +124,12 @@ final class StepTrial {
     }
 
     void run(long budget, int most) {
+        try (RouteTimes.Span span = RouteTimes.span("exact search")) {
+            runs(budget, most);
+        }
+    }
+
+    private void runs(long budget, int most) {
         began = StepClock.nanos() - used;
         int latest = board.latest(step.to);
         int shorter = Math.min(most, Math.min(board.best() - (int) board.steps.sure(step.to), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick);
@@ -129,7 +145,7 @@ final class StepTrial {
             until = StepClock.nanos() + (began + used + budget - StepClock.nanos()) * (lands() ? kinds : 1) / (searches.length - i);
             looks = System.nanoTime();
             ended = false;
-            searches[i].shorterThan(shorter);
+            searches[i].within(shorter);
             over &= searches[i].run(this::stops);
         }
         board.room.leaves();
@@ -148,9 +164,9 @@ final class StepTrial {
     }
 
     private boolean lands(int[] keys, float[] yaws, FastPlayer end) {
-        boolean enough = board.ends(step) || end.motionY >= board.leastBounce(step);
-        enough &= !step.to.hangs() || board.worlds.holds(end, from.tick + keys.length);
-        if (!enough && end.motionY < weak + StepMap.STRONGER) {
+        boolean enough = board.ends(step) || end.motionY >= least;
+        enough &= board.leadsOn(step.to, end.motionY);
+        if ((step.to.hangs() || board.rises(step.to)) && !board.worlds(from).holds(step.to, end, from.tick + keys.length) || !enough && end.motionY < weak + StepMap.STRONGER) {
             return false;
         }
         landings.add(new StepArrival(from, step.to, end.copy(), keys.clone(), yaws.clone()));

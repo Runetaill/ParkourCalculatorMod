@@ -9,6 +9,7 @@ public final class StepShorten {
     public boolean shorten(RouteEngine.Task task, Predicate<RouteEngine.Found> given, RouteEngine.Found found) {
         StepBoard board = RouteSteps.board(task, found);
         if (board == null || !given.test((keys, yaws) -> seeds(board, keys, yaws))) return false;
+        board.follows(() -> given.test((keys, yaws) -> keys.length < board.best() && seeds(board, keys, yaws)));
         int old = board.best();
         return RouteSteps.run(board) && board.best() < old;
     }

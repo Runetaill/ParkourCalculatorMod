@@ -83,7 +83,15 @@ public final class BlockOverrides {
 
     public void remove(int index) {
         if (index < 0 || index >= blocks.size()) return;
+        long key = BlockPatch.posKey(blocks.get(index).x, blocks.get(index).y, blocks.get(index).z);
+        String world = base(byPosition().get(key)).before;
         blocks.remove(index);
+        changed();
+        List<BlockOverride> left = byPosition().get(key);
+        if (left == null) return;
+        BlockOverride first = base(left);
+        if (first.before.equals(world) || !BlockOverride.Spec.parse(world).valid()) return;
+        blocks.set(blocks.indexOf(first), first.withBefore(world));
         changed();
     }
 
@@ -129,6 +137,11 @@ public final class BlockOverrides {
         if (blocks.isEmpty()) return null;
         List<BlockOverride> rows = byPosition().get(BlockPatch.posKey(x, y, z));
         return rows == null ? null : patchBeforeClicks(rows, row);
+    }
+
+    public BlockPatch blockAtRow(int x, int y, int z, int row) {
+        List<BlockOverride> rows = byPosition().get(BlockPatch.posKey(x, y, z));
+        return rows == null ? null : patchAtRow(rows, row, true);
     }
 
     private static BlockPatch patchBeforeClicks(List<BlockOverride> rows, int row) {
@@ -186,6 +199,10 @@ public final class BlockOverrides {
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         if (rows == null || sourceRows == null || sourceRows.isEmpty()) return out;
         for (BlockOverride b : rows) {
+            if (b.waits()) {
+                out.add(b);
+                continue;
+            }
             int first = -1;
             int last = -1;
             for (int j = 0; j < sourceRows.size(); j++) {
@@ -195,8 +212,13 @@ public final class BlockOverrides {
             }
             if (first < 0) continue;
             boolean startsInside = sourceRows.get(first) + 1 == b.startTick;
+            if (startsInside && b.button() != null) {
+                out.add(b.startingAt(first + 1));
+                continue;
+            }
             int end = last == sourceRows.size() - 1 && endsAfter(b, sourceRows.get(last)) ? BlockOverride.NO_END : last + 1;
-            out.add(b.withTicks(first + 1, end).withPlayer(b.player && startsInside));
+            BlockOverride cut = b.withTicks(first + 1, end);
+            out.add(startsInside ? cut : cut.withPlayer(false));
         }
         return sorted(out);
     }
@@ -269,10 +291,10 @@ public final class BlockOverrides {
             if (b.activeAtRow(row) && (active == null || b.startTick >= active.startTick)) active = b;
         }
         if (!includePlayer && leftToThePlayer(rows, row, active, base)) return null;
-        BlockOverride.Spec spec = active != null ? active.spec() : base.beforeSpec();
+        BlockOverride.Spec spec = active != null ? active.spec() : BlockOverride.Spec.parse(base.atRest());
         if (!spec.valid()) return null;
-        return new BlockPatch(base.x, base.y, base.z, active != null ? active.block : base.before,
-                active != null ? base.before : latest.block);
+        return new BlockPatch(base.x, base.y, base.z, active != null ? active.block : base.atRest(),
+                active != null ? base.atRest() : latest.block);
     }
 
     private static boolean leftToThePlayer(List<BlockOverride> rows, int row, BlockOverride active, BlockOverride base) {

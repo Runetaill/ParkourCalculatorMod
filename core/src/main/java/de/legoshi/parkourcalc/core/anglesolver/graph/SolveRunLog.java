@@ -24,10 +24,6 @@ public final class SolveRunLog {
         this.mcVersion = mcVersion;
     }
 
-    public Path getRunsDir() {
-        return runsDir;
-    }
-
     private ExecutorService writer() {
         ExecutorService w = asyncWriter;
         if (w != null) return w;

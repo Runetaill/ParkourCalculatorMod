@@ -43,6 +43,8 @@ public final class SaveFile {
         public int jumpCooldown;
         public Float airSprintFactor;
         public double[] stuck;
+        public double[] hitbox;
+        public Map<String, double[]> lookedBoxes;
         public List<String> heldLastTick;
     }
 
@@ -76,6 +78,7 @@ public final class SaveFile {
         public String block;
         public String before;
         public String placedBy;
+        public int[] button;
     }
 
     /** Angle Solver problem: defaults, per-tick constraints/overrides, and last solve result. */

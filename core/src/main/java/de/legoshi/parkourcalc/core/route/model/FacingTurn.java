@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.model;
 
+import java.util.stream.IntStream;
+
 public final class FacingTurn {
 
     public static final double CELL = 360.0 / 65536.0;
@@ -47,6 +49,43 @@ public final class FacingTurn {
         return closest;
     }
 
+    public static float by(float facing, float want) {
+        float turn = (float) ((double) want - facing);
+        return facing + turn == want ? turn : whole(facing, want);
+    }
+
+    public static float[] turned(float facing, float[] yaws) {
+        float[] out = new float[yaws.length];
+        for (int i = 0; i < yaws.length; i++) out[i] = turned(i == 0 ? facing : out[i - 1], yaws[i]);
+        return out;
+    }
+
+    public static float[] turned(float facing, float[] yaws, int[] spins, int size) {
+        float[] out = followed(facing, yaws, spins, size);
+        for (int i = 0; i < out.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            out[i] = isSpin(before, out[i]) ? before + by(before, out[i]) : pushing(before, follow(before, out[i]), yaws[i]);
+        }
+        return out;
+    }
+
+    public static float turned(float facing, float yaw) {
+        return pushing(facing, follow(facing, yaw), yaw);
+    }
+
+    public static float[] played(float facing, float[] yaws) {
+        float[] out = new float[yaws.length];
+        for (int i = 0; i < yaws.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            out[i] = before + by(before, follow(before, yaws[i]));
+        }
+        return out;
+    }
+
+    private static float pushing(float facing, float want, float yaw) {
+        return facing + (pushesAlike(want, yaw) ? by(facing, want) : to(facing, yaw));
+    }
+
     public static float follow(float facing, float target) {
         float turn = target - facing;
         return turn >= -180.0F && turn <= 180.0F ? (float) ((double) facing + turn) : (float) near(facing, target);
@@ -55,6 +94,49 @@ public final class FacingTurn {
     public static float[] followed(float facing, float[] yaws) {
         float[] out = new float[yaws.length];
         for (int i = 0; i < out.length; i++) out[i] = follow(i == 0 ? facing : out[i - 1], yaws[i]);
+        return out;
+    }
+
+    public static int[] spins(float facing, float[] yaws) {
+        return IntStream.range(0, yaws.length).filter(i -> isSpin(i == 0 ? facing : yaws[i - 1], yaws[i])).toArray();
+    }
+
+    public static float[] followed(float facing, float[] yaws, int[] spins, int size) {
+        float[] out = new float[yaws.length];
+        int spun = 0;
+        for (int i = 0; i < out.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            boolean keeps = spun < spins.length && spins[spun] <= i + size - out.length && isSpin(before, yaws[i]);
+            spun += keeps ? 1 : 0;
+            out[i] = keeps ? yaws[i] : follow(before, yaws[i]);
+        }
+        return out;
+    }
+
+    public static float whole(float facing, float target) {
+        if (!isSpin(facing, target)) return to(facing, target);
+        float turn = (float) ((double) target - facing);
+        float up = turn;
+        float down = turn;
+        for (int i = 0; i <= NUDGES; i++) {
+            if (pushesAlike(facing + up, target)) return up;
+            if (pushesAlike(facing + down, target)) return down;
+            up = Math.nextUp(up);
+            down = Math.nextAfter(down, Double.NEGATIVE_INFINITY);
+        }
+        return turn;
+    }
+
+    public static boolean isSpin(float before, float yaw) {
+        return Math.abs((double) yaw - before) > 180.0;
+    }
+
+    public static float[] unwound(float facing, float[] yaws) {
+        float[] out = new float[yaws.length];
+        for (int i = 0; i < out.length; i++) {
+            float before = i == 0 ? facing : out[i - 1];
+            out[i] = Math.abs((double) yaws[i] - before) <= 180.0 ? yaws[i] : before + to(before, yaws[i]);
+        }
         return out;
     }
 

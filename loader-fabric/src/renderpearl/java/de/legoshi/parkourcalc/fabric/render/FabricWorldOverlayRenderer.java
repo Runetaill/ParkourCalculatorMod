@@ -1,13 +1,12 @@
 package de.legoshi.parkourcalc.fabric.render;
 
-import de.legoshi.parkourcalc.core.BlockOverrideWorld;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
-import de.legoshi.parkourcalc.core.render.BlockOverrideOutlines;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
 import de.legoshi.parkourcalc.core.render.ReachProbe;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
@@ -21,7 +20,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
 
 import java.util.Set;
 import java.util.function.Supplier;
@@ -39,19 +37,19 @@ public final class FabricWorldOverlayRenderer {
     private final SelectionManager selection;
     private final YawGizmoController yawGizmo;
     private final Supplier<AngleSolverState> angleSolver;
-    private final BlockOverrideWorld blockOverrides;
+    private final WorldMarks marks;
     private final CachedBoxGeometry cached = new CachedBoxGeometry();
     private boolean platesAfterTranslucent;
 
     public FabricWorldOverlayRenderer(BoxController boxController, Settings settings, SelectionManager selection,
                                       YawGizmoController yawGizmo, Supplier<AngleSolverState> angleSolver,
-                                      BlockOverrideWorld blockOverrides) {
+                                      WorldMarks marks) {
         this.boxController = boxController;
         this.settings = settings;
         this.selection = selection;
         this.yawGizmo = yawGizmo;
         this.angleSolver = angleSolver;
-        this.blockOverrides = blockOverrides;
+        this.marks = marks;
     }
 
     public void close() {
@@ -108,7 +106,7 @@ public final class FabricWorldOverlayRenderer {
 
     public void submitGizmo(LevelRenderContext context) {
         submitSelectionBlocks(context);
-        submitBlockOverrideOutlines(context);
+        submitMarks(context);
         submitSelectedHitDistance(context);
 
         int gizmoIdx = yawGizmo.getSelectedIndex();
@@ -145,16 +143,20 @@ public final class FabricWorldOverlayRenderer {
         poseStack.popPose();
     }
 
-    private void submitBlockOverrideOutlines(LevelRenderContext context) {
-        if (!BlockOverrideOutlines.shouldRender(settings, blockOverrides)) return;
+    private void submitMarks(LevelRenderContext context) {
+        boolean outlines = marks.shown();
+        boolean glows = marks.glows();
+        if (!outlines && !glows) return;
         CameraRenderState camera = context.levelState().cameraRenderState;
         Vec3 cameraPos = camera.pos;
         PoseStack poseStack = new PoseStack();
         poseStack.pushPose();
         poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
-        context.submitNodeCollector().submitCustomGeometry(poseStack, FabricRenderLayers.TRANSLUCENT_FACES, (pose, buffer) ->
-                BlockOverrideOutlines.render(new FabricBoxRenderer(pose.pose(), buffer, BoxRenderer.Mode.FACES), settings, blockOverrides)
-        );
+        context.submitNodeCollector().submitCustomGeometry(poseStack, FabricRenderLayers.TRANSLUCENT_FACES, (pose, buffer) -> {
+            FabricBoxRenderer faces = new FabricBoxRenderer(pose.pose(), buffer, BoxRenderer.Mode.FACES);
+            if (outlines) marks.render(faces);
+            if (glows) marks.renderGlow(faces, cameraPos.x, cameraPos.y, cameraPos.z);
+        });
         poseStack.popPose();
     }
 

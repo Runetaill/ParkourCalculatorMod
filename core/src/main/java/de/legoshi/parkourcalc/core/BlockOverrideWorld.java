@@ -41,6 +41,7 @@ public final class BlockOverrideWorld {
     private Map<BlockOverride, String> simProblems = Collections.emptyMap();
     private int[] preview;
     private int previewArgb;
+    private BlockOverride previewButton;
     private BlockOverride selected;
     private int appliedRow = Integer.MIN_VALUE;
     private int appliedModCount = -1;
@@ -74,6 +75,11 @@ public final class BlockOverrideWorld {
         List<AABB> result = (boxes == null || boxes.isEmpty()) ? Collections.singletonList(FULL_CUBE) : boxes;
         if (shapeCache.size() < 2048) shapeCache.put(spec, result);
         return result;
+    }
+
+    public List<AABB> shapeAt(int x, int y, int z) {
+        String spec = reader == null ? null : reader.blockAt(x, y, z);
+        return spec == null ? Collections.singletonList(FULL_CUBE) : shape(spec);
     }
 
     public interface DesyncListener {
@@ -115,6 +121,14 @@ public final class BlockOverrideWorld {
     public void setPreview(int[] pos, int argb) {
         preview = pos == null ? null : pos.clone();
         previewArgb = argb;
+    }
+
+    public void setPreviewButton(BlockOverride row) {
+        previewButton = row;
+    }
+
+    public BlockOverride previewButton() {
+        return previewButton;
     }
 
     public int[] preview() {
@@ -240,10 +254,16 @@ public final class BlockOverrideWorld {
             if (!want.valid() || changedByTheServer(want) && row + 1 < b.startTick + SERVER_CHANGE_TICKS) continue;
             String actual = reader.blockAt(b.x, b.y, b.z);
             if (actual == null || matches(want, BlockOverride.Spec.parse(actual))) continue;
+            if (row + 1 > b.startTick && alreadyAsInTheNextTick(b, actual)) continue;
             boolean expectedPlaced = b.activeAtRow(row);
             replayProblems.put(BlockPatch.posKey(b.x, b.y, b.z), (expectedPlaced ? "Not placed at tick " : "Still there at tick ") + (row + 1));
             onDesync.desync(b, row + 1, expectedPlaced);
         }
+    }
+
+    private boolean alreadyAsInTheNextTick(BlockOverride b, String actual) {
+        BlockPatch next = inputData.getBlockOverrides().blockAtRow(b.x, b.y, b.z, replayRow);
+        return next != null && matches(BlockOverride.Spec.parse(next.block), BlockOverride.Spec.parse(actual));
     }
 
     private static boolean changedByTheServer(BlockOverride.Spec want) {

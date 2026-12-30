@@ -8,7 +8,6 @@ import de.legoshi.parkourcalc.core.ui.theme.ThemeManager.HAlign;
 import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.flag.ImGuiTableColumnFlags;
-import imgui.flag.ImGuiTableRowFlags;
 import imgui.flag.ImGuiWindowFlags;
 
 import java.util.List;

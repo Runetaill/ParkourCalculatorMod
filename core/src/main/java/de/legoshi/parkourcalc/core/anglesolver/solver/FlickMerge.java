@@ -9,9 +9,6 @@ final class FlickMerge {
     static final int MAX_RUN_TICKS = 3;
     static final int MAX_CLUSTER_TICKS = 10;
     static final int MIN_RUNS = 3;
-    private static final double[] HOLD_DEG = {
-            60.0, 75.0, 90.0, 105.0, 120.0, 135.0, 150.0, 165.0, 180.0,
-            -165.0, -150.0, -135.0, -120.0, -105.0, -90.0, -75.0, -60.0};
     private static final double FEAS_TOL = 0.0;
 
     private FlickMerge() {

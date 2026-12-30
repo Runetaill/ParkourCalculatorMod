@@ -2,11 +2,14 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.ports.BlockPicker;
 import de.legoshi.parkourcalc.core.render.TickFocus;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.route.RouteGame;
+import de.legoshi.parkourcalc.core.route.RouteGlow;
 import de.legoshi.parkourcalc.core.route.RouteKeys;
 import de.legoshi.parkourcalc.core.route.RouteSearchController;
 import de.legoshi.parkourcalc.core.route.RouteSpan;
 import de.legoshi.parkourcalc.core.route.YawUnlock;
+import de.legoshi.parkourcalc.core.route.known.KnownWays;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
@@ -19,6 +22,7 @@ import de.legoshi.parkourcalc.core.io.OsSystemBridge;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.save.WorldDescriptor;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.TickState;
@@ -148,6 +152,8 @@ public final class Application {
     private RouteKeys routeKeys;
     private java.util.function.Function<RouteGame.Key, String> routeKeyNames = key -> null;
     private final BlockOverrideWorld blockOverrideWorld;
+    private final WorldMarks worldMarks;
+    private RouteGlow routeGlow;
     private final BlockPlacing blockPlacing;
 
     public Application(Simulator simulator, MinecraftAccess mc) {
@@ -174,6 +180,7 @@ public final class Application {
         this.playback = new PlaybackController(inputData, runner, settings);
         this.playback.setStartRangeResolver(this::resolvePlaybackStartRange);
         this.blockOverrideWorld = new BlockOverrideWorld(inputData, selection);
+        this.worldMarks = new WorldMarks(settings, blockOverrideWorld, () -> routeGlow);
         this.playback.setOnReplayRow(blockOverrideWorld::setReplayRow);
         this.blockOverrideWorld.setBlockReader(mc::describeBlockState);
         this.blockOverrideWorld.setShapeSource(mc::blockShape);
@@ -361,12 +368,14 @@ public final class Application {
             return at == null ? null : at.position;
         });
         routeSearch.setWaits(this::isPlaybackRunning);
+        routeSearch.setWaysFile(this::waysFile);
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         RouteGame routeGame = routeGame();
         routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, selection, routeGame);
         routeKeys = new RouteKeys(routeSpan, routeSearch, settings, selection,
                 () -> inputData.rowSignatureHash() * 31 + inputData.getBlockOverrides().modCount(), routeGame);
+        routeGlow = new RouteGlow(routeSpan, routeSearch, routeGame, settings);
         angleSolverTable.setRouteGoalRow(routeSpan::isOpenGoal);
         angleSolverTable.setRouteMarks(routeSpan);
         inputOverlay.setRouteSpanMenu(routeSpan);
@@ -773,6 +782,7 @@ public final class Application {
         String status = status();
         if (status == null) hudMessages.clearStatus();
         else hudMessages.setStatus(status, HudMessages.COLOR_DEFAULT);
+        hudMessages.setStatusAccent(status != null && routeSearch.isRunning() ? routeGlow.accentArgb() : 0);
     }
 
     private String status() {
@@ -799,6 +809,12 @@ public final class Application {
         } finally {
             finishing = false;
         }
+    }
+
+    private Path waysFile() {
+        FileSystemSaveStore saveStore = settings.routeRemembers ? saveController.getSaveStore() : null;
+        WorldDescriptor world = saveStore == null ? null : saveStore.getWorldDescriptor();
+        return world == null ? null : KnownWays.file(saveStore.getSaveDir(), WorldDescriptor.nameOf(world));
     }
 
     private RouteGame routeGame() {
@@ -1010,10 +1026,7 @@ public final class Application {
         } else {
             // InputRow.yaw is a delta added to states[rowIndex] (pre-row entity yaw) by Simulator.applyYaw.
             float prevTickYaw = boxController.getYaw(rowIndex);
-            float delta = absoluteYaw - prevTickYaw;
-            while (delta > 180.0f) delta -= 360.0f;
-            while (delta < -180.0f) delta += 360.0f;
-            row.setYaw(delta);
+            row.setYaw((float) Angles.wrapDelta(absoluteYaw - prevTickYaw));
         }
         onUserChange(rowIndex);
     }
@@ -1111,6 +1124,15 @@ public final class Application {
 
     public void onConstraintKey(boolean enter, boolean remove) {
         if (constraintKeyController != null) constraintKeyController.onKey(enter, remove);
+    }
+
+    public void onGoalKey() {
+        if (constraintKeyController == null || !mc.isReady()) return;
+        if (!settings.viewRoute) {
+            settings.viewRoute = true;
+            saveSettings();
+        }
+        constraintKeyController.onGoalKey();
     }
 
     public void removeSelectedConstraints() {
@@ -1410,10 +1432,6 @@ public final class Application {
         saveController.setSaveStore(saveStore);
     }
 
-    public FileSystemSaveStore getSaveStore() {
-        return saveController.getSaveStore();
-    }
-
     public void setPlaybackBridge(PlaybackBridge bridge) {
         playbackBridge = bridge;
         playback.setBridge(bridge);
@@ -1424,8 +1442,8 @@ public final class Application {
         blockOverrideWorld.setPatcher(patcher);
     }
 
-    public BlockOverrideWorld getBlockOverrideWorld() {
-        return blockOverrideWorld;
+    public WorldMarks getWorldMarks() {
+        return worldMarks;
     }
 
     public PlaybackController getPlayback() {
@@ -1444,7 +1462,7 @@ public final class Application {
         if (!blockCheckPending.isEmpty() && mc.isReady() && blockCheckPending.anyLoaded(blockReach)) checkBlockOverrides();
         if (practiceMacro != null && !playback.isRunning()) practiceMacro.tick();
         if (turnProfile != null) turnProfile.tick();
-        if (routeSearch != null && (settings.viewAngleSolver || settings.viewRoute)) routeSearch.windowShown(solverEngine.isSolving());
+        if (routeSearch != null && settings.viewRoute) routeSearch.windowShown(solverEngine.isSolving());
     }
 
     public String hudBadgeLabel() {

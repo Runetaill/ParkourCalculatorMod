@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 
-final class StepClock {
+public final class StepClock {
 
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
@@ -15,7 +15,7 @@ final class StepClock {
         this.looks = System.nanoTime() + budget;
     }
 
-    static StepClock after(long budget) {
+    public static StepClock after(long budget) {
         return new StepClock(budget);
     }
 
@@ -23,7 +23,11 @@ final class StepClock {
         return THREADS.getCurrentThreadCpuTime();
     }
 
-    boolean over() {
+    static long nanos(Thread thread) {
+        return THREADS.getThreadCpuTime(thread.getId());
+    }
+
+    public boolean over() {
         long now = System.nanoTime();
         if (now - looks < 0L) {
             return false;

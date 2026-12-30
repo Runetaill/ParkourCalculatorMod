@@ -66,14 +66,6 @@ public final class MomentumRules {
         return stateEdges[state];
     }
 
-    int previousOf(int state) {
-        return statePrev[state];
-    }
-
-    static int phaseOf(int state) {
-        return state & 3;
-    }
-
     private boolean freeChange(int t, int combo) {
         return combo == NoTurnKeys.NONE ? jump[t] : takeoff[combo];
     }

@@ -83,7 +83,7 @@ public class ForgeParkourCalculator {
             application.getSelection(),
             application.getYawGizmo(),
             application::getAngleSolverState,
-            application.getBlockOverrideWorld());
+            application.getWorldMarks());
     private final ForgeHudOverlayRenderer hudRenderer = new ForgeHudOverlayRenderer();
     private final ForgePlaybackBridge playbackBridge = new ForgePlaybackBridge();
 
@@ -108,6 +108,7 @@ public class ForgeParkourCalculator {
     private static KeyBinding selectTickKeyBinding;
     private static KeyBinding placeBlockKeyBinding;
     private KeyBinding routeSearchKeyBinding;
+    private KeyBinding routeGoalKeyBinding;
     private KeyBinding routeStartKeyBinding;
     private KeyBinding routeEndKeyBinding;
     private boolean blockCaptureEnabled;
@@ -201,6 +202,8 @@ public class ForgeParkourCalculator {
         ClientRegistry.registerKeyBinding(placeBlockKeyBinding);
         routeSearchKeyBinding = new KeyBinding("key.parkourcalculator.route_search", Keyboard.KEY_R, "key.categories.parkourcalculator");
         ClientRegistry.registerKeyBinding(routeSearchKeyBinding);
+        routeGoalKeyBinding = new KeyBinding("key.parkourcalculator.route_goal", Keyboard.KEY_COMMA, "key.categories.parkourcalculator");
+        ClientRegistry.registerKeyBinding(routeGoalKeyBinding);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = new KeyBinding("key.parkourcalculator.capture_momentum_block", Keyboard.KEY_M, "key.categories.parkourcalculator");
             ClientRegistry.registerKeyBinding(captureMomentumBlockKeyBinding);
@@ -219,7 +222,7 @@ public class ForgeParkourCalculator {
 
         MinecraftForge.EVENT_BUS.register(this);
         LOG.info("ParkourCalculator init complete. G toggle, L deselect, P playback, B landing constraints, X remove constraints,"
-                + " H surface state, V solve, I/O solver start/goal tick, R route search."
+                + " H surface state, V solve, I/O solver start/goal tick, R route search, comma route goal."
                 + (blockCaptureEnabled ? " Block capture ON: M/N/K capture momentum/collision/land block, Delete clear blocks." : ""));
     }
 
@@ -456,86 +459,34 @@ public class ForgeParkourCalculator {
 
         // Drain queued presses; only act when no MC screen owns input. Close path and
         // in-UI handling live in the GuiScreen.
-        boolean toggled = false;
-        while (toggleKeyBinding.isPressed()) {
-            toggled = true;
-        }
-        boolean deselectPressed = false;
-        while (deselectKeyBinding.isPressed()) {
-            deselectPressed = true;
-        }
-        boolean playbackPressed = false;
-        while (playbackKeyBinding.isPressed()) {
-            playbackPressed = true;
-        }
-        boolean landingConstraintsPressed = false;
-        while (landingConstraintsKeyBinding.isPressed()) {
-            landingConstraintsPressed = true;
-        }
-        boolean removeConstraintsPressed = false;
-        while (removeConstraintsKeyBinding.isPressed()) {
-            removeConstraintsPressed = true;
-        }
-        boolean extendPathAndSolvePressed = false;
-        while (extendPathAndSolveKeyBinding.isPressed()) {
-            extendPathAndSolvePressed = true;
-        }
-        boolean applySurfaceStatePressed = false;
-        while (applySurfaceStateKeyBinding.isPressed()) {
-            applySurfaceStatePressed = true;
-        }
-        boolean solvePressed = false;
-        while (solveKeyBinding.isPressed()) {
-            solvePressed = true;
-        }
-        boolean solverStartPressed = false;
-        while (solverStartTickKeyBinding.isPressed()) {
-            solverStartPressed = true;
-        }
-        boolean solverEndPressed = false;
-        while (solverEndTickKeyBinding.isPressed()) {
-            solverEndPressed = true;
-        }
-        boolean solverGoalFromLookPressed = false;
-        while (solverGoalFromLookKeyBinding.isPressed()) {
-            solverGoalFromLookPressed = true;
-        }
+        boolean toggled = clicked(toggleKeyBinding);
+        boolean deselectPressed = clicked(deselectKeyBinding);
+        boolean playbackPressed = clicked(playbackKeyBinding);
+        boolean landingConstraintsPressed = clicked(landingConstraintsKeyBinding);
+        boolean removeConstraintsPressed = clicked(removeConstraintsKeyBinding);
+        boolean extendPathAndSolvePressed = clicked(extendPathAndSolveKeyBinding);
+        boolean applySurfaceStatePressed = clicked(applySurfaceStateKeyBinding);
+        boolean solvePressed = clicked(solveKeyBinding);
+        boolean solverStartPressed = clicked(solverStartTickKeyBinding);
+        boolean solverEndPressed = clicked(solverEndTickKeyBinding);
+        boolean solverGoalFromLookPressed = clicked(solverGoalFromLookKeyBinding);
         boolean routeSearchPressed = clicked(routeSearchKeyBinding);
+        boolean routeGoalPressed = clicked(routeGoalKeyBinding);
         boolean routeStartPressed = clicked(routeStartKeyBinding);
         boolean routeEndPressed = clicked(routeEndKeyBinding);
-        boolean rerunSimulationPressed = false;
-        while (rerunSimulationKeyBinding.isPressed()) {
-            rerunSimulationPressed = true;
-        }
-        boolean togglePathPressed = false;
-        while (togglePathKeyBinding.isPressed()) {
-            togglePathPressed = true;
-        }
-        boolean copyTeleportPressed = false;
-        while (copyTeleportKeyBinding.isPressed()) {
-            copyTeleportPressed = true;
-        }
-        boolean placeBlockPressed = false;
-        while (placeBlockKeyBinding.isPressed()) {
-            placeBlockPressed = true;
-        }
+        boolean rerunSimulationPressed = clicked(rerunSimulationKeyBinding);
+        boolean togglePathPressed = clicked(togglePathKeyBinding);
+        boolean copyTeleportPressed = clicked(copyTeleportKeyBinding);
+        boolean placeBlockPressed = clicked(placeBlockKeyBinding);
         boolean captureMomentum = false;
         boolean captureCollision = false;
         boolean captureLand = false;
         boolean clearBlocks = false;
         if (blockCaptureEnabled) {
-            while (captureMomentumBlockKeyBinding.isPressed()) {
-                captureMomentum = true;
-            }
-            while (captureCollisionBlockKeyBinding.isPressed()) {
-                captureCollision = true;
-            }
-            while (captureLandBlockKeyBinding.isPressed()) {
-                captureLand = true;
-            }
-            while (clearBlocksKeyBinding.isPressed()) {
-                clearBlocks = true;
-            }
+            captureMomentum = clicked(captureMomentumBlockKeyBinding);
+            captureCollision = clicked(captureCollisionBlockKeyBinding);
+            captureLand = clicked(captureLandBlockKeyBinding);
+            clearBlocks = clicked(clearBlocksKeyBinding);
         }
         if (mc.currentScreen == null) {
             boolean chordFree = !isCtrlHeld();
@@ -573,6 +524,9 @@ public class ForgeParkourCalculator {
             }
             if (routeSearchPressed && chordFree) {
                 application.pressRouteKey();
+            }
+            if (routeGoalPressed && chordFree) {
+                application.onGoalKey();
             }
             if (routeStartPressed && chordFree) {
                 application.setRouteStartFromSelection();
@@ -675,6 +629,10 @@ public class ForgeParkourCalculator {
             application.pressRouteKey();
             return true;
         }
+        if (keyCode == routeGoalKeyBinding.getKeyCode()) {
+            application.onGoalKey();
+            return true;
+        }
         if (routeStartKeyBinding != null && keyCode == routeStartKeyBinding.getKeyCode()) {
             application.setRouteStartFromSelection();
             return true;
@@ -763,6 +721,8 @@ public class ForgeParkourCalculator {
 
     private KeyBinding routeKey(RouteGame.Key key) {
         switch (key) {
+            case GOAL:
+                return routeGoalKeyBinding;
             case START:
                 return routeStartKeyBinding;
             case END:

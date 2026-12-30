@@ -393,6 +393,7 @@ public class BlockOverridesTest {
         String before = SaveIO.undoSignature(in, Vec3dCore.ZERO, Vec3dCore.ZERO, 0f, 0f, null, null);
         in.getBlockOverrides().add(new BlockOverride(1, 3, -5, 70, 12, "minecraft:oak_trapdoor[open=true]", "minecraft:oak_trapdoor[open=false]"));
         in.getBlockOverrides().add(new BlockOverride(2, BlockOverride.NO_END, -5, 71, 12, "minecraft:stone", "", true));
+        in.getBlockOverrides().add(new BlockOverride(1, 20, -5, 72, 12, "minecraft:stone", "", false).withButton(new int[] {-4, 70, 12}).startingAt(BlockOverride.WAITS));
         String after = SaveIO.undoSignature(in, Vec3dCore.ZERO, Vec3dCore.ZERO, 0f, 0f, null, null);
         assertNotEquals(before, after);
 
@@ -609,6 +610,48 @@ public class BlockOverridesTest {
     }
 
     @Test
+    public void aTrapdoorThatShutsByItselfAfterItsLastTickIsNotReportedAsMissing() {
+        assertTrue(warningsWhenTheBlockShutsAt(30).isEmpty());
+        assertEquals(Collections.singletonList("29:true"), warningsWhenTheBlockShutsAt(29));
+        assertEquals(Collections.singletonList("31:false"), warningsWhenTheBlockShutsAt(32));
+    }
+
+    private static List<String> warningsWhenTheBlockShutsAt(int shutRow) {
+        InputData data = rows(40);
+        data.getBlockOverrides().add(new BlockOverride(20, 30, 5, 36, 5, OPEN, CLOSED, true));
+        BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(new FakeMinecraftAccess()));
+        world.setPatcher(new FakePatcher());
+        final String[] worldBlock = {CLOSED};
+        world.setBlockReader((x, y, z) -> worldBlock[0]);
+        final List<String> warnings = new ArrayList<String>();
+        world.setOnDesync((row, tick, expectedPlaced) -> warnings.add(tick + ":" + expectedPlaced));
+        for (int row = 10; row < 39; row++) {
+            worldBlock[0] = row >= 19 && row < shutRow ? OPEN : CLOSED;
+            world.setReplayRow(row);
+            world.tick();
+        }
+        return warnings;
+    }
+
+    @Test
+    public void deletingTheFirstRowOfAPositionKeepsTheBlockOfTheWorld() {
+        InputData data = rows(60);
+        BlockOverrides overrides = data.getBlockOverrides();
+        overrides.add(new BlockOverride(27, BlockOverride.NO_END, 5, 36, 5, CLOSED, OPEN, true));
+        overrides.add(new BlockOverride(49, BlockOverride.NO_END, 5, 36, 5, OPEN, CLOSED, true));
+        BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(new FakeMinecraftAccess()));
+        FakePatcher patcher = new FakePatcher();
+        world.setPatcher(patcher);
+        world.tick();
+        overrides.remove(0);
+        world.tick();
+        assertEquals(Collections.singletonList(patch(5, 36, 5, OPEN)), patcher.last());
+        overrides.remove(0);
+        world.tick();
+        assertEquals(Collections.singletonList(patch(5, 36, 5, OPEN)), patcher.last());
+    }
+
+    @Test
     public void aPlayerRowThatEndsIsNotPutBackByAnAutoRowButAnAutoRowThatEndsIs() {
         BlockOverrides overrides = new BlockOverrides();
         overrides.add(new BlockOverride(1, BlockOverride.NO_END, 5, 36, 5, OPEN, OPEN));
@@ -771,5 +814,38 @@ public class BlockOverridesTest {
         world.setReplayRow(6);
         world.tick();
         assertTrue(world.isMissing(lever));
+    }
+
+    @Test
+    public void aRowThatWaitsForItsButtonIsNeverThereAndStaysInASlice() {
+        BlockOverride row = new BlockOverride(3, 22, 1, 64, 1, OPEN, CLOSED).withButton(new int[] {4, 65, 1});
+        BlockOverride waiting = row.startingAt(BlockOverride.WAITS);
+        assertTrue(waiting.waits());
+        assertEquals(20, waiting.ticks());
+        assertEquals(row, waiting.startingAt(3));
+        assertNull(row.withPlayer(true).button());
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.add(waiting);
+        assertEquals(CLOSED, blocks.patchesAtRow(500).get(0).block);
+        assertEquals(Collections.singletonList(waiting), BlockOverrides.slice(Collections.singletonList(waiting), Arrays.asList(4, 5, 6)));
+        assertEquals(Collections.singletonList(row.startingAt(2)), BlockOverrides.slice(Collections.singletonList(row), Arrays.asList(1, 2, 3)));
+    }
+
+    @Test
+    public void aLinkedBlockThatStoodThereIsGoneUntilItsButtonIsPressed() {
+        String wool = "minecraft:wool[color=lime]";
+        BlockOverride row = new BlockOverride(3, 22, 1, 64, 1, wool, wool);
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.add(row);
+        assertEquals(wool, blocks.patchesAtRow(0).get(0).block);
+        blocks.set(0, row.withButton(new int[] {4, 65, 1}).startingAt(BlockOverride.WAITS));
+        assertEquals(BlockOverride.AIR, blocks.patchesAtRow(0).get(0).block);
+        assertEquals(wool, blocks.get(0).before);
+        blocks.set(0, blocks.get(0).startingAt(5));
+        assertEquals(BlockOverride.AIR, blocks.patchesAtRow(3).get(0).block);
+        assertEquals(wool, blocks.patchesAtRow(4).get(0).block);
+        assertEquals(BlockOverride.AIR, blocks.patchesAtRow(24).get(0).block);
+        blocks.set(0, blocks.get(0).withBlock(BlockOverride.AIR));
+        assertEquals(wool, blocks.patchesAtRow(3).get(0).block);
     }
 }
