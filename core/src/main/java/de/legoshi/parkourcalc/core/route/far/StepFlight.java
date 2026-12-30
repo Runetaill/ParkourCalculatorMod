@@ -328,7 +328,8 @@ final class StepFlight {
         }
         leg.y = next;
         leg.clear = next;
-        leg.vy = slows(leg, leg.vy);
+        double vy = slows(leg, leg.vy);
+        leg.vy = !leg.wet && Math.abs(vy) < land.cut ? 0.0 : vy;
     }
 
     private static double slows(Leg leg, double vy) {
