@@ -117,6 +117,16 @@ public class KnownWaysTest {
     }
 
     @Test
+    public void manyLongRoutesDropTheOldestOnes() throws IOException {
+        for (int i = 0; i < 6; i++) {
+            KnownWays ways = again();
+            ways.whole(start(), new int[450_000 - i], new float[450_000 - i], Collections.<KnownClick>emptyList(), end(start(), 4.5 + 4.0 * i));
+            ways.write();
+        }
+        assertEquals(4, again().wholes(start()).size());
+    }
+
+    @Test
     public void onlyTheShortestWholeRouteToAPlaceIsKept() {
         KnownWays ways = KnownWays.open(file, world, start());
         ways.whole(start(), new int[30], new float[30], Collections.<KnownClick>emptyList(), end(start(), 4.5));

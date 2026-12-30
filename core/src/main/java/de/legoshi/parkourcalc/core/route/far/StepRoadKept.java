@@ -82,7 +82,7 @@ final class StepRoadKept {
 
     StepRoad.Place onto(StepRoad.Start start, StepRoad.Isle into) {
         for (Way way : ontos.getOrDefault(start, Collections.<Way>emptyList())) {
-            boolean stands = way.from.isle == into && way.from.running.isEmpty() && way.from.player.describe().equals(way.since) && start.player.describe().equals(way.at.player.describe());
+            boolean stands = (into == null ? way.from.isle != start.isle : way.from.isle == into) && way.from.running.isEmpty() && way.from.player.describe().equals(way.since) && start.player.describe().equals(way.at.player.describe());
             if (stands) {
                 return new StepRoad.Place(way.from, way.at, 0.0);
             }
