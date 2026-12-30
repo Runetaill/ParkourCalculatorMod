@@ -19,6 +19,8 @@ public final class RouteHelperMain {
     private static final int MOST_SILENT = 60;
     private static final long BEAT_MILLIS = 1000L;
     private static final long STILL_MILLIS = 2500L;
+    private static final long WAIT_MILLIS = 50L;
+    private static final long MOST_WAIT_NANOS = 10_000_000_000L;
 
     private final DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16));
     private volatile RouteJob job;
@@ -76,13 +78,14 @@ public final class RouteHelperMain {
             if (job != next) return;
             job = null;
         }
-        Thread ended = Thread.currentThread();
-        new Thread(() -> cleans(ended), "pkc-route-clean").start();
+        ThreadGroup own = Thread.currentThread().getThreadGroup();
+        new Thread(own.getParent(), () -> cleans(own), "pkc-route-clean").start();
     }
 
-    private void cleans(Thread ended) {
+    private void cleans(ThreadGroup ended) {
+        long until = System.nanoTime() + MOST_WAIT_NANOS;
         try {
-            ended.join();
+            while (ended.activeCount() > 0 && System.nanoTime() < until) Thread.sleep(WAIT_MILLIS);
         } catch (InterruptedException e) {
             return;
         }
@@ -125,7 +128,7 @@ public final class RouteHelperMain {
                 synchronized (this) {
                     job = next;
                 }
-                new Thread(() -> runs(next), "pkc-route").start();
+                new Thread(new ThreadGroup("pkc-route-run"), () -> runs(next), "pkc-route").start();
             } else if (type == RouteWire.STOP && now != null) {
                 now.stop();
             } else if (type == RouteWire.HURRY && now != null) {
