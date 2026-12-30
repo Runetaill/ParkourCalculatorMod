@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 
 public final class JumpReach {
 
@@ -149,6 +150,7 @@ public final class JumpReach {
     private final List<Track> tracks = new ArrayList<Track>();
     private final int most;
     private double now;
+    private BooleanSupplier over = () -> false;
 
     public int nodes;
     public int asked;
@@ -178,6 +180,11 @@ public final class JumpReach {
         midZ = (hull[2] + hull[3]) / 2.0;
         starts = moved(from.rects);
         ends = moved(to.rects);
+    }
+
+    JumpReach until(BooleanSupplier ends) {
+        over = ends;
+        return this;
     }
 
     private double[][] moved(double[][] rects) {
@@ -708,6 +715,10 @@ public final class JumpReach {
     }
 
     private boolean lands(Track track) {
+        if (over.getAsBoolean()) {
+            gave = true;
+            return true;
+        }
         int n = track.ticks;
         double[] a = HopRects.hull(track.starts);
         double[] b = HopRects.hull(ends);
@@ -945,7 +956,7 @@ public final class JumpReach {
         Deque<ReachCone> open = new ArrayDeque<ReachCone>();
         open.push(root);
         while (!open.isEmpty()) {
-            if (nodes >= most || stuck) {
+            if (nodes >= most || stuck || over.getAsBoolean()) {
                 gave = true;
                 return true;
             }
