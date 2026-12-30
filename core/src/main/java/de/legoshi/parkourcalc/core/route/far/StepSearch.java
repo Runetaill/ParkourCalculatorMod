@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopChain;
+import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 final class StepSearch implements HeapFloor.Eased {
@@ -74,9 +76,13 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int CLIMB = -2;
     private static final int CLIMBS = 4;
     private static final double UNDER = 2.0;
-    private static final long RUNG_NANOS = 300_000_000L;
+    private static final long RUNG_NANOS = 200_000_000L;
+    private static final long LOWER_RUNG_NANOS = 300_000_000L;
     private static final int LONGER = 2;
-    private static final double[] MARGINS = {0.3, 0.15};
+    private static final long RUNG_LOOK_NANOS = 100_000_000L;
+    private static final double GRABBED = 0.15;
+    private static final double CHAINED = 0.3;
+    private static final int MOST_RUNG_TICKS = 60;
     private static final long CLIMB_NANOS = 300_000_000L;
 
     private final StepBoard board;
@@ -582,12 +588,18 @@ final class StepSearch implements HeapFloor.Eased {
                     .sorted(Comparator.comparingDouble(other -> -other.to.height)).collect(Collectors.toList());
         }
         for (StepMap.Step rung : rungs) {
-            StepClock clock = StepClock.after(RUNG_NANOS << Math.min(LONGER, level));
-            for (double margin : MARGINS) {
-                StepArrival landing = clock.over() ? null : chained(via, rung, margin, clock);
-                if (landing != null) {
-                    return landing;
-                }
+            StepArrival landing = grabbed(via, rung, StepClock.after(RUNG_LOOK_NANOS));
+            landing = landing == null ? chained(via, rung, StepClock.after(RUNG_LOOK_NANOS)) : landing;
+            if (landing != null) {
+                return landing;
+            }
+        }
+        for (StepMap.Step rung : rungs) {
+            long nanos = (rung == step ? RUNG_NANOS : LOWER_RUNG_NANOS) << Math.min(LONGER, level);
+            StepArrival landing = rung == step ? null : grabbed(via, rung, StepClock.after(nanos));
+            landing = landing == null ? chained(via, rung, StepClock.after(nanos)) : landing;
+            if (landing != null) {
+                return landing;
             }
         }
         return null;
@@ -603,16 +615,29 @@ final class StepSearch implements HeapFloor.Eased {
         return other.to.hangs() && !other.beside && !other.swims && other.doors.isEmpty() && other.to.x == step.to.x && other.to.z == step.to.z && other.to.height < step.to.height && other.to.height >= step.to.height - UNDER;
     }
 
-    private StepArrival chained(StepArrival via, StepMap.Step step, double margin, StepClock clock) {
+    private StepArrival grabbed(StepArrival via, StepMap.Step rung, StepClock clock) {
         FastWorld[] worlds = board.worlds(via).from(via.tick);
         StepArrival[] out = {null};
-        HopChain.lands(board.scenes, worlds[0], via.player.copy(), Arrays.asList(board.back.goal(via.node), board.back.goal(step.to).inside(margin)), () -> out[0] != null || clock.over() || board.task.over(), (keys, yaws, end) -> {
-            StepArrival landing = new StepArrival(via, step.to, ModelReplay.states(worlds, 0, via.player.copy(), keys, yaws)[keys.length], keys, yaws);
-            landing.asks(via, step);
-            out[0] = board.worlds(landing).holds(landing.player, landing.tick) ? landing : null;
-            return out[0] != null;
-        }, HopChain.ROUNDS);
+        BooleanSupplier ends = () -> out[0] != null || clock.over() || board.task.over();
+        HopSearch search = new HopSearch(board.scenes, true, worlds, via.player.copy(), board.back.goal(rung.to).inside(GRABBED), ends, (keys, yaws, end) -> held(via, rung, worlds, keys, yaws, out));
+        search.shorterThan(MOST_RUNG_TICKS);
+        search.run(ends);
         return out[0];
+    }
+
+    private StepArrival chained(StepArrival via, StepMap.Step rung, StepClock clock) {
+        FastWorld[] worlds = board.worlds(via).from(via.tick);
+        StepArrival[] out = {null};
+        BooleanSupplier ends = () -> out[0] != null || clock.over() || board.task.over();
+        HopChain.lands(board.scenes, worlds[0], via.player.copy(), Arrays.asList(board.back.goal(via.node), board.back.goal(rung.to).inside(CHAINED)), ends, (keys, yaws, end) -> held(via, rung, worlds, keys, yaws, out), HopChain.ROUNDS);
+        return out[0];
+    }
+
+    private boolean held(StepArrival via, StepMap.Step rung, FastWorld[] worlds, int[] keys, float[] yaws, StepArrival[] out) {
+        StepArrival landing = new StepArrival(via, rung.to, ModelReplay.states(worlds, 0, via.player.copy(), keys, yaws)[keys.length], keys, yaws);
+        landing.asks(via, rung);
+        out[0] = board.worlds(landing).holds(landing.player, landing.tick) ? landing : null;
+        return out[0] != null;
     }
 
     private StepArrival climbs(StepArrival via, StepMap.Step step) {
