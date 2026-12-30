@@ -19,7 +19,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -510,6 +512,38 @@ public class StepBounceTest {
         StepArrival strong = lands(before, low, 30, low.bounce);
         strong.player.motionX = 0.3;
         assertFalse(StepGoals.hopeless(strong, into, next, 1.0));
+    }
+
+    @Test
+    public void afterAMissedBounceTheSlimeIsLandedOnAgainFirst() {
+        StepBoard board = stairs();
+        StepLand.Node slime = at(board.map, 24.0);
+        StepArrival before = lands(board.start, at(board.map, 30.0), 30, 1.0);
+        board.takes(before);
+        StepArrival landing = lands(before, slime, 30, 1.09);
+        board.takes(landing);
+        board.relands(landing, step(board.steps, slime, at(board.map, 11.0)));
+        StepBoard.Job job = board.next();
+        assertSame(before, job.from);
+        assertSame(slime, job.step.to);
+    }
+
+    @Test
+    public void aBounceThatMissedIsAskedNextFromAnotherLandingOnTheSlime() {
+        StepBoard board = stairs();
+        StepLand.Node slime = at(board.map, 24.0);
+        StepMap.Step step = step(board.steps, slime, at(board.map, 11.0));
+        StepArrival before = lands(board.start, at(board.map, 30.0), 30, 1.0);
+        List<StepArrival> known = Arrays.asList(lands(before, slime, 30, 1.09), lands(before, slime, 31, 1.09), lands(before, slime, 32, 1.09));
+        board.scout.next();
+        StepScout.Look look = board.scout.look(step);
+        Set<StepArrival> asked = new HashSet<StepArrival>();
+        for (int miss = 0; miss < known.size(); miss++) {
+            StepArrival next = board.scout.leastAsked(look, step, known);
+            look.asks(next);
+            asked.add(next);
+        }
+        assertEquals(known.size(), asked.size());
     }
 
     @Test

@@ -4,11 +4,13 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.hop.JumpProof;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 final class StepSoaks {
 
@@ -19,6 +21,7 @@ final class StepSoaks {
     private static final double SMALL = 3.1;
     private static final double FAST = 0.28;
     private static final int MOST_NODES = 1000;
+    private static final long MOST_NANOS = 1_000_000_000L;
 
     private static final class Proof {
         private final FastPlayer origin;
@@ -67,7 +70,16 @@ final class StepSoaks {
         if (!from.stands() || from.slime || !to.stands() || to.aim || step.swims || !step.doors.isEmpty() || !step.springs.isEmpty()) {
             return false;
         }
-        return carried.computeIfAbsent(StepProbe.key(step), k -> isSmall(from, nodes) && proof.get().leastTicks(from.rects, from.height, to.rects, to.height, false, FAST * pace, MOST_NODES) == JumpProof.NEVER);
+        return carried.computeIfAbsent(StepProbe.key(step), k -> isSmall(from, nodes) && asks().leastTicks(from.rects, from.height, to.rects, to.height, false, FAST * pace, MOST_NODES) == JumpProof.NEVER);
+    }
+
+    private JumpProof asks() {
+        return asks(() -> false);
+    }
+
+    private JumpProof asks(BooleanSupplier over) {
+        long began = StepClock.nanos();
+        return proof.get().until(() -> over.getAsBoolean() || StepClock.nanos() - began > MOST_NANOS);
     }
 
     void rests() {
@@ -85,14 +97,18 @@ final class StepSoaks {
         return to.height > from.height + apex ? enters(from, nodes) : 0.0;
     }
 
-    boolean never(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes) {
+    boolean blips(double height, double goal) {
+        return goal - height > apex && goal - height <= apex + 2.0 * MovementRules.STEP_HEIGHT;
+    }
+
+    boolean never(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes, BooleanSupplier over) {
         if (!from.stands() || StepBounces.springs(from)) {
             return false;
         }
         boolean wet = isWet(to);
         double high = nodes.stream().filter(node -> node.part == from.part).mapToDouble(node -> node.height).max().orElse(from.height);
         double low = nodes.stream().filter(node -> node.part == to.part).mapToDouble(node -> node.height).min().orElse(to.height) - (wet ? StepBlocks.SOAKED : 0.0);
-        return proof.get().leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
+        return !blips(high, low) && asks(over).leastTicks(rects(from.part, nodes), high, 0.0, rects(to.part, nodes), low, to.hangs() || wet, MOST_NODES) == JumpProof.NEVER;
     }
 
     private static double[][] rects(int part, List<StepLand.Node> nodes) {
@@ -116,10 +132,10 @@ final class StepSoaks {
     }
 
     private double judges(StepLand.Node from, StepLand.Node pool, double low, List<StepLand.Node> nodes) {
-        if (proof.get().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
+        if (asks().leastTicks(from.rects, from.height, 0.0, pool.rects, low, true, MOST_NODES) == JumpProof.NEVER) {
             return OUT_OF_REACH;
         }
-        return isSmall(from, nodes) && proof.get().leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
+        return isSmall(from, nodes) && asks().leastTicks(from.rects, from.height, pool.rects, low, true, SLOW * pace, MOST_NODES) == JumpProof.NEVER ? NEEDS_SPEED : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {

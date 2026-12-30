@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedList;
@@ -18,7 +20,12 @@ final class StepRoadEnd {
 
     boolean lands(StepRoad.Place end) {
         StepArrival last = arrival(end);
-        return StepWorlds.on(last.worlds.plays(board.start, last.allKeys(), last.allYaws()), board.task.goal) && (board.best() <= last.tick || board.closes(last));
+        FastPlayer there = last.worlds.plays(board.start, last.allKeys(), last.allYaws());
+        if (!StepWorlds.on(there, board.task.goal)) {
+            StepRoad.says("ROAD ends beside the goal at %s %s %s, on ground %b", there.posX, there.posY, there.posZ, there.onGround);
+            return false;
+        }
+        return board.best() <= last.tick || board.closes(last);
     }
 
     StepRoad.Place broken(StepRoad.Place end) {

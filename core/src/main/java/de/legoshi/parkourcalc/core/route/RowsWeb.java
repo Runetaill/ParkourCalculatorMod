@@ -22,6 +22,7 @@ final class RowsWeb {
     static final int LEAST = 12;
     private static final int LANDINGS = 2;
     private static final int MISSES = 3;
+    private static final int LONG = 40;
     private static final int LONGEST = 60;
     private static final int LATER = 24;
     private static final int TRIES = 40_000;
@@ -94,7 +95,17 @@ final class RowsWeb {
 
     void enters(Played from) {
         way = from;
-        for (int misses = 0; misses < MISSES && !over.getAsBoolean(); ) misses = enters() ? 0 : misses + 1;
+        for (int misses = 0; misses < Math.min(MISSES, 1 + longest() / LONG) && !over.getAsBoolean(); ) misses = enters() ? 0 : misses + 1;
+    }
+
+    private int longest() {
+        int most = 0;
+        int size = 0;
+        for (FastPlayer state : way.states) {
+            size = state.inWeb ? size + 1 : 0;
+            most = Math.max(most, size);
+        }
+        return most;
     }
 
     private boolean enters() {

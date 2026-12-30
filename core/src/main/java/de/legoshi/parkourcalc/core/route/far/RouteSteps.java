@@ -24,7 +24,7 @@ public final class RouteSteps implements RouteEngine {
     private static final long WORKER_MEGABYTES = 116L;
     private static final long WAIT_NANOS = 5_000_000L;
     private static final double LONG_WAY = 600.0;
-    private static final double WHOLE_WAY = 2100.0;
+    private static final double WHOLE_WAY = 1700.0;
     private static final double FAR_TICKS = 60.0;
     private static final double NEARER = 5.0;
     private static final long LOOK_NANOS = 500_000_000L;
@@ -420,6 +420,14 @@ public final class RouteSteps implements RouteEngine {
         private void work(StepBoard.Job job) {
             if (job.window != null) {
                 board.windows.search(steps, job.window);
+                return;
+            }
+            if (job.asks) {
+                board.proof.asks();
+                return;
+            }
+            if (job.leaves) {
+                board.proof.leaves();
                 return;
             }
             if (job.proves != null) {

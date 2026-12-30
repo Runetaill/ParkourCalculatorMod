@@ -16,6 +16,7 @@ import java.util.function.BooleanSupplier;
 
 final class StepRoadLine {
 
+    private static final double[] STAYS = {2.0, 4.0, 1.0};
     private static final long FIRST_NANOS = 250_000_000L;
     private static final long NEARER_NANOS = 100_000_000L;
     private static final int HALVES = 4;
@@ -55,7 +56,7 @@ final class StepRoadLine {
 
     private StepArrival lands(StepArrival from, int leg) {
         if (leg == line.size()) {
-            return from;
+            return stays(world, from) ? from : null;
         }
         StepArrival out = null;
         for (int to = leg; to < line.size() && out == null && (to == leg || skips(to - 1)) && to - leg <= MOST_SKIPS; to++) {
@@ -82,8 +83,27 @@ final class StepRoadLine {
             return out;
         }
         out.add(first);
+        if (leg == line.size() - 1 && !stays(world, first)) {
+            return stays(from, step, goal, first);
+        }
         for (int on = leg + 1; (step.to.stands() || step.to.hangs()) && on < Math.min(line.size(), leg + 3); on++) {
             nearer(from, leg, on, goal, first, out);
+        }
+        return out;
+    }
+
+    static boolean stays(FastWorld world, StepArrival at) {
+        return !at.node.hangs() || StepWorlds.holds(new FastWorld[]{world}, at.player);
+    }
+
+    private List<StepArrival> stays(StepArrival from, StepMap.Step step, HopGoal goal, StepArrival first) {
+        List<StepArrival> out = new ArrayList<StepArrival>();
+        for (double far : STAYS) {
+            HopCarry carry = new HopCarry(far, 0.0, step.to.region, first.player.motionX < 0.0, first.player.motionZ < 0.0);
+            StepArrival at = out.isEmpty() ? asks(from, step, goal.carrying(carry), NEARER_NANOS) : null;
+            if (at != null && stays(world, at)) {
+                out.add(at);
+            }
         }
         return out;
     }
@@ -153,7 +173,7 @@ final class StepRoadLine {
             out[0] = out[0] == null ? flown(from, step.to, keys.clone(), yaws.clone()) : out[0];
             return true;
         });
-        search.shorterThan(MOST_TICKS);
+        search.within(MOST_TICKS);
         search.run(ends);
         return out[0];
     }

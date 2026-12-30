@@ -165,7 +165,7 @@ public final class PressSearch implements RoutePresser {
         }
     }
 
-    private static final int MOST_TICKS = 220;
+    public static final int MOST_TICKS = 220;
     private static final int LEG_TICKS = 110;
     private static final long MOST_NODES = Math.min(200_000L, Runtime.getRuntime().maxMemory() / 12_000L);
     private static final int DEEPER = 3;

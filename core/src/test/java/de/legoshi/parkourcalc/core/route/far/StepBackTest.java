@@ -27,6 +27,8 @@ public class StepBackTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
+    private static final BlockKind POST = BlockKind.of("minecraft:fence", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 0.625});
     private static final long SLICE_NANOS = 200_000_000L;
     private static final int SLICES = 100;
 
@@ -199,6 +201,27 @@ public class StepBackTest {
     }
 
     @Test(timeout = 60000)
+    public void aJumpOffASingleBlockTakesItsRunUpOverThePostBesideIt() {
+        world.set(0, 1, 0, STONE);
+        world.set(0, 0, 1, POST);
+        world.set(5, 2, 0, SLAB);
+        StepBoard board = board(0.648, 2.0, 1.1, 5, 2.5);
+        StepLand.Node takeoff = top(board, 0, 0);
+        StepLand.Node post = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.5).findFirst().get();
+        StepLand.Node far = top(board, 5);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        assertTrue(StepBack.ways(board, takeoff, takeoff, far, board.start).stream().anyMatch(way -> way.from == board.start && way.over.equals(Arrays.asList(post, takeoff))));
+        StepBack.Answer got = board.back.lands(board, board.start, step, SLICE_NANOS);
+        got = got.lands() ? got : board.back.lands(board, board.start, step, SLICE_NANOS);
+        got = got.lands() ? got : board.back.lands(board, board.start, step, SLICE_NANOS);
+        assertTrue(got.lands());
+        assertSame(post, got.landings.get(0).node);
+        assertSame(takeoff, got.landings.get(1).node);
+        replays(board, got.landings.get(2), 2.5);
+    }
+
+    @Test(timeout = 60000)
     public void aRunUpBlockNobodyStandsOnYetIsLandedOnFirst() {
         for (int x = 0; x <= 2; x++) {
             world.set(x, 0, 0, STONE);
@@ -228,6 +251,34 @@ public class StepBackTest {
         replays(board, last);
     }
     @Test(timeout = 60000)
+    public void lookingAheadAlsoTakesTheRunUpOverABlockBeside() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(1, 0, -3, STONE);
+        world.set(1, 0, -6, STONE);
+        world.set(6, 0, 0, STONE);
+        world.set(10, 0, 0, STONE);
+        StepBoard board = board(1.5, -5.5, 10);
+        StepLand.Node side = top(board, 1, -3);
+        StepLand.Node takeoff = top(board, 6, 0);
+        StepLand.Node far = top(board, 10, 0);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        StepArrival planned = StepScout.springs(board, side, -0.0784000015258789, 0);
+        StepArrival via = new StepArrival(planned, takeoff, stands(6.5, 0.5), new int[0], new float[0]);
+        assertTrue(via.guessed);
+        List<StepBack.Way> ways = StepBack.ways(board, top(board, 1, -6), takeoff, far, via);
+        StepBack.Way way = ways.stream().filter(one -> one.landsFirst && one.from == planned).findFirst().get();
+        assertEquals(Arrays.asList(top(board, 1, 0), takeoff), way.over);
+        StepBack.Answer got = board.back.along(board, way, step);
+        assertTrue(got.lands());
+        assertSame(planned, got.from);
+        assertSame(far, got.landings.get(2).node);
+        assertTrue(got.landings.get(2).guessed);
+    }
+
+    @Test(timeout = 60000)
     public void aBounceThatFallsShortIsLandedFromAnotherLandingOnTheSlime() {
         world.set(0, 3, 0, STONE);
         world.set(3, 0, 0, SLIME);
@@ -250,6 +301,27 @@ public class StepBackTest {
         StepArrival last = got.landings.get(1);
         assertSame(far, last.node);
         replays(board, last, 4.0);
+    }
+
+    @Test(timeout = 60000)
+    public void aBounceBesideAFencePostOnTheSlimeIsLandedFromTheRimAroundThePost() {
+        world.set(0, 5, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(3, 1, 0, POST);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 6.0, 0.5, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        StepArrival via = stopsOn(board, slime);
+        HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 4.0);
+        StepBack.Answer got = board.back.sprung(via, far, goal);
+        for (int i = 1; i < 8 && !got.lands(); i++) {
+            got = board.back.sprung(via, far, goal);
+        }
+        assertFalse(board.back.barren(via, far));
+        assertTrue(got.lands());
+        assertSame(slime, got.landings.get(0).node);
+        replays(board, got.landings.get(1), 4.0);
     }
 
     @Test(timeout = 60000)

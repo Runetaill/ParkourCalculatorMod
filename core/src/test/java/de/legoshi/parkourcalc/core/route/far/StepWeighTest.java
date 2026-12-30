@@ -11,6 +11,8 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -40,7 +42,7 @@ public class StepWeighTest {
     public void aBounceWithoutALandingInAFewTriesGetsDearerButStaysOpen() {
         StepBoard board = overASlime(8, 6);
         StepMap.Step up = board.step(top(board, 3, 1.0), top(board, 8, 7.0));
-        double speed = up.weakest() + 0.01;
+        double speed = up.weakest() + 0.005;
         double before = up.cost(speed);
         StepArrival bouncing = bounces(board, up.from, speed);
         assertFalse(board.weigh.unseen(up, bouncing));
@@ -123,6 +125,27 @@ public class StepWeighTest {
             best = StepFlight.apex(up, board.map.cut) < 2.0 ? best : Math.max(best, StepBounces.strength(up, 2.0));
         }
         assertTrue(top(board, 6, 3.0).bounce >= best - 0.002);
+    }
+
+    @Test(timeout = 20000)
+    public void oneLookTellsWhichBlocksABounceReaches() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 24, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        world.set(3, 3, 5, STONE);
+        world.set(0, 6, 0, STONE);
+        StepBoard board = board(world, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 1.0);
+        StepLand.Node near = top(board, 6, 4.0);
+        StepLand.Node beside = board.map.nodes.stream().filter(node -> node.stands() && node.height == 4.0 && node.region[2] >= 4.0).findFirst().get();
+        StepLand.Node high = top(board, 0, 7.0);
+        assertEquals(new HashSet<StepLand.Node>(Arrays.asList(near, beside)), sprays(board, slime, 0.9, near, beside, high));
+        assertEquals(new HashSet<StepLand.Node>(Arrays.asList(near, beside, high)), sprays(board, slime, 1.25, near, beside, high));
+    }
+
+    private static Set<StepLand.Node> sprays(StepBoard board, StepLand.Node slime, double up, StepLand.Node... exits) {
+        return new StepSpray(board.worlds, 0, slime, up).lands(bounces(board, slime, up).player, Arrays.asList(exits), 300, () -> false);
     }
 
     private static StepArrival bounces(StepBoard board, StepLand.Node slime, double up) {

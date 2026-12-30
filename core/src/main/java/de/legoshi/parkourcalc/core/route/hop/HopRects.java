@@ -37,6 +37,10 @@ public final class HopRects {
         return out;
     }
 
+    static double[] hull(double[] a, double[] b) {
+        return new double[]{Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])};
+    }
+
     static double[] hull(double[][] rects, double[] box) {
         double[] out = null;
         for (double[] r : rects) {
@@ -104,10 +108,11 @@ public final class HopRects {
         int wide = cuts[1].length - 1;
         boolean[] shut = new boolean[(cuts[0].length - 1) * wide];
         BitSet doors = new BitSet();
+        double[] cell = new double[4];
         for (int i = 0; i < shut.length; i++) {
-            double[] cell = {cuts[0][i / wide], cuts[0][i / wide + 1], cuts[1][i % wide], cuts[1][i % wide + 1]};
-            for (double[] wall : near) {
-                shut[i] |= inside(cell, wall);
+            cell(cell, cuts, i / wide, i % wide);
+            for (int w = 0; w < near.size() && !shut[i]; w++) {
+                shut[i] = inside(cell, near.get(w));
             }
             doors.set(i, !shut[i] && gap(cell, from) <= NEAR);
         }
@@ -119,19 +124,39 @@ public final class HopRects {
             for (int i = door; open.get(i); i = Math.max(0, open.nextSetBit(0))) {
                 open.clear(i);
                 shut[i] = true;
-                double[] cell = {cuts[0][i / wide], cuts[0][i / wide + 1], cuts[1][i % wide], cuts[1][i % wide + 1]};
-                room = room == null ? cell : hull(new double[][]{room, cell});
-                for (int next : new int[]{i - wide, i + wide, i % wide == 0 ? i : i - 1, i % wide == wide - 1 ? i : i + 1}) {
-                    if (next >= 0 && next < shut.length && !shut[next]) {
-                        open.set(next);
-                    }
-                }
+                cell(cell, cuts, i / wide, i % wide);
+                room = room == null ? cell.clone() : widened(room, cell);
+                opens(open, shut, i - wide);
+                opens(open, shut, i + wide);
+                opens(open, shut, i % wide == 0 ? i : i - 1);
+                opens(open, shut, i % wide == wide - 1 ? i : i + 1);
             }
             if (room != null) {
                 out.add(room);
             }
         }
         return out;
+    }
+
+    private static void cell(double[] out, double[][] cuts, int x, int z) {
+        out[0] = cuts[0][x];
+        out[1] = cuts[0][x + 1];
+        out[2] = cuts[1][z];
+        out[3] = cuts[1][z + 1];
+    }
+
+    private static double[] widened(double[] room, double[] by) {
+        room[0] = Math.min(room[0], by[0]);
+        room[1] = Math.max(room[1], by[1]);
+        room[2] = Math.min(room[2], by[2]);
+        room[3] = Math.max(room[3], by[3]);
+        return room;
+    }
+
+    private static void opens(BitSet open, boolean[] shut, int next) {
+        if (next >= 0 && next < shut.length && !shut[next]) {
+            open.set(next);
+        }
     }
 
     private static double[] cuts(double[] box, List<double[]> walls, int axis) {
@@ -179,8 +204,7 @@ public final class HopRects {
     }
 
     public static double[] meet(double[] a, double[] b) {
-        double[] out = part(a, b);
-        return out[0] < out[1] && out[2] < out[3] ? out : null;
+        return Math.max(a[0], b[0]) < Math.min(a[1], b[1]) && Math.max(a[2], b[2]) < Math.min(a[3], b[3]) ? part(a, b) : null;
     }
 
     static double[][] meet(double[][] rects, double[] box) {
@@ -236,22 +260,26 @@ public final class HopRects {
                     to = middle;
                 }
             }
-            int[] near = new int[order.length - from];
+            int[] near = null;
             int count = 0;
             for (int i = from; i < order.length && rects[order[i]][0] <= rect[1]; i++) {
                 if (touch(rect, rects[order[i]])) {
                     if (inside(rect, rects[order[i]])) {
                         return true;
                     }
+                    near = near == null ? new int[4] : count == near.length ? Arrays.copyOf(near, 2 * count) : near;
                     near[count++] = order[i];
                 }
+            }
+            if (count < 2) {
+                return false;
             }
             Arrays.sort(near, 0, count);
             List<double[]> found = new ArrayList<double[]>(count);
             for (int i = 0; i < count; i++) {
                 found.add(rects[near[i]]);
             }
-            for (double[] cover : count > 1 ? joined(found) : new double[0][]) {
+            for (double[] cover : joined(found)) {
                 if (inside(rect, cover)) {
                     return true;
                 }

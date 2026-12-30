@@ -26,6 +26,7 @@ final class StepBeam {
     private static final double PER_TICK = 0.02;
     private static final double GLIDES = 7.0;
     private static final double BOUNCES = 3.0;
+    private static final double ROOM = 0.5;
 
     private final FastWorld world;
     private final BooleanSupplier over;
@@ -37,7 +38,7 @@ final class StepBeam {
     }
 
     static boolean asks(StepLand.Node from, StepLand.Node to) {
-        return (from.stands() || from.hangs()) && (to.stands() || to.hangs()) && !to.aim;
+        return (from.stands() || from.hangs()) && (to.stands() || to.hangs());
     }
 
     void flies(StepArrival start, List<StepLand.Node> way, int most) {
@@ -69,11 +70,11 @@ final class StepBeam {
             Map<List<Long>, StepArrival> got = new HashMap<List<Long>, StepArrival>();
             Map<List<Long>, StepArrival> side = new HashMap<List<Long>, StepArrival>();
             long seed = (here.get(0).tick * 7919L + most) * STAGES + stage + Double.doubleToLongBits(like.posX);
-            new StepToss(world, like, from, to).from(players, seed).gathers(most, most * patience / STAGES, over, new StepToss.Taker() {
+            new StepToss(world, like, from, to).from(players, seed).toward(next).gathers(most, most * patience / STAGES, over, new StepToss.Taker() {
                 @Override
                 public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
                     keeps(got, here.get(start), to, end, keys, yaws);
-                    return worth(end, here.get(start).tick + keys.length, to, next);
+                    return worth(end, here.get(start).tick + keys.length - here.get(0).tick, to, next);
                 }
 
                 @Override
@@ -82,11 +83,11 @@ final class StepBeam {
                 }
             });
             if (got.isEmpty() && stage < STAGES && from.stands()) {
-                new StepToss(world, like, from, from).from(players, seed).gathers(most, most, over, new StepToss.Taker() {
+                new StepToss(world, like, from, from).from(players, seed).toward(to).gathers(most, most, over, new StepToss.Taker() {
                     @Override
                     public double takes(int start, FastPlayer end, int[] keys, float[] yaws) {
                         keeps(side, here.get(start), from, end, keys, yaws);
-                        return worth(end, here.get(start).tick + keys.length, from, to);
+                        return worth(end, here.get(start).tick + keys.length - here.get(0).tick, from, to);
                     }
 
                     @Override
@@ -115,11 +116,11 @@ final class StepBeam {
     }
 
     private static double worth(FastPlayer p, int tick, StepLand.Node at, StepLand.Node next) {
-        double late = PER_TICK * tick;
+        double late = StepToss.LATE * tick;
         if (next == null) {
             return -late;
         }
-        return (at.bounce > 0.0 ? BOUNCES * p.motionY : 0.0) - late - Math.hypot(next.x - p.posX - GLIDES * p.motionX, next.z - p.posZ - GLIDES * p.motionZ);
+        return Math.min(ROOM, StepToss.spare(p, at, next)) - late;
     }
 
     private static List<StepArrival> best(List<StepArrival> all, StepLand.Node at, StepLand.Node next) {

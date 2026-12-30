@@ -113,10 +113,10 @@ public class StepRoadKeptTest {
 
     @Test
     public void aQuickCheckIsNotAskedAgainUntilABlockThereChanges() {
-        ways = KnownWays.open(KnownWays.file(folder.getRoot().toPath(), "empty"), world, start(0.5));
+        ways = KnownWays.open(KnownWays.file(folder.getRoot().toPath(), "checks"), world, start(0.5));
         assertNull(checked(new StepAsks.Answer[0]));
         for (StepAsks.Answer says : StepAsks.Answer.values()) {
-            StepAsks.Answer known = says == StepAsks.Answer.MAYBE ? checked(new StepAsks.Answer[0]) : says;
+            StepAsks.Answer known = says == StepAsks.Answer.MAYBE ? checked(new StepAsks.Answer[0]) : says == StepAsks.Answer.NEVER ? StepAsks.Answer.NO : says;
             assertEquals(known, checked(new StepAsks.Answer[]{says}));
             assertEquals(known, checked(new StepAsks.Answer[0]));
         }

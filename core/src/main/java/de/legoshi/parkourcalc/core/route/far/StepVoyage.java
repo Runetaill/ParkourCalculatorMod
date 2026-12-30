@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -65,7 +66,6 @@ final class StepVoyage {
     private final StepVoyagePlan plan;
     private final BooleanSupplier over;
     private final Consumer<StepArrival> landed;
-    private final Consumer<StepMap.Step> refused;
     private final boolean first;
     private volatile int made;
     private volatile int dropped;
@@ -75,11 +75,10 @@ final class StepVoyage {
     private final Set<Long> asking = ConcurrentHashMap.newKeySet();
 
     StepVoyage(StepBoard board, BooleanSupplier over, Consumer<StepArrival> landed) {
-        this(board, new StepVoyagePlan(board), board.start, over, landed, step -> { });
+        this(board, new StepVoyagePlan(board), board.start, over, landed);
     }
 
-    StepVoyage(StepBoard board, StepVoyagePlan plan, StepArrival from, BooleanSupplier over, Consumer<StepArrival> landed, Consumer<StepMap.Step> refused) {
-        this.refused = refused;
+    StepVoyage(StepBoard board, StepVoyagePlan plan, StepArrival from, BooleanSupplier over, Consumer<StepArrival> landed) {
         this.board = board;
         this.over = over;
         this.landed = landed;
@@ -128,14 +127,13 @@ final class StepVoyage {
         } finally {
             StringBuilder line = new StringBuilder();
             way.stream().limit(4).forEach(step -> line.append(" > ").append(StepRoad.at(step.to)).append(plain(step) ? "" : "~"));
-            StepRoad.says("FLIGHT %s tick %d%s%s, %s, judged %.2f s, flown %.2f s, %d landings, %d fails, left %d%s", StepRoad.at(next.at.node), next.at.tick, line, next.at.before == null ? "" : String.format(java.util.Locale.ROOT, " (from %s, v %.2f %.2f %.2f)", StepRoad.at(next.at.before.node), next.at.player.motionX, next.at.player.motionY, next.at.player.motionZ), judged ? "flown" : "NO", judging / 1.0e9, (StepClock.nanos() - began - judging) / 1.0e9, made - had, next.fails, next.cost, next.cost > 3500 ? plan.dear(next.at, way) : "");
+            StepRoad.says("FLIGHT %s tick %d%s%s, %s, judged %.2f s, flown %.2f s, %d landings, %d fails, left %d%s", StepRoad.at(next.at.node), next.at.tick, line, next.at.before == null ? "" : String.format(Locale.ROOT, " (from %s, v %.2f %.2f %.2f)", StepRoad.at(next.at.before.node), next.at.player.motionX, next.at.player.motionY, next.at.player.motionZ), judged ? "flown" : "NO", judging / 1.0e9, (StepClock.nanos() - began - judging) / 1.0e9, made - had, next.fails, next.cost, next.cost > 3500 ? plan.dear(next.at, way) : "");
             synchronized (stands) {
                 next.busy = false;
             }
         }
         return true;
     }
-
 
     private boolean judges(StepVoyageAsks asks, List<StepMap.Step> way) {
         for (StepMap.Step step : way.subList(0, Math.min(AHEAD + 1, way.size()))) {
@@ -154,17 +152,6 @@ final class StepVoyage {
             }
         }
         return true;
-    }
-
-    static final long[][] COUNTS = new long[7][3];
-
-    private static boolean counts(int kind, long since, boolean lands) {
-        synchronized (COUNTS) {
-            COUNTS[kind][0]++;
-            COUNTS[kind][1] += lands ? 1 : 0;
-            COUNTS[kind][2] += (StepClock.nanos() - since) / 1_000_000L;
-        }
-        return lands;
     }
 
     private void flies(StepSearch steps, Stand stand) {
@@ -188,24 +175,14 @@ final class StepVoyage {
         while (missed < nodes.size() - 1 && chains(stand.at, nodes.subList(0, missed + 1), nanos / 2L, skips)) {
             missed++;
         }
-        if (counts(1, since, missed > 1)) {
+        if (missed > 1) {
             tires(stand, nodes.get(missed), StepClock.nanos() - since);
             return true;
         }
-        long next = StepClock.nanos();
-        if (falls && counts(2, next, tries(steps, stand, first, nanos / SECOND))) {
+        if (falls && tries(steps, stand, first, nanos / SECOND) || rewinds(stand, nanos)) {
             return true;
         }
-        next = StepClock.nanos();
-        if (counts(3, next, rewinds(stand, nanos))) {
-            return true;
-        }
-        next = StepClock.nanos();
-        if (!falls && counts(4, next, tries(steps, stand, first, nanos / SECOND))) {
-            return true;
-        }
-        next = StepClock.nanos();
-        if (counts(5, next, back(stand.at, nodes.subList(0, missed + 1), nanos, skips))) {
+        if (!falls && tries(steps, stand, first, nanos / SECOND) || back(stand.at, nodes.subList(0, missed + 1), nanos, skips)) {
             return true;
         }
         tires(stand, nodes.get(missed), StepClock.nanos() - since);

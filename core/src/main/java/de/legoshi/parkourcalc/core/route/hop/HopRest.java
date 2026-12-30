@@ -39,22 +39,30 @@ public final class HopRest {
     }
 
     public boolean joins(FastPlayer[] played, BooleanSupplier stopped, Taken taken) {
+        return joins(played, stopped, taken, new double[1]);
+    }
+
+    public boolean joins(FastPlayer[] played, BooleanSupplier stopped, Taken taken, double[] miss) {
         FastPlayer[] line = ModelReplay.still(played);
         HopTail known = HopTail.of(scenes, world, line, around(line[line.length - 1]), stopped);
-        return known.works() && joins(known.end(), line[0], stopped, taken);
+        return known.works() && joins(known.end(), line[0], stopped, taken, miss);
     }
 
     boolean joins(HopNode node, FastPlayer start, BooleanSupplier stopped, Taken taken) {
+        return joins(node, start, stopped, taken, new double[1]);
+    }
+
+    private boolean joins(HopNode node, FastPlayer start, BooleanSupplier stopped, Taken taken, double[] miss) {
         HopTail rest = tail(stopped);
         boolean[] landed = {false};
-        if (rest == null || joins(rest, node, start, stopped, taken, landed)) {
+        if (rest == null || joins(rest, node, start, stopped, taken, landed, miss)) {
             return rest != null;
         }
         HopTail closer = landed[0] && close != null && !stopped.getAsBoolean() ? close : null;
-        return closer != null && joins(closer, node, start, stopped, taken, landed);
+        return closer != null && joins(closer, node, start, stopped, taken, landed, miss);
     }
 
-    private boolean joins(HopTail rest, HopNode node, FastPlayer start, BooleanSupplier stopped, Taken taken, boolean[] landed) {
+    private boolean joins(HopTail rest, HopNode node, FastPlayer start, BooleanSupplier stopped, Taken taken, boolean[] landed, double[] miss) {
         HopNode full = rest.after(like(node), 0);
         if (full == null) {
             return false;
@@ -62,6 +70,7 @@ public final class HopRest {
         HopPath path = new HopPath(start, rest.goal, stopped);
         path.cap = MOST_SOLVES;
         if (!path.opens(full, null) || stopped.getAsBoolean()) {
+            miss[0] = Math.min(miss[0], path.miss);
             return false;
         }
         boolean[] out = {false};

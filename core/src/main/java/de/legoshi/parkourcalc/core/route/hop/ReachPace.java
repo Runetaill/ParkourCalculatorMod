@@ -7,13 +7,14 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BooleanSupplier;
 
 public final class ReachPace {
 
@@ -24,6 +25,8 @@ public final class ReachPace {
     private static final int WIDE = 8;
     private static final int SIDES = 5;
     private static final int LONGEST = 40;
+    private static final int GROUNDED = 3;
+    private static final double SPARE_PACE = 0.05;
     private static final int ROUNDS = 200;
     private static final double SPARE = 0.005;
     private static final double APART = 4.0;
@@ -76,10 +79,12 @@ public final class ReachPace {
     private final double top;
     private final int depth;
     private double plain;
+    double fastest;
     private final double[] quickest = new double[LONGEST + 1];
     private Top[] fast = new Top[0];
     private final double[] begin;
-    private final Map<Long, Top[]> columns = new ConcurrentHashMap<Long, Top[]>();
+    private final AtomicReferenceArray<Top[]> columns;
+    private final Map<Long, Top[]> beyond = new ConcurrentHashMap<Long, Top[]>();
 
     public ReachPace(FastWorld[] worlds, int speed, int slowness, int boost, double[] begin, int depth) {
         this.worlds = worlds;
@@ -87,6 +92,7 @@ public final class ReachPace {
         this.jump = Movement189.jumpMotion(boost);
         this.depth = depth;
         this.begin = begin;
+        this.columns = new AtomicReferenceArray<Top[]>((worlds[0].maxX() - worlds[0].minX() + 1) * (worlds[0].maxZ() - worlds[0].minZ() + 1));
         double y = 0.0;
         for (double vy = jump; vy > 0.0; vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG) {
             y += vy;
@@ -153,9 +159,21 @@ public final class ReachPace {
             }
             most = Math.max(most, top.pace[0][0]);
         }
+        fastest = Math.max(most, leaps(most, worst[0])) + SPARE_PACE;
         for (int k = 0; k <= LONGEST; k++) {
             quickest[k] = flown(leaps(most, worst[0]), k);
         }
+    }
+
+    double farthest(int ticks) {
+        double by = fastest;
+        double out = 0.0;
+        for (int k = 0; k < ticks; k++) {
+            double push = k < GROUNDED ? walk(0.6F) + MovementRules.SPRINT_JUMP_PUSH * TABLE : AIR_PUSH;
+            out += by + push;
+            by = Math.min(fastest, (by + push) * AIR);
+        }
+        return out;
     }
 
     private Fade fades(double m) {
@@ -454,8 +472,13 @@ public final class ReachPace {
     }
 
     public double[] motion(double[][] rects, double height, int depth) {
+        return motion(rects, height, depth, () -> false);
+    }
+
+    double[] motion(double[][] rects, double height, int depth, BooleanSupplier over) {
         double[] out = new double[SIDES];
         for (double[] rect : rects) {
+            ReachStop.asks(over);
             out = most(out, motion(rect, height, depth));
         }
         return out;
@@ -515,7 +538,7 @@ public final class ReachPace {
             to.flies = flies(to.rect, to.high);
         }
         double[] out = to.flies.clone();
-        if (begin != null && Math.abs(begin[0] - (to.rect[0] + to.rect[1]) / 2.0) < WIDE && Math.abs(begin[2] - (to.rect[2] + to.rect[3]) / 2.0) < WIDE) {
+        if (begin != null && Math.abs(begin[0] - (to.rect[0] + to.rect[1]) / 2.0) < WIDE + 1 && Math.abs(begin[2] - (to.rect[2] + to.rect[3]) / 2.0) < WIDE + 1) {
             out = most(out, all(begin[3]));
         }
         for (Top from : around(to.rect, WIDE)) {
@@ -734,19 +757,30 @@ public final class ReachPace {
         return Math.sqrt(x * x + z * z);
     }
 
-    private List<Top> around(double[] rect, double by) {
-        List<Top> out = new ArrayList<Top>();
-        for (int x = (int) Math.floor(rect[0] - by - 0.3); x <= (int) Math.floor(rect[1] + by + 0.3); x++) {
-            for (int z = (int) Math.floor(rect[2] - by - 0.3); z <= (int) Math.floor(rect[3] + by + 0.3); z++) {
-                Collections.addAll(out, column(x, z));
-            }
+    private Top[] around(double[] rect, double by) {
+        int x0 = (int) Math.floor(rect[0] - by - 0.3);
+        int z0 = (int) Math.floor(rect[2] - by - 0.3);
+        int wide = Math.max(0, (int) Math.floor(rect[1] + by + 0.3) - x0 + 1);
+        int deep = Math.max(0, (int) Math.floor(rect[3] + by + 0.3) - z0 + 1);
+        int count = 0;
+        for (int i = 0; i < wide * deep; i++) {
+            count += column(x0 + i / deep, z0 + i % deep).length;
+        }
+        Top[] out = new Top[count];
+        int at = 0;
+        for (int i = 0; i < wide * deep && count > 0; i++) {
+            Top[] column = column(x0 + i / deep, z0 + i % deep);
+            System.arraycopy(column, 0, out, at, column.length);
+            at += column.length;
         }
         return out;
     }
 
     private Top[] column(int x, int z) {
-        long key = (long) x << 32 ^ z & 0xffffffffL;
-        Top[] known = columns.get(key);
+        FastWorld within = worlds[0];
+        boolean inside = x >= within.minX() && x <= within.maxX() && z >= within.minZ() && z <= within.maxZ();
+        int cell = inside ? (x - within.minX()) * (within.maxZ() - within.minZ() + 1) + z - within.minZ() : -1;
+        Top[] known = inside ? columns.get(cell) : beyond.get(key(x, z));
         if (known != null) {
             return known;
         }
@@ -787,8 +821,15 @@ public final class ReachPace {
             }
         }
         Top[] made = out.toArray(new Top[0]);
-        Top[] first = columns.putIfAbsent(key, made);
+        if (inside) {
+            return columns.compareAndSet(cell, null, made) ? made : columns.get(cell);
+        }
+        Top[] first = beyond.putIfAbsent(key(x, z), made);
         return first == null ? made : first;
+    }
+
+    private static long key(int x, int z) {
+        return (long) x << 32 ^ z & 0xFFFFFFFFL;
     }
 
     private static boolean holds(double[] a, double[] b) {

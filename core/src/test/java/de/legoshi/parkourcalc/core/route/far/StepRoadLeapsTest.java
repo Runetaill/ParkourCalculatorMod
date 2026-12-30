@@ -54,6 +54,24 @@ public class StepRoadLeapsTest {
         assertSame(jumps.get(0), leaps.next(HANDS, step -> false, NO_PLAN));
     }
 
+    @Test
+    public void aJumpRightBesideOneThatHasBegunGoesOnWithThatOne() {
+        world.set(4, 1, 1, STONE);
+        List<StepMap.Step> jumps = jumps();
+        StepMap.Step low = to(jumps, 1.0);
+        StepMap.Step high = to(jumps, 2.0);
+        StepRoadLeaps leaps = leaps(() -> true);
+        leaps.leaps(steps, low, part -> false, (from, rest, at) -> fail());
+        leaps.asks(high, Collections.singletonList(high));
+        assertSame(low, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
+        leaps.drops();
+        assertSame(high, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
+    }
+
+    private static StepMap.Step to(List<StepMap.Step> jumps, double height) {
+        return jumps.stream().filter(step -> step.from.x < 1.5 && step.to.x > 3.5 && step.to.x < 5.5 && step.to.height == height).findFirst().get();
+    }
+
     private StepRoadLeaps leaps(BooleanSupplier over) {
         return new StepRoadLeaps(new StepGround(land, true), world, player, over);
     }

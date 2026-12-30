@@ -26,6 +26,8 @@ final class StepFlight {
     private static final double SINKS = 0.12;
     private static final double RISES = 0.35;
     private static final double SWUM = 0.2;
+    private static final double PADDLE = 0.04;
+    private static final double SHALLOW = 1.0 / 9.0;
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
     private static final double KICK = 0.3;
@@ -252,7 +254,8 @@ final class StepFlight {
     void bounces(StepPatch cells, double y, double vy) {
         Leg leg = new Leg(cells);
         leg.y = y;
-        leg.vy = vy;
+        leg.wet = soaks(0.0, from.wet);
+        leg.vy = leg.wet ? paddles(vy) : vy;
         leg.speed = fallen(vy) + offSlime(land.pace);
         leg.drag = SLIME;
         rises(leg);
@@ -285,6 +288,7 @@ final class StepFlight {
                 drifts(leg);
                 climbs(leg);
             }
+            leg.cells.ends();
         }
     }
 
@@ -317,6 +321,8 @@ final class StepFlight {
                     low.y = Math.max(leg.y, roof - StepBlocks.TALL);
                     low.vy = DROP;
                     due.add(low);
+                } else {
+                    hit.ends();
                 }
             }
         } else {
@@ -336,7 +342,19 @@ final class StepFlight {
     }
 
     private static double slows(Leg leg, double vy) {
-        return leg.wet ? vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(vy);
+        return leg.wet ? wades(vy) : falling(vy);
+    }
+
+    static boolean soaks(double above, int wet) {
+        return above + StepBlocks.WET < wet - SHALLOW;
+    }
+
+    static double paddles(double vy) {
+        return vy > RISES ? vy + PADDLE : vy;
+    }
+
+    static double wades(double vy) {
+        return vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY;
     }
 
     private void lands(Leg leg, StepLand.Floor floor) {
@@ -382,6 +400,7 @@ final class StepFlight {
         beside.keep(walls(to.height, over)).drop(walls(over, over + StepBlocks.TALL));
         beside.widen(true, null);
         up.cells.keep(beside);
+        beside.ends();
         if (!up.cells.empty()) {
             up.vy = land.jump;
             up.speed = Math.max(leg.speed, run) + MovementRules.SPRINT_JUMP_PUSH;
@@ -391,6 +410,8 @@ final class StepFlight {
             up.blipped = true;
             up.blipsAgain = again;
             due.add(up);
+        } else {
+            up.cells.ends();
         }
     }
 
@@ -456,6 +477,7 @@ final class StepFlight {
             if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS && leg.vy <= RISES) {
                 leg.tick = LONGEST + 1;
             }
+            leg.vy = paddles(leg.vy);
         } else if (water != null && leg.cells.meets(water)) {
             Leg in = leg.with(leg.cells.both(water));
             leg.cells.drop(water);
@@ -465,6 +487,8 @@ final class StepFlight {
             in.speed = Math.min(in.speed, SWUM);
             if (bathes(leg, in.cells) && in.vy < -SINKS || in.vy > RISES && launch.bounce > 0.0) {
                 due.add(in);
+            } else {
+                in.cells.ends();
             }
         }
     }
