@@ -38,12 +38,16 @@ final class StepBeam {
     }
 
     void flies(StepArrival start, List<StepLand.Node> way, int most) {
+        flies(Collections.singletonList(start), way, most);
+    }
+
+    void flies(List<StepArrival> starts, List<StepLand.Node> way, int most) {
         levels.clear();
-        List<StepArrival> now = Collections.singletonList(start);
+        List<StepArrival> now = starts;
         for (int at = 1; at < way.size(); at++) {
             StepLand.Node from = way.get(at - 1);
             StepLand.Node to = way.get(at);
-            if (!asks(from, to) || to.part == start.node.part) {
+            if (!asks(from, to) || to.part == starts.get(0).node.part) {
                 return;
             }
             now = lands(now, from, to, at + 1 < way.size() ? way.get(at + 1) : null, most, at == 1 ? FIRST : LATER);

@@ -101,7 +101,7 @@ final class StepFlyer {
             board.map.nodes.stream().filter(one -> apart(one, node) == 0.0 && one.kind == node.kind).findFirst().ifPresent(before::add);
         }
         List<StepMap.Step> beside = board.map.nodes.stream().filter(node -> like(node, from)).flatMap(node -> board.steps.from(node).stream())
-                .filter(step -> !step.beside && step.doors.isEmpty() && like(step.to, to))
+                .filter(step -> !step.beside && step.doors.isEmpty() && (step.to.aim ? to.kind == step.to.kind && apart(step.to, to) == 0.0 : like(step.to, to)))
                 .sorted(Comparator.comparingDouble((StepMap.Step step) -> apart(step.from, step.to)).thenComparingDouble(step -> apart(step.from, from) + apart(step.to, to)))
                 .limit(MOST_BESIDE).collect(Collectors.toList());
         boolean wet = from.swims() || from.dips();

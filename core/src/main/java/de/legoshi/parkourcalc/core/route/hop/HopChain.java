@@ -54,6 +54,7 @@ public final class HopChain {
     private static final int MOST_ROOMS = 6;
     private static final int MOST_OPEN = 100_000;
     private static final int MOST_KEPT = 4_000;
+    private static final int MOST_MADE = 250_000;
     private static final int NEVER = 1_000_000;
     private static final int[] MOST_GROWN = {1_500, 25_000, 25_000, 100_000};
     public static final int ROUNDS = MOST_GROWN.length;
@@ -433,7 +434,8 @@ public final class HopChain {
                     continue;
                 }
                 chain = chain == null ? new HopChain(scenes, world, from, places, round) : chain;
-                chain.over = over;
+                HopTree tree = chain.tree;
+                chain.over = () -> tree.made > MOST_MADE || over.getAsBoolean();
                 chain.most = most;
                 if (chain.lands(landed)) {
                     return true;
