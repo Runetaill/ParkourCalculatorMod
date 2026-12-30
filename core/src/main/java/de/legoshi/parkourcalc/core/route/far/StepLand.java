@@ -426,6 +426,7 @@ final class StepLand {
     private StepHeights heights;
     List<Floor> levels;
     StepLows lows;
+    final StepSoaks soaks;
     private final Map<List<Integer>, Node> cells = new HashMap<List<Integer>, Node>();
     private final Map<Long, Node> wet = new ConcurrentHashMap<Long, Node>();
     private final Map<List<Object>, Node> dips = new HashMap<List<Object>, Node>();
@@ -460,6 +461,7 @@ final class StepLand {
         this.apex = StepFlight.apex(jump, cut);
         this.pace = (1.0 + 0.2 * Math.max(0, origin.speed)) * (1.0 - 0.15 * Math.max(0, origin.slowness));
         this.blocks = new StepBlocks(world, timeline, origin, goal, scope.room, doors, crew);
+        this.soaks = new StepSoaks(origin, blocks.worlds, apex);
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
         this.start = add(Kind.START, origin.posY, new double[][]{at}, at);
         for (int i = 0; i < blocks.surfaces.size(); i++) {
@@ -506,6 +508,7 @@ final class StepLand {
         this.apex = whole.apex;
         this.pace = whole.pace;
         this.blocks = whole.blocks;
+        this.soaks = whole.soaks.anew();
         this.lowest = 0;
         this.rungs = new Rungs[0];
         double[] at = {origin.posX, origin.posX, origin.posZ, origin.posZ};
