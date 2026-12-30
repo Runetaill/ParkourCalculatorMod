@@ -51,9 +51,11 @@ final class RowsParts {
     private static final double SHARED_SECONDS = 20.0;
     private static final double BEGINS = 3.0;
     private static final double FADES = 0.5;
+    private static final double FAINT = 0.25;
     private static final long SHORTCUT_MILLIS = 3000L;
     private static final long LOOK_MILLIS = 100L;
     private static final int AROUND = 60;
+    private static final int BEHIND = 60;
     private static final long PRESS_MILLIS = 6000L;
 
     interface Taker {
@@ -346,6 +348,10 @@ final class RowsParts {
             }
         }
 
+        private void webs(RouteEngine.Task task) {
+            new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
+        }
+
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
             try (RouteTimes.Span span = RouteTimes.span("shortens: pieces")) {
                 cuts(task, hands, sharers, nanos);
@@ -390,6 +396,7 @@ final class RowsParts {
     private int threads;
     private volatile int working;
     private long shared;
+    private final Set<List<Object>> webbed = new HashSet<List<Object>>();
     private final double[] saved = new double[2];
     private final double[] spent = new double[2];
 
@@ -435,7 +442,7 @@ final class RowsParts {
         spent[0] += seconds * working;
         spent[1] += seconds * (threads - working);
         double[] rate = {saved[0] / spent[0], lane == 0 ? BEGINS : saved[1] / spent[1]};
-        lane = rate[1] > rate[0] ? Math.min(threads - least, lane + least) : lane == 0 ? 0 : Math.max(least, lane - least);
+        lane = rate[1] > rate[0] ? Math.min(threads - least, lane + least) : lane == 0 ? 0 : Math.max(rate[1] < FAINT * rate[0] ? 0 : least, lane - least);
         for (int i = 0; i < saved.length; i++) {
             saved[i] *= FADES;
             spent[i] *= FADES;
@@ -454,9 +461,41 @@ final class RowsParts {
         }
     }
 
+    private void webs(RouteEngine.Task task) {
+        begins(webs());
+        if (parts.isEmpty()) return;
+        crew(task, Math.min(task.threads, parts.size()), () -> false, () -> {
+            for (Part part = next(); part != null && !task.over(); part = next()) part.webs(task);
+        });
+    }
+
+    private List<Part> webs() {
+        List<Part> out = new ArrayList<Part>();
+        FastPlayer[] states = whole.played.states;
+        int n = whole.rows.size();
+        int at = 0;
+        for (int in = 1; in < n; in++) {
+            if (!states[in].inWeb) continue;
+            int last = in;
+            while (last < n && states[last].inWeb) last++;
+            int from = whole.lands(Math.max(at, whole.lands(in, at) - 1), at);
+            int to = Math.min(n, last + BEHIND);
+            while (to < n && !lands(to)) to++;
+            int first = from;
+            int end = to;
+            boolean isFree = last - in >= RowsWeb.LEAST && ModelReplay.steady(whole.worlds, from, to) != null && Arrays.stream(whole.clicks).noneMatch(click -> click >= first && click <= end);
+            in = isFree ? to : last;
+            if (!isFree || !webbed.add(Arrays.<Object>asList(states[from].posX, states[from].posZ, states[to].posX, states[to].posZ, to - from))) continue;
+            out.add(part(from, to));
+            at = to;
+        }
+        return out;
+    }
+
     private void round(RouteEngine.Task task, int round, boolean isLong) {
         Whole other = newest.get();
         follows(other);
+        webs(task);
         looks();
         double nanos = FIRST_NANOS * Math.pow(LONGER, round);
         long millis = PRESS_MILLIS << round / 2;
