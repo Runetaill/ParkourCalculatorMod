@@ -108,6 +108,16 @@ public class HopChainTest {
     }
 
     @Test
+    public void theRunUpBeforeTheFirstJumpIsAsLongAsItHasToBe() {
+        block(0, 0, 0, STONE);
+        block(2, 0, 0, STONE);
+        block(5, 1, -1, STONE);
+        block(8, 2, 1, STONE);
+        int ticks = least(0.0, top(0, 0, 0), top(2, 0, 0), top(5, 1, -1), top(8, 2, 1));
+        assertTrue(ticks + " ticks", ticks <= 26);
+    }
+
+    @Test
     public void blocksFarFromTheChainCostItNothing() {
         block(0, 0, 0, STONE);
         block(4, 0, 0, STONE);
