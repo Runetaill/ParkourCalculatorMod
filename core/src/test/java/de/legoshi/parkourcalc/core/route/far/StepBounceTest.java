@@ -613,7 +613,11 @@ public class StepBounceTest {
         assertSame(pane, last.node);
         assertSame(slime, last.before.node);
         FastPlayer at = board.start.player.copy();
-        for (StepArrival leg : Arrays.asList(last.before, last)) {
+        List<StepArrival> legs = new ArrayList<StepArrival>();
+        for (StepArrival leg = last; leg != board.start; leg = leg.before) {
+            legs.add(0, leg);
+        }
+        for (StepArrival leg : legs) {
             at = ModelReplay.states(new FastWorld[]{board.task.world}, 0, at, leg.keys, leg.yaws)[leg.keys.length];
             assertEquals(leg.player.posX, at.posX, 0.0);
             assertEquals(leg.player.posZ, at.posZ, 0.0);
