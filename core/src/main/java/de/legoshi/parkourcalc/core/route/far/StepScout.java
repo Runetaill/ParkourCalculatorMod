@@ -1065,10 +1065,13 @@ final class StepScout {
         }
         if (landings.isEmpty() && (closest < OFF || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
             StepArrival hard = board.corners.lands(from, step, ahead.level);
-            if (hard != null) {
+            if (hard != null && hard.node == step.to) {
                 hard.asks(hard.before, step);
                 landings.add(hard);
                 return;
+            }
+            if (hard != null) {
+                catches(hard, step);
             }
         }
         if (landings.isEmpty() && steps.sprung(from, step, landings)) {
@@ -1111,6 +1114,27 @@ final class StepScout {
         steps.tries(from, step, steps.goal(step), Integer.MAX_VALUE, nanos, springs, landings);
         if (landings.isEmpty() && !StepBounces.springs(step.from) && ahead.level > STANDING) {
             steps.together(from, step, nanos / 2, landings);
+        }
+    }
+
+    private void catches(StepArrival landing, StepMap.Step asked) {
+        synchronized (board) {
+            StepMap.Step into = board.step(landing.before.node, landing.node);
+            landing.asks(landing.before, into == null ? asked : into);
+            landing.further = true;
+            landing.slips = !board.worlds(landing).holds(landing.player, landing.tick);
+            if (into != null && !into.beside && !landing.slips && look(into).lands.isEmpty()) {
+                Look look = look(into);
+                look.won = look.level;
+                look.level = Math.max(1, look.level);
+                look.lands.add(landing);
+                into.lands(look.least());
+                board.owes(into);
+                changed = true;
+            }
+            if (!landing.guessed) {
+                board.takes(landing);
+            }
         }
     }
 

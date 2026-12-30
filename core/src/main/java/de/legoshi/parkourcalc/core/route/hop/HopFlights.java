@@ -110,6 +110,8 @@ public final class HopFlights {
     private int fitted;
     private int slowed;
     private boolean cut;
+    private final Map<Object, List<HopNode>> next = new LinkedHashMap<Object, List<HopNode>>();
+    private int done;
     private boolean soaks;
     private boolean climbs;
 
@@ -154,12 +156,16 @@ public final class HopFlights {
         return p.onGround && Math.abs(p.posY - middle.posY) < SAME && p.posX > floor[0] && p.posX < floor[1] && p.posZ > floor[2] && p.posZ < floor[3];
     }
 
+    synchronized int kept() {
+        return kept.size();
+    }
+
     public synchronized boolean isListed(BooleanSupplier over) {
         while (!now.isEmpty()) {
             if (over.getAsBoolean()) {
                 return false;
             }
-            grows();
+            grows(over);
         }
         for (; fitted < ends.size(); fitted++) {
             if (over.getAsBoolean()) {
@@ -203,7 +209,7 @@ public final class HopFlights {
         if (kept.isEmpty()) {
             return cut ? Answer.OPEN : Answer.SHUT;
         }
-        if (chains(from, over, landed)) {
+        if (lands(from, over, landed)) {
             return Answer.LANDS;
         }
         LineDesk own = desks.poll();
@@ -215,7 +221,7 @@ public final class HopFlights {
         }
     }
 
-    private boolean chains(FastPlayer from, BooleanSupplier over, HopLine.Landed landed) {
+    public boolean lands(FastPlayer from, BooleanSupplier over, HopLine.Landed landed) {
         long until = System.nanoTime() + CHAIN_NANOS;
         boolean[] out = {false};
         return HopChain.lands(scenes, world, from.copy(), places, () -> out[0] || (out[0] = System.nanoTime() - until > 0L || over.getAsBoolean()), landed, 1);
@@ -324,18 +330,20 @@ public final class HopFlights {
         return a.kind == b.kind && a.side == b.side && a.jumps == b.jumps && a.ground == b.ground && Math.abs(a.y - b.y) < SAME && Math.abs(a.vy - b.vy) < SAME && a.pad == b.pad && a.rung == b.rung;
     }
 
-    private void grows() {
-        Map<Object, List<HopNode>> next = new LinkedHashMap<Object, List<HopNode>>();
+    private void grows(BooleanSupplier over) {
         boolean isBusy = now.size() > BUSY;
         boolean isCrowded = now.size() > CROWDED;
         cut |= isCrowded;
-        for (HopNode at : now) {
+        for (; done < now.size(); done++) {
+            if (over.getAsBoolean()) {
+                return;
+            }
             if (grown++ > MOST_GROWN || ends.size() > MOST_ENDS) {
                 cut = true;
                 now = Collections.emptyList();
                 return;
             }
-            tree.grow(at, scene, child -> {
+            tree.grow(now.get(done), scene, child -> {
                 child.bumps = 0;
                 child.home = child.home();
                 child.scene = scene;
@@ -346,6 +354,8 @@ public final class HopFlights {
         }
         now = ++tick >= LONGEST ? Collections.<HopNode>emptyList() : all(next.values());
         cut |= tick >= LONGEST && !next.isEmpty();
+        next.clear();
+        done = 0;
     }
 
     private static List<HopNode> all(Collection<List<HopNode>> nodes) {
