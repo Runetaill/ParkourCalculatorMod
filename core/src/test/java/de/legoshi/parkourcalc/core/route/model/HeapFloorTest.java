@@ -34,6 +34,13 @@ public class HeapFloorTest {
     }
 
     @Test
+    public void aHeapThatStaysHighForSixSecondsCountsAsTightButNotAsFull() {
+        assertEquals(0.82, HeapFloor.suspects(0.6, 0.83, 0.9, 0.97), 1.0e-9);
+        assertEquals(0.6, HeapFloor.suspects(0.6, 0.83, 0.7, 0.97), 1.0e-9);
+        assertEquals(0.95, HeapFloor.suspects(0.95, 0.96, 0.96, 0.97), 1.0e-9);
+    }
+
+    @Test
     public void beforeTheFirstFullCleaningTheHeapIsNeverCalledFull() {
         assertEquals(0.6, HeapFloor.share(95L, 0L, 100L), 1.0e-9);
         assertEquals(0.95, HeapFloor.share(95L, -1L, 100L), 1.0e-9);

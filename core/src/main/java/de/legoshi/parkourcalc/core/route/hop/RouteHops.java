@@ -167,6 +167,6 @@ public class RouteHops implements RouteEngine {
         if (known > 0) {
             hops.shorterThan(known);
         }
-        return task.over() || hops.grown > HeapFloor.room(MOST_GROWN) || THREADS.getCurrentThreadCpuTime() - began > MOST_NANOS;
+        return task.over() || hops.grown > HeapFloor.room(MOST_GROWN) || hops.isCrowded() || THREADS.getCurrentThreadCpuTime() - began > MOST_NANOS;
     }
 }
