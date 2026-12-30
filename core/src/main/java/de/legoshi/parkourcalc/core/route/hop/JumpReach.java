@@ -1,0 +1,689 @@
+package de.legoshi.parkourcalc.core.route.hop;
+
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Movement189;
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.List;
+import java.util.TreeSet;
+
+public final class JumpReach {
+
+    public static final int NEVER = Integer.MAX_VALUE;
+
+    private static final double WIDE = MovementRules.HALF_WIDTH;
+    private static final double TALL = MovementRules.HEIGHT;
+    private static final double TINY = 1.0e-6;
+    private static final double SLACK = 1.0e-7;
+    private static final double TABLE = 1.0002;
+    private static final double AIR = MovementRules.AIR_DRAG;
+    private static final double EASY = 0.6F * MovementRules.AIR_DRAG;
+    private static final int LONGEST = 60;
+    private static final double BOUNCES = 0.02;
+
+    public static final class Place {
+        public final double[][] rects;
+        public final double height;
+        final boolean hangs;
+        final double weakest;
+        final double strongest;
+
+        public Place(double[][] rects, double height, boolean hangs) {
+            this(rects, height, hangs, 0.0, 0.0);
+        }
+
+        private Place(double[][] rects, double height, boolean hangs, double weakest, double strongest) {
+            this.rects = rects;
+            this.height = height;
+            this.hangs = hangs;
+            this.weakest = weakest;
+            this.strongest = strongest;
+        }
+
+        public static Place slime(double[][] rects, double height, double weakest, double strongest) {
+            return new Place(rects, height, false, weakest, strongest);
+        }
+    }
+
+    private static final class Block {
+        final double[] rect;
+        final double low;
+        final double high;
+        final boolean cell;
+        final boolean loose;
+        final boolean slows;
+
+        Block(double[] rect, double low, double high, boolean cell, boolean loose) {
+            this(rect, low, high, cell, loose, false);
+        }
+
+        Block(double[] rect, double low, double high, boolean cell, boolean loose, boolean slows) {
+            this.slows = slows;
+            this.loose = loose;
+            this.rect = rect;
+            this.low = low;
+            this.high = high;
+            this.cell = cell;
+        }
+    }
+
+    static final class Track {
+        double[] y;
+        double[] top;
+        double up;
+        double[] push;
+        double[] drag;
+        int ticks;
+        double end;
+        double[][][] under;
+        String how;
+    }
+
+    private final FastWorld[] worlds;
+    private final FastWorld world;
+    private final Place from;
+    private final Place to;
+    private final double cut;
+    private final double ground;
+    private final double jump;
+    private final double carry;
+    private final double[] sides;
+    private final double midX;
+    private final double midZ;
+    private final double[][] starts;
+    private final double[][] ends;
+    private final List<Block> blocks = new ArrayList<Block>();
+    private final List<Track> tracks = new ArrayList<Track>();
+    private final int most;
+    private double now;
+
+    public int nodes;
+    public int asked;
+    public String told = "";
+    public boolean gave;
+    public boolean stuck;
+    public boolean cropped;
+    private boolean wet;
+
+    public JumpReach(ReachPace pace, Place from, Place to, double carry, int most) {
+        this.worlds = pace.worlds;
+        this.world = worlds[0];
+        this.from = from;
+        this.to = to;
+        this.most = most;
+        this.cut = world.rules().speedCut;
+        this.ground = pace.ground;
+        this.jump = pace.jump;
+        this.sides = carry > 0.0 ? new double[]{carry, carry, carry, carry, carry} : pace.motion(from.rects, from.height);
+        this.carry = sides[0];
+        double[] hull = HopRects.hull(from.rects);
+        midX = (hull[0] + hull[1]) / 2.0;
+        midZ = (hull[2] + hull[3]) / 2.0;
+        starts = moved(from.rects);
+        ends = moved(to.rects);
+    }
+
+    private double[][] moved(double[][] rects) {
+        double[][] out = new double[rects.length][];
+        for (int i = 0; i < out.length; i++) {
+            double[] r = rects[i];
+            out[i] = new double[]{r[0] - midX - SLACK, r[1] - midX + SLACK, r[2] - midZ - SLACK, r[3] - midZ + SLACK};
+        }
+        return out;
+    }
+
+    public int soonest() {
+        lists();
+        tracks.sort((p, q) -> Integer.compare(p.ticks, q.ticks));
+        Track out = first();
+        return wet ? 1 : out == null ? cropped ? LONGEST : NEVER : out.ticks;
+    }
+
+    public double weakest() {
+        lists();
+        tracks.sort((p, q) -> p.up != q.up ? Double.compare(p.up, q.up) : Integer.compare(p.ticks, q.ticks));
+        Track out = first();
+        return out == null ? cropped ? 0.0 : Double.POSITIVE_INFINITY : out.up;
+    }
+
+    private Track first() {
+        for (Track track : tracks) {
+            asked++;
+            if (lands(track)) {
+                told = track.how + " " + track.ticks;
+                return track;
+            }
+        }
+        gave |= cropped;
+        return null;
+    }
+
+    private void lists() {
+        double near = 3.0;
+        lists(near);
+        double beyond = 0.0;
+        for (Track track : tracks) {
+            beyond = Math.max(beyond, beyond(track));
+        }
+        if (beyond > near && !wet) {
+            blocks.clear();
+            tracks.clear();
+            lists(beyond);
+        }
+        if (wet) {
+            tracks.clear();
+            cropped = true;
+        }
+    }
+
+    private double beyond(Track track) {
+        double gap = 0.0;
+        double[] a = HopRects.hull(starts);
+        double[] b = HopRects.hull(ends);
+        for (int o = 0; o < 4; o += 2) {
+            gap = Math.max(gap, Math.max(b[o] - a[o + 1], a[o] - b[o + 1]));
+        }
+        return Math.max(0.0, reach(track.push, track.drag, track.ticks) - gap) / 2.0;
+    }
+
+    private void lists(double reach) {
+        double[] a = HopRects.hull(from.rects);
+        double[] b = HopRects.hull(to.rects);
+        gather(new double[]{Math.min(a[0], b[0]) - reach, Math.max(a[1], b[1]) + reach, Math.min(a[2], b[2]) - reach, Math.max(a[3], b[3]) + reach},
+                Math.min(from.height, to.height) - 1.0, from.height + 5.0 + TALL);
+        List<double[]> grounds = grounds(a);
+        for (double[] first : grounds) {
+            double rise = to.height - from.height;
+            if (!to.hangs && rise > TINY && rise <= MovementRules.STEP_HEIGHT + TINY) {
+                tracks.add(track("step", new double[]{from.height, to.height}, new double[]{first[2]}, new double[]{first[1]}, 1, to.height));
+            }
+            for (double[] second : grounds) {
+                grows("run", first, second, false, false);
+                grows("run", first, second, true, false);
+                grows("fall", first, second, false, true);
+            }
+        }
+        for (double[] second : grounds) {
+            double[] air = {MovementRules.SPRINT_AIR_PUSH * TABLE, AIR, MovementRules.SPRINT_AIR_PUSH * TABLE};
+            grows("land", air, second, false, false);
+            grows("land", air, second, true, false);
+            grows("landfall", air, second, false, true);
+            for (double up = from.weakest; up < from.strongest; up += BOUNCES) {
+                bounces(air, second, up, Math.min(from.strongest, up + BOUNCES));
+            }
+        }
+    }
+
+    private void bounces(double[] first, double[] second, double weak, double strong) {
+        double[] push = new double[LONGEST + 1];
+        double[] drag = new double[LONGEST + 1];
+        Arrays.fill(push, MovementRules.SPRINT_AIR_PUSH * TABLE);
+        Arrays.fill(drag, AIR);
+        push[0] = first[0];
+        drag[0] = first[1];
+        push[1] = second[0];
+        drag[1] = second[1];
+        double[] y = new double[LONGEST + 2];
+        double[] top = new double[LONGEST + 2];
+        Arrays.fill(y, 0, 2, from.height);
+        Arrays.fill(top, 0, 2, from.height);
+        now = weak;
+        grows("bounce", y, top, push, drag, new double[LONGEST + 2][][], 1, weak, strong);
+        now = 0.0;
+    }
+
+    private List<double[]> grounds(double[] at) {
+        TreeSet<Float> slips = new TreeSet<Float>();
+        int y = (int) Math.floor(from.height) - 1;
+        for (int x = (int) Math.floor(at[0] - 0.5); x <= (int) Math.floor(at[1] + 0.5); x++) {
+            for (int z = (int) Math.floor(at[2] - 0.5); z <= (int) Math.floor(at[3] + 0.5); z++) {
+                slips.add(world.at(x, y, z).slipperiness);
+            }
+        }
+        slips.add(0.6F);
+        List<double[]> out = new ArrayList<double[]>();
+        for (float slip : slips) {
+            double drag = slip * MovementRules.AIR_DRAG;
+            double push = ground * MovementRules.GROUND_PUSH / (drag * drag * drag);
+            out.add(new double[]{push * TABLE, drag, (MovementRules.INPUT_SCALE * push + MovementRules.SPRINT_JUMP_PUSH) * TABLE});
+        }
+        return out;
+    }
+
+    private void gather(double[] region, double low, double high) {
+        for (int x = (int) Math.floor(region[0]) - 1; x <= (int) Math.floor(region[1]) + 1; x++) {
+            for (int z = (int) Math.floor(region[2]) - 1; z <= (int) Math.floor(region[3]) + 1; z++) {
+                for (int y = (int) Math.floor(low) - 2; y <= (int) Math.floor(high) + 1; y++) {
+                    BlockKind first = world.at(x, y, z);
+                    boolean loose = false;
+                    for (int i = 1; i < worlds.length; i++) {
+                        loose |= !worlds[i].at(x, y, z).equals(first);
+                    }
+                    for (int i = 0; i < (loose ? worlds.length : 1); i++) {
+                        gather(worlds[i].at(x, y, z), x, y, z, loose);
+                    }
+                }
+            }
+        }
+    }
+
+    private void gather(BlockKind kind, int x, int y, int z, boolean loose) {
+        for (int i = 0; i < kind.boxCount; i++) {
+            double[] r = kind.grown(i, x, z);
+            blocks.add(new Block(new double[]{r[0] - midX + SLACK, r[1] - midX - SLACK, r[2] - midZ + SLACK, r[3] - midZ - SLACK}, y + kind.boxes[6 * i + 1], y + kind.boxes[6 * i + 4], false, loose));
+        }
+        if (kind.has(BlockKind.LADDER)) {
+            blocks.add(new Block(new double[]{x - midX + SLACK, x + 1.0 - midX - SLACK, z - midZ + SLACK, z + 1.0 - midZ - SLACK}, y, y + 1.0, true, loose));
+        }
+        if (kind.has(BlockKind.WEB | BlockKind.LAVA)) {
+            blocks.add(new Block(new double[]{x - WIDE - midX, x + 1.0 + WIDE - midX, z - WIDE - midZ, z + 1.0 + WIDE - midZ}, y - TALL, y + 1.0, true, loose, true));
+        }
+        if (kind.has(BlockKind.WATER)) {
+            double in = WIDE - 0.002;
+            wet |= from.height > y - 1.5 && from.height < y + 1.0 && touches(new double[]{x - in - midX, x + 1.0 + in - midX, z - in - midZ, z + 1.0 + in - midZ}, HopRects.hull(starts), 0.0);
+            blocks.add(new Block(new double[]{x - in - midX, x + 1.0 + in - midX, z - in - midZ, z + 1.0 + in - midZ}, y - 1.398, y + 0.598, true, loose));
+        }
+    }
+
+    private static Track track(String how, double[] y, double[] push, double[] drag, int ticks, double end) {
+        Track out = new Track();
+        out.how = how;
+        out.y = y;
+        out.top = y;
+        out.push = push;
+        out.drag = drag;
+        out.ticks = ticks;
+        out.end = end;
+        out.under = new double[ticks + 1][][];
+        return out;
+    }
+
+    private void grows(String how, double[] first, double[] second, boolean jumps, boolean cancelled) {
+        double[] y = new double[LONGEST + 2];
+        double[] push = new double[LONGEST + 1];
+        double[] drag = new double[LONGEST + 1];
+        y[0] = from.height;
+        y[1] = from.height;
+        push[0] = first[0];
+        drag[0] = first[1];
+        push[1] = jumps || cancelled ? second[2] : second[0];
+        drag[1] = second[1];
+        for (int k = 2; k <= LONGEST; k++) {
+            push[k] = MovementRules.SPRINT_AIR_PUSH * TABLE;
+            drag[k] = AIR;
+        }
+        double[][][] under = new double[LONGEST + 2][][];
+        if (cancelled) {
+            if (!steps()) {
+                return;
+            }
+            y[2] = from.height;
+            double falls = -MovementRules.GRAVITY * MovementRules.FALL_DRAG;
+            grows(how + "-cancel", y, y.clone(), push, drag, under, 2, falls, falls);
+        } else {
+            double starts = jumps ? jump : -MovementRules.GRAVITY * MovementRules.FALL_DRAG;
+            grows(how + (jumps ? "-jump" : "-walk"), y, y.clone(), push, drag, under, 1, starts, starts);
+        }
+    }
+
+    private boolean steps() {
+        double[] hull = HopRects.hull(starts);
+        double by = 2.0 * (carry + 0.35);
+        for (Block block : blocks) {
+            if (!block.cell && block.high > from.height + TINY && block.low < from.height + jump + TALL && touches(block.rect, hull, by)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean touches(double[] a, double[] b, double by) {
+        return a[0] < b[1] + by && b[0] - by < a[1] && a[2] < b[3] + by && b[2] - by < a[3];
+    }
+
+    private void grows(String how, double[] y, double[] top, double[] push, double[] drag, double[][][] under, int k, double vy, double vtop) {
+        double fly = Math.abs(vy) < cut ? 0.0 : vy;
+        double flyTop = Math.abs(vtop) < cut ? 0.0 : vtop;
+        if (to.hangs && top[k] >= to.height && y[k] < to.height + 1.0) {
+            ends(how, y, top, push, drag, under, k);
+        }
+        if (flyTop <= 0.0 && top[k] < to.height - TINY) {
+            return;
+        }
+        if (k >= LONGEST) {
+            cropped = true;
+            return;
+        }
+        double next = y[k] + fly;
+        double nextTop = top[k] + flyTop;
+        if (fly <= 0.0 && !to.hangs && to.height > next && to.height <= top[k] + TINY) {
+            ends(how, y, top, push, drag, under, k);
+            if (to.height > nextTop) {
+                return;
+            }
+        }
+        if (flyTop > 0.0) {
+            TreeSet<Double> roofs = new TreeSet<Double>();
+            double[] hull = HopRects.hull(starts);
+            for (Block block : blocks) {
+                if (!block.cell && block.low >= y[k] + TALL - TINY && block.low < nextTop + TALL && touches(block.rect, hull, reach(push, drag, k))) {
+                    roofs.add(block.low);
+                }
+            }
+            for (double roof : roofs) {
+                double[] low = y.clone();
+                double[] high = top.clone();
+                low[k + 1] = Math.max(y[k], roof - TALL);
+                high[k + 1] = low[k + 1];
+                double[][][] below = under.clone();
+                List<double[]> held = new ArrayList<double[]>();
+                for (Block block : blocks) {
+                    if (!block.cell && block.low == roof) {
+                        held.add(new double[]{block.rect[0] - 2 * SLACK, block.rect[1] + 2 * SLACK, block.rect[2] - 2 * SLACK, block.rect[3] + 2 * SLACK});
+                    }
+                }
+                below[k] = held.toArray(new double[0][]);
+                double falls = -MovementRules.GRAVITY * MovementRules.FALL_DRAG;
+                grows(how + "^", low, high, push, drag, below, k + 1, falls, falls);
+            }
+        }
+        y[k + 1] = next;
+        top[k + 1] = nextTop;
+        grows(how, y, top, push, drag, under, k + 1, (fly - MovementRules.GRAVITY) * MovementRules.FALL_DRAG, (flyTop - MovementRules.GRAVITY) * MovementRules.FALL_DRAG);
+    }
+
+    private double reach(double[] push, double[] drag, int k) {
+        double out = 0.0;
+        double m = carry;
+        for (int i = 0; i < k; i++) {
+            out += m + push[i];
+            m = (m + push[i]) * drag[i];
+        }
+        return out;
+    }
+
+    private void ends(String how, double[] y, double[] top, double[] push, double[] drag, double[][][] under, int k) {
+        Track out = track(how, Arrays.copyOf(y, k + 1), Arrays.copyOf(push, k), Arrays.copyOf(drag, k), k, to.hangs ? y[k] : to.height);
+        out.top = Arrays.copyOf(top, k + 1);
+        out.up = now;
+        System.arraycopy(under, 0, out.under, 0, k + 1);
+        tracks.add(out);
+    }
+
+    private boolean lands(Track track) {
+        int n = track.ticks;
+        double[] a = HopRects.hull(starts);
+        double[] b = HopRects.hull(ends);
+        double[] most = new double[n];
+        double m = carry;
+        for (int k = 0; k < n; k++) {
+            most[k] = m + track.push[k];
+            m = most[k] * track.drag[k];
+        }
+        double[][] area = new double[n + 1][];
+        area[0] = a.clone();
+        for (int k = 1; k <= n; k++) {
+            area[k] = grown(area[k - 1], most[k - 1]);
+        }
+        if (slowed(track, area)) {
+            gave = true;
+            return true;
+        }
+        area[n] = met(area[n], b);
+        for (int k = n - 1; k >= 0 && area[k + 1] != null; k--) {
+            area[k] = met(area[k], grown(area[k + 1], most[k]));
+        }
+        if (area[0] == null || Arrays.stream(area).anyMatch(r -> r == null)) {
+            return false;
+        }
+        ReachGround[] walls = new ReachGround[n + 1];
+        for (int k = 0; k <= n; k++) {
+            double low = track.top[k];
+            double high = track.y[k];
+            if (k < n) {
+                low = Math.min(low, track.top[k + 1]);
+                high = Math.max(high, track.y[k + 1]);
+            } else {
+                low = track.end;
+            }
+            List<double[]> solid = new ArrayList<double[]>();
+            for (Block block : blocks) {
+                if (block.loose || block.slows) {
+                    continue;
+                }
+                boolean in = block.cell ? !(to.hangs && k == n) && k > 1 && track.y[k] >= block.low && track.top[k] < block.high
+                        : block.high > low + TINY && block.low < high + TALL - TINY;
+                if (in && touches(block.rect, area[k], 0.0)) {
+                    solid.add(block.rect);
+                }
+            }
+            walls[k] = new ReachGround(solid, area[k]);
+        }
+        double[][][] faces = faces(track, area);
+        ReachCone root = new ReachCone(track.push, track.drag, carry, cut, a, 0.0);
+        for (int k = 0; k < n; k++) {
+            for (int axis = 0; axis < 2; axis++) {
+                if (faces[2 * k + axis].length == 0) {
+                    root.hit[axis][k] = ReachCone.NEVER;
+                    continue;
+                }
+                boolean up = false;
+                boolean down = false;
+                for (double[] face : faces[2 * k + axis]) {
+                    up |= face[0] > 0.0;
+                    down |= face[0] < 0.0;
+                }
+                root.strikes(axis, k, up ? -most[k] : 0.0, down ? most[k] : 0.0);
+            }
+        }
+        root.cuts[0][0] = ReachCone.NEVER;
+        root.cuts[1][0] = ReachCone.NEVER;
+        root = root.with(inside(n, b)).with(new ReachCone.Row(ReachCone.MOTION, 0, 0, 1.0, sides[1]), new ReachCone.Row(ReachCone.MOTION, 0, 0, -1.0, sides[2]),
+                new ReachCone.Row(ReachCone.MOTION, 0, 1, 1.0, sides[3]), new ReachCone.Row(ReachCone.MOTION, 0, 1, -1.0, sides[4]));
+        return lands(track, root, area, walls, faces, a, b);
+    }
+
+    private boolean slowed(Track track, double[][] area) {
+        for (Block block : blocks) {
+            for (int k = 0; block.slows && k <= track.ticks; k++) {
+                if (track.top[k] > block.low && track.y[k] < block.high && touches(block.rect, area[k], 0.0)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private double[][][] faces(Track track, double[][] area) {
+        double[][][] out = new double[2 * track.ticks][][];
+        for (int k = 0; k < track.ticks; k++) {
+            List<double[]> x = new ArrayList<double[]>();
+            List<double[]> z = new ArrayList<double[]>();
+            double y = track.y[k + 1];
+            double top = track.top[k + 1];
+            for (Block block : blocks) {
+                double[] r = block.rect;
+                if (block.cell || block.high <= y + TINY || block.low >= top + TALL - TINY || !touches(r, area[k + 1], 0.01) && !touches(r, area[k], 0.01)) {
+                    continue;
+                }
+                face(x, 1.0, r[0], r[2], r[3], area[k + 1][0], area[k + 1][1], area[k][2], area[k][3]);
+                face(x, -1.0, r[1], r[2], r[3], area[k + 1][0], area[k + 1][1], area[k][2], area[k][3]);
+                face(z, 1.0, r[2], r[0], r[1], area[k + 1][2], area[k + 1][3], area[k + 1][0], area[k + 1][1]);
+                face(z, -1.0, r[3], r[0], r[1], area[k + 1][2], area[k + 1][3], area[k + 1][0], area[k + 1][1]);
+            }
+            out[2 * k] = joined(x);
+            out[2 * k + 1] = joined(z);
+        }
+        return out;
+    }
+
+    private static void face(List<double[]> out, double sign, double at, double from, double to, double low, double high, double left, double right) {
+        if (at >= low - SLACK * 4 && at <= high + SLACK * 4 && from < right && to > left) {
+            out.add(new double[]{sign, at, from - 2 * SLACK, to + 2 * SLACK});
+        }
+    }
+
+    private static double[][] joined(List<double[]> faces) {
+        faces.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Math.abs(a[1] - b[1]) > TINY ? Double.compare(a[1], b[1]) : Double.compare(a[2], b[2]));
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] face : faces) {
+            double[] last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && last[0] == face[0] && Math.abs(last[1] - face[1]) <= TINY && face[2] <= last[3] + TINY) {
+                last[3] = Math.max(last[3], face[3]);
+            } else {
+                out.add(face.clone());
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    private static double[] grown(double[] r, double by) {
+        return new double[]{r[0] - by, r[1] + by, r[2] - by, r[3] + by};
+    }
+
+    private static double[] met(double[] a, double[] b) {
+        double[] out = {Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+        return out[0] > out[1] || out[2] > out[3] ? null : out;
+    }
+
+    private static ReachCone.Row[] inside(int tick, double[] r) {
+        return new ReachCone.Row[]{new ReachCone.Row(ReachCone.PLACE, tick, 0, -1.0, -r[0]), new ReachCone.Row(ReachCone.PLACE, tick, 0, 1.0, r[1]),
+                new ReachCone.Row(ReachCone.PLACE, tick, 1, -1.0, -r[2]), new ReachCone.Row(ReachCone.PLACE, tick, 1, 1.0, r[3])};
+    }
+
+    private boolean lands(Track track, ReachCone root, double[][] area, ReachGround[] walls, double[][][] faces, double[] a, double[] b) {
+        int n = track.ticks;
+        Deque<ReachCone> open = new ArrayDeque<ReachCone>();
+        open.push(root);
+        while (!open.isEmpty()) {
+            if (nodes >= most || stuck) {
+                gave = true;
+                return true;
+            }
+            ReachCone at = open.pop();
+            nodes++;
+            if (at.refuted()) {
+                continue;
+            }
+            double[] x = at.places(0);
+            double[] z = at.places(1);
+            if (picks(open, at, 0, starts, x[0], z[0]) || picks(open, at, n, ends, x[n], z[n])) {
+                continue;
+            }
+            boolean split = false;
+            for (int k = 1; k < n && !split; k++) {
+                split = track.under[k] != null && picks(open, at, k, track.under[k], x[k], z[k]);
+            }
+            if (split) {
+                continue;
+            }
+            double deepest = 2.0e-5;
+            int tick = -1;
+            double[] block = null;
+            for (int k = 0; k <= n; k++) {
+                double[] r = walls[k].around(x[k], z[k]);
+                double deep = r == null ? 0.0 : depth(r, area[k], x[k], z[k]);
+                if (deep > deepest) {
+                    deepest = deep;
+                    tick = k;
+                    block = r;
+                }
+            }
+            if (tick >= 0) {
+                double[] r = block;
+                double[] w = area[tick];
+                child(open, at, r[0] > w[0], tick, 0, 1.0, r[0]);
+                child(open, at, r[1] < w[1], tick, 0, -1.0, -r[1]);
+                child(open, at, r[2] > w[2], tick, 1, 1.0, r[2]);
+                child(open, at, r[3] < w[3], tick, 1, -1.0, -r[3]);
+                continue;
+            }
+            int axis = 0;
+            deepest = 1.0e-5;
+            for (int k = 0; k < n; k++) {
+                for (int i = 0; i < 2; i++) {
+                    if (at.strikes(i, k) > deepest) {
+                        deepest = at.strikes(i, k);
+                        tick = k;
+                        axis = i;
+                    }
+                }
+            }
+            if (tick >= 0) {
+                strikes(open, at, tick, axis, faces[2 * tick + axis], x, z);
+                continue;
+            }
+            deepest = 1.0e-6;
+            for (int k = 1; k < n; k++) {
+                for (int i = 0; i < 2; i++) {
+                    double off = Math.abs(at.stops(i, k));
+                    if (off > deepest) {
+                        deepest = off;
+                        tick = k;
+                        axis = i;
+                    }
+                }
+            }
+            if (tick < 0) {
+                return true;
+            }
+            ReachCone still = new ReachCone(at);
+            still.cuts[axis][tick] = ReachCone.NEVER;
+            ReachCone stopped = at.with(new ReachCone.Row(ReachCone.MOTION, tick, axis, 1.0, cut), new ReachCone.Row(ReachCone.MOTION, tick, axis, -1.0, cut));
+            stopped.cuts[axis][tick] = ReachCone.TAKEN;
+            open.push(stopped);
+            open.push(still);
+        }
+        return false;
+    }
+
+    private static double depth(double[] r, double[] w, double x, double z) {
+        double out = Double.POSITIVE_INFINITY;
+        out = r[0] > w[0] ? Math.min(out, x - r[0]) : out;
+        out = r[1] < w[1] ? Math.min(out, r[1] - x) : out;
+        out = r[2] > w[2] ? Math.min(out, z - r[2]) : out;
+        return r[3] < w[3] ? Math.min(out, r[3] - z) : out;
+    }
+
+    private void child(Deque<ReachCone> open, ReachCone at, boolean can, int tick, int axis, double sign, double most) {
+        if (can) {
+            ReachCone next = at.with(new ReachCone.Row(ReachCone.PLACE, tick, axis, sign, most));
+            stuck |= !next.news;
+            open.push(next);
+        }
+    }
+
+    private boolean picks(Deque<ReachCone> open, ReachCone at, int tick, double[][] rects, double x, double z) {
+        for (double[] r : rects) {
+            if (x > r[0] - 2.0e-5 && x < r[1] + 2.0e-5 && z > r[2] - 2.0e-5 && z < r[3] + 2.0e-5) {
+                return false;
+            }
+        }
+        for (double[] r : rects) {
+            ReachCone next = at.with(inside(tick, r));
+            stuck |= !next.news;
+            open.push(next);
+        }
+        return true;
+    }
+
+    private void strikes(Deque<ReachCone> open, ReachCone at, int tick, int axis, double[][] faces, double[] x, double[] z) {
+        for (double[] face : faces) {
+            int held = axis == 0 ? tick : tick + 1;
+            ReachCone hit = at.with(new ReachCone.Row(ReachCone.THROUGH, tick + 1, axis, -face[0], -face[0] * face[1]),
+                    new ReachCone.Row(ReachCone.PLACE, tick, axis, face[0], face[0] * face[1] + 4 * SLACK),
+                    new ReachCone.Row(ReachCone.PLACE, held, 1 - axis, -1.0, -face[2]), new ReachCone.Row(ReachCone.PLACE, held, 1 - axis, 1.0, face[3]));
+            hit.hit[axis][tick] = ReachCone.TAKEN;
+            hit.face[axis][tick] = face[1];
+            open.push(hit);
+        }
+        ReachCone free = new ReachCone(at);
+        free.hit[axis][tick] = ReachCone.NEVER;
+        open.push(free);
+    }
+}
