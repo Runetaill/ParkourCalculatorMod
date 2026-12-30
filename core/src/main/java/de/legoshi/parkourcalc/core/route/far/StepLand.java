@@ -61,6 +61,7 @@ final class StepLand {
         Node above;
         int part;
         double bounce;
+        int wet;
         boolean near;
         boolean aim;
         volatile double off;
@@ -100,6 +101,7 @@ final class StepLand {
             this.door = like.door;
             this.passes = like.passes;
             this.slime = like.slime;
+            this.wet = like.wet;
             this.bounce = like.bounce;
             this.sides = like.sides;
             this.kicks = like.kicks;
@@ -750,6 +752,9 @@ final class StepLand {
                 }
                 node.cells = cells.packed();
                 node.slime = slime;
+                while (slime && this.blocks.wets((int) Math.floor(node.x), (int) Math.floor(node.height) + node.wet, (int) Math.floor(node.z))) {
+                    node.wet++;
+                }
                 node.when = first.when;
                 node.door = first.door;
                 node.group = surface;
@@ -1156,7 +1161,7 @@ final class StepLand {
             Runnable flight = () -> {
                 StepFlight up = new StepFlight(this, out);
                 if (node.slime) {
-                    up.bounces(node.cells.copy(), node.height, bounce);
+                    up.bounces(new StepPatch(blocks.grid).add(node.region, false).keep(node.cells), node.height, bounce);
                 } else {
                     up.leaps(node.cells.copy(), node.height, bounce, StepFlight.running(pace), false, 0);
                 }
@@ -1504,8 +1509,10 @@ final class StepLand {
         int high = 0;
         double vy = Math.max(bounce, JUMP);
         for (int tick = 1; vy > 0.0 || y > rise; tick++) {
+            boolean wet = StepFlight.soaks(y, hop.from.wet);
+            vy = wet ? StepFlight.paddles(vy) : vy;
             y += vy;
-            vy = StepFlight.falling(vy);
+            vy = wet ? StepFlight.wades(vy) : StepFlight.falling(vy);
             high = y >= rise ? tick : high;
         }
         return high > 0 && high >= hop.by.needs ? high + 1 : 0;
