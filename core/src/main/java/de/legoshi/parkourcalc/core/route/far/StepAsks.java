@@ -29,6 +29,7 @@ final class StepAsks {
     private static final long LONGER_NANOS = 500_000_000L;
     private static final int FIRST_SPOTS = 1;
     private static final double[] SEARCHED = {0.2, 0.32};
+    private static final long GLIDE_NANOS = 1_000_000_000L;
     private static final long SEARCH_NANOS = 350_000_000L;
     private static final int MOST_TICKS = 60;
     private static final int MOST_SPOTS = 6;
@@ -176,6 +177,9 @@ final class StepAsks {
 
     private Answer searches(List<StepMap.Step> run, double[] spot, boolean whole) {
         StepLand.Node edge = run.get(0).edge;
+        if (run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null) {
+            return Answer.YES;
+        }
         for (double speed : run.size() > 1 || edge.hangs() ? new double[0] : SEARCHED) {
             StepClock until = StepClock.after(SEARCH_NANOS);
             boolean[] lands = {false};
@@ -189,6 +193,11 @@ final class StepAsks {
             whole &= !until.over();
         }
         return whole && !over.getAsBoolean() ? Answer.NO : Answer.UNKNOWN;
+    }
+
+    static StepArrival glides(FastWorld world, StepArrival from, StepLand.Node to) {
+        StepWorlds worlds = new StepWorlds(world, null, 0);
+        return StepGlide.asks(from, to, worlds) ? new StepGlide(worlds, from, to, 0L).lands(GLIDE_NANOS) : null;
     }
 
     private FastPlayer begins(StepLand.Node edge, double[] spot, double heading, double speed) {
