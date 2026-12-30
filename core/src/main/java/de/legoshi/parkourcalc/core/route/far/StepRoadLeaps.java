@@ -314,6 +314,7 @@ final class StepRoadLeaps {
         BooleanSupplier ends = () -> over.getAsBoolean() || StepClock.nanos() - now > PER_TURN;
         int tries = 0;
         int landed = 0;
+        int aside = 0;
         boolean joined = false;
         Deep first = null;
         try {
@@ -353,6 +354,7 @@ final class StepRoadLeaps {
                 if (at != null) {
                     landed++;
                     joined |= reached.test(from.part);
+                    aside += reached.test(from.part) ? 0 : 1;
                     StepRoad.says("ROAD side way from %s lands on %s, %d ticks", StepRoad.at(from), StepRoad.at(at.node), at.tick);
                     lands.lands(from, rest, at);
                 }
@@ -386,8 +388,8 @@ final class StepRoadLeaps {
                     lands.lands(from, rest, at);
                 }
             }
-            for (StepLand.Node from : landed > 0 ? new ArrayList<StepLand.Node>() : starts(steps, step, reached)) {
-                FastPlayer rest = landed > 0 || StepClock.nanos() - lined > MOST_NANOS || !after.isEmpty() || ends.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
+            for (StepLand.Node from : landed > aside ? new ArrayList<StepLand.Node>() : starts(steps, step, reached)) {
+                FastPlayer rest = landed > aside || StepClock.nanos() - lined > MOST_NANOS || !after.isEmpty() || ends.getAsBoolean() || !begins(from, step.to) ? null : StepPark.rests(world, ground, from, like);
                 StepArrival at = rest == null ? null : leaps(scenes, from, rest, step);
                 tries += rest == null ? 0 : 1;
                 if (at != null) {
@@ -400,17 +402,17 @@ final class StepRoadLeaps {
             ends(now);
             synchronized (this) {
                 took.put(StepRoad.key(step), Math.max(1L, StepClock.nanos() - since));
-                if (landed > 0) {
+                if (landed > aside) {
                     solved.add(StepRoad.key(step));
                 }
             }
         }
-        if (landed == 0 && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
+        if (landed == aside && StepClock.nanos() - now > PER_TURN && StepClock.nanos() - since < MOST_NANOS + looks(step, 0L) && !over.getAsBoolean()) {
             waits(step, first);
             return true;
         }
-        StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
-        if (landed == 0 && after(step).isEmpty()) {
+        StepRoad.says("ROAD leaps %s > %s %s, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > aside ? "lands" : aside > 0 ? "lands aside" : "misses", tries, (StepClock.nanos() - since) / 1.0e9);
+        if (landed == aside && after(step).isEmpty()) {
             again(step, quick);
             keeps(step, first);
         }
