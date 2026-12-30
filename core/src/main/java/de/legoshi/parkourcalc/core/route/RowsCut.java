@@ -210,11 +210,10 @@ final class RowsCut {
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
-        int lining = liners(task.threads, size);
         for (int i = 1; i < task.threads; i++) {
-            boolean joins = task.threads >= MANY && i == 1;
+            boolean joins = i <= joiners(task.threads);
             boolean others = still && i >= task.threads - Math.max(1, task.threads / (size > RowsStretches.LONG ? LONG_OTHERS : OTHERS));
-            boolean lined = lines != null && i <= lining;
+            boolean lined = lines != null && !joins && i <= joiners(task.threads) + liners(task.threads, size);
             crew.add(task.beside(() -> {
                 if (lined) {
                     lines(now, task, found);
@@ -238,6 +237,10 @@ final class RowsCut {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    static int joiners(int threads) {
+        return threads >= MANY ? 1 : 0;
     }
 
     static int liners(int threads, int ticks) {

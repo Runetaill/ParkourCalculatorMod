@@ -222,6 +222,8 @@ public class RowsCutTest {
 
     @Test
     public void longRoutesGiveWholeLinesMoreThreads() {
+        assertEquals(0, RowsCut.joiners(4));
+        assertEquals(1, RowsCut.joiners(5));
         assertEquals(0, RowsCut.liners(2, 5000));
         assertEquals(1, RowsCut.liners(4, 802));
         assertEquals(2, RowsCut.liners(4, 2007));
