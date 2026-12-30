@@ -68,8 +68,13 @@ final class StepAsks {
 
     private static boolean known(List<StepMap.Step> run) {
         StepLand.Node edge = run.get(0).edge;
-        return !run.get(0).from.slime && (edge.stands() || edge.hangs()) && !edge.slime
-                && run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips());
+        boolean dry = run.stream().allMatch(step -> step.doors.isEmpty() && !step.swims && !step.from.swims() && !step.from.dips());
+        return !run.get(0).from.slime && (edge.stands() || edge.hangs()) && !edge.slime && (dry || enters(run));
+    }
+
+    private static boolean enters(List<StepMap.Step> run) {
+        StepMap.Step step = run.get(0);
+        return run.size() == 1 && step.doors.isEmpty() && (step.to.swims() || step.to.dips());
     }
 
     private static List<Long> keys(List<StepMap.Step> run) {
