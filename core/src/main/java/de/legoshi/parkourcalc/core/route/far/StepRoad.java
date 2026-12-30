@@ -64,6 +64,7 @@ final class StepRoad {
     private static final double LEAST_GAP = 20.0;
     private static final long LEAST_SPENT = 1_000_000_000L;
     private static final long WAIT_NANOS = 30_000_000L;
+    private static final int MOST_BESIDE = 4;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
@@ -135,6 +136,7 @@ final class StepRoad {
         StepLand.Node to;
         long free;
         boolean refused;
+        boolean clicks;
 
         private Job(Place from) {
             this.from = from;
@@ -453,8 +455,10 @@ final class StepRoad {
             StepMap.Step leap = steps == null ? null : leaps.next(hands);
             long began = System.nanoTime();
             if (leap != null) {
-                if (!leaps.leaps(steps, leap, this::reaches, this::leapt)) {
-                    closes(leap);
+                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
+                    closes(leap, NO);
+                } else {
+                    leaps(leap);
                 }
                 spends(1, began);
                 continue;
@@ -488,11 +492,24 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void closes(StepMap.Step leap) {
+    private void leaps(StepMap.Step leap) {
+        Set<Integer> from = new HashSet<Integer>();
+        boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
+            from.add(node.part);
+            leapt(node, rest, at);
+        });
+        if (!lands) {
+            closes(leap, NO);
+        } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
+            closes(leap, UNKNOWN);
+        }
+    }
+
+    private synchronized void closes(StepMap.Step leap, double price) {
         if (landed.contains(key(leap))) {
             return;
         }
-        costs(key(leap), NO, Math::max);
+        costs(key(leap), price, Math::max);
         priced++;
         stale = true;
     }
@@ -502,7 +519,7 @@ final class StepRoad {
     }
 
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
-        Start start = begun(from, rest);
+        Start start = begun(from, rest, false);
         if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
             lands(start, at);
             return;
@@ -512,11 +529,13 @@ final class StepRoad {
         says("ROAD walks on %s to %.3f %.3f before the jump, %s", at(from), rest.posX, rest.posZ, walked == null ? "misses" : "lands");
         if (walked != null) {
             lands(start, walked);
+        } else {
+            lands(begun(from, rest, true), at);
         }
     }
 
-    private synchronized Start begun(StepLand.Node from, FastPlayer rest) {
-        Isle isle = isle(from.part);
+    private synchronized Start begun(StepLand.Node from, FastPlayer rest, boolean fresh) {
+        Isle isle = fresh ? null : isle(from.part);
         Start start = isle == null ? new Start(rest, from, false) : isle.starts.get(0);
         if (isle == null) {
             begins(new Isle(), start);
@@ -542,8 +561,9 @@ final class StepRoad {
     }
 
     private Start starts(Place place) {
-        if (place.start != null) {
-            return place.start;
+        Start known = place.start;
+        if (known != null) {
+            return known;
         }
         StepLand.Node node = place.at.node;
         StepPark.Stop stop = node.stands() && !node.slime ? StepPark.stops(new StepWorlds(task).clicked(0, place.at.tick + StepRoadPiece.LATER, clicks(place)), place.at) : null;
@@ -610,6 +630,9 @@ final class StepRoad {
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
         if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
             stale = true;
+        }
+        if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
+            leaps.lands(asked.get(0));
         }
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
@@ -710,7 +733,22 @@ final class StepRoad {
             }
         }
         later = later == null ? front : later;
-        return later == null ? null : job(later, beside);
+        return later == null ? beside(on, beside) : job(later, beside);
+    }
+
+    private Job beside(List<Isle> on, Plan beside) {
+        if (hands <= FEW) {
+            return null;
+        }
+        List<Isle> shared = isles.stream().filter(isle -> isle.end == null && isle.busy > 0 && isle.busy < MOST_BESIDE && !handsOver(isle))
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> isle.busy)).collect(Collectors.toList());
+        for (Isle isle : shared) {
+            Place place = front(isle, false);
+            if (place != null) {
+                return job(place, beside);
+            }
+        }
+        return null;
     }
 
     private double effort(Isle isle, List<Isle> on) {
@@ -784,6 +822,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.clicks = !next.stuck.doors.isEmpty();
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
@@ -910,6 +949,7 @@ final class StepRoad {
             }
             ticks += step.ticks;
             out.line.add(step.to);
+            out.clicks |= !step.doors.isEmpty();
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
                 out.refused |= denies(step);
@@ -1270,6 +1310,10 @@ final class StepRoad {
         if (job.to.aim || isle(job.to.part) == null || !piece.searched() || over()) {
             return;
         }
+        StepMap.Step stuck = stuck(job.from, line(job.from, null), piece);
+        if (stuck == null || stuck.to.part != job.to.part) {
+            return;
+        }
         int misses = vain.merge(job.to.part, 1, Integer::sum);
         if (misses >= MOST_VAIN) {
             rooted.put(job.to.part, Math.min(DEAREST, ROOT * (1 << Math.min(8, misses - MOST_VAIN))));
@@ -1295,15 +1339,8 @@ final class StepRoad {
             return;
         }
         from.fails += piece.isVain() ? VAIN : 0;
-        StepMap.Step stuck = null;
         List<StepMap.Step> plan = line(from, null);
-        for (StepMap.Step step : plan) {
-            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
-            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
-                stuck = step;
-                break;
-            }
-        }
+        StepMap.Step stuck = stuck(from, plan, piece);
         if (stuck == null) {
             return;
         }
@@ -1340,6 +1377,16 @@ final class StepRoad {
         pricesColumn(stuck, more);
         priced++;
         stale = true;
+    }
+
+    private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
+        for (StepMap.Step step : plan) {
+            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
+            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
+                return step;
+            }
+        }
+        return null;
     }
 
     private void pricesColumn(StepMap.Step stuck, double more) {

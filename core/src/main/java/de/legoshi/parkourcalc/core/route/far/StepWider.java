@@ -63,7 +63,7 @@ final class StepWider {
 
     void looks() {
         for (StepScope scope = now.map.scope.wider(now.map.leads()); scope != null && !(now.map.leads() && scope.everywhere()); scope = scope.wider(now.map.leads())) {
-            while (!now.stuck() || scope.everywhere() && elsewhere.getAsBoolean()) {
+            while (!now.stuck() || now.road != null && now.road.isWhole() && !now.road.over() || scope.everywhere() && elsewhere.getAsBoolean()) {
                 if (over || task.over()) {
                     return;
                 }
