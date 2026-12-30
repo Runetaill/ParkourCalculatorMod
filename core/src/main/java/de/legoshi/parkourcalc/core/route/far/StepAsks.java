@@ -157,7 +157,7 @@ final class StepAsks {
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
         run.forEach(step -> places.add(goal(step.to)));
-        List<double[]> spots = spots(edge, run.get(0).to);
+        List<double[]> spots = spots(world, edge, run.get(0).to);
         boolean whole = true;
         for (double[] one : tries(edge, spots.size())) {
             if (until.over()) {

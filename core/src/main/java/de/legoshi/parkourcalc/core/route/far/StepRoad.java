@@ -503,15 +503,23 @@ final class StepRoad {
     }
 
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
-        lands(begun(from, rest), at);
+        Start start = begun(from, rest, false);
+        if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
+            lands(start, at);
+            return;
+        }
+        StepPark.Stop walk = StepPark.onto(new StepWorlds(task), new StepArrival(start.node, start.player), rest);
+        StepArrival walked = walk == null ? null : leaps.flown(start.node, start.player, at.node, StepPark.both(walk.keys, at.allKeys()), StepPark.both(walk.yaws, at.allYaws()));
+        says("ROAD walks on %s to %.3f %.3f before the jump, %s", at(from), rest.posX, rest.posZ, walked == null ? "misses" : "lands");
+        if (walked != null) {
+            lands(start, walked);
+        } else {
+            lands(begun(from, rest, true), at);
+        }
     }
 
-    private static boolean same(FastPlayer a, FastPlayer b) {
-        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ;
-    }
-
-    private synchronized Start begun(StepLand.Node from, FastPlayer rest) {
-        Isle isle = isles.stream().filter(one -> one != real && one.starts.get(0).node.part == from.part && same(one.starts.get(0).player, rest)).findFirst().orElse(null);
+    private synchronized Start begun(StepLand.Node from, FastPlayer rest, boolean fresh) {
+        Isle isle = fresh ? null : isle(from.part);
         Start start = isle == null ? new Start(rest, from, false) : isle.starts.get(0);
         if (isle == null) {
             begins(new Isle(), start);
@@ -1243,7 +1251,7 @@ final class StepRoad {
         }
         if (piece.end == null && !gains) {
             roots(job, piece);
-            fails(from, piece);
+            fails(from, start, piece);
         } else if (piece.end != null) {
             vain.remove(job.to.part);
             stale |= rooted.remove(job.to.part) != null;
@@ -1293,7 +1301,7 @@ final class StepRoad {
         }
     }
 
-    private void fails(Place from, StepRoadPiece piece) {
+    private void fails(Place from, Start root, StepRoadPiece piece) {
         from.fails++;
         if (!piece.searched() && from.fails <= MOST_AGAINS) {
             says("ROAD has no way on a piece's map from %s", at(from.at.node));
@@ -1335,7 +1343,7 @@ final class StepRoad {
             return;
         }
         double old = dear.getOrDefault(key(stuck), 0.0);
-        boolean rested = old < NO && from.start != null && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        boolean rested = old < NO && !root.moves && root.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             asksAgain(from, stuck);
