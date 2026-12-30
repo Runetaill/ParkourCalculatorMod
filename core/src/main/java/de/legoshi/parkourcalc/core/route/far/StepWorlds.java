@@ -101,6 +101,10 @@ public final class StepWorlds {
         return steers(Movement189.on(at(tick)), player, tick) == STEERS || holds(player, tick, FastMovement.W, HOLDS) || holds(player, tick, FastMovement.W | FastMovement.SNEAK, CLINGS);
     }
 
+    public static boolean holds(FastWorld[] worlds, FastPlayer player) {
+        return new StepWorlds(worlds[0], worlds, 0).holds(player, 0);
+    }
+
     double slips(Movement189 movement, FastPlayer player, int tick) {
         return 1.0 - (double) steers(movement, player, tick) / STEERS;
     }

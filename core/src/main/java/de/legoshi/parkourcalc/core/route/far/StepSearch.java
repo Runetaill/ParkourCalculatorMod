@@ -218,6 +218,12 @@ final class StepSearch implements HeapFloor.Eased {
                 takes(landing.before, step, landing);
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
+            List<StepArrival> sprung = new ArrayList<StepArrival>();
+            if (sprung(via, step, sprung)) {
+                told(via, step, sprung.get(0).tick - via.tick, 0, level);
+                sprung.forEach(landing -> takes(landing.before, step, landing));
+                return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+            }
             List<StepArrival> paired = new ArrayList<StepArrival>();
             if (!StepBounces.springs(via.node) && unreached(step) && landsAnew(via, step, paired)) {
                 told(via, step, paired.get(0).tick - via.tick, 0, level);
@@ -317,6 +323,14 @@ final class StepSearch implements HeapFloor.Eased {
         }
         int round = via.notes().glided.merge(step.to.id, 1, Integer::sum) - 1;
         return round < GLIDES.length ? new StepGlide(board.worlds(via), via, step.to, round).lands(GLIDES[round]) : null;
+    }
+
+    boolean sprung(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
+        if (!StepBounces.springs(from.node) || !unreached(step)) {
+            return false;
+        }
+        landings.addAll(board.back.sprung(from, step.to, board.back.goal(step.to)).landings);
+        return keeps(step, landings);
     }
 
     boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
