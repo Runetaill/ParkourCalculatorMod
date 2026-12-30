@@ -521,7 +521,7 @@ final class StepBoard {
     }
 
     private Job looks() {
-        StepScout.Ahead out = scout == null || !spreads || best < Integer.MAX_VALUE ? null : scout.next();
+        StepScout.Ahead out = scout == null || !spreads || best < Integer.MAX_VALUE || !hasRoom() ? null : scout.next();
         return out == null ? null : new Job(out);
     }
 
@@ -530,7 +530,11 @@ final class StepBoard {
     }
 
     private boolean sparesLook() {
-        return alone() ? looksAhead() : scouting < Math.max(1, hands * 3 / 4);
+        return alone() ? looksAhead() : hasRoom();
+    }
+
+    private boolean hasRoom() {
+        return scouting < Math.max(1, hands * 3 / 4);
     }
 
     private boolean alone() {

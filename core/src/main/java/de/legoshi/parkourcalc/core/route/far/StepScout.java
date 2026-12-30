@@ -1114,6 +1114,15 @@ final class StepScout {
                 landings.add(quick.get(0));
             }
         }
+        StepArrival rung = landings.isEmpty() ? steps.rung(from, step, ahead.level) : null;
+        if (rung != null && rung.node == step.to) {
+            landings.add(rung);
+            return;
+        }
+        if (rung != null) {
+            catches(rung, step);
+            return;
+        }
         if (!landings.isEmpty() || step.to.boosts() && ahead.level <= STRONGER || ahead.level <= (StepLeaps.asks(step) ? REAL : STANDING) && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
             ahead.brief = landings.isEmpty() && !step.from.stands() && !step.from.boosts();
             return;

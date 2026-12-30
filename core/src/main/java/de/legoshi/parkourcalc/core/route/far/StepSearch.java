@@ -5,7 +5,9 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
@@ -65,6 +67,10 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int ONWARD = -7;
     private static final int CLIMB = -2;
     private static final int CLIMBS = 4;
+    private static final double UNDER = 2.0;
+    private static final long RUNG_NANOS = 300_000_000L;
+    private static final int LONGER = 2;
+    private static final double[] MARGINS = {0.3, 0.15};
     private static final long CLIMB_NANOS = 300_000_000L;
 
     private final StepBoard board;
@@ -258,6 +264,15 @@ final class StepSearch implements HeapFloor.Eased {
                 }
                 return StepBoard.DONE;
             }
+        }
+        StepArrival rung = isUnheld(step) ? rung(via, step, level) : null;
+        if (rung != null) {
+            told(via, step, rung.node == step.to ? rung.keys.length : 0, 0, level);
+            if (rung.node != step.to) {
+                told(via, board.step(via.node, rung.node), rung.keys.length, 0, level);
+            }
+            board.takes(rung);
+            return level + 1;
         }
         List<StepArrival> kicked = new ArrayList<StepArrival>();
         if (level > 0 && via.node.boosts() && unreached(step) && landsAnew(via, step, kicked)) {
@@ -473,6 +488,49 @@ final class StepSearch implements HeapFloor.Eased {
         synchronized (board) {
             return board.there(step.to).isEmpty();
         }
+    }
+
+    StepArrival rung(StepArrival via, StepMap.Step step, int level) {
+        if (!step.to.hangs() || !via.node.stands() || StepBounces.springs(via.node) || step.beside || step.swims || !step.doors.isEmpty()) {
+            return null;
+        }
+        List<StepMap.Step> rungs;
+        synchronized (board) {
+            rungs = board.steps.from(via.node).stream().filter(other -> other == step || isUnder(other, step)).filter(other -> isUnheld(other) && (other == step || other.look == null || other.look.lands.isEmpty()))
+                    .sorted(Comparator.comparingDouble(other -> -other.to.height)).collect(Collectors.toList());
+        }
+        for (StepMap.Step rung : rungs) {
+            StepClock clock = StepClock.after(RUNG_NANOS << Math.min(LONGER, level));
+            for (double margin : MARGINS) {
+                StepArrival landing = clock.over() ? null : chained(via, rung, margin, clock);
+                if (landing != null) {
+                    return landing;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean isUnheld(StepMap.Step step) {
+        synchronized (board) {
+            return board.there(step.to).stream().allMatch(at -> at.slips);
+        }
+    }
+
+    private static boolean isUnder(StepMap.Step other, StepMap.Step step) {
+        return other.to.hangs() && !other.beside && !other.swims && other.doors.isEmpty() && other.to.x == step.to.x && other.to.z == step.to.z && other.to.height < step.to.height && other.to.height >= step.to.height - UNDER;
+    }
+
+    private StepArrival chained(StepArrival via, StepMap.Step step, double margin, StepClock clock) {
+        FastWorld[] worlds = board.worlds(via).from(via.tick);
+        StepArrival[] out = {null};
+        HopChain.lands(board.scenes, worlds[0], via.player.copy(), Arrays.asList(board.back.goal(via.node), board.back.goal(step.to).inside(margin)), () -> out[0] != null || clock.over() || board.task.over(), (keys, yaws, end) -> {
+            StepArrival landing = new StepArrival(via, step.to, ModelReplay.states(worlds, 0, via.player.copy(), keys, yaws)[keys.length], keys, yaws);
+            landing.asks(via, step);
+            out[0] = board.worlds(landing).holds(landing.player, landing.tick) ? landing : null;
+            return out[0] != null;
+        }, HopChain.ROUNDS);
+        return out[0];
     }
 
     private StepArrival climbs(StepArrival via, StepMap.Step step) {
