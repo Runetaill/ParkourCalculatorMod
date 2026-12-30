@@ -168,6 +168,10 @@ final class StepSearch implements HeapFloor.Eased {
         if (!closed && direct(via, step, level, began)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
         }
+        if (step.never()) {
+            told(via, step, 0, 0, level);
+            return StepBoard.DONE;
+        }
         if (!closed && level < QUICK && via.before != null && StepBounces.springs(via.node) && StepGoals.tooSlow(step, via.player, board.map.pace)) {
             List<StepArrival> again = new ArrayList<StepArrival>();
             if (via.notes().vain.add(step.to.id) && landsAnew(via, step, again)) {

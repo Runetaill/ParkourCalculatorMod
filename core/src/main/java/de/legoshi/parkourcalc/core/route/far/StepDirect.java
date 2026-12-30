@@ -82,11 +82,15 @@ final class StepDirect implements HeapFloor.Eased {
         return null;
     }
 
-    private StepLand.Node from(StepArrival via, StepMap.Step step) {
+    StepLand.Node from(StepArrival via, StepMap.Step step) {
         return step.from.kind != StepLand.Kind.START ? step.from : via.player.onGround ? board.ground.under(via.player, board.worlds(via).at(via.tick)) : null;
     }
 
     void proves(StepMap.Step step) {
+        board.proof.rules(step);
+        if (step.never()) {
+            return;
+        }
         StepLand.Node from = from(board.start, step);
         Jump jump = from == null ? null : jumps.computeIfAbsent(key(from, step), key -> new Jump());
         if (jump == null) {
@@ -117,6 +121,12 @@ final class StepDirect implements HeapFloor.Eased {
         Jump jump = jumps.computeIfAbsent(key(from, step), key -> new Jump());
         if (jump.shut > 0.0) {
             closes(jump, step);
+            return null;
+        }
+        if (step.guessed() || step.failures() > 0) {
+            board.proof.rules(step);
+        }
+        if (step.never()) {
             return null;
         }
         long spent = step.spent() + more;

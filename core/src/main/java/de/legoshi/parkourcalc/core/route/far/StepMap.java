@@ -41,6 +41,7 @@ final class StepMap {
     private static final double DOUBLES = 1.5;
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
+    private static final double RULED_OUT = 40000.0;
     private static final int COUNTED = 8;
     private static final int ENOUGH = 3;
     private static final int HORIZON = 200;
@@ -93,6 +94,7 @@ final class StepMap {
         private boolean bounced;
         private double weak = -UNKNOWN;
         private double doubts;
+        private volatile boolean never;
         private double sprung;
         private double stronger;
         private int id = -1;
@@ -123,7 +125,7 @@ final class StepMap {
             return new Step(from, to, new Way(this), new Alike(), beside);
         }
 
-        private void recalls(Step was) {
+        private void recalls(Step was, boolean same) {
             asked = was.asked;
             cost = was.cost;
             missed = was.missed == null ? null : was.missed.clone();
@@ -135,7 +137,8 @@ final class StepMap {
             falseBounces = was.falseBounces;
             bounced = was.bounced;
             weak = was.weak;
-            doubts = was.doubts;
+            never = was.never && same;
+            doubts = was.never && !same ? 0.0 : was.doubts;
             look = was.look;
             sprung = was.sprung;
             stronger = was.stronger;
@@ -338,6 +341,23 @@ final class StepMap {
 
         void refutes(double speed) {
             doubts(DEAREST, speed);
+        }
+
+        void rulesOut() {
+            if (later != null) {
+                later.rulesOut();
+                return;
+            }
+            never = true;
+            doubts(RULED_OUT, unfailed());
+        }
+
+        boolean never() {
+            return never && !landed();
+        }
+
+        boolean guessed() {
+            return guessed;
         }
 
         void doubts(double ticks, double speed) {
@@ -615,7 +635,7 @@ final class StepMap {
             for (Step was : old.steps.getOrDefault(all.getKey(), Collections.<Step>emptyList())) {
                 for (Step now : all.getValue()) {
                     if (now.to == was.to && now.ticks == was.ticks && now.beside == was.beside && now.doors.equals(was.doors)) {
-                        now.recalls(was);
+                        now.recalls(was, old.map == map);
                     }
                 }
             }

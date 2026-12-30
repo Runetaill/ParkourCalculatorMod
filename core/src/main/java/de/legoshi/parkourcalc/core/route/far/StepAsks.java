@@ -32,7 +32,7 @@ final class StepAsks {
     private static final double ON_LADDER = 0.1;
     private static final double RESTING = -0.0784000015258789;
 
-    enum Answer { YES, NO, UNKNOWN }
+    enum Answer { YES, NO, NEVER, UNKNOWN }
 
     private final FastWorld world;
     private final FastPlayer like;

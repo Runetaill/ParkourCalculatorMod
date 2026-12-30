@@ -83,6 +83,7 @@ final class StepRoadPiece {
         }
         if (worlds == null) {
             next.direct.shares(road.first.direct);
+            next.proof.shares(road.first.proof);
         }
         knows(next);
         board = next;

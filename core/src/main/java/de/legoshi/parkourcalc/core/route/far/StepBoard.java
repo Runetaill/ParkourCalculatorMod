@@ -197,6 +197,7 @@ final class StepBoard {
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
     final StepDirect direct = new StepDirect(this);
+    final StepProof proof = new StepProof(this);
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
@@ -340,6 +341,7 @@ final class StepBoard {
         }
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
+        proof.takesOver(old.proof);
         if (scout != null && old.scout != null) {
             scout.takesOver(old.scout);
         }
@@ -532,7 +534,7 @@ final class StepBoard {
         if (map.isOpen()) {
             explores();
             steps.respread();
-        } else if (map.isDoubted() || best == Integer.MAX_VALUE && steps.failed() > DOUBTED && worked - newest > STANDS_NANOS) {
+        } else if (map.isDoubted() || best == Integer.MAX_VALUE && steps.failed() > DOUBTED && (worked - newest > STANDS_NANOS || scout != null && scout.plan().stream().anyMatch(StepMap.Step::never))) {
             map.doubts();
             explores();
         }
@@ -956,6 +958,9 @@ final class StepBoard {
     }
 
     private boolean open(StepMap.Step step, int level) {
+        if (step.never()) {
+            return false;
+        }
         int parts = step.to.stands() || step.to.dips() ? StepGoals.MOST_PARTS + (step.bounce > 0.0 ? 1 : 0) : step.to.swims() ? step.to.sides.length : 1;
         return level < levels || level >= FIRST_PART && level < FIRST_PART + parts;
     }

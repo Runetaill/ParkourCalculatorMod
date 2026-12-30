@@ -33,6 +33,7 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
+    private static final double NEVER = 20000.0;
     private static final double NO = 3000.0;
     private static final double UNKNOWN = 600.0;
     private static final double WARY = 3000.0;
@@ -420,7 +421,8 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                answers(asked, asks.lands(asked), since);
+                StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
+                answers(never == null ? asked : Collections.singletonList(never), never == null ? asks.lands(asked) : StepAsks.Answer.NEVER, since);
                 continue;
             }
             Job job = picks();
@@ -495,7 +497,7 @@ final class StepRoad {
         says("ROAD says %s to %s > %s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (answer != StepAsks.Answer.YES) {
             StepMap.Step last = asked.get(asked.size() - 1);
-            costs(key(landed.contains(key(last)) ? asked.get(0) : last), answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
+            costs(key(landed.contains(key(last)) ? asked.get(0) : last), answer == StepAsks.Answer.NEVER ? NEVER : answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
             priced++;
             stale = true;
         }
