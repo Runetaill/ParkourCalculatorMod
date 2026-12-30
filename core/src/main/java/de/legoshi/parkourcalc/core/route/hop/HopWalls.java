@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.route.model.MovementRules;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -8,7 +10,7 @@ final class HopWalls {
     static final int HERE = 0;
     static final int ACROSS = 1;
     static final int AFTER = 2;
-    static final int WEB = 3;
+    static final int THERE = 3;
     private static final double WIDE = 0.1;
     private static final HopWalls NONE = new HopWalls(new double[0][], new int[0]);
 
@@ -39,12 +41,16 @@ final class HopWalls {
         if (node.y != next.y) {
             add(rects, kinds, scene.near(Math.min(node.y, next.y), Math.max(node.y, next.y) + HopScene.TALL, here, WIDE), here, HERE);
         }
+        double feet = isSteppedOver(node, next, across) ? next.y + MovementRules.STEP_HEIGHT : next.y;
         if ((next.side < 0 || !scene.world.rules().longAxisFirst) && next.kind != HopNode.Kind.EDGE) {
-            add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, across, WIDE), across, ACROSS);
+            add(rects, kinds, scene.near(feet, next.y + HopScene.TALL, across, WIDE), across, ACROSS);
         }
-        add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, there, WIDE), there, AFTER);
+        add(rects, kinds, scene.near(feet, next.y + HopScene.TALL, there, WIDE), there, AFTER);
+        if (feet > next.y) {
+            add(rects, kinds, scene.near(next.y, next.y + HopScene.TALL, there, WIDE), there, THERE);
+        }
         if (!next.caught) {
-            add(rects, kinds, scene.webs(next.y), there, WEB);
+            add(rects, kinds, scene.webs(next.y), there, THERE);
         }
         if (rects.isEmpty()) {
             return NONE;
@@ -54,6 +60,11 @@ final class HopWalls {
             of[k] = kinds.get(k);
         }
         return new HopWalls(rects.toArray(new double[0][]), of);
+    }
+
+    private static boolean isSteppedOver(HopNode node, HopNode next, double[] across) {
+        double head = next.y + HopScene.TALL;
+        return node.steps(next) && !node.scene.world.rules().longAxisFirst && node.scene.near(head, head + MovementRules.STEP_HEIGHT, across, WIDE).length == 0;
     }
 
     private static void add(List<double[]> rects, List<Integer> kinds, double[][] all, double[] box, int kind) {

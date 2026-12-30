@@ -1082,9 +1082,9 @@ final class HopPath {
             int kind = walls.kinds[k];
             double x = desk.at[0][kind == HopWalls.HERE ? i : i + 1];
             double z = desk.at[1][kind <= HopWalls.ACROSS ? i : i + 1];
-            double least = (i == 0 && kind != HopWalls.WEB ? TOUCH : TINY) + (eased ? 0.0 : under);
+            double least = (i == 0 && kind != HopWalls.THERE ? TOUCH : TINY) + (eased ? 0.0 : under);
             if (x > r[0] + least && x < r[1] - least && z > r[2] + least && z < r[3] - least && !(under > 0.0 && eased && isBeside(r, kind == HopWalls.HERE ? i : i + 1, kind <= HopWalls.ACROSS ? i : i + 1))) {
-                return new Hit(kind == HopWalls.WEB ? i + 1 : i, r, kind == HopWalls.HERE || kind == HopWalls.WEB);
+                return new Hit(kind == HopWalls.THERE ? i + 1 : i, r, kind == HopWalls.HERE || kind == HopWalls.THERE);
             }
         }
         return null;

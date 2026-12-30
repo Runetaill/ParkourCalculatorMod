@@ -1215,7 +1215,7 @@ final class LineDesk {
     }
 
     private double deep(int i, int side, double[] rect, int kind) {
-        int at = kind == HopWalls.WEB || side < 2 && kind != HopWalls.HERE ? i + 1 : i;
+        int at = kind == HopWalls.THERE || side < 2 && kind != HopWalls.HERE ? i + 1 : i;
         double off = side < 2 ? atX[at] - rect[side] : atZ[at] - rect[side];
         off = side % 2 == 0 ? off : -off;
         if (at == 0) {
@@ -1404,8 +1404,8 @@ final class LineDesk {
 
     private void passes(int i, int kind, int side, double by) {
         int slot = side ^ 1;
-        boolean here = kind == HopWalls.HERE || kind == HopWalls.WEB;
-        int at = kind == HopWalls.WEB ? i + 1 : i;
+        boolean here = kind == HopWalls.HERE || kind == HopWalls.THERE;
+        int at = kind == HopWalls.THERE ? i + 1 : i;
         if (here || side >= 2) {
             tightens(at, slot, by);
         }
