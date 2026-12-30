@@ -1030,6 +1030,10 @@ final class StepBoard {
         return out == null ? front(true) : out;
     }
 
+    synchronized double nearest() {
+        return at.keySet().stream().mapToDouble(steps::plain).min().orElse(StepMap.NEVER);
+    }
+
     private StepArrival front(boolean slips) {
         StepArrival out = null;
         double least = Double.POSITIVE_INFINITY;

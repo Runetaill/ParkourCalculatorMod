@@ -266,6 +266,9 @@ final class StepRoad {
 
     void helps() {
         synchronized (this) {
+            if (helpers == 0 && (first.best() < Integer.MAX_VALUE || task.over())) {
+                return;
+            }
             if (helpers++ == 0) {
                 begins();
             }
