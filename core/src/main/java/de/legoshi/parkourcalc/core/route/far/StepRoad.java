@@ -1830,6 +1830,9 @@ final class StepRoad {
     synchronized boolean passes(Job job) {
         Isle isle = job.from.from.isle.now();
         Place there = isle.places.get(job.to.part);
+        if (!job.chain.isEmpty() && there != null && there.from != job.from.start) {
+            return true;
+        }
         return job.to.aim ? isle.end != null : there != null && there.from != job.from.start && there.left < job.from.left;
     }
 
