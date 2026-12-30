@@ -27,7 +27,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -773,13 +775,13 @@ public class BlockOverridesTest {
         BlockOverride hatch = new BlockOverride(31, 60, 1, 64, 1, "minecraft:trapdoor[half=top,open=true]", "minecraft:trapdoor[half=top,open=false]");
         List<BlockOverride> none = Collections.emptyList();
         List<BlockOverride> one = Collections.singletonList(hatch);
-        BlockOverrides.WorldBlocks shut = (x, y, z) -> "minecraft:trapdoor[facing=north,half=top,open=false]";
-        BlockOverrides.WorldBlocks open = (x, y, z) -> "minecraft:trapdoor[facing=north,half=top,open=true]";
+        BlockOverrides.WorldBlocks shut = (x, y, z, spec) -> BlockOverride.Spec.parse(spec).fits("minecraft:trapdoor[facing=north,half=top,open=false]");
+        BlockOverrides.WorldBlocks open = (x, y, z, spec) -> BlockOverride.Spec.parse(spec).fits("minecraft:trapdoor[facing=north,half=top,open=true]");
         assertEquals(30, BlockOverrides.firstChangedRow(none, one, shut));
         assertEquals(30, BlockOverrides.firstChangedRow(one, none, shut));
         assertEquals(0, BlockOverrides.firstChangedRow(none, one, open));
         assertEquals(0, BlockOverrides.firstChangedRow(one, none, open));
-        assertEquals(0, BlockOverrides.firstChangedRow(none, one, (x, y, z) -> null));
+        assertEquals(0, BlockOverrides.firstChangedRow(none, one, (x, y, z, spec) -> false));
         assertEquals(0, BlockOverrides.firstChangedRow(none, one));
         BlockOverride later = new BlockOverride(41, BlockOverride.NO_END, 5, 64, 5, "stone", "minecraft:trapdoor[half=top,open=false]");
         assertEquals(40, BlockOverrides.firstChangedRow(one, Arrays.asList(hatch, later), shut));
@@ -811,7 +813,7 @@ public class BlockOverridesTest {
         BlockOverrideWorld world = new BlockOverrideWorld(data, selection);
         world.setPatcher(patcher);
         world.setBlockReader((x, y, z) -> shut);
-        runner.setWorldBlocks(world::restingBlockAt);
+        runner.setWorldBlocks(world::restsAs);
         runner.setLeavingBlocks(world::leavingBlocks);
         runner.simulate(data);
 
@@ -833,6 +835,66 @@ public class BlockOverridesTest {
         seen.clear();
         runner.simulateFrom(25, data);
         assertTrue(seen.get(0).isEmpty());
+    }
+
+    private static List<BlockOverride> pushing(int start, int end, String piston, String pushed) {
+        String rests = "minecraft:" + piston + "[facing=east,extended=false]";
+        String type = piston.startsWith("sticky") ? "sticky" : "normal";
+        return Arrays.asList(
+                new BlockOverride(start, end, 0, 64, 0, "minecraft:" + piston + "[facing=east,extended=true]", rests),
+                new BlockOverride(start, end, 1, 64, 0, "minecraft:piston_head[facing=east,short=false,type=" + type + "]", pushed),
+                new BlockOverride(start, BlockOverride.NO_END, 2, 64, 0, pushed, BlockOverride.AIR),
+                new BlockOverride(end + 1, BlockOverride.NO_END, 1, 64, 0, BlockOverride.AIR, pushed));
+    }
+
+    private static String fullState(String spec) {
+        return spec.equals("minecraft:slime[meta=0]") ? "minecraft:slime" : spec.equals("minecraft:wool[meta=5]") ? "minecraft:wool[color=lime]" : spec;
+    }
+
+    @Test
+    public void aPistonRouteAndItsUndoStartAtTheirOwnRow() {
+        String[][] pushes = {{"piston", "minecraft:wool[meta=5]", "minecraft:wool[color=lime]"},
+                {"sticky_piston", "minecraft:slime[meta=0]", "minecraft:slime"}, {"piston", BlockOverride.AIR, BlockOverride.AIR}};
+        for (String[] push : pushes) {
+            Map<Integer, String> real = new HashMap<>();
+            real.put(0, "minecraft:" + push[0] + "[extended=false,facing=east]");
+            real.put(1, push[2]);
+            InputData data = rows(100);
+            BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(null));
+            world.setPatcher(new FakePatcher());
+            world.setBlockReader((x, y, z) -> real.getOrDefault(x, BlockOverride.AIR));
+            world.setFullStates(BlockOverridesTest::fullState);
+            int[] ticks = {0};
+            SimulationRunner runner = new SimulationRunner(new FakeSimulator() {
+                @Override
+                public void tick() {
+                    ticks[0]++;
+                }
+            });
+            runner.setWorldBlocks(world::restsAs);
+            runner.setLeavingBlocks(world::leavingBlocks);
+            runner.simulate(data);
+
+            data.getBlockOverrides().replaceAll(pushing(66, 80, push[0], push[1]));
+            int first = runner.firstRowChangedBy(data.getBlockOverrides());
+            assertTrue(push[1] + " " + first, first >= 60 && first <= 65);
+            ticks[0] = 0;
+            runner.simulateFrom(Math.min(55, first), data);
+            assertEquals(45, ticks[0]);
+            data.getBlockOverrides().clear();
+            assertEquals(first, runner.firstRowChangedBy(data.getBlockOverrides()));
+            data.getBlockOverrides().replaceAll(pushing(66, 80, push[0], push[1]));
+            runner.simulateFrom(55, data);
+            world.refresh(true);
+            real.put(0, "minecraft:stone");
+            real.put(1, "minecraft:stone");
+            data.getBlockOverrides().clear();
+            assertEquals(first, runner.firstRowChangedBy(data.getBlockOverrides()));
+            runner.simulateFrom(55, data);
+            world.refresh(true);
+            data.getBlockOverrides().replaceAll(pushing(66, 80, push[0], push[1]));
+            assertEquals(0, runner.firstRowChangedBy(data.getBlockOverrides()));
+        }
     }
 
     @Test

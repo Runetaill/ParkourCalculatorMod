@@ -183,7 +183,7 @@ public class UndoIntegrationTest {
         Rig rig = new Rig(Files.createTempDirectory("pkc-undo-button"));
         String shut = "minecraft:trapdoor[open=false]";
         String[] inTheWorld = {shut};
-        rig.runner.setWorldBlocks((x, y, z) -> inTheWorld[0]);
+        rig.runner.setWorldBlocks((x, y, z, spec) -> spec.equals(inTheWorld[0]));
         while (rig.data.size() < 20) rig.data.getRows().add(new InputRow());
         rig.settle();
         rig.runner.simulate(rig.data);

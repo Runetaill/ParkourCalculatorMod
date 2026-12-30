@@ -70,6 +70,10 @@ public interface MinecraftAccess {
         return null;
     }
 
+    default String fullBlockState(String spec) {
+        return null;
+    }
+
     default String blockOverrideError(String spec) {
         return null;
     }

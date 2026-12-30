@@ -218,7 +218,7 @@ public final class BlockOverrides {
     }
 
     public interface WorldBlocks {
-        String blockAt(int x, int y, int z);
+        boolean holds(int x, int y, int z, String spec);
     }
 
     public static int firstChangedRow(List<BlockOverride> before, List<BlockOverride> after) {
@@ -251,7 +251,7 @@ public final class BlockOverrides {
         for (Map.Entry<Long, BlockOverride> e : other.basesByPosition().entrySet()) {
             BlockOverride base = e.getValue();
             if (byPosition().containsKey(e.getKey())) continue;
-            if (!BlockOverride.Spec.parse(base.atRest()).fits(world.blockAt(base.x, base.y, base.z))) continue;
+            if (!world.holds(base.x, base.y, base.z, base.atRest())) continue;
             resting.add(base.withTicks(Integer.MAX_VALUE, BlockOverride.NO_END));
         }
         if (resting.isEmpty()) return;
