@@ -40,6 +40,7 @@ public final class HopChain {
     private static final int FAIR = 50;
     private static final int FIRST_TURN = 15;
     private static final int TURN = 4;
+    private static final double PATIENCE = 8.0;
     private static final int WATER_TICKS = 40;
     private static final int WEB_TICKS = 20;
     private static final double DRIFTS = 0.5;
@@ -121,11 +122,13 @@ public final class HopChain {
 
         private boolean finishes(HopNode end, int most) {
             HopNode at = end;
+            HopNode caught = end;
             while (at.tick > node.tick && at.rung == end.rung) {
+                caught = at;
                 at = at.before;
             }
             Object walls = Arrays.stream(end.line()).filter(one -> one.tick > node.tick && one.kind == HopNode.Kind.CLIMB).map(one -> one.side + one.wall).collect(Collectors.toSet());
-            return known.merge(Arrays.asList(FINISH, text(at), walls), 1, Integer::sum) <= most;
+            return known.merge(Arrays.asList(FINISH, text(at), caught.y, walls), 1, Integer::sum) <= most;
         }
 
         private boolean crosses(HopNode at, int most) {
@@ -148,8 +151,8 @@ public final class HopChain {
         }
 
         private boolean takes(HopNode next, HopNode touched, int presses, int most) {
-            Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, touched.rung != null && next.y >= touched.rung.top ? climbed(next) : -1, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
-            return known.merge(like, 1, Integer::sum) <= most;
+            Object like = Arrays.<Object>asList(next.kind, next.flow != null, next.rises, touched.flow == null ? 0 : span(next.tick), presses, next.side, touched.rung != null && next.y >= touched.rung.top ? climbed(next) : -1, next.rung == null || next.before.rung != null ? null : next.y, next.rung == null ? -1 : next.rung.id, Math.round(next.y / (touched.rung == null ? NEAR_Y : NEAR_RUNG)), Math.round(next.vy / NEAR_VY), node.kind != HopNode.Kind.START ? null : next.flow != null ? sides(next, WIDE_SIDE) : next.kind == HopNode.Kind.HANG ? hangs(next) : null);
+            return (most > ALIKE[1] || !changes(next)) && known.merge(like, 1, Integer::sum) <= most;
         }
 
         private static List<Long> sides(HopNode at, double near) {
@@ -288,6 +291,16 @@ public final class HopChain {
         }
     }
 
+    private static final class Sort {
+        private final PriorityQueue<Varied> varied = new PriorityQueue<Varied>(Comparator.comparingDouble((Varied like) -> like.miss));
+        private double least = Double.POSITIVE_INFINITY;
+        private int vain;
+
+        private double due() {
+            return varied.isEmpty() ? Double.POSITIVE_INFINITY : varied.peek().miss * (1.0 + vain / PATIENCE);
+        }
+    }
+
     private static final class Line {
         private final HopLines lines;
         private final double before;
@@ -335,7 +348,7 @@ public final class HopChain {
     private Stop first;
     private final Map<Object, Stop> stops = new LinkedHashMap<Object, Stop>();
     private final ArrayDeque<HopNode> ends = new ArrayDeque<HopNode>();
-    private final PriorityQueue<Varied> varied = new PriorityQueue<Varied>(Comparator.comparingDouble((Varied like) -> like.miss));
+    private final Map<Object, Sort> sorts = new LinkedHashMap<Object, Sort>();
     private final Map<List<Stop>, Integer> asked = new HashMap<List<Stop>, Integer>();
     private final Set<String> seen = new HashSet<String>();
     private final Set<Object> tried = new HashSet<Object>();
@@ -466,9 +479,11 @@ public final class HopChain {
                     walked++;
                     goes(way);
                 }
-            } else if (begun < mostLines && !varied.isEmpty() && (varies || ends.isEmpty())) {
+            } else if (begun < mostLines && next() != null && (varies || ends.isEmpty())) {
                 varies = false;
-                Varied like = varied.poll();
+                Sort sort = next();
+                sort.vain++;
+                Varied like = sort.varied.poll();
                 begins(like.end, like.miss);
             } else if (begun < mostLines && !ends.isEmpty() && (fresh || lines.isEmpty())) {
                 fresh = false;
@@ -490,6 +505,11 @@ public final class HopChain {
                 } else if (over.getAsBoolean()) {
                     lines.add(line);
                 } else if (line.fit.miss < Math.min(WORTH, line.before - BETTER)) {
+                    Sort sort = sort(line.lines.root.end());
+                    if (line.fit.miss < sort.least - BETTER) {
+                        sort.least = line.fit.miss;
+                        sort.vain = 0;
+                    }
                     varies(start, line.lines.root.end().line(), line.fit.miss);
                     touches(start, line);
                 }
@@ -615,6 +635,25 @@ public final class HopChain {
         return last.into == null || root.goal.within(at) == null || !root.goal.ends(at) ? null : last;
     }
 
+    private Sort next() {
+        Sort out = null;
+        for (Sort sort : sorts.values()) {
+            out = !sort.varied.isEmpty() && (out == null || sort.due() < out.due()) ? sort : out;
+        }
+        return out;
+    }
+
+    private Sort sort(HopNode end) {
+        List<Object> like = new ArrayList<Object>();
+        for (HopNode at : end.line()) {
+            Object one = at.kind == HopNode.Kind.CLIMB ? (Object) at.side : at.pad == null ? null : at.pad;
+            if (one != null && (like.isEmpty() || !one.equals(like.get(like.size() - 1)))) {
+                like.add(one);
+            }
+        }
+        return sorts.computeIfAbsent(like, key -> new Sort());
+    }
+
     private void varies(Way start, HopNode[] line, double miss) {
         for (int i = 1; i < line.length; i++) {
             boolean begins = line[i].kind == HopNode.Kind.SWIM && (line[i - 1].kind != line[i].kind || line[i - 1].rises != line[i].rises);
@@ -628,7 +667,7 @@ public final class HopChain {
                 }
                 HopNode end = again(start, next.toArray(new HopNode[0]), 0, true);
                 if (end != null && seen.add(text(end))) {
-                    varied.add(new Varied(end, miss));
+                    sort(end).varied.add(new Varied(end, miss));
                 }
             }
             for (int how = 0; how < 4 && begins; how++) {
@@ -644,7 +683,7 @@ public final class HopChain {
                 }
                 HopNode end = again(start, next.toArray(new HopNode[0]), 0, true);
                 if (end != null && seen.add(text(end))) {
-                    varied.add(new Varied(end, miss));
+                    sort(end).varied.add(new Varied(end, miss));
                 }
             }
         }
@@ -665,7 +704,7 @@ public final class HopChain {
                 next[i] = wall;
                 HopNode end = again(start, next, 0, true);
                 if (end != null && seen.add(text(end) + i + Arrays.deepToString(wall.into))) {
-                    varied.add(new Varied(end, line.fit.miss - saves));
+                    sort(end).varied.add(new Varied(end, line.fit.miss - saves));
                 }
             }
         }
@@ -674,7 +713,8 @@ public final class HopChain {
     private static String text(HopNode end) {
         StringBuilder out = new StringBuilder();
         for (HopNode at : end.line()) {
-            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.caught ? "w" : "").append(at.kind != HopNode.Kind.PRESS ? "" : at.side);
+            out.append(at.kind.ordinal()).append(at.flow == null ? "" : at.rises ? "u" : "s").append(at.caught ? "w" : "").append(at.kind != HopNode.Kind.PRESS && at.kind != HopNode.Kind.CLIMB ? "" : at.side);
+            out.append(at.rung == null || at.before == null || at.before.rung != null ? "" : "y" + Math.round(at.y / NEAR_RUNG));
             out.append(at.pad == null || at.kind != HopNode.Kind.LAND || at.before.pad == at.pad ? "" : "p" + at.pad.id).append(' ');
         }
         return out.toString();
@@ -869,7 +909,7 @@ public final class HopChain {
         HopNode last = node.copy(node.shade);
         last.into = last.into == null ? new double[][]{root.goal.box} : HopRects.meet(last.into, root.goal.box);
         last.ends = true;
-        if (last.into != null && (!isSoft(from.node) || !root.goal.climbs || from.finishes(node, alike))) {
+        if (last.into != null && (!root.goal.climbs || from.finishes(node, alike))) {
             from.legs.add(new Leg(root.like(last), from.node.tick, null, 0));
         }
     }
@@ -944,6 +984,15 @@ public final class HopChain {
             at = at.before;
         }
         return at == null ? -1 : at.side;
+    }
+
+    private static boolean changes(HopNode at) {
+        for (HopNode node = at; node.kind == HopNode.Kind.CLIMB && node.before != null; node = node.before) {
+            if (node.before.kind == HopNode.Kind.CLIMB && node.before.side != node.side) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int hangs(HopNode at) {

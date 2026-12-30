@@ -54,6 +54,7 @@ final class StepLeaps {
     private final StepBoard board;
     private final StepSprings springs;
     private final AtomicInteger seeds = new AtomicInteger();
+    private final ThreadLocal<StepClock> allowed = new ThreadLocal<StepClock>();
     private final ThreadLocal<StepLeap> leaps = ThreadLocal.withInitial(() -> new StepLeap(seeds.incrementAndGet()));
 
     StepLeaps(StepBoard board) {
@@ -125,6 +126,14 @@ final class StepLeaps {
         return together(from, new StepMap.Step[]{step}, springs, nanos);
     }
 
+    void allows(int level) {
+        allowed.set(StepClock.after(REACH_NANOS << level));
+    }
+
+    void allowsAny() {
+        allowed.remove();
+    }
+
     List<StepArrival> hops(StepArrival from, StepMap.Step step, double springs, long nanos) {
         return mended(from, step, HOPS, springs, nanos);
     }
@@ -156,7 +165,7 @@ final class StepLeaps {
         if (leaves > 0 && leaves < landing.keys.length && step.to.stands() && !states[leaves].onGround) {
             soars(from, states[leaves], Arrays.copyOf(landing.keys, leaves), Arrays.copyOf(landing.yaws, leaves), step, onward, onward.weakest(), out);
         }
-        if (out.isEmpty() && lacks(onward, new double[0][], landing.player) <= 0.0 && goesOn(board.worlds(from), landing.tick, landing.player, onward)) {
+        if (out.isEmpty() && lacks(onward, new double[0][], landing.player) <= 0.0 && goesOn(board.worlds(from), landing.tick, landing.player, onward, board.task::over)) {
             out.add(landing);
         }
         return out;
@@ -273,11 +282,19 @@ final class StepLeaps {
             boolean ends = board.ends(step);
             StepWorlds worlds = board.worlds(from);
             int since = keys.length;
+            StepClock most = allowed.get();
+            if (most != null && most.over()) {
+                StepReach spent = new StepReach(worlds, from.tick + since, step.to, lands(step));
+                spent.stopped = true;
+                leaps.get().misses(Double.MAX_VALUE);
+                return spent;
+            }
             double[][] works = onward == null ? null : works(worlds, from.tick, step, onward, StepScout.bounces(step, from.player.motionY));
             StepReach reach = new StepReach(worlds, from.tick + since, step.to, works == null || works.length == 0 ? lands(step) : works).onward(onward == null ? new double[2] : StepSprings.way(onward));
             StepClock until = StepClock.after(REACH_NANOS);
             long[] looks = {0L};
-            BooleanSupplier stop = () -> looks[0]++ % LOOKS == 0L && (until.over() || board.task.over());
+            BooleanSupplier over = () -> until.over() || most != null && most.over() || board.task.over();
+            BooleanSupplier stop = () -> looks[0]++ % LOOKS == 0L && over.getAsBoolean();
             for (StepReach.Grid grid : REACHES) {
                 for (StepReach.Path path : reach.lands(start, grid, onward == null ? REACHED : OTHERS, stop, (p, ticks) -> {
                     double lacks = onward == null ? -Math.round(p.motionY / ALIKE) : lacks(onward, works, p);
@@ -286,15 +303,16 @@ final class StepLeaps {
                     if (onward != null && out.size() >= BRANCHES) {
                         break;
                     }
-                    if (onward != null && (until.over() || board.task.over())) {
+                    if (onward != null && over.getAsBoolean()) {
                         reach.stopped = true;
                         break;
                     }
                     StepArrival landing = new StepArrival(from, step.to, path.end, joins(keys, path.keys), joins(yaws, path.yaws));
-                    if (onward == null || goesOn(worlds, landing.tick, path.end, onward) && from.gives(landing)) {
+                    if (onward == null || goesOn(worlds, landing.tick, path.end, onward, stop) && from.gives(landing)) {
                         out.add(landing);
                     }
                 }
+                reach.stopped |= onward != null && out.isEmpty() && over.getAsBoolean();
                 if (!out.isEmpty() || reach.stopped) {
                     break;
                 }
@@ -457,8 +475,8 @@ final class StepLeaps {
         return out;
     }
 
-    private boolean goesOn(StepWorlds worlds, int tick, FastPlayer p, StepMap.Step next) {
-        return !next.to.stands() && !next.to.hangs() || !StepBounces.springs(next.from) || StepSprings.goesOn(worlds, tick, p, next, lands(next), board.task::over);
+    private boolean goesOn(StepWorlds worlds, int tick, FastPlayer p, StepMap.Step next, BooleanSupplier stop) {
+        return !next.to.stands() && !next.to.hangs() || !StepBounces.springs(next.from) || StepSprings.goesOn(worlds, tick, p, next, lands(next), stop);
     }
 
     private static StepLeap.Leg hop(StepLand.Node on, StepLand.Node next, double corner) {

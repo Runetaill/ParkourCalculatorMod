@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -298,6 +299,7 @@ final class StepBoard {
     synchronized void takesOver(StepBoard old) {
         Map<StepArrival, StepArrival> now = new IdentityHashMap<StepArrival, StepArrival>();
         List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
+        Map<Integer, List<StepLand.Node>> places = map.nodes.stream().collect(Collectors.groupingBy(node -> Arrays.hashCode(node.region)));
         int starts = 0;
         for (StepArrival from : old.arrivals()) {
             if (from.before == null) {
@@ -306,7 +308,7 @@ final class StepBoard {
                 remembers(old, from, same);
                 continue;
             }
-            StepArrival next = takesOver(old, from, now, known);
+            StepArrival next = takesOver(old, from, now, known, places);
             if (next == null) {
                 continue;
             }
@@ -325,7 +327,7 @@ final class StepBoard {
         }
     }
 
-    private StepArrival takesOver(StepBoard old, StepArrival from, Map<StepArrival, StepArrival> now, List<StepArrival> starts) {
+    private StepArrival takesOver(StepBoard old, StepArrival from, Map<StepArrival, StepArrival> now, List<StepArrival> starts, Map<Integer, List<StepLand.Node>> places) {
         Deque<StepArrival> chain = new ArrayDeque<StepArrival>();
         for (StepArrival at = from; at != null && !now.containsKey(at); at = at.before) {
             chain.push(at);
@@ -336,7 +338,7 @@ final class StepBoard {
                 continue;
             }
             StepArrival before = now.get(at.before);
-            StepLand.Node node = before == null ? null : ground.under(at.player, old.worlds(at).at(at.tick - 1));
+            StepLand.Node node = before == null ? null : place(at, old.worlds(at).at(at.tick - 1), places);
             StepArrival next = null;
             if (node != null && !node.aim) {
                 next = new StepArrival(before, node, at.player, at.keys, at.yaws);
@@ -349,6 +351,11 @@ final class StepBoard {
             now.put(at, next);
         }
         return now.get(from);
+    }
+
+    private StepLand.Node place(StepArrival at, FastWorld world, Map<Integer, List<StepLand.Node>> places) {
+        StepLand.Node node = ground.under(at.player, world);
+        return node != null ? node : places.getOrDefault(Arrays.hashCode(at.node.region), Collections.emptyList()).stream().filter(known -> known.same(at.node)).findFirst().orElse(null);
     }
 
     private void remembers(StepBoard old, StepArrival from, StepArrival next) {
@@ -955,11 +962,19 @@ final class StepBoard {
     }
 
     StepArrival front() {
+        StepArrival out = front(false);
+        return out == null ? front(true) : out;
+    }
+
+    private StepArrival front(boolean slips) {
         StepArrival out = null;
         double least = Double.POSITIVE_INFINITY;
-        for (List<StepArrival> there : at.values()) {
-            StepLand.Node node = there.get(0).node;
-            boolean springs = StepBounces.springs(node);
+        for (List<StepArrival> all : at.values()) {
+            List<StepArrival> there = slips ? all : held(all);
+            if (there.isEmpty()) {
+                continue;
+            }
+            boolean springs = StepBounces.springs(there.get(0).node);
             for (StepArrival from : springs ? there : there.subList(0, 1)) {
                 double left = ahead(from);
                 if (out == null || left < least) {
@@ -969,6 +984,13 @@ final class StepBoard {
             }
         }
         return out;
+    }
+
+    private static List<StepArrival> held(List<StepArrival> there) {
+        if (!there.get(0).node.hangs() || there.stream().noneMatch(at -> at.slips)) {
+            return there;
+        }
+        return there.stream().filter(at -> !at.slips).collect(Collectors.toList());
     }
 
     private double ahead(StepArrival from) {
@@ -1149,7 +1171,7 @@ final class StepBoard {
 
     synchronized void offers(StepArrival next) {
         for (StepArrival known : at.getOrDefault(next.node, Collections.<StepArrival>emptyList())) {
-            if (known.tick <= next.tick && (!StepBounces.springs(next.node) || known.player.motionY > next.player.motionY - StepMap.STRONGER)) {
+            if (!known.slips && known.tick <= next.tick && (!StepBounces.springs(next.node) || known.player.motionY > next.player.motionY - StepMap.STRONGER)) {
                 return;
             }
         }
@@ -1200,6 +1222,9 @@ final class StepBoard {
         }
         List<StepArrival> there = at.getOrDefault(next.node, Collections.<StepArrival>emptyList());
         for (StepArrival known : there) {
+            if (known.slips && !next.slips) {
+                continue;
+            }
             if (known.covers(next)) {
                 return false;
             }
@@ -1277,7 +1302,7 @@ final class StepBoard {
     }
 
     synchronized void tells(StepDarts darts) {
-        arrivals.forEach(darts::hears);
+        darts.hears(arrivals);
         hears = darts;
     }
 
@@ -1359,6 +1384,10 @@ final class StepBoard {
         }
         ends(last);
         return true;
+    }
+
+    synchronized boolean closes(StepArrival last) {
+        return finishes(last);
     }
 
     private void ends(StepArrival last) {

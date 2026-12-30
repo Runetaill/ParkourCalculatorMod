@@ -102,7 +102,7 @@ public final class HopShade {
             } else {
                 adds(from, all, way);
             }
-            return !over || cuts(first, high);
+            return count > first && (!over || cuts(first, high));
         }
 
         private boolean cuts(int first, double low, double high) {

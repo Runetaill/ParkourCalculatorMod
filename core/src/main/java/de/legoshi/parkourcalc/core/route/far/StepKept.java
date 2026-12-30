@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
-import java.util.stream.Collectors;
 
 final class StepKept {
 
@@ -64,17 +63,25 @@ final class StepKept {
 
     private final Map<StepWorlds, Map<StepDarts.Place, Side>> sides = new IdentityHashMap<StepWorlds, Map<StepDarts.Place, Side>>();
     private final List<StepDarts.Held> all = new ArrayList<StepDarts.Held>();
+    private final Map<StepDarts.Place, List<StepDarts.Held>> bySource = new IdentityHashMap<StepDarts.Place, List<StepDarts.Held>>();
 
     int count() {
         return all.size();
     }
 
+    void clears() {
+        all.forEach(held -> held.slots = 0);
+        all.clear();
+        bySource.clear();
+        sides.clear();
+    }
+
     Set<StepDarts.Place> sources() {
-        return all.stream().map(StepDarts.Held::source).collect(Collectors.toSet());
+        return bySource.keySet();
     }
 
     StepDarts.Held from(StepDarts.Place source, SplittableRandom random) {
-        List<StepDarts.Held> some = all.stream().filter(one -> one.source() == source).collect(Collectors.toList());
+        List<StepDarts.Held> some = bySource.get(source);
         return some.get(random.nextInt(some.size()));
     }
 
@@ -131,6 +138,9 @@ final class StepKept {
         }
         next.listed = all.size();
         all.add(next);
+        List<StepDarts.Held> alike = bySource.computeIfAbsent(next.source(), key -> new ArrayList<StepDarts.Held>());
+        next.listedAlike = alike.size();
+        alike.add(next);
         return true;
     }
 
@@ -226,6 +236,15 @@ final class StepKept {
         if (last != held) {
             all.set(held.listed, last);
             last.listed = held.listed;
+        }
+        List<StepDarts.Held> alike = bySource.get(held.source());
+        StepDarts.Held lastAlike = alike.remove(alike.size() - 1);
+        if (lastAlike != held) {
+            alike.set(held.listedAlike, lastAlike);
+            lastAlike.listedAlike = held.listedAlike;
+        }
+        if (alike.isEmpty()) {
+            bySource.remove(held.source());
         }
     }
 

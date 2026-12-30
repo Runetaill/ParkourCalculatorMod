@@ -38,6 +38,11 @@ final class HopJoins {
     private final Map<Name, double[][]> known = new ConcurrentHashMap<Name, double[][]>();
     private final Map<Name, HopRects.Covers> covers = new ConcurrentHashMap<Name, HopRects.Covers>();
 
+    void forgets() {
+        known.clear();
+        covers.clear();
+    }
+
     private static long mixed(long value, long by) {
         long out = (value ^ value >>> 31) * by + ODD;
         return out ^ out >>> 29;
