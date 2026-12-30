@@ -1515,7 +1515,7 @@ final class StepRoad {
         if (!stuck.doors.isEmpty()) {
             return presses(at, stuck, asked);
         }
-        List<Place> before = asked == MOST_AGAINS - 1 ? runUp(at, stuck) : contacts(at, asked + CHAINED);
+        List<Place> before = asked == MOST_AGAINS - 1 ? runUp(at, stuck) : contacts(at, asked + (stuck.from.swims() ? CHAINED + 1 : CHAINED));
         while (!before.isEmpty() && before.get(0).at.node.slime) {
             before.remove(0);
         }

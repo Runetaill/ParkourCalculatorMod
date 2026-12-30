@@ -115,19 +115,21 @@ final class StepRoadPiece {
             next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
         }
         flyer = new StepFlyer(next, this::over);
-        if (!job.chain.isEmpty() && !job.clicks && job.chained == 0) {
+        if (!job.chain.isEmpty() && !job.clicks) {
             rest = StepClock.after(FIRST_CHAIN);
             flyer.throwing(worlds == null && !job.to.aim);
             flyer.flies();
             flown = System.nanoTime() - flying;
         }
-        if (!job.chain.isEmpty() && !ends) {
+        boolean chained = job.chain.isEmpty() || ends;
+        if (!chained) {
             StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
             boolean wet = takeoff.swims() || takeoff.dips() || takeoff.slime;
             long most = MOST_CHAIN;
             long asked = job.clicks ? Math.min(CHAINS, FIRST_WET_CHAIN << 2 * job.chained) : Math.min(most, (wet ? FIRST_WET_CHAIN : FIRST_CHAIN) << job.chained);
             rest = StepClock.after(job.clicks ? StepFlyer.MOST_BESIDE * asked : Math.min(most, StepFlyer.MOST_BESIDE * asked));
-            if (!(job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked))) {
+            chained = job.clicks ? flyer.presses(job.chain, asked) : flyer.chains(job.chain, asked);
+            if (!chained && job.clicks) {
                 return;
             }
             rest = StepClock.after(flight);
@@ -136,12 +138,14 @@ final class StepRoadPiece {
         if (worlds == null) {
             flyer.throwing(!job.to.aim);
         }
-        flyer.flies();
+        if (chained) {
+            flyer.flies();
+        }
         if (flyer.thrown > 0) {
             StepRoad.says("ROAD throws %d times from %s to %s, %d jumps land, %.2f s of %.2f", flyer.thrown, StepRoad.at(start.node), StepRoad.at(job.to), flyer.landedThrown, flyer.throwing / 1.0e9, (System.nanoTime() - flying) / 1.0e9);
         }
         flown += System.nanoTime() - flying;
-        rest = StepClock.after(patience);
+        rest = StepClock.after(chained ? patience : Math.min(patience, PATIENCE));
         flying = 0L;
         harvests();
         if (!over()) {
