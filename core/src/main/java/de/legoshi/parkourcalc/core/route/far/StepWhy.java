@@ -322,7 +322,7 @@ final class StepWhy {
         says("HELP %s level %d %d ms %d kept%s %s", tool, level, nanos / 1000000L, kept, first ? " first" : "", step == null ? "" : where(step.from) + " to " + where(step.to));
     }
 
-    private static String where(StepLand.Node node) {
+    static String where(StepLand.Node node) {
         return String.format(Locale.ROOT, "%s(%.1f %.2f %.1f)", node.aim ? "GOAL" : node.kind, node.x, node.height, node.z);
     }
 

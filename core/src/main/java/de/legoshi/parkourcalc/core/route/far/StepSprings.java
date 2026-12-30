@@ -31,7 +31,11 @@ final class StepSprings {
 
     double[][] pads(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double[][] lands, double bounce) {
         List<Object> key = Arrays.<Object>asList(into.from.id, into.to.id, next.to.id, Math.round(bounce / SAME_BOUNCE), System.identityHashCode(worlds.at(tick)));
-        return known.computeIfAbsent(key, asked -> new Look(worlds, tick, into, next, lands, bounce).pads());
+        double[][] pads = known.computeIfAbsent(key, asked -> new Look(worlds, tick, into, next, lands, bounce).pads());
+        if (pads == NOWHERE) {
+            board.weigh.misses(next, bounce);
+        }
+        return pads;
     }
 
     static double off(double[][] pads, double x, double z) {

@@ -486,9 +486,13 @@ final class StepBack implements HeapFloor.Eased {
     }
 
     private static List<StepLand.Node> steppedTo(StepBoard board, StepLand.Node at) {
+        return stepsAside(board, at, at);
+    }
+
+    static List<StepLand.Node> stepsAside(StepBoard board, StepLand.Node at, StepLand.Node to) {
         List<StepLand.Node> out = new ArrayList<StepLand.Node>();
         synchronized (board) {
-            for (StepMap.Step step : board.steps.into(at)) {
+            for (StepMap.Step step : board.steps.into(to)) {
                 StepLand.Node side = step.from;
                 boolean close = side != at && side.stands() && !side.slime && step.doors.isEmpty() && Math.abs(side.height - at.height) <= STEP_UP && Math.hypot(side.x - at.x, side.z - at.z) <= STEP_ALONG;
                 if (close && !out.contains(side) && board.step(at, side) != null) {
@@ -496,7 +500,7 @@ final class StepBack implements HeapFloor.Eased {
                 }
             }
         }
-        out.sort(Comparator.comparingDouble(side -> Math.hypot(side.x - at.x, side.z - at.z)));
+        out.sort(Comparator.comparingDouble(side -> Math.hypot(side.x - to.x, side.z - to.z)));
         return out.subList(0, Math.min(STEPPED, out.size()));
     }
 
