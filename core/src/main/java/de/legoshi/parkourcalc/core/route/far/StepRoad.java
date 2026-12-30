@@ -1301,6 +1301,23 @@ final class StepRoad {
         }
     }
 
+    private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
+        for (StepMap.Step step : plan) {
+            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
+            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
+                return step;
+            }
+        }
+        return null;
+    }
+
+    synchronized void stands(Job job, StepRoadPiece piece) {
+        StepMap.Step stuck = over() ? null : stuck(job.from, line(job.from, null), piece);
+        if (stuck != null && !landed.contains(key(stuck))) {
+            leaps.lands(stuck);
+        }
+    }
+
     private void fails(Place from, Start root, StepRoadPiece piece) {
         from.fails++;
         if (!piece.searched() && from.fails <= MOST_AGAINS) {
@@ -1317,15 +1334,8 @@ final class StepRoad {
             return;
         }
         from.fails += piece.isVain() ? VAIN : 0;
-        StepMap.Step stuck = null;
         List<StepMap.Step> plan = line(from, null);
-        for (StepMap.Step step : plan) {
-            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
-            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
-                stuck = step;
-                break;
-            }
-        }
+        StepMap.Step stuck = stuck(from, plan, piece);
         if (stuck == null) {
             return;
         }
