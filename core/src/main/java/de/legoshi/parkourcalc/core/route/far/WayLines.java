@@ -22,9 +22,11 @@ final class WayLines {
     private static final int TRIES_PER_RUN = 6;
     private static final int[] JOINED = {1, 3};
     private static final int JOINED_LINES = 3;
-    private static final int JOINED_TRIES = 3;
+    private static final int JOINED_TRIES = 12;
     private static final double MOST_MISS = 0.4;
     private static final int MOST_LATER = 3;
+    private static final double CLOSE = 0.02;
+    private static final int CLOSE_LATER = 9;
     private static final long JOINED_NANOS = 25_000_000L;
     private static final int TIGHTENED = 4;
     private static final int TIGHTENED_TRIES = 14;
@@ -91,7 +93,7 @@ final class WayLines {
         for (HopLine next : all.subList(0, line == null ? 0 : Math.min(JOINED_LINES, all.size()))) {
             HopLine whole = line.then(next);
             double miss = Double.POSITIVE_INFINITY;
-            for (int later = 0; whole != null && later <= MOST_LATER && start + whole.ticks() + later <= latest && (later < 2 || miss <= MOST_MISS); later++) {
+            for (int later = 0; whole != null && later <= (miss <= CLOSE ? CLOSE_LATER : MOST_LATER) && start + whole.ticks() + later <= latest && (later < 2 || miss <= MOST_MISS); later++) {
                 List<StepArrival> out = solves(hops, whole, edge.to, whole.ticks() + later, JOINED_TRIES, JOINED_NANOS);
                 if (!out.isEmpty()) {
                     return out;
