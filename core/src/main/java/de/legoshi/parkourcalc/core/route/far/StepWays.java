@@ -147,7 +147,7 @@ public final class StepWays {
         ground = new StepGround(land, true);
         start = new StepArrival(land.start, task.origin());
         start.player.follows = false;
-        chains = new WayLines(world, scenes, this::goal, task::over);
+        chains = new WayLines(world, scenes, this::goal, task::over, shapes.kept);
         wide = new WayChains(this, scenes, task, found);
         for (StepLand.Node node : land.nodes) {
             if (node.near) {
@@ -270,7 +270,7 @@ public final class StepWays {
         boolean air = false;
         for (int t = 1; t < way.states.length; t++) {
             boolean last = t == way.keys.length;
-            StepLand.Node node = last ? end : ground.under(way.states[t], world);
+            StepLand.Node node = last ? end : ground.touched(way.states[t - 1], way.states[t], world);
             if (node != null && (last || node != from.node && (air || node.part != from.node.part) && !(node.hangs() && from.node.hangs()))) {
                 from = new StepArrival(from, node, way.states[t], Arrays.copyOfRange(way.keys, since, t), Arrays.copyOfRange(way.yaws, since, t));
                 out.add(from);
