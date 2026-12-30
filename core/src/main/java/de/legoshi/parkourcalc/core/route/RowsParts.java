@@ -48,7 +48,7 @@ final class RowsParts {
     private static final long SWAP_MILLIS = 2500L;
     private static final long WAYS_SHARE = 3L;
     private static final int LANE_SHARE = 4;
-    private static final double SHARED_SECONDS = 5.0;
+    private static final double SHARED_SECONDS = 20.0;
     private static final double BEGINS = 3.0;
     private static final double FADES = 0.5;
     private static final long SHORTCUT_MILLIS = 3000L;
@@ -427,7 +427,7 @@ final class RowsParts {
 
     private void shares() {
         double seconds = (System.nanoTime() - shared) / 1.0e9;
-        if (detours == null || seconds < SHARED_SECONDS) return;
+        if (detours == null || seconds * threads < SHARED_SECONDS) return;
         shared = System.nanoTime();
         spent[0] += seconds * working;
         spent[1] += seconds * (threads - working);
