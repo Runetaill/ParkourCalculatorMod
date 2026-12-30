@@ -201,6 +201,18 @@ final class StepRoad {
         if (kept != null) {
             recalls();
         }
+        boolean ends = goesOn();
+        if (kept != null) {
+            keeps();
+        }
+        if (ends && !taken) {
+            new StepRoadEnd(first).tells(real.places.values());
+        }
+        says("ROAD ends, taken %b", taken);
+        return ends && taken;
+    }
+
+    private boolean goesOn() {
         List<Thread> beside = new ArrayList<Thread>();
         for (int i = 1; i < hands; i++) {
             beside.add(task.beside(this::works));
@@ -214,14 +226,7 @@ final class StepRoad {
                 return false;
             }
         }
-        if (kept != null) {
-            keeps();
-        }
-        if (!taken) {
-            new StepRoadEnd(first).tells(real.places.values());
-        }
-        says("ROAD ends, taken %b", taken);
-        return taken;
+        return true;
     }
 
     private synchronized void recalls() {
@@ -843,6 +848,11 @@ final class StepRoad {
             return;
         }
         Start start = isle.starts.get(0);
+        Place known = kept == null ? null : kept.onto(start, into);
+        if (known != null) {
+            joins(into, isle, start, known, null);
+            return;
+        }
         List<StepArrival> all = new ArrayList<StepArrival>(join.place.others);
         all.add(0, join.place.at);
         for (StepArrival at : all) {
@@ -863,10 +873,12 @@ final class StepRoad {
     private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop) {
         start.before = place;
         start.stop = stop;
-        start.running = running(place, stop.keys.length);
-        start.player = stop.player;
+        start.running = running(place, stop == null ? 0 : stop.keys.length);
+        start.player = stop == null ? start.player : stop.player;
         start.renewed = true;
-        keepsWhatHolds(isle, start, null);
+        if (stop != null || !start.running.isEmpty()) {
+            keepsWhatHolds(isle, start, null);
+        }
         for (Start one : isle.starts) {
             one.isle = into;
             into.starts.add(one);
