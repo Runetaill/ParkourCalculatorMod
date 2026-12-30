@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 public final class ReachPace {
 
@@ -469,8 +470,13 @@ public final class ReachPace {
     }
 
     public double[] motion(double[][] rects, double height, int depth) {
+        return motion(rects, height, depth, () -> false);
+    }
+
+    double[] motion(double[][] rects, double height, int depth, BooleanSupplier over) {
         double[] out = new double[SIDES];
         for (double[] rect : rects) {
+            ReachStop.asks(over);
             out = most(out, motion(rect, height, depth));
         }
         return out;
