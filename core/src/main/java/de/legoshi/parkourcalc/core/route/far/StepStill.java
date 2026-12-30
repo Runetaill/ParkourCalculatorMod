@@ -117,8 +117,15 @@ final class StepStill {
         for (StepArrival leg : legs) {
             boolean last = leg == legs.get(legs.size() - 1);
             StepMap.Step into = last ? step : board.step(leg.before.node, leg.node);
-            if (into == null || !into.doors.isEmpty()) {
+            if (into == null) {
                 return null;
+            }
+            if (!into.doors.isEmpty()) {
+                StepArrival opened = last && board.presses != null && !leg.clicks.isEmpty() ? board.presses.again(via, into, leg) : null;
+                if (opened != null) {
+                    opened.asks(via, into);
+                }
+                return opened;
             }
             FastPlayer q = via.player.copy();
             for (int i = 0; i < leg.keys.length; i++) {
