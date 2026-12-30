@@ -117,7 +117,7 @@ final class StepScout {
         private List<Integer> vain;
         private volatile double closest = OFF;
 
-        private int asks(StepArrival from) {
+        int asks(StepArrival from) {
             if (asked.isEmpty()) {
                 asked = new IdentityHashMap<StepArrival, Integer>(ASKED);
             }
@@ -747,9 +747,13 @@ final class StepScout {
         if (known.isEmpty()) {
             return null;
         }
-        StepArrival out = Collections.min(known, Comparator.<StepArrival>comparingInt(at -> StepBounces.springs(step.from) ? asked(look, at) : look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> last(at.player, step)));
+        StepArrival out = leastAsked(look, step, known);
         look.asks(out);
         return out;
+    }
+
+    StepArrival leastAsked(Look look, StepMap.Step step, List<StepArrival> known) {
+        return Collections.min(known, Comparator.<StepArrival>comparingInt(at -> StepBounces.springs(step.from) ? asked(look, at) : 0).thenComparingInt(at -> look.asked.getOrDefault(at, 0)).thenComparingDouble(at -> last(at.player, step)));
     }
 
     private static int asked(Look look, StepArrival at) {
