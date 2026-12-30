@@ -233,6 +233,9 @@ final class StepSearch implements HeapFloor.Eased {
                 return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
             }
             if ((StepBounces.springs(via.node) ? Math.min(closest, chased) : closest) > StepScout.OFF) {
+                if (StepBounces.springs(via.node) && !via.notes().vain.contains(step.to.id) && StepCorners.asks(via, step) && unreached(step) && corners(via, step, level)) {
+                    return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+                }
                 told(via, step, 0, 0, level);
                 if (!via.notes().vain.contains(step.to.id)) {
                     return level + 1;

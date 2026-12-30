@@ -1026,7 +1026,7 @@ final class StepScout {
         if (hopeless) {
             return;
         }
-        if (landings.isEmpty() && (closest < OFF || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
+        if (landings.isEmpty() && (closest < OFF || springy || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
             StepArrival hard = board.corners.lands(from, step, ahead.level);
             if (hard != null) {
                 hard.asks(hard.before, step);

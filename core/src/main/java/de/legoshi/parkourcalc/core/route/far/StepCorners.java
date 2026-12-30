@@ -16,6 +16,7 @@ final class StepCorners {
 
     private static final long NANOS = 250_000_000L;
     private static final int LONGER = 4;
+    private static final int SPRUNG = 2;
     private static final int RESTING = 3;
     private static final int MOST_RESTING = 60;
     private static final int ANEW = 8;
@@ -58,7 +59,7 @@ final class StepCorners {
         StepCorner rested = resumed(key);
         ThreadLocalRandom luck = ThreadLocalRandom.current();
         StepCorner corner = rested != null ? rested : new StepCorner(board, from, between, step.to, Collections.singleton(step.to), luck.nextInt(StepStroll.MOST_SPOTS), springs, luck.nextLong());
-        long end = System.nanoTime() + (NANOS << Math.min(LONGER, level));
+        long end = System.nanoTime() + (NANOS << Math.min(LONGER, via.springs() ? level + SPRUNG : level));
         List<StepArrival> found = new ArrayList<StepArrival>();
         corner.lands(() -> System.nanoTime() > end || board.task.over(), 1, found);
         if (found.isEmpty()) {
