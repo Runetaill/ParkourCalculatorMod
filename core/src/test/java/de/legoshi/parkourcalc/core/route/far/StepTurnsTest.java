@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
@@ -52,6 +53,19 @@ public class StepTurnsTest {
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
         RouteEngine.Task task = new RouteEngine.Task(world, null, stands(0.5), goal, workers, () -> 0, () -> false, Thread::new);
         return RouteSteps.board(task, (keys, yaws) -> true);
+    }
+
+    @Test(timeout = 60000)
+    public void aTryThatFailsIsSkippedAndTheSearchStillFindsTheWay() {
+        AtomicInteger found = new AtomicInteger();
+        StepBoard out = RouteSteps.board(board(1).task, (keys, yaws) -> {
+            if (found.getAndIncrement() == 0) {
+                throw new IllegalStateException();
+            }
+            return true;
+        });
+        assertTrue(RouteSteps.run(out));
+        assertTrue(found.get() > 1);
     }
 
     private StepBoard finished() {
