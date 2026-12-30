@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
@@ -19,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,7 +29,7 @@ import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
-final class StepBack {
+final class StepBack implements HeapFloor.Eased {
 
     static final int DEEPEST = 6;
     private static final int ENDS = 2;
@@ -64,18 +66,29 @@ final class StepBack {
     private static final int STARTS = 2;
     private static final int MOST_WAYS = 48;
     private static final long WAY_NANOS = 4_000_000_000L;
+    private static final long QUICK_NANOS = 150_000_000L;
+    private static final long AROUND_NANOS = 2_000_000_000L;
+    private static final long LATE_NANOS = 800_000_000L;
     private static final long WAY_TURN_NANOS = 1_000_000_000L;
     private static final int WAY_ROUNDS = 1;
+    private static final long QUICK_WAY_NANOS = 250_000_000L;
     private static final int LONGER = 2;
     private static final double SPRUNG = 0.3;
-    private static final double SPRUNG_STEP = 0.05;
-    private static final double SOFTER = 0.05;
+    private static final double SPRUNG_STEP = 0.025;
+    private static final double SOFTER = 0.0125;
     private static final double CELL = 0.25;
     private static final int MOST_CELLS = 6;
     private static final double[] SPRUNG_TURNS = {0.0, 15.0, -15.0, 30.0, -30.0};
+    private static final double[] SPRUNG_WIDE = {45.0, -45.0, 60.0, -60.0, 75.0, -75.0};
+    private static final double[] WEIGHED_TURNS = {0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0};
+    private static final int WIDE_SPOTS = 8;
+    private static final double OFF_LINE = 37.5;
+    private static final double OFF_MORE = 15.0;
+    private static final int SPRUNG_FEW = 3;
     private static final double[] SPRUNG_SPEEDS = {0.26, 0.3};
     private static final double[] SPRUNG_SLOWER = {0.23, 0.2};
     private static final double TOWARD = 0.7;
+    private static final double STEERED = 10.0;
     private static final double SPRUNG_SPARE = 1.0e-3;
     private static final double[] SPRUNG_FARS = {0.0, 2.0, 4.0, 6.0, 9.0, 14.0, 30.0, 1000.0};
     private static final int SPRUNG_GOOD = 12;
@@ -84,22 +97,32 @@ final class StepBack {
     private static final int ROOMY = 4;
     private static final long LOOK_NANOS = 25_000_000L;
     private static final long SPRUNG_ASK_NANOS = 1_300_000_000L;
-    private static final long SPRUNG_ASKS_NANOS = 3_500_000_000L;
+    private static final long SPRUNG_ASKS_NANOS = 5_000_000_000L;
     private static final long SPRUNG_END_NANOS = 100_000_000L;
-    private static final long SPRUNG_TURN_NANOS = 2_500_000_000L;
+    private static final long SPRUNG_TURN_NANOS = 3_500_000_000L;
     private static final long SPRUNG_NANOS = 10_000_000_000L;
     private static final long SPRUNG_JUMP_NANOS = 6_000_000_000L;
+    private static final long SPRUNG_CALL_NANOS = 10_000_000_000L;
+    private static final long SPRUNG_SHORT_NANOS = 2_500_000_000L;
+    private static final long SPRUNG_ALL_NANOS = 24_000_000_000L;
+    private static final long SPRUNG_TURNS_NANOS = 500_000_000L;
     private static final int TURNS_PER_BACK = 1000;
 
     static final class Answer {
         final StepArrival from;
         final List<StepArrival> landings;
+        final List<StepArrival> reached;
         final int back;
         final double miss;
 
         private Answer(List<StepArrival> landings, int back, double miss) {
+            this(landings, Collections.<StepArrival>emptyList(), back, miss);
+        }
+
+        private Answer(List<StepArrival> landings, List<StepArrival> reached, int back, double miss) {
             this.from = landings.isEmpty() ? null : landings.get(0).before;
             this.landings = landings;
+            this.reached = reached;
             this.back = back;
             this.miss = miss;
         }
@@ -188,6 +211,7 @@ final class StepBack {
         final List<End> ends = new ArrayList<End>();
         final List<FastPlayer> shown = new ArrayList<FastPlayer>();
         final Map<StepArrival, Round> rounds = new WeakHashMap<StepArrival, Round>();
+        final Map<StepArrival, Boolean> alone = new WeakHashMap<StepArrival, Boolean>();
         int asked;
         int landed;
         StepArrival kept;
@@ -197,6 +221,9 @@ final class StepBack {
         int calls;
         long flown;
         final List<Way> ways = new ArrayList<Way>();
+        final List<Way> quick = new ArrayList<Way>();
+        final List<Way> fresh = new ArrayList<Way>();
+        final List<Way> late = new ArrayList<Way>();
         final Set<List<Object>> waysKnown = new HashSet<List<Object>>();
         final Map<Long, Sprung> sprung = new HashMap<Long, Sprung>();
     }
@@ -208,9 +235,11 @@ final class StepBack {
         int speeds;
         int slower;
         int batch;
+        boolean wide;
         int next;
         long spent;
         boolean busy;
+        volatile boolean barren;
     }
 
     private static final class Round {
@@ -278,6 +307,12 @@ final class StepBack {
         this.befores = befores;
         this.alike = alike;
         this.over = over;
+        HeapFloor.eases(this);
+    }
+
+    @Override
+    public void eases() {
+        jumps.clear();
     }
 
     static StepBack on(StepBoard board) {
@@ -298,6 +333,12 @@ final class StepBack {
                 double up = StepBounces.strength(StepLand.JUMP, node.height - step.from.height);
                 if (step.from != node && step.doors.isEmpty() && up > SPRUNG && via.before != null && !board.there(step.from).isEmpty()) {
                     out.add(risen(via, up));
+                }
+                for (StepArrival at : step.from != node && step.from.slime && step.doors.isEmpty() && via.before != null ? board.there(step.from) : Collections.<StepArrival>emptyList()) {
+                    double bounced = at.guessed || at.player.motionY <= SPRUNG ? 0.0 : StepBounces.strength(at.player.motionY, node.height - step.from.height);
+                    if (bounced > SPRUNG) {
+                        out.add(risen(via, bounced));
+                    }
                 }
             }
         }
@@ -321,15 +362,19 @@ final class StepBack {
                 }
                 List<StepArrival> there = new ArrayList<StepArrival>();
                 for (StepArrival at : board.there(step.from)) {
-                    if (!at.guessed && at != via.before && toward(at, node, heading) >= TOWARD && !spent(at, node, via)) {
+                    if (!at.guessed && at != via.before && toward(at, node, heading) >= (step.from.height - node.height >= STEERED ? 0.0 : TOWARD) && !spent(at, node, via)) {
                         there.add(at);
                     }
                 }
-                there.sort((a, b) -> Double.compare(room(b, node, heading), room(a, node, heading)));
+                there.sort((a, b) -> step.from.slime ? Double.compare(along(b, heading), along(a, heading)) : Double.compare(room(b, node, heading), room(a, node, heading)));
                 found.addAll(there.subList(0, Math.min(ROOMY, there.size())));
             }
         }
-        found.sort((a, b) -> Double.compare(toward(b, node, heading), toward(a, node, heading)));
+        Map<StepLand.Node, Double> best = new HashMap<StepLand.Node, Double>();
+        for (StepArrival at : found) {
+            best.merge(at.node, toward(at, node, heading), Math::max);
+        }
+        found.sort((a, b) -> Double.compare(best.get(b.node), best.get(a.node)));
         List<StepArrival> out = new ArrayList<StepArrival>();
         if (via.before != null && toward(via.before, node, heading) >= 0.0 && (via.before.node == null || !weak(via.before.node, node, via) && !spent(via.before, node, via))) {
             out.add(via.before);
@@ -343,13 +388,20 @@ final class StepBack {
     }
 
     private static boolean weak(StepLand.Node from, StepLand.Node node, StepArrival via) {
-        return !from.slime && StepBounces.strength(StepLand.JUMP, node.height - from.height) < via.player.motionY - SOFTER;
+        return !from.slime && !gives(StepLand.JUMP, node.height - from.height, via) && !gives(StepFlight.falling(0.0), node.height - from.height, via);
     }
 
     private static boolean spent(StepArrival at, StepLand.Node node, StepArrival via) {
         double rise = node.height - at.node.height;
-        double bounce = at.player.motionY > 0.0 ? StepBounces.strength(at.player.motionY, rise) : 0.0;
-        return at.node.slime && Math.max(bounce, StepBounces.strength(StepLand.JUMP, rise)) < via.player.motionY - SOFTER;
+        return at.node.slime && !(at.player.motionY > 0.0 && gives(at.player.motionY, rise, via)) && !gives(StepLand.JUMP, rise, via);
+    }
+
+    private static boolean gives(double up, double rise, StepArrival via) {
+        return Math.abs(StepBounces.strength(up, rise) - via.player.motionY) <= SOFTER;
+    }
+
+    private static double along(StepArrival at, double[] heading) {
+        return at.player.motionX * heading[0] + at.player.motionZ * heading[1];
     }
 
     private static double room(StepArrival at, StepLand.Node node, double[] heading) {
@@ -419,7 +471,11 @@ final class StepBack {
             into = new ArrayList<StepMap.Step>(board.steps.into(at));
         }
         into.removeIf(step -> step.from == at || !step.from.stands() || !step.doors.isEmpty() || along(step.from, at, heading) < BEHIND);
-        into.sort((a, b) -> near(a.from, at) != near(b.from, at) ? (near(a.from, at) ? -1 : 1) : Double.compare(along(b.from, at, heading), along(a.from, at, heading)));
+        Set<StepLand.Node> reached = new HashSet<StepLand.Node>();
+        synchronized (board) {
+            into.stream().filter(step -> !board.there(step.from).isEmpty()).forEach(step -> reached.add(step.from));
+        }
+        into.sort((a, b) -> at.slime && reached.contains(a.from) != reached.contains(b.from) ? (reached.contains(a.from) ? -1 : 1) : near(a.from, at) != near(b.from, at) ? (near(a.from, at) ? -1 : 1) : Double.compare(along(b.from, at, heading), along(a.from, at, heading)));
         for (StepMap.Step step : into) {
             if (out.size() < WAYS && !out.contains(step.from)) {
                 out.add(step.from);
@@ -487,9 +543,13 @@ final class StepBack {
         }
     }
 
+    HopGoal goal(StepBoard board, StepMap.Step step) {
+        return board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to);
+    }
+
     Answer along(StepBoard board, Way way, StepMap.Step step) {
-        HopGoal goal = board.ends(step) ? StepTrial.on(board.task.goal, step.to) : goals.apply(step.to);
-        return new Answer(way.landsFirst ? landedFirst(way, step.to, goal) : flown(way.from, way.over, step.to, goal), way.over.size(), 0.0);
+        HopGoal goal = goal(board, step);
+        return new Answer(way.landsFirst ? landedFirst(way, step.to, goal) : flown(way.from, way.over, step.to, goal, false), way.over.size(), 0.0);
     }
 
     void shows(StepArrival via, StepLand.Node to, FastPlayer takeoff) {
@@ -514,36 +574,26 @@ final class StepBack {
         synchronized (jump) {
             round = jump.rounds.computeIfAbsent(via, k -> new Round());
         }
-        boolean looks;
         boolean first;
         synchronized (jump) {
-            looks = !round.looked;
-            round.looked = true;
             first = jump.calls++ % 2 == 0;
         }
-        if (looks) {
-            List<Way> found = ways.apply(via, to);
-            synchronized (jump) {
-                for (Way way : found) {
-                    if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
-                        jump.ways.add(way);
-                    }
-                }
-            }
-        }
+        looks(jump, round, via, to);
         long flies = System.nanoTime() + WAY_TURN_NANOS;
         while (first && System.nanoTime() < flies && !over.getAsBoolean()) {
             Way way;
+            boolean quick;
             synchronized (jump) {
-                way = jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
+                quick = !jump.quick.isEmpty();
+                way = quick ? jump.quick.remove(0) : jump.ways.isEmpty() || jump.flown > WAY_NANOS ? null : jump.ways.remove(0);
             }
             if (way == null) {
                 break;
             }
             long began = System.nanoTime();
-            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : flown(way.from, way.over, to, goal);
+            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : flown(way.from, way.over, to, goal, quick);
             synchronized (jump) {
-                jump.flown += System.nanoTime() - began;
+                jump.flown += quick ? 0L : System.nanoTime() - began;
             }
             if (!out.isEmpty()) {
                 return new Answer(out, way.over.size(), 0.0);
@@ -652,6 +702,63 @@ final class StepBack {
         return goals.apply(node);
     }
 
+    private void looks(Jump jump, Round round, StepArrival via, StepLand.Node to) {
+        synchronized (jump) {
+            if (round.looked) {
+                return;
+            }
+            round.looked = true;
+        }
+        List<Way> found = ways.apply(via, to);
+        synchronized (jump) {
+            for (Way way : found) {
+                if (jump.waysKnown.size() < MOST_WAYS && jump.waysKnown.add(way.key())) {
+                    jump.ways.add(way);
+                    jump.fresh.add(way);
+                    if (way.over.size() == 1) {
+                        jump.quick.add(way);
+                    }
+                }
+            }
+        }
+    }
+
+    List<StepArrival> around(StepArrival via, StepLand.Node to, HopGoal goal) {
+        if (!asks(via, to) || place(via) == null) {
+            return Collections.<StepArrival>emptyList();
+        }
+        Jump jump = jump(via, to);
+        Round round;
+        synchronized (jump) {
+            round = jump.rounds.computeIfAbsent(via, k -> new Round());
+        }
+        looks(jump, round, via, to);
+        StepClock all = StepClock.after(AROUND_NANOS);
+        while (!over.getAsBoolean() && !all.over()) {
+            Way way;
+            boolean again;
+            synchronized (jump) {
+                again = jump.fresh.isEmpty();
+                List<Way> from = again ? jump.late : jump.fresh;
+                way = from.isEmpty() ? null : from.remove(0);
+            }
+            if (way == null) {
+                break;
+            }
+            StepClock clock = StepClock.after(again ? LATE_NANOS : QUICK_NANOS);
+            List<StepArrival> out = way.landsFirst ? landedFirst(way, to, goal) : chained(way.from, way.over, to, goal, WAY_ROUNDS, clock::over);
+            if (!out.isEmpty()) {
+                return out;
+            }
+            if (!again && !way.landsFirst && clock.over()) {
+                synchronized (jump) {
+                    jump.late.add(way);
+                }
+            }
+        }
+        return Collections.<StepArrival>emptyList();
+    }
+
     Answer follows(StepBoard board, StepArrival via, StepMap.Step step, long nanos) {
         if (!asks(via, step.to) || place(via) == null) {
             return new Answer(Collections.<StepArrival>emptyList(), 0, Double.POSITIVE_INFINITY);
@@ -691,7 +798,7 @@ final class StepBack {
         float[] yaws = (float[]) ask.got[1];
         FastPlayer[] states = ModelReplay.states(world.from(way.from.tick), 0, way.from.player.copy(), keys, yaws);
         StepArrival landing = new StepArrival(way.from, run, states[keys.length], keys, yaws);
-        List<StepArrival> rest = flown(landing, way.over.subList(1, way.over.size()), to, goal);
+        List<StepArrival> rest = flown(landing, way.over.subList(1, way.over.size()), to, goal, false);
         if (rest.isEmpty()) {
             return out;
         }
@@ -701,50 +808,123 @@ final class StepBack {
     }
 
     Answer sprung(StepArrival via, StepLand.Node to, HopGoal goal) {
+        return sprung(via, to, goal, 0.0);
+    }
+
+    boolean offers(StepArrival via, StepLand.Node to, double least) {
+        boolean bounces = asks(via, to) && via.before != null && place(via) != null && place(via).slime && via.player.motionY > SPRUNG;
+        return bounces && strongest(jump(via, to), via, new HashSet<Long>(), least) != null;
+    }
+
+    Answer sprung(StepArrival via, StepLand.Node to, HopGoal goal, double least) {
         boolean bounces = asks(via, to) && via.before != null && place(via) != null && place(via).slime && via.player.motionY > SPRUNG;
         List<StepArrival> out = Collections.<StepArrival>emptyList();
+        List<StepArrival> reached = new ArrayList<StepArrival>();
         Jump jump = bounces ? jump(via, to) : null;
+        bounces = bounces && !alone(jump, via, goal);
         Set<Long> seen = new HashSet<Long>();
-        for (StepArrival from = bounces ? strongest(jump, via, seen) : null; from != null && out.isEmpty(); from = strongest(jump, via, seen)) {
+        long until = System.nanoTime() + SPRUNG_CALL_NANOS;
+        for (StepArrival from = bounces ? strongest(jump, via, seen, least) : null; from != null && out.isEmpty(); from = strongest(jump, via, seen, least)) {
             Sprung sprung;
             synchronized (jump) {
                 sprung = jump.sprung.computeIfAbsent(strength(from), k -> new Sprung());
             }
             int had = sprung.next + sprung.asked.size();
-            out = sprung(jump, sprung, from, to, goal);
-            if (sprung.next + sprung.asked.size() > had) {
+            out = sprung(jump, sprung, from, to, goal, reached, least > 0.0 ? SPRUNG_SHORT_NANOS : SPRUNG_ASKS_NANOS);
+            if (sprung.next + sprung.asked.size() > had && (least <= 0.0 || System.nanoTime() > until)) {
                 break;
             }
         }
-        return new Answer(out, out.isEmpty() ? 0 : 1, out.isEmpty() ? Double.POSITIVE_INFINITY : 0.0);
+        return new Answer(out, reached, out.isEmpty() ? 0 : 1, out.isEmpty() ? Double.POSITIVE_INFINITY : 0.0);
+    }
+
+    private boolean alone(Jump jump, StepArrival via, HopGoal goal) {
+        synchronized (jump) {
+            Boolean had = jump.alone.get(via);
+            if (had != null) {
+                return had;
+            }
+        }
+        Ask ask = new Ask(worlds.apply(via), via.tick, via.player.copy(), goal, LOOK_NANOS);
+        ask.run(over);
+        boolean lands = ask.got[0] != null && ((int[]) ask.got[0]).length > 0;
+        synchronized (jump) {
+            jump.alone.put(via, lands);
+        }
+        return lands;
+    }
+
+    int weighs(StepArrival via, StepLand.Node to, HopGoal goal, double speed, int most, int enough, long nanos) {
+        StepWorlds world = worlds.apply(via);
+        List<FastPlayer> all = lands(via, to, speed, Movement189.on(world.at(via.tick)));
+        Collections.shuffle(all, new Random(all.size()));
+        int good = all.isEmpty() ? enough : 0;
+        for (int i = 0; i < Math.min(most, all.size()) && good < enough && !over.getAsBoolean(); i++) {
+            Ask ask = new Ask(world, via.tick, all.get(i), goal, nanos);
+            ask.run(over);
+            good += ask.got[0] != null && ((int[]) ask.got[0]).length > 0 ? 1 : 0;
+        }
+        return over.getAsBoolean() ? enough : good;
+    }
+
+    private static List<FastPlayer> lands(StepArrival via, StepLand.Node to, double speed, Movement189 model) {
+        double[] r = via.node.region;
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        for (double[] rect : via.node.rects) {
+            double west = Math.max(r[0], rect[0]);
+            double north = Math.max(r[2], rect[2]);
+            double wide = Math.min(r[1], rect[1]) - west;
+            double deep = Math.min(r[3], rect[3]) - north;
+            int across = wide <= 0.0 || deep <= 0.0 ? 0 : Math.min(MOST_CELLS, (int) Math.ceil(wide / CELL));
+            int along = Math.min(MOST_CELLS, (int) Math.ceil(deep / CELL));
+            for (int i = 0; i < across * along; i++) {
+                double x = west + wide * (i % across + 0.5) / across;
+                double z = north + deep * (i / across + 0.5) / along;
+                double toward = Math.atan2(Math.max(to.region[2], Math.min(to.region[3], z)) - z, Math.max(to.region[0], Math.min(to.region[1], x)) - x);
+                for (double turn : WEIGHED_TURNS) {
+                    FastPlayer p = via.player.copy();
+                    model.setPosition(p, x, p.posY, z);
+                    fresh(p, speed * Math.cos(toward + Math.toRadians(turn)), speed * Math.sin(toward + Math.toRadians(turn)));
+                    if (model.free(p)) {
+                        out.add(p);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    boolean barren(StepArrival via, StepLand.Node to) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            return jump.sprung.entrySet().stream().anyMatch(known -> known.getValue().barren && known.getKey() >= strength(via));
+        }
     }
 
     private static long strength(StepArrival at) {
         return Math.round(at.player.motionY / SPRUNG_STEP);
     }
 
-    private StepArrival strongest(Jump jump, StepArrival via, Set<Long> seen) {
-        long spent = 0L;
-        synchronized (jump) {
-            for (Sprung sprung : jump.sprung.values()) {
-                spent += sprung.spent;
-            }
-        }
-        if (spent > SPRUNG_JUMP_NANOS) {
-            return null;
-        }
+    private StepArrival strongest(Jump jump, StepArrival via, Set<Long> seen, double least) {
         StepArrival best = null;
+        long turns = Long.MAX_VALUE;
         List<StepArrival> all = new ArrayList<StepArrival>(alike.apply(via));
         all.add(via);
         for (StepArrival at : all) {
-            if (at.player.motionY <= SPRUNG || seen.contains(strength(at)) || (best != null && at.player.motionY <= best.player.motionY)) {
+            if (at.player.motionY <= SPRUNG || at.player.motionY < least || seen.contains(strength(at))) {
                 continue;
             }
-            Sprung had;
             synchronized (jump) {
-                had = jump.sprung.get(strength(at));
-                if (had == null || (!had.busy && had.spent <= SPRUNG_NANOS)) {
+                Sprung had = jump.sprung.get(strength(at));
+                long spent = 0L;
+                for (Sprung other : jump.sprung.values()) {
+                    spent += other.spent;
+                }
+                long turn = had == null ? 0L : had.spent / SPRUNG_TURNS_NANOS;
+                boolean sooner = turn < turns || turn == turns && (best == null || (least > 0.0 ? at.player.motionY < best.player.motionY : at.player.motionY > best.player.motionY));
+                if (sooner && spent <= SPRUNG_ALL_NANOS && (had == null || (!had.busy && had.spent <= SPRUNG_JUMP_NANOS))) {
                     best = at;
+                    turns = turn;
                 }
             }
         }
@@ -754,7 +934,7 @@ final class StepBack {
         return best;
     }
 
-    private List<StepArrival> sprung(Jump jump, Sprung sprung, StepArrival via, StepLand.Node to, HopGoal goal) {
+    private List<StepArrival> sprung(Jump jump, Sprung sprung, StepArrival via, StepLand.Node to, HopGoal goal, List<StepArrival> reached, long asks) {
         synchronized (jump) {
             if (sprung.busy || sprung.spent > SPRUNG_NANOS) {
                 return Collections.<StepArrival>emptyList();
@@ -763,7 +943,7 @@ final class StepBack {
         }
         long began = System.nanoTime();
         try (RouteTimes.Span span = RouteTimes.span("finds the landings on a slime that reach the next block")) {
-            return sprung(sprung, via, to, goal, began + SPRUNG_TURN_NANOS);
+            return sprung(sprung, via, to, goal, began + SPRUNG_TURN_NANOS, reached, asks);
         } finally {
             synchronized (jump) {
                 sprung.busy = false;
@@ -772,26 +952,37 @@ final class StepBack {
         }
     }
 
-    private List<StepArrival> sprung(Sprung sprung, StepArrival via, StepLand.Node to, HopGoal goal, long until) {
+    private List<StepArrival> sprung(Sprung sprung, StepArrival via, StepLand.Node to, HopGoal goal, long until, List<StepArrival> reached, long asks) {
         StepLand.Node slime = place(via);
         StepWorlds world = worlds.apply(via);
         while (System.nanoTime() < until && !over.getAsBoolean()) {
             if (sprung.next == sprung.tries.size()) {
+                double[] aside = sprung.speeds == 1 && !sprung.wide ? aside(via, slime, to) : new double[0];
+                if (aside.length > 0) {
+                    sprung.wide = true;
+                    sprung.tries.addAll(bounces(via, slime, to, SPRUNG_SPEEDS[0], aside, Integer.MAX_VALUE));
+                    continue;
+                }
                 if (sprung.speeds < SPRUNG_SPEEDS.length && sprung.good.size() < SPRUNG_GOOD) {
                     sprung.batch = sprung.tries.size();
-                    sprung.tries.addAll(bounces(via, slime, to, SPRUNG_SPEEDS[sprung.speeds++]));
+                    sprung.tries.addAll(bounces(via, slime, to, SPRUNG_SPEEDS[sprung.speeds++], SPRUNG_TURNS, Integer.MAX_VALUE));
                     continue;
                 }
                 if (sprung.slower == SPRUNG_SLOWER.length || sprung.good.isEmpty()) {
+                    sprung.barren = sprung.good.isEmpty();
                     break;
                 }
                 sprung.tries.addAll(slower(via, sprung.good, SPRUNG_SLOWER[sprung.slower++]));
                 continue;
             }
             boolean blind = sprung.good.isEmpty() && (sprung.next - sprung.batch) * SPRUNG_TURNS.length >= SPRUNG_BLIND * (sprung.tries.size() - sprung.batch);
-            if (sprung.slower == 0 && (blind || sprung.good.size() >= SPRUNG_GOOD)) {
+            if (sprung.slower == 0 && !sprung.wide && (blind || sprung.good.size() >= SPRUNG_GOOD)) {
                 while (sprung.tries.size() > sprung.next) {
                     sprung.tries.remove(sprung.tries.size() - 1);
+                }
+                if (sprung.speeds == 1 && sprung.good.size() * 4 >= sprung.next * 3) {
+                    sprung.wide = true;
+                    sprung.tries.addAll(bounces(via, slime, to, SPRUNG_SPEEDS[0], SPRUNG_WIDE, WIDE_SPOTS));
                 }
                 continue;
             }
@@ -802,7 +993,7 @@ final class StepBack {
                 sprung.good.add(new double[]{from.posX, from.posZ, from.motionX, from.motionZ});
             }
         }
-        if (sprung.next < sprung.tries.size() || sprung.good.isEmpty()) {
+        if (sprung.next < sprung.tries.size() || sprung.good.size() < SPRUNG_FEW) {
             return Collections.<StepArrival>emptyList();
         }
         HopGoal onto = onto(slime, sprung.good, via.player.motionY - SOFTER);
@@ -813,7 +1004,7 @@ final class StepBack {
             south += at[3];
         }
         double speed = Math.max(INSIDE, Math.hypot(east, south));
-        long asked = System.nanoTime() + SPRUNG_ASKS_NANOS;
+        long asked = System.nanoTime() + asks;
         for (StepArrival start : befores.apply(via, new double[]{east / speed, south / speed})) {
             if (System.nanoTime() > asked || over.getAsBoolean()) {
                 return Collections.<StepArrival>emptyList();
@@ -821,7 +1012,7 @@ final class StepBack {
             if (start == null || !sprung.asked.add(start)) {
                 continue;
             }
-            List<StepArrival> out = bounced(start, slime, onto, to, goal);
+            List<StepArrival> out = bounced(start, slime, onto, to, goal, reached);
             if (!out.isEmpty()) {
                 return out;
             }
@@ -829,7 +1020,22 @@ final class StepBack {
         return Collections.<StepArrival>emptyList();
     }
 
-    private List<FastPlayer> bounces(StepArrival via, StepLand.Node slime, StepLand.Node to, double speed) {
+    private static double[] aside(StepArrival via, StepLand.Node slime, StepLand.Node to) {
+        if (Math.hypot(via.player.motionX, via.player.motionZ) < INSIDE) {
+            return new double[0];
+        }
+        double off = Math.toDegrees(Math.atan2(via.player.motionZ, via.player.motionX) - Math.atan2(to.z - slime.z, to.x - slime.x));
+        off = off > 180.0 ? off - 360.0 : off <= -180.0 ? off + 360.0 : off;
+        List<Double> out = new ArrayList<Double>();
+        for (double turn : SPRUNG_WIDE) {
+            if (turn * off > 0.0 && Math.abs(off) > OFF_LINE && Math.abs(turn) <= Math.abs(off) + OFF_MORE) {
+                out.add(turn);
+            }
+        }
+        return out.stream().mapToDouble(Double::doubleValue).toArray();
+    }
+
+    private List<FastPlayer> bounces(StepArrival via, StepLand.Node slime, StepLand.Node to, double speed, double[] turns, int most) {
         double[] r = slime.region;
         int wide = Math.max(1, Math.min(MOST_CELLS, (int) Math.round((r[1] - r[0]) / CELL)));
         int deep = Math.max(1, Math.min(MOST_CELLS, (int) Math.round((r[3] - r[2]) / CELL)));
@@ -840,10 +1046,13 @@ final class StepBack {
             }
         }
         spots.sort((a, b) -> Double.compare(Math.hypot(a[0] - to.x, a[1] - to.z), Math.hypot(b[0] - to.x, b[1] - to.z)));
+        while (spots.size() > most) {
+            spots.remove(spots.size() - 1);
+        }
         double toward = Math.atan2(to.z - slime.z, to.x - slime.x);
         Movement189 model = Movement189.on(worlds.apply(via).at(via.tick));
         List<FastPlayer> out = new ArrayList<FastPlayer>();
-        for (double turn : SPRUNG_TURNS) {
+        for (double turn : turns) {
             double angle = toward + Math.toRadians(turn);
             for (double[] spot : spots) {
                 FastPlayer p = via.player.copy();
@@ -860,11 +1069,17 @@ final class StepBack {
     private List<FastPlayer> slower(StepArrival via, List<double[]> good, double speed) {
         Movement189 model = Movement189.on(worlds.apply(via).at(via.tick));
         List<FastPlayer> out = new ArrayList<FastPlayer>();
+        List<double[]> first = new ArrayList<double[]>();
         for (double[] at : new ArrayList<double[]>(good)) {
             double had = Math.hypot(at[2], at[3]);
-            if (had > SPRUNG_SPEEDS[0] + INSIDE || had < SPRUNG_SPEEDS[0] - INSIDE || out.size() >= SPRUNG_GOOD) {
-                continue;
+            if (had <= SPRUNG_SPEEDS[0] + INSIDE && had >= SPRUNG_SPEEDS[0] - INSIDE) {
+                first.add(at);
             }
+        }
+        int step = Math.max(1, (first.size() + SPRUNG_GOOD - 1) / SPRUNG_GOOD);
+        for (int i = 0; i < first.size(); i += step) {
+            double[] at = first.get(i);
+            double had = Math.hypot(at[2], at[3]);
             FastPlayer p = via.player.copy();
             model.setPosition(p, at[0], p.posY, at[1]);
             out.add(fresh(p, at[2] * speed / had, at[3] * speed / had));
@@ -889,31 +1104,47 @@ final class StepBack {
         return out.rising(rising).carrying(HopCarry.around(SPRUNG_FARS, good.toArray(new double[0][]), east > 0.0, south > 0.0, SPRUNG_SPARE));
     }
 
-    private List<StepArrival> bounced(StepArrival start, StepLand.Node slime, HopGoal onto, StepLand.Node to, HopGoal goal) {
+    private List<StepArrival> bounced(StepArrival start, StepLand.Node slime, HopGoal onto, StepLand.Node to, HopGoal goal, List<StepArrival> reached) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepWorlds world = worlds.apply(start);
         Ask first = new Ask(world, start.tick, start.player.copy(), onto, SPRUNG_ASK_NANOS);
         first.run(over);
+        List<StepArrival> legs = new ArrayList<StepArrival>();
         if (first.got[0] == null || ((int[]) first.got[0]).length == 0) {
+            legs.addAll(hopped(start, slime, onto));
+        } else {
+            int[] keys = (int[]) first.got[0];
+            float[] yaws = (float[]) first.got[1];
+            legs.add(new StepArrival(start, slime, ModelReplay.states(world.from(start.tick), 0, start.player.copy(), keys, yaws)[keys.length], keys, yaws));
+        }
+        if (legs.isEmpty()) {
             return out;
         }
-        int[] keys = (int[]) first.got[0];
-        float[] yaws = (float[]) first.got[1];
-        StepArrival landing = new StepArrival(start, slime, ModelReplay.states(world.from(start.tick), 0, start.player.copy(), keys, yaws)[keys.length], keys, yaws);
+        StepArrival landing = legs.get(legs.size() - 1);
         Ask second = new Ask(world, landing.tick, landing.player.copy(), goal, SPRUNG_END_NANOS);
         second.run(over);
         if (second.got[0] == null || ((int[]) second.got[0]).length == 0) {
+            reached.addAll(legs);
             return out;
         }
         int[] more = (int[]) second.got[0];
         float[] turns = (float[]) second.got[1];
-        out.add(landing);
+        out.addAll(legs);
         out.add(new StepArrival(landing, to, ModelReplay.states(world.from(landing.tick), 0, landing.player.copy(), more, turns)[more.length], more, turns));
         return out;
     }
 
-    private List<StepArrival> flown(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal) {
-        return chained(from, nodes, to, goal, WAY_ROUNDS, nodes.size() == 1 ? NEAR_CHAIN_NANOS : CHAIN_NANOS);
+    private List<StepArrival> hopped(StepArrival start, StepLand.Node slime, HopGoal onto) {
+        StepLand.Node at = place(start);
+        StepLand.Node before = start.before == null ? null : place(start.before);
+        if (at == null || before == null || before == at || !at.stands() || at.slime) {
+            return Collections.<StepArrival>emptyList();
+        }
+        return chained(start.before, Collections.singletonList(at), slime, onto, WAY_ROUNDS, CHAIN_NANOS);
+    }
+
+    private List<StepArrival> flown(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, boolean quick) {
+        return chained(from, nodes, to, goal, WAY_ROUNDS, quick ? QUICK_WAY_NANOS : nodes.size() == 1 ? NEAR_CHAIN_NANOS : CHAIN_NANOS);
     }
 
     private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds) {
@@ -921,6 +1152,11 @@ final class StepBack {
     }
 
     List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds, long nanos) {
+        long until = System.nanoTime() + nanos;
+        return chained(from, nodes, to, goal, rounds, () -> System.nanoTime() > until);
+    }
+
+    private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds, BooleanSupplier late) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepLand.Node first = from.node.hangs() ? from.node : place(from);
         if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs())) {
@@ -934,9 +1170,8 @@ final class StepBack {
         stops.add(goal);
         StepWorlds world = worlds.apply(from);
         Object[] won = {null, null};
-        long until = System.nanoTime() + nanos;
         try (RouteTimes.Span span = RouteTimes.span("plans a chain of jumps onto a takeoff")) {
-            HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, end) -> {
+            HopChain.lands(scenes, world.at(from.tick), from.player.copy(), stops, () -> late.getAsBoolean() || over.getAsBoolean(), (keys, yaws, end) -> {
                 won[0] = keys.clone();
                 won[1] = yaws.clone();
                 return true;

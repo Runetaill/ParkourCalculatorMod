@@ -45,7 +45,6 @@ public final class StepDoors {
     final FastWorld moved;
     final List<Door> all = new ArrayList<Door>();
     private final Map<List<Integer>, Door> cells = new HashMap<List<Integer>, Door>();
-    private final Map<StepLand.Node, BitSet> seen = new HashMap<StepLand.Node, BitSet>();
 
     private StepDoors(FastWorld world, List<PressedBlocks> switches) {
         FastWorld out = world;
@@ -86,6 +85,14 @@ public final class StepDoors {
         return out == null ? NONE : out.id;
     }
 
+    boolean together(int a, int b) {
+        return a == b || all.get(a).switches.stream().anyMatch(all.get(b).switches::contains);
+    }
+
+    boolean blocks(int over, int under, boolean opens) {
+        return together(over, under) ? !opens : goesBack(all.get(over));
+    }
+
     List<Door> between(StepLand.Node from, StepLand.Node to) {
         List<Door> out = new ArrayList<Door>();
         for (Door door : all) {
@@ -114,13 +121,17 @@ public final class StepDoors {
         return all.get(door).switches.get(0).opened(start);
     }
 
+    private static boolean goesBack(Door door) {
+        return door.switches.stream().noneMatch(PressedBlocks::stays);
+    }
+
     boolean isMoved(Door door, FastWorld world) {
         int[] at = door.at;
         return world.at(at[0], at[1], at[2]) != start.at(at[0], at[1], at[2]);
     }
 
     List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
-        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved())).collect(Collectors.toList());
+        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved()) && !(isMoved(door, world) && goesBack(door))).collect(Collectors.toList());
         List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
         for (Door door : between(from, to)) {
             if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {
@@ -132,16 +143,18 @@ public final class StepDoors {
         return out.stream().map(all -> all.stream().map(door -> door.switches).collect(Collectors.toList())).collect(Collectors.toList());
     }
 
-    synchronized BitSet seen(StepLand.Node node) {
-        return seen.computeIfAbsent(node, k -> {
-            BitSet out = new BitSet();
+    BitSet seen(StepLand.Node node) {
+        BitSet out = node.pressed;
+        if (out == null) {
+            out = new BitSet();
             for (Door door : all) {
                 if (door.switches.stream().anyMatch(press -> reaches(node, press.button))) {
                     out.set(door.id);
                 }
             }
-            return out;
-        });
+            node.pressed = out;
+        }
+        return out;
     }
 
     private static boolean reaches(StepLand.Node node, int[] button) {

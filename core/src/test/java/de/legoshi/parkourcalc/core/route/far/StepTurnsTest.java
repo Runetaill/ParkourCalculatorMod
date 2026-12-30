@@ -184,6 +184,18 @@ public class StepTurnsTest {
     }
 
     @Test
+    public void aLargerMapKeepsWhatWasReachedAfterAStopBesideTheBlock() {
+        StepBoard old = board(1);
+        StepArrival beside = new StepArrival(old.start, old.start.node, stands(-30.0), new int[5], new float[5]);
+        assertTrue(old.takes(new StepArrival(beside, old.start.node, stands(-1.0), new int[5], new float[5])));
+        StepBoard next = board(1);
+        int before = next.arrivals().size();
+        next.takesOver(old);
+        assertEquals(before + 1, next.arrivals().size());
+        assertSame(next.start.node, next.arrivals().get(before).before.node);
+    }
+
+    @Test
     public void runsInAllDirectionsStartOncePerBlock() {
         StepBoard board = board(1);
         assertTrue(board.fans(board.start.node));
@@ -221,6 +233,36 @@ public class StepTurnsTest {
         StepBoard board = board(8);
         board.spreads = false;
         assertFalse(waitsLess(board));
+    }
+
+    @Test
+    public void oneThreadStillSearchesTheRealJumpsWhileTheRoadmapHasTheOthers() {
+        assertTrue(looksAhead(0) > 1);
+        assertEquals(1, looksAhead(2));
+    }
+
+    private static int looksAhead(int lent) {
+        FastWorld course = new FastWorld(-10, -10, -10, 90, 20, 10);
+        for (int x = 0; x <= 80; x += 4) {
+            course.set(x, 0, 0, STONE);
+        }
+        FastPlayer player = new FastPlayer();
+        Movement189.on(course).reset(player, 0.5, 1.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        player.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 79.7, 81.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(course, null, player.following(), goal, 4, () -> 0, () -> false, Thread::new), (keys, yaws) -> true);
+        board.lends(lent);
+        int out = 0;
+        for (int i = 0; i < 12 && out < 3; i++) {
+            StepBoard.Job job = board.next();
+            if (job.ahead != null) {
+                out++;
+            } else {
+                board.done(job);
+            }
+        }
+        return out;
     }
 
     @Test

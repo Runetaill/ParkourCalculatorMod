@@ -1,0 +1,1260 @@
+package de.legoshi.parkourcalc.core.route.far;
+
+import de.legoshi.parkourcalc.core.route.known.KnownWays;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BinaryOperator;
+import java.util.stream.Collectors;
+
+final class StepRoad {
+
+    private static final long TELLS = 5_000_000_000L;
+    private static final int MOST_LEADS = 24;
+    private static final int MOST_AGAINS = 3;
+    private static final int MOST_UNBROKEN = 4;
+    private static final double STRETCH = 150.0;
+    private static final double AHEAD = 25.0;
+    private static final double FAILED = 60.0;
+    private static final double NO = 3000.0;
+    private static final double UNKNOWN = 600.0;
+    private static final double WARY = 3000.0;
+    private static final int FEW = 3;
+    private static final long ASKS = 4_000_000_000L;
+    private static final long ASKED = 3L;
+    private static final double DEAR = 40.0;
+    private static final double TRIED = 40.0;
+    private static final double PER_SECOND = 8.0;
+    private static final double BETTER = 3.0;
+    private static final double PER_FAILURE = 3.0;
+    private static final double MOST_FAILURES = 8.0;
+    private static final double DOUBLES = 0.75e9;
+    private static final double NOTABLE = 1.3;
+    private static final double DEAREST = 3000.0;
+    private static final int MOST_ISLES = 40;
+    private static final int MOST_OTHERS = 6;
+    private static final int MOST_REFUSED = 3;
+    private static final int FROM_REST = 3;
+    private static final long WAIT_NANOS = 30_000_000L;
+    private static final long PATIENCE = 240_000_000_000L;
+    static final double SAME = 1.0e-3;
+    private static final int MARKS = 16;
+    private static final double WHOLE = 2000.0;
+
+    static final class Start {
+        FastPlayer player;
+        final StepLand.Node node;
+        final boolean moves;
+        Isle isle;
+        Place before;
+        StepPark.Stop stop;
+        List<StepPresser.Click> running = Collections.emptyList();
+        boolean renewed;
+        private boolean lost;
+
+        Start(FastPlayer player, StepLand.Node node, boolean moves) {
+            this.player = player;
+            this.node = node;
+            this.moves = moves;
+        }
+    }
+
+    static final class Place {
+        final Start from;
+        StepArrival at;
+        final List<StepArrival> others = new ArrayList<StepArrival>();
+        Start start;
+        double left;
+        int fails;
+        private boolean busy;
+
+        Place(Start from, StepArrival at, double left) {
+            this.from = from;
+            this.at = at;
+            this.left = left;
+        }
+    }
+
+    static final class Isle {
+        final Map<Integer, Place> places = new LinkedHashMap<Integer, Place>();
+        final List<Start> starts = new ArrayList<Start>();
+        Place end;
+        private Isle into;
+        private int misses;
+        private int refused;
+        private int busy;
+        private long spent;
+
+        private double least() {
+            return places.values().stream().mapToDouble(place -> place.left).min().orElse(StepMap.NEVER);
+        }
+
+        int misses() {
+            return misses;
+        }
+
+        private Isle now() {
+            return into == null ? this : into.now();
+        }
+    }
+
+    static final class Job {
+        final Place from;
+        final List<StepLand.Node> line = new ArrayList<StepLand.Node>();
+        private final Set<Long> tries = new HashSet<Long>();
+        private Isle isle;
+        StepLand.Node to;
+        long free;
+        boolean refused;
+
+        private Job(Place from) {
+            this.from = from;
+            line.add(from.at.node);
+        }
+    }
+
+    private static final class Again {
+        private final Place from;
+        private final StepMap.Step stuck;
+
+        private Again(Place from, StepMap.Step stuck) {
+            this.from = from;
+            this.stuck = stuck;
+        }
+    }
+
+    private static final class Join {
+        private final Place place;
+        private final Isle isle;
+
+        private Join(Place place, Isle isle) {
+            this.place = place;
+            this.isle = isle;
+        }
+    }
+
+    private enum Costs { KNOWN, OTHERS, WARY }
+
+    private static final class Plan {
+        private final StepSpread.Reach reach;
+        private final Costs costs;
+        private final int asked;
+
+        private Plan(StepSpread.Reach reach, Costs costs, int asked) {
+            this.reach = reach;
+            this.costs = costs;
+            this.asked = asked;
+        }
+    }
+
+    final StepBoard first;
+    final RouteEngine.Task task;
+    final StepGround ground;
+    private final StepAsks asks;
+    private final long patience;
+    private final int hands;
+    private StepMap steps;
+    private final List<Isle> isles = new ArrayList<Isle>();
+    final Isle real = new Isle();
+    private final Map<Long, Double> dear = new ConcurrentHashMap<Long, Double>();
+    private final Map<Long, double[]> spent = new HashMap<Long, double[]>();
+    private final Map<Integer, Integer> targets = new HashMap<Integer, Integer>();
+    private final Map<Long, Integer> tried = new ConcurrentHashMap<Long, Integer>();
+    private final boolean[] marked = new boolean[1 << MARKS];
+    private final Set<Long> landed = ConcurrentHashMap.newKeySet();
+    private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
+    private final Set<Long> denied = new HashSet<Long>();
+    private final Deque<Again> agains = new ArrayDeque<Again>();
+    private final Map<Long, Integer> agained = new HashMap<Long, Integer>();
+    private final Deque<Join> joins = new ArrayDeque<Join>();
+    private volatile Plan known;
+    private Plan plan;
+    private boolean stale = true;
+    private int plans;
+    private volatile int priced;
+    private int asking;
+    private volatile long gained = System.nanoTime();
+    private volatile boolean done;
+    private long told;
+    private final StepRoadKept kept;
+    private int recalled;
+    private boolean taken;
+    private final List<Isle> aside = new ArrayList<Isle>();
+    private long checked;
+    private long opened;
+    private int turns;
+    private int warned = -1;
+    private int helpers;
+    private int left;
+    private int unbroken;
+
+    StepRoad(StepBoard first) {
+        this(first, null);
+    }
+
+    StepRoad(StepBoard first, KnownWays ways) {
+        this(first, ways, first.workers);
+    }
+
+    StepRoad(StepBoard first, KnownWays ways, int hands) {
+        this.first = first;
+        this.task = first.task;
+        this.hands = hands;
+        this.steps = first.steps;
+        this.ground = new StepGround(first.map, true);
+        this.patience = first.steps.left(first.map.start) < WHOLE ? PATIENCE / hands : PATIENCE;
+        this.asks = new StepAsks(task.world, task.origin(), this::over);
+        Start start = new Start(task.origin(), first.map.start, false);
+        start.isle = real;
+        real.starts.add(start);
+        isles.add(real);
+        Place place = new Place(start, new StepArrival(start.node, start.player), 0.0);
+        place.start = start;
+        real.places.put(start.node.part, place);
+        this.kept = ways == null ? null : new StepRoadKept(this, ways);
+    }
+
+    boolean over() {
+        return done || first.best() < Integer.MAX_VALUE || task.over() || System.nanoTime() - gained > patience;
+    }
+
+    static long key(StepMap.Step step) {
+        return key(step.from.part, step.to.part);
+    }
+
+    static long key(int from, int to) {
+        return (long) from << 32 ^ to & 0xFFFFFFFFL;
+    }
+
+    boolean run() {
+        begins();
+        List<Thread> beside = new ArrayList<Thread>();
+        for (int i = 1; i < hands; i++) {
+            beside.add(task.beside(this::works));
+        }
+        works();
+        for (Thread thread : beside) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                if (kept != null) {
+                    keeps();
+                }
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        ends();
+        return taken;
+    }
+
+    void helps() {
+        synchronized (this) {
+            if (helpers == 0 && (first.best() < Integer.MAX_VALUE || task.over())) {
+                return;
+            }
+            if (helpers++ == 0) {
+                begins();
+            }
+        }
+        first.lends(1);
+        try {
+            works();
+        } finally {
+            first.lends(-1);
+        }
+        synchronized (this) {
+            if (++left == hands) {
+                ends();
+            }
+        }
+    }
+
+    private void begins() {
+        if (hands < first.workers) {
+            steps = new StepMap(first.map, task.goal.region());
+        }
+        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), steps.left(first.map.start));
+        if (kept != null) {
+            recalls();
+        }
+        gained = System.nanoTime();
+    }
+
+    private void ends() {
+        if (kept != null) {
+            keeps();
+        }
+        if (!taken) {
+            new StepRoadEnd(first).tells(real.places.values());
+        }
+        says("ROAD ends, taken %b", taken);
+    }
+
+    private synchronized void recalls() {
+        renews();
+        kept.begins(asks);
+        recalled = isles.size();
+        joinsKept(real);
+        joinsKept(null);
+        stale = true;
+        renews();
+        joinsOn(real);
+        joinsAll();
+        if (real.end != null) {
+            finishes();
+        }
+        gained = System.nanoTime();
+        says("ROAD knows %d places to stand from earlier presses, %d parts left, real %.0f of %.0f", recalled - 1, isles.size(), real.least(), steps.left(first.map.start));
+    }
+
+    private synchronized void keeps() {
+        kept.keeps(isles, dear);
+        says("ROAD keeps %d parts", isles.size());
+    }
+
+    Start realStart() {
+        return real.starts.get(0);
+    }
+
+    void knows(long key, double price) {
+        costs(key, price, Math::max);
+    }
+
+    private void costs(long key, double price, BinaryOperator<Double> both) {
+        marks(key);
+        dear.merge(key, price, both);
+    }
+
+    private void marks(long key) {
+        marked[mark(key)] = true;
+    }
+
+    private static int mark(long key) {
+        return (int) (key * 0x9E3779B97F4A7C15L >>> 64 - MARKS);
+    }
+
+    Start recalls(FastPlayer player, StepLand.Node node) {
+        Start out = new Start(player.copy(), node, false);
+        begins(new Isle(), out);
+        return out;
+    }
+
+    void recalls(Start from, StepArrival at, boolean ends) {
+        Place place = new Place(from, at, ends ? 0.0 : left(at.node, at.player));
+        Isle isle = from.isle;
+        if (ends) {
+            isle.end = isle.end == null || at.tick < isle.end.at.tick ? place : isle.end;
+            return;
+        }
+        stale = true;
+        Place known = isle.places.get(at.node.part);
+        if (known == null || known.start == null && known.at.tick > at.tick) {
+            isle.places.put(at.node.part, place);
+        } else if (known.from == from && at.node.stands() && !at.node.slime && known.others.size() < MOST_OTHERS) {
+            known.others.add(at);
+        }
+    }
+
+    private void joinsKept(Isle into) {
+        for (boolean any = true; any; ) {
+            any = false;
+            for (Isle isle : new ArrayList<Isle>(isles)) {
+                Start start = isle.starts.get(0);
+                Place before = isle == real || !isles.contains(isle) ? null : kept.onto(start, into);
+                if (before != null) {
+                    joins(before.from.isle, isle, start, before, null);
+                    any = true;
+                }
+            }
+        }
+    }
+
+    private void joinsOn(Isle isle) {
+        isle.places.values().forEach(place -> joinsAt(place, isle));
+    }
+
+    private void joinsAt(Place place, Isle own) {
+        isles.stream().filter(isle -> isle != real && isle != own && isle.starts.get(0).node.part == place.at.node.part).forEach(isle -> joins.add(new Join(place, isle)));
+    }
+
+    boolean hasIsle(StepLand.Node node) {
+        return isle(node.part) != null;
+    }
+
+    private void joinsAll() {
+        while (!joins.isEmpty()) {
+            joins(joins.poll());
+        }
+    }
+
+    private boolean handsOver(Isle isle) {
+        Place best = isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).orElse(null);
+        Isle other = best == null ? null : isle(best.at.node.part);
+        return other != null && other != isle;
+    }
+
+    private static String at(StepLand.Node node) {
+        return String.format(Locale.ROOT, "%.1f %.2f %.1f", node.x, node.height, node.z);
+    }
+
+    private static void says(String format, Object... args) {
+        if (RouteWhy.on()) {
+            RouteWhy.says(format, args);
+        }
+    }
+
+    private void works() {
+        while (!over()) {
+            List<StepMap.Step> asked = asked();
+            if (asked != null) {
+                long since = System.nanoTime();
+                answers(asked, asks.lands(asked), since);
+                continue;
+            }
+            Job job = picks();
+            if (job == null) {
+                LockSupport.parkNanos(WAIT_NANOS);
+                continue;
+            }
+            long began = System.nanoTime();
+            try {
+                works(job);
+            } finally {
+                ends(job, System.nanoTime() - began);
+            }
+        }
+    }
+
+    private void works(Job job) {
+        Start start = starts(job.from);
+        StepRoadPiece piece = new StepRoadPiece(this, job, start);
+        piece.run();
+        takes(job, piece);
+    }
+
+    private Start starts(Place place) {
+        if (place.start != null) {
+            return place.start;
+        }
+        StepLand.Node node = place.at.node;
+        StepPark.Stop stop = node.stands() && !node.slime ? StepPark.stops(new StepWorlds(task).clicked(0, place.at.tick + StepRoadPiece.LATER, clicks(place)), place.at) : null;
+        StepLand.Node under = stop == null ? null : ground.under(stop.player, task.world);
+        Start out = stop == null ? new Start(place.at.player.copy(), node, true) : new Start(stop.player, under == null ? node : under, false);
+        out.before = place;
+        out.stop = stop;
+        out.running = running(place, stop == null ? 0 : stop.keys.length);
+        synchronized (this) {
+            out.isle = place.from.isle;
+            out.lost = place.from.lost;
+            out.isle.starts.add(out);
+            place.start = out;
+        }
+        return out;
+    }
+
+    static List<StepPresser.Click> clicks(Place place) {
+        List<StepPresser.Click> out = new ArrayList<StepPresser.Click>(place.from.running);
+        out.addAll(place.at.clicks);
+        return out;
+    }
+
+    static List<StepPresser.Click> running(Place place, int ticks) {
+        return running(clicks(place), place.at.tick + ticks);
+    }
+
+    static List<StepPresser.Click> running(List<StepPresser.Click> clicks, int now) {
+        return clicks.stream().filter(click -> click.blocks.stays() || click.blocks.staysOpen() || click.tick + click.blocks.busy() + StepPark.AFTER > now)
+                .map(click -> new StepPresser.Click(click.blocks, click.tick - now)).collect(Collectors.toList());
+    }
+
+    private synchronized List<StepMap.Step> asked() {
+        if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
+            return null;
+        }
+        Place front = front(real, true);
+        List<StepMap.Step> out = front == null ? null : asks.next(line(front, null));
+        asking += out == null ? 0 : 1;
+        return out;
+    }
+
+    private synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
+        asking--;
+        checked += System.nanoTime() - since;
+        says("ROAD says %s to %s > %s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
+        if (answer != StepAsks.Answer.YES) {
+            StepMap.Step last = asked.get(asked.size() - 1);
+            long key = key(landed.contains(key(last)) ? asked.get(0) : last);
+            costs(key, answer == StepAsks.Answer.NO ? NO : UNKNOWN, Math::max);
+            if (answer == StepAsks.Answer.NO) {
+                denied.add(key);
+            }
+            priced++;
+            stale = true;
+        }
+    }
+
+    private Job picks() {
+        int[][] proven;
+        int asked;
+        synchronized (this) {
+            if (known == null) {
+                renews();
+            }
+            proven = stale ? proven() : null;
+            stale = false;
+            asked = ++plans;
+        }
+        Plan now = proven == null ? null : plans(Costs.KNOWN, proven, asked);
+        boolean picks;
+        boolean warns;
+        synchronized (this) {
+            if (now != null && now.asked > known.asked) {
+                renews(now);
+            }
+            if (done) {
+                return null;
+            }
+            picks = !tried.isEmpty() && isles.stream().anyMatch(isle -> front(isle, false) != null);
+            warns = warns();
+            proven = picks || warns ? proven() : null;
+        }
+        Plan beside = picks ? plans(Costs.OTHERS, proven, asked) : null;
+        Plan wary = warns ? plans(Costs.WARY, proven, asked) : null;
+        synchronized (this) {
+            return done ? null : picks(beside, wary);
+        }
+    }
+
+    private boolean warns() {
+        if (warned == priced) {
+            return false;
+        }
+        Place lead = front(real, true);
+        if (lead != null && line(lead, null).stream().anyMatch(this::refuses)) {
+            return true;
+        }
+        warned = priced;
+        aside.clear();
+        return false;
+    }
+
+    private Job picks(Plan beside, Plan wary) {
+        Job again = again();
+        if (again != null) {
+            return again;
+        }
+        Place lead = front(real, true);
+        List<Isle> on = new ArrayList<Isle>();
+        if (lead != null) {
+            places(line(lead, null));
+            line(lead, on);
+            if (wary != null) {
+                asides(wary);
+            }
+        }
+        Place front = leads(real);
+        if (front != null && real.busy == 0 && (hands > FEW || turns++ % 2 == 0)) {
+            return job(front, beside);
+        }
+        List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
+        boolean whole = on.stream().anyMatch(isle -> isle.end != null);
+        if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
+            return job(front, beside);
+        }
+        for (Isle isle : open) {
+            Place place = leads(isle);
+            if (place != null) {
+                return job(place, beside);
+            }
+        }
+        return front == null ? null : job(front, beside);
+    }
+
+    private void asides(Plan wary) {
+        warned = priced;
+        aside.clear();
+        plan = wary;
+        Place lead = real.places.values().stream().min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player))).get();
+        places(line(lead, null));
+        line(lead, aside);
+        says("ROAD goes around over %d parts, %d parts", aside.size(), isles.size());
+        plan = known;
+        stale = true;
+    }
+
+    private boolean refuses(StepMap.Step step) {
+        return dear.getOrDefault(key(step), 0.0) >= UNKNOWN && !landed.contains(key(step));
+    }
+
+    private boolean denies(StepMap.Step step) {
+        return denied.contains(key(step)) && !landed.contains(key(step));
+    }
+
+    private Place leads(Isle isle) {
+        Place front = front(isle, false);
+        if (front == null || !returns(front)) {
+            return front;
+        }
+        return isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
+                .sorted(Comparator.comparingDouble(place -> place.left + FAILED * place.fails)).limit(MOST_LEADS).filter(place -> !returns(place)).findFirst().orElse(front);
+    }
+
+    private boolean returns(Place from) {
+        Isle own = from.from.isle;
+        for (StepMap.Step step : line(from, null)) {
+            Place known = own.places.get(step.to.part);
+            if (known == from || known != null && known.at.node.stands() && !known.at.node.slime) {
+                return true;
+            }
+            if (step.to.aim || isle(step.to.part) != null) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private Job again() {
+        for (int i = agains.size(); i > 0; i--) {
+            Again next = agains.poll();
+            Place from = next.from;
+            if (!from.from.isle.places.containsValue(from)) {
+                continue;
+            }
+            if (from.busy) {
+                agains.add(next);
+                continue;
+            }
+            Job out = new Job(from);
+            out.free = key(next.stuck);
+            out.line.add(next.stuck.from);
+            out.line.add(next.stuck.to);
+            out.to = next.stuck.to;
+            double ticks = next.stuck.ticks;
+            Place beyond = new Place(from.from, new StepArrival(next.stuck.to, from.at.player), 0.0);
+            for (StepMap.Step step : out.to.stands() && !out.to.slime || out.to.aim ? Collections.<StepMap.Step>emptyList() : line(beyond, null)) {
+                if (step.from != out.to) {
+                    break;
+                }
+                ticks += step.ticks;
+                out.line.add(step.to);
+                out.to = step.to;
+                if (step.to.aim || step.to.stands() && !step.to.slime || ticks > STRETCH) {
+                    break;
+                }
+            }
+            says("ROAD asks %s > %s again from %s", at(next.stuck.from), at(next.stuck.to), at(from.at.node));
+            return begins(out);
+        }
+        return null;
+    }
+
+    private void asksAgain(Place from, StepMap.Step stuck) {
+        if (from.at.node.stands() && !from.at.node.slime && stuck.from.part != from.at.node.part) {
+            return;
+        }
+        int back = agained.merge(key(stuck), 1, Integer::sum);
+        Place before = back > MOST_AGAINS ? null : before(from);
+        for (Place next = before; next != null && back > 1; back--) {
+            next = before(next);
+            before = next == null ? before : next;
+        }
+        if (before != null && before.at.node.part != stuck.from.part) {
+            agains.add(new Again(before, stuck));
+        }
+    }
+
+    private static Place before(Place from) {
+        Place before = null;
+        for (Place place : from.from.isle.places.values()) {
+            StepArrival at = place.at;
+            boolean on = place.from == from.from && at.node.stands() && !at.node.slime && at.tick < from.at.tick && (before == null || at.tick > before.at.tick);
+            for (int i = 0; on && i < at.tick; i++) {
+                on = at.keys[i] == from.at.keys[i] && at.yaws[i] == from.at.yaws[i];
+            }
+            before = on ? place : before;
+        }
+        return before != null ? before : from.from.isle.places.values().stream().filter(place -> place != from && place.start == from.from).findFirst().orElse(null);
+    }
+
+    private static Place front(Isle isle, boolean busyToo) {
+        return isle.places.values().stream().filter(place -> place.left < StepMap.NEVER && (busyToo || !place.busy))
+                .min(Comparator.comparingDouble(place -> place.left + FAILED * place.fails)).orElse(null);
+    }
+
+    private Job job(Place from, Plan beside) {
+        if (beside == null || from.from.isle.busy == 0) {
+            return begins(from);
+        }
+        plan = beside;
+        Place best = from.from.isle.places.values().stream().filter(place -> !place.busy && place.left < StepMap.NEVER)
+                .min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player) + FAILED * place.fails)).orElse(from);
+        Job out = begins(best);
+        plan = known;
+        return out;
+    }
+
+    private Job begins(Place from) {
+        Job out = target(from);
+        for (int i = 0; i < MOST_OTHERS && targets.containsKey(out.to.part); i++) {
+            from.busy = true;
+            Place next = leads(from.from.isle);
+            from.busy = false;
+            if (next == null || next == from) {
+                break;
+            }
+            from = next;
+            out = target(from);
+        }
+        return begins(out);
+    }
+
+    private Job begins(Job out) {
+        targets.merge(out.to.part, 1, Integer::sum);
+        out.from.busy = true;
+        out.isle = out.from.from.isle;
+        out.isle.busy++;
+        out.tries.forEach(key -> {
+            marks(key);
+            tried.merge(key, 1, Integer::sum);
+        });
+        return out;
+    }
+
+    Job target(Place from) {
+        Job out = new Job(from);
+        Isle own = from.from.isle;
+        double ticks = 0.0;
+        for (StepMap.Step step : line(from, null)) {
+            if (out.to != null && step.from != out.to) {
+                break;
+            }
+            ticks += step.ticks;
+            out.line.add(step.to);
+            if (step.from.part != step.to.part && !landed.contains(key(step))) {
+                out.tries.add(key(step));
+                out.refused |= denies(step);
+            }
+            out.to = step.to;
+            Isle isle = isle(step.to.part);
+            if (step.to.aim || isle != null && isle != own && (ticks > AHEAD || goesOn(isle)) || ticks >= STRETCH && step.to.stands() && !step.to.slime && !own.places.containsKey(step.to.part)) {
+                break;
+            }
+        }
+        if (out.to == null) {
+            out.to = from.at.node;
+            from.fails++;
+        }
+        return out;
+    }
+
+    private static boolean goesOn(Isle isle) {
+        return isle.end != null || isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node.part != isle.starts.get(0).node.part;
+    }
+
+    private synchronized void ends(Job job, long took) {
+        job.from.busy = false;
+        targets.merge(job.to.part, -1, Integer::sum);
+        targets.remove(job.to.part, 0);
+        job.tries.forEach(key -> tried.computeIfPresent(key, (same, count) -> count > 1 ? count - 1 : null));
+        Isle isle = job.isle.now();
+        isle.busy--;
+        isle.spent += took;
+    }
+
+    private void places(List<StepMap.Step> line) {
+        double ticks = 0.0;
+        for (StepMap.Step step : line) {
+            ticks += step.ticks;
+            if (isle(step.to.part) != null) {
+                ticks = 0.0;
+                continue;
+            }
+            if (isles.size() - recalled > MOST_ISLES || ticks < STRETCH || !step.to.stands() || step.to.slime || step.to.moved() || left(step.to, null) < STRETCH / 2.0 || real.places.containsKey(step.to.part)) {
+                continue;
+            }
+            FastPlayer rest = StepPark.rests(task.world, ground, step.to, task.origin());
+            if (rest != null) {
+                ticks = 0.0;
+                begins(new Isle(), new Start(rest, step.to, false));
+            }
+        }
+    }
+
+    private void begins(Isle isle, Start start) {
+        start.isle = isle;
+        isle.starts.add(start);
+        Place place = new Place(start, new StepArrival(start.node, start.player), left(start.node, null));
+        place.start = start;
+        isle.places.put(start.node.part, place);
+        isles.add(isle);
+    }
+
+    private Isle isle(int part) {
+        for (Isle isle : isles) {
+            if (isle != real && isle.starts.get(0).node.part == part) {
+                return isle;
+            }
+        }
+        return null;
+    }
+
+    void renews() {
+        if (!stale) {
+            return;
+        }
+        stale = false;
+        renews(plans(Costs.KNOWN, proven(), ++plans));
+    }
+
+    private Plan plans(Costs costs, int[][] proven, int asked) {
+        return new Plan(steps.reach(step -> price(step, costs), proven), costs, asked);
+    }
+
+    private void renews(Plan now) {
+        known = now;
+        plan = now;
+        for (Isle isle : isles) {
+            isle.places.values().forEach(place -> place.left = left(place.at.node, place.at.player));
+        }
+    }
+
+    private double price(StepMap.Step step, Costs costs) {
+        long key = key(step);
+        if (!marked[mark(key)]) {
+            return 0.0;
+        }
+        double price = dear.getOrDefault(key, 0.0);
+        return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= UNKNOWN && !landed.contains(key) ? WARY : 0.0);
+    }
+
+    private int[][] proven() {
+        Map<Integer, Set<Integer>> known = new HashMap<Integer, Set<Integer>>();
+        for (Isle isle : isles) {
+            int start = isle.starts.get(0).node.id;
+            if (isle == real) {
+                continue;
+            }
+            isle.places.values().forEach(place -> known.computeIfAbsent(place.at.node.id, k -> new HashSet<Integer>()).add(start));
+            if (isle.end != null) {
+                first.map.aims.forEach(aim -> known.computeIfAbsent(aim.id, k -> new HashSet<Integer>()).add(start));
+            }
+        }
+        int[][] out = new int[first.map.nodes.size()][];
+        known.forEach((node, starts) -> out[node] = starts.stream().mapToInt(i -> i).toArray());
+        return out;
+    }
+
+    private double left(StepLand.Node node, FastPlayer player) {
+        return left(node, player, plan);
+    }
+
+    private double left(StepLand.Node node, FastPlayer player, Plan plan) {
+        if (node.aim) {
+            return 0.0;
+        }
+        if (player == null || !StepBounces.springs(node)) {
+            return plan.reach.left(node);
+        }
+        double speed = Math.max(StepLand.JUMP, player.motionY);
+        double least = StepMap.NEVER;
+        for (StepMap.Step step : steps.from(node)) {
+            least = Math.min(least, left(step, speed, plan));
+        }
+        return least;
+    }
+
+    private double left(StepMap.Step step, double speed, Plan plan) {
+        if (step.beside || StepBounces.springs(step.from) && !step.carried(speed)) {
+            return StepMap.NEVER;
+        }
+        double after = step.to.aim ? 0.0 : steps.ends(step, plan.reach, speed);
+        after = StepBounces.springs(step.to) && step.id() >= 0 ? Math.min(after, FAILED + plan.reach.beyond[step.id()]) : after;
+        return step.cost(speed) + price(step, plan.costs) + after;
+    }
+
+    List<StepMap.Step> line(Place from, List<Isle> on) {
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>();
+        Set<Integer> seen = new HashSet<Integer>();
+        Set<Integer> nodes = new HashSet<Integer>();
+        StepLand.Node at = from.at.node;
+        double speed = StepBounces.springs(at) ? Math.max(StepLand.JUMP, from.at.player.motionY) : StepLand.JUMP;
+        while (!at.aim && nodes.add(at.id)) {
+            seen.add(at.part);
+            Isle isle = out.isEmpty() ? null : isle(at.part);
+            if (isle != null) {
+                if (on != null) {
+                    on.add(isle);
+                }
+                if (isle.end != null) {
+                    return out;
+                }
+                StepLand.Node there = isle.places.values().stream().min(Comparator.comparingDouble(place -> place.left)).get().at.node;
+                if (there != at) {
+                    at = there;
+                    speed = StepLand.JUMP;
+                    if (at.aim || !seen.add(at.id)) {
+                        return out;
+                    }
+                }
+            }
+            StepMap.Step best = null;
+            double least = StepMap.NEVER;
+            for (StepMap.Step step : steps.from(at)) {
+                double left = seen.contains(step.to.part) && step.to.part != at.part || nodes.contains(step.to.id) ? StepMap.NEVER : left(step, speed, plan);
+                if (left < least) {
+                    least = left;
+                    best = step;
+                }
+            }
+            if (best == null) {
+                return out;
+            }
+            speed = !StepBounces.springs(best.to) ? StepLand.JUMP : StepBounces.springs(at) ? StepBounces.strength(speed, best.to.height - at.height) : best.bounce;
+            at = best.to;
+            out.add(best);
+        }
+        return out;
+    }
+
+    synchronized double least(Start start) {
+        return start.isle.least();
+    }
+
+    synchronized Set<Integer> places(Start start) {
+        return new HashSet<Integer>(start.isle.places.keySet());
+    }
+
+    synchronized Place best(Start start) {
+        return front(start.isle, true);
+    }
+
+    synchronized long stood(Job job) {
+        return job.line.stream().mapToLong(node -> stood.getOrDefault(node.part, 0L)).max().orElse(0L);
+    }
+
+    private static boolean gains(Isle isle, StepRoadPiece piece) {
+        return piece.best == null || piece.reached.stream().filter(part -> !piece.known.contains(part)).map(isle.places::get)
+                .anyMatch(place -> place != null && place.left < piece.best.left - BETTER);
+    }
+
+    double worth(StepArrival at) {
+        return left(at.node, at.player, known);
+    }
+
+    synchronized void lands(Start from, StepArrival at) {
+        Place place = new Place(from, at, left(at.node, at.player));
+        if (from.lost || from.renewed && !replays(place)) {
+            return;
+        }
+        Isle isle = from.isle;
+        Place known = isle.places.get(at.node.part);
+        if (known == null || at.node.slime && place.left < known.left - 1.0) {
+            isle.places.put(at.node.part, place);
+            stale |= known == null && isle != real;
+        } else if (known.from == from && at.node.stands() && !at.node.slime && known.others.size() < MOST_OTHERS) {
+            known.others.add(place.at);
+        }
+        joinsAt(known != null && known.from == from ? known : place, isle);
+    }
+
+    synchronized boolean passes(Job job) {
+        Isle isle = job.from.from.isle.now();
+        Place there = isle.places.get(job.to.part);
+        return job.to.aim ? isle.end != null : there != null && there.from != job.from.start && there.left < job.from.left;
+    }
+
+    int priced() {
+        return priced;
+    }
+
+    Map<Long, Double> prices() {
+        return new HashMap<Long, Double>(dear);
+    }
+
+    synchronized void learns(Map<Long, double[]> costs, Set<Long> lands, Start start) {
+        int skip = start.moves || start.node == first.map.start ? 0 : start.node.part;
+        costs.forEach((key, cost) -> {
+            if (skip != 0 && (int) (key >> 32) == skip) {
+                return;
+            }
+            double[] all = spent.computeIfAbsent(key, k -> new double[2]);
+            all[0] += cost[0];
+            all[1] += cost[1];
+            double price = Math.min(DEAREST, PER_FAILURE * Math.min(MOST_FAILURES, all[1]) + PER_FAILURE * (Math.pow(2.0, all[0] / DOUBLES) - 1.0));
+            double old = dear.getOrDefault(key, 0.0);
+            if (price > PER_FAILURE && price > old) {
+                costs(key, price, (before, now) -> now);
+                stale = true;
+                priced += price > old * NOTABLE + PER_FAILURE ? 1 : 0;
+            }
+        });
+        landed.addAll(lands);
+        lands.forEach(key -> {
+            if (dear.getOrDefault(key, 0.0) > 100.0) {
+                says("ROAD hop %d > %d landed, was %.0f", key >> 32, key & 0xFFFFFFFFL, dear.get(key));
+            }
+            spent.remove(key);
+            stale |= dear.remove(key) != null;
+        });
+    }
+
+    private synchronized void takes(Job job, StepRoadPiece piece) {
+        Place from = job.from;
+        Isle isle = from.start.isle.now();
+        if (piece.end != null && job.to.aim && !from.start.lost) {
+            Place end = new Place(from.start, piece.end, 0.0);
+            isle.end = !from.start.renewed || replays(end) ? end : isle.end;
+            stale = true;
+        }
+        boolean gains = isle.end != null && piece.end != null && job.to.aim || gains(isle, piece);
+        gained = gains ? System.nanoTime() : gained;
+        says("ROAD piece %s > %s %s after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
+        dears();
+        isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
+        if (piece.end != null && !gains) {
+            from.fails++;
+        }
+        if (piece.end == null && !gains) {
+            fails(from, piece);
+        }
+        joinsAll();
+        if (real.end != null) {
+            finishes();
+        }
+    }
+
+    private void finishes() {
+        if (taken) {
+            return;
+        }
+        StepRoadEnd end = new StepRoadEnd(first);
+        taken = end.lands(real.end);
+        done = taken;
+        if (!taken) {
+            Place broken = end.broken(real.end);
+            done = broken == null && ++unbroken >= MOST_UNBROKEN;
+            says("ROAD is refused, breaks at %s", broken == null ? "no place" : at(broken.at.node) + " tick " + end.tick(broken));
+            renews(real, real.starts.get(0), broken == null ? real.end : broken);
+            real.end = null;
+            stale = true;
+        }
+    }
+
+    private void dears() {
+        Place front = front(real, true);
+        if (!RouteWhy.on() || front == null || System.nanoTime() - told < TELLS) {
+            return;
+        }
+        told = System.nanoTime();
+        List<StepMap.Step> line = line(front, null);
+        String out = line.stream().filter(step -> price(step, Costs.KNOWN) >= DEAR).limit(6)
+                .map(step -> String.format(Locale.ROOT, "%s > %s +%.0f", at(step.from), at(step.to), price(step, Costs.KNOWN))).collect(Collectors.joining(" | "));
+        says("ROAD front %s, %d fails, %.0f left, %d jumps, dear: %s", at(front.at.node), front.fails, front.left, line.size(), out);
+    }
+
+    private void fails(Place from, StepRoadPiece piece) {
+        from.fails++;
+        if (!piece.searched() && from.fails <= MOST_AGAINS) {
+            says("ROAD has no way on a piece's map from %s", at(from.at.node));
+            return;
+        }
+        StepMap.Step stuck = null;
+        for (StepMap.Step step : line(from, null)) {
+            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
+            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
+                stuck = step;
+                break;
+            }
+        }
+        if (stuck == null) {
+            return;
+        }
+        stood.merge(stuck.from.part, piece.took(), Long::sum);
+        double old = dear.getOrDefault(key(stuck), 0.0);
+        boolean rested = old < UNKNOWN && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        if (rested && from.fails < FROM_REST) {
+            from.fails++;
+            asksAgain(from, stuck);
+            return;
+        }
+        double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
+        says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
+        if (!denies(stuck)) {
+            asksAgain(from, stuck);
+        }
+        costs(key(stuck), old + Math.min(DEAREST, old) + more, (before, now) -> now);
+        priced++;
+        stale = true;
+    }
+
+    private void joins(Join join) {
+        Isle isle = join.isle;
+        Isle into = join.place.from.isle.now();
+        if (!isles.contains(isle) || !isles.contains(into) || into == isle) {
+            return;
+        }
+        Start start = isle.starts.get(0);
+        Place known = kept == null ? null : kept.onto(start, into);
+        if (known != null) {
+            joins(into, isle, start, known, null);
+            return;
+        }
+        List<StepArrival> all = new ArrayList<StepArrival>(join.place.others);
+        all.add(0, join.place.at);
+        for (StepArrival at : all) {
+            Place place = at == join.place.at ? join.place : new Place(join.place.from, at, join.place.left);
+            StepPark.Stop stop = StepPark.onto(new StepWorlds(task).clicked(0, at.tick + StepRoadPiece.LATER, clicks(place)), at, start.player);
+            if (stop != null) {
+                joins(into, isle, start, place, stop);
+                return;
+            }
+        }
+        into.places.remove(join.place.at.node.part, join.place);
+        says("ROAD refuses a join at %s", at(start.node));
+        if (++isle.refused >= MOST_REFUSED) {
+            advances(isle);
+        }
+    }
+
+    private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop) {
+        start.before = place;
+        start.stop = stop;
+        start.running = running(place, stop == null ? 0 : stop.keys.length);
+        start.renewed = true;
+        if (stop != null || !start.running.isEmpty()) {
+            renews(isle, start, null);
+        }
+        for (Start one : isle.starts) {
+            one.isle = into;
+            into.starts.add(one);
+        }
+        isle.places.forEach(into.places::putIfAbsent);
+        joinsOn(into);
+        into.end = into.end == null ? isle.end : into.end;
+        into.busy += isle.busy;
+        isle.into = into;
+        isles.remove(isle);
+        gained = System.nanoTime();
+        says("ROAD joins at %s, %d clicks still run, %d parts left", at(start.node), start.running.size(), isles.size());
+        stale = true;
+    }
+
+    private void renews(Isle isle, Start root, Place wrong) {
+        Set<Place> all = new LinkedHashSet<Place>(isle.places.values());
+        isle.starts.stream().filter(start -> start != root && start.before != null).forEach(start -> all.add(start.before));
+        if (isle.end != null) {
+            all.add(isle.end);
+        }
+        StepRoadSeams seams = new StepRoadSeams(task, all, isle.starts, isle.end);
+        seams.renews(root, wrong);
+        int before = isle.places.size();
+        Place end = isle.end;
+        List<Start> lost = isle.starts.stream().filter(start -> !seams.begun.contains(start)).collect(Collectors.toList());
+        List<Place> broken = isle.places.values().stream().filter(place -> !seams.held.contains(place)).collect(Collectors.toList());
+        isle.end = end != null && seams.held.contains(end) ? end : null;
+        isle.places.values().removeAll(broken);
+        isle.starts.removeAll(lost);
+        lost.forEach(start -> start.lost = true);
+        for (Start start : lost) {
+            if (start.lost && !start.moves && start.running.stream().allMatch(click -> click.blocks.stays() || click.blocks.staysOpen())) {
+                splits(start, lost, broken, end);
+            }
+        }
+        isle.places.values().stream().filter(place -> lost.contains(place.start)).forEach(place -> place.start = null);
+        says("ROAD behind %s %d of %d places hold, %d clicks still run, %d seams stopped anew, %d starts lost, end kept %b of %b", at(root.node), isle.places.size(), before, root.running.size(), seams.anew, lost.stream().filter(start -> start.lost).count(), isle.end != null, end != null);
+    }
+
+    private void splits(Start root, List<Start> starts, List<Place> places, Place end) {
+        if (isle(root.node.part) != null) {
+            return;
+        }
+        List<Start> own = starts.stream().filter(start -> start != root && after(start, root)).collect(Collectors.toList());
+        List<Place> behind = places.stream().filter(place -> after(place.from, root)).collect(Collectors.toList());
+        root.before = null;
+        root.stop = null;
+        root.lost = false;
+        Isle out = new Isle();
+        begins(out, root);
+        for (Start start : own) {
+            start.lost = false;
+            start.isle = out;
+            out.starts.add(start);
+        }
+        behind.forEach(place -> out.places.putIfAbsent(place.at.node.part, place));
+        out.end = end != null && after(end.from, root) ? end : null;
+    }
+
+    private boolean replays(Place place) {
+        StepArrival at = StepRoadSeams.plays(task, place, place.from.player, place.from.running);
+        if (at == null) {
+            return false;
+        }
+        place.at = at;
+        place.others.clear();
+        return true;
+    }
+
+    static boolean near(FastPlayer a, FastPlayer b, double most) {
+        return a.onGround == b.onGround && Math.abs(a.posX - b.posX) < most && Math.abs(a.posY - b.posY) < most && Math.abs(a.posZ - b.posZ) < most
+                && Math.abs(a.motionX - b.motionX) < most && Math.abs(a.motionY - b.motionY) < most && Math.abs(a.motionZ - b.motionZ) < most;
+    }
+
+    private void advances(Isle isle) {
+        Start old = isle.starts.get(0);
+        Start best = null;
+        long most = 0L;
+        for (Start start : isle.starts) {
+            long behind = start == old || start.moves || !start.running.isEmpty() ? 0L : isle.places.values().stream().filter(place -> after(place.from, start)).count();
+            if (behind > most) {
+                most = behind;
+                best = start;
+            }
+        }
+        isle.refused = 0;
+        stale = true;
+        if (best == null) {
+            isles.remove(isle);
+            isle.starts.forEach(start -> start.lost = true);
+            return;
+        }
+        Start next = best;
+        isle.places.values().removeIf(place -> !after(place.from, next));
+        isle.starts.stream().filter(start -> !after(start, next)).forEach(start -> start.lost = true);
+        isle.starts.removeIf(start -> start == next || start.lost);
+        isle.starts.add(0, next);
+        next.before = null;
+        next.stop = null;
+        isle.end = isle.end != null && after(isle.end.from, next) ? isle.end : null;
+        Place place = new Place(next, new StepArrival(next.node, next.player), left(next.node, null));
+        place.start = next;
+        isle.places.put(next.node.part, place);
+    }
+
+    private static boolean after(Start start, Start root) {
+        for (Start at = start; at != null; at = at.before == null ? null : at.before.from) {
+            if (at == root) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

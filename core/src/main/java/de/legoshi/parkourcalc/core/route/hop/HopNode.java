@@ -111,7 +111,11 @@ final class HopNode {
     }
 
     HopNode copy(HopShade other) {
-        HopNode out = new HopNode(before, kind, y, vy, ground, pad, rung, other);
+        return on(before, other);
+    }
+
+    HopNode on(HopNode other, HopShade seen) {
+        HopNode out = new HopNode(other, kind, y, vy, ground, pad, rung, seen);
         out.scene = scene;
         out.home = home;
         out.over = over;

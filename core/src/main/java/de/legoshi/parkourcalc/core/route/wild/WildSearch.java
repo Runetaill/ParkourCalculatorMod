@@ -31,9 +31,14 @@ public final class WildSearch {
         double left(FastPlayer p);
 
         void takes(WildArrival next, boolean ends);
+
+        default boolean lost() {
+            return false;
+        }
     }
 
     private static final double SIDE = 5.0;
+    private static final int RIM = 3;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final double PACE = 0.36;
@@ -112,7 +117,7 @@ public final class WildSearch {
         double side = SIDE + room;
         this.low = new double[]{Math.min(origin.posX, this.goal.min.x) - side, Math.min(origin.posY, this.goal.min.y) - BELOW - room, Math.min(origin.posZ, this.goal.min.z) - side};
         this.high = new double[]{Math.max(origin.posX, this.goal.max.x) + side, Math.max(origin.posY, this.goal.max.y) + ABOVE + room, Math.max(origin.posZ, this.goal.max.z) + side};
-        this.tops = new WildTops(worlds, this.goal, floor(low), floor(high), springs(origin.jumpBoost), knows);
+        this.tops = new WildTops(worlds, this.goal, loaded(low, true), loaded(high, false), springs(origin.jumpBoost), knows);
         for (int i = 0; i < LANES; i++) {
             open.add(new PriorityQueue<Turn>(Comparator.comparingDouble((Turn turn) -> turn.worth)));
         }
@@ -124,6 +129,16 @@ public final class WildSearch {
             height += up;
         }
         return height;
+    }
+
+    private int[] loaded(double[] at, boolean lowest) {
+        int[] out = floor(at);
+        int[] edge = lowest ? new int[]{worlds[0].minX(), worlds[0].minY(), worlds[0].minZ()} : new int[]{worlds[0].maxX(), worlds[0].maxY(), worlds[0].maxZ()};
+        int[] ends = floor(lowest ? new double[]{goal.min.x, goal.min.y, goal.min.z} : new double[]{goal.max.x, goal.max.y, goal.max.z});
+        for (int i = 0; i < out.length; i++) {
+            out[i] = lowest ? Math.max(out[i], Math.min(edge[i], ends[i]) - RIM) : Math.min(out[i], Math.max(edge[i], ends[i]) + RIM);
+        }
+        return out;
     }
 
     private static int[] floor(double[] at) {
@@ -159,6 +174,10 @@ public final class WildSearch {
 
     private double left(FastPlayer p) {
         return left(p.posX, p.posX, p.posZ, p.posZ);
+    }
+
+    private double away(FastPlayer p) {
+        return left(p) + Far.climbs(goal.min.y - p.posY, p.posY - goal.max.y);
     }
 
     private double left(double x0, double x1, double z0, double z1) {
@@ -277,6 +296,9 @@ public final class WildSearch {
     }
 
     private double worth(WildArrival at, int lane) {
+        if (lane > 0 && route.lost()) {
+            return away(at.player) + TRIED * at.tries + CROWD * at.place.tries;
+        }
         double least = left(at.player);
         double left = lane == 0 ? least : at.left < 0.0 ? UNSEEN * least : Math.max(least, at.left);
         return at.tick + left + TRIED * at.tries + CROWD * at.place.tries;

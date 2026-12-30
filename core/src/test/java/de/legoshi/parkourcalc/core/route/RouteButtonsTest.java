@@ -272,7 +272,7 @@ public class RouteButtonsTest extends RouteBench {
         assertEquals(0, way.length % 3);
         assertArrayEquals(new double[]{stateAt(2).position.x, stateAt(2).position.y, stateAt(2).position.z}, new double[]{way[0], way[1], way[2]}, 1.0e-3);
         assertTrue(box(), box().matches("Running · Search\nFound: Nothing yet\n(Reached: [0-9]+ blocks?\n)?Closest: [0-9.]+b from the goal\nLast gain: [0-9]+s ago"));
-        assertTrue(keys.status(), keys.status().matches("Trying jumps [0-9]+s · closest [0-9.]+b|Searching blocks [0-9]+s · [0-9]+ blocks? reached( · a jump keeps failing)?"));
+        assertTrue(keys.status(), keys.status().matches("Trying jumps [0-9]+s · closest [0-9.]+b|Searching blocks [0-9]+s · [0-9]+ blocks? reached( · a jump keeps failing| · no known way, trying other jumps)?"));
         assertTrue(keys.panel().clock, keys.panel().clock.endsWith(" / 4s"));
         untilDone();
         double took = (System.nanoTime() - began) / 1.0e9;

@@ -16,11 +16,13 @@ import java.util.Set;
 
 final class RouteWorld {
 
-    private static final int[] MARGINS = {80, 64, 24};
-    private static final int[] ABOVE = {64, 32, 16};
-    private static final int[] BELOW = {72, 24, 24};
-    private static final long[] MOST_CELLS = {12_000_000L, 8_000_000L, 32_000_000L};
+    private static final int[] MARGINS = {192, 160, 128, 104, 80, 64, 24};
+    private static final int[] ABOVE = {80, 80, 80, 72, 64, 32, 16};
+    private static final int[] BELOW = {72, 72, 72, 72, 72, 24, 24};
+    private static final long[] MOST_CELLS = {40_000_000L, 40_000_000L, 40_000_000L, 40_000_000L, 12_000_000L, 8_000_000L, 32_000_000L};
     private static final int MOST_SIDE = 1024;
+    private static final int NEAR_MARGIN = 80;
+    private static final double FAR = 32.0;
 
     static final AABB EVERYWHERE = new AABB(new Vec3dCore(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             new Vec3dCore(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
@@ -121,6 +123,7 @@ final class RouteWorld {
         double[] from = new double[3];
         double[] to = new double[3];
         double cells = 1.0;
+        double far = 0.0;
         for (int a = 0; a < 3; a++) {
             double first = Double.isNaN(lo[a]) ? hi[a] : lo[a];
             double last = Double.isNaN(hi[a]) ? lo[a] : hi[a];
@@ -129,12 +132,13 @@ final class RouteWorld {
                 first = Double.isNaN(first) ? at : Math.min(first, at);
                 last = Double.isNaN(last) ? at : Math.max(last, at);
             }
+            far = a == 1 ? far : Math.max(far, last - first);
             from[a] = Math.floor(first) - (a == 1 ? BELOW[size] : MARGINS[size]);
             to[a] = Math.floor(last) + (a == 1 ? ABOVE[size] : MARGINS[size]);
             if (!(to[a] - from[a] < MOST_SIDE)) return null;
             cells *= to[a] - from[a] + 1.0;
         }
-        if (cells > MOST_CELLS[size]) return null;
+        if (cells > MOST_CELLS[size] || MARGINS[size] > NEAR_MARGIN && far < FAR) return null;
         return new int[]{(int) from[0], (int) from[1], (int) from[2], (int) to[0], (int) to[1], (int) to[2]};
     }
 
