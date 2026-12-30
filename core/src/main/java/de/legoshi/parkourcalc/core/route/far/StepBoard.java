@@ -62,6 +62,7 @@ final class StepBoard {
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
+    private static final int LEAVING = 2;
     private static final long CHECKING = 9L;
     private static final long TOUCHING = 8L;
     private static final long TOUCHES = 2_000_000_000L;
@@ -128,6 +129,7 @@ final class StepBoard {
         StepLand.Node walks;
         StepMap.Step proves;
         boolean asks;
+        boolean leaves;
         StepArrival by;
         int round;
 
@@ -163,7 +165,7 @@ final class StepBoard {
         }
 
         boolean wild() {
-            return from == null && window == null && ahead == null && proves == null && !asks;
+            return from == null && window == null && ahead == null && proves == null && !asks && !leaves;
         }
 
         boolean runs() {
@@ -183,7 +185,7 @@ final class StepBoard {
         }
 
         String name() {
-            return asks ? "job: can the plan land" : proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
+            return leaves ? "job: can a jump from here land" : asks ? "job: can the plan land" : proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
         }
     }
 
@@ -489,7 +491,7 @@ final class StepBoard {
                 } else if (job.asks) {
                     asking = true;
                     proving++;
-                } else if (job.proves != null) {
+                } else if (job.leaves || job.proves != null) {
                     proving++;
                 } else if (job.ahead != null) {
                     scouting++;
@@ -586,8 +588,8 @@ final class StepBoard {
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
         searched += nanos;
-        if (job.asks) {
-            asking = false;
+        if (job.asks || job.leaves) {
+            asking = asking && !job.asks;
             proving--;
             notifyAll();
             return;
@@ -710,6 +712,11 @@ final class StepBoard {
             Job asks = new Job();
             asks.asks = true;
             return asks;
+        }
+        if (spreads && best == Integer.MAX_VALUE && proving * LEAVING < workers && proof.isLeaving()) {
+            Job leaves = new Job();
+            leaves.leaves = true;
+            return leaves;
         }
         wayAt = Math.max(wayAt, searched + WAY_NANOS);
         Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers || touching * TOUCHING > worked + scouted + TOUCHES * TOUCHING ? null : first();

@@ -7,14 +7,18 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -29,6 +33,7 @@ final class StepProof {
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
+    private static final long TELLS_NANOS = 200_000_000L;
     private static final double PACES = 0.05;
     private static final long FREE_NANOS = 8_000_000_000L;
 
@@ -45,8 +50,10 @@ final class StepProof {
 
     private final StepBoard board;
     private final Map<Integer, Integer> floors = new ConcurrentHashMap<Integer, Integer>();
-    private final Set<StepMap.Step> asked = ConcurrentHashMap.newKeySet();
-    private final Set<StepMap.Step> handed = ConcurrentHashMap.newKeySet();
+    private final Map<StepMap.Step, Integer> asked = new ConcurrentHashMap<StepMap.Step, Integer>();
+    private final Map<StepMap.Step, Integer> handed = new ConcurrentHashMap<StepMap.Step, Integer>();
+    private final Set<Integer> stood = ConcurrentHashMap.newKeySet();
+    private final Queue<StepMap.Step> leaving = new ConcurrentLinkedQueue<StepMap.Step>();
     private final AtomicLong spent = new AtomicLong();
     private volatile StepProof like;
     private volatile Optional<Shared> shared;
@@ -67,26 +74,80 @@ final class StepProof {
     }
 
     boolean isBehind(List<StepMap.Step> plan) {
-        return !waits() && plan.stream().filter(step -> isNew(step) && handed.add(step)).count() > 0;
+        if (waits() || plan.isEmpty()) {
+            return false;
+        }
+        stands(plan.get(0).from);
+        boolean out = !leaving.isEmpty();
+        for (int i = 0; i < plan.size(); i++) {
+            int parts = parts(i);
+            if (isNew(plan.get(i), parts) && handed.getOrDefault(plan.get(i), 0) < parts) {
+                handed.put(plan.get(i), parts);
+                out = true;
+            }
+        }
+        return out;
     }
 
-    private boolean isNew(StepMap.Step step) {
-        return !step.landed() && !step.never() && !asked.contains(step);
+    private void stands(StepLand.Node node) {
+        if (node.stands() && node.slime || !stood.add(node.stands() ? node.part : -1 - node.id)) {
+            return;
+        }
+        Stream<StepLand.Node> floor = node.stands() ? part(node).stream().filter(StepLand.Node::stands) : Stream.of(node);
+        floor.flatMap(from -> board.steps.known(from).stream()).filter(step -> isNew(step, MOST_PARTS) && board.steps.left(step.to) < StepMap.NEVER)
+                .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to))).forEach(leaving::add);
+    }
+
+    boolean isLeaving() {
+        return !leaving.isEmpty() && !waits();
+    }
+
+    private static int parts(int ahead) {
+        return ahead < FRONT ? DEEP_PARTS : MOST_PARTS;
+    }
+
+    private boolean isNew(StepMap.Step step, int parts) {
+        return !step.landed() && !step.never() && asked.getOrDefault(step, 0) < parts;
+    }
+
+    void leaves() {
+        List<StepMap.Step> never = new ArrayList<StepMap.Step>();
+        long told = StepClock.nanos();
+        while (!board.task.over() && !waits()) {
+            StepMap.Step step = leaving.poll();
+            if (step == null) {
+                break;
+            }
+            if (isNew(step, MOST_PARTS)) {
+                asked.put(step, MOST_PARTS);
+                if (neverLands(step, MOST_PARTS)) {
+                    never.add(step);
+                }
+            }
+            if (StepClock.nanos() - told > TELLS_NANOS) {
+                rulesOut(never);
+                never.clear();
+                told = StepClock.nanos();
+            }
+        }
+        rulesOut(never);
     }
 
     void asks() {
+        leaves();
         for (boolean fewer = true; fewer && !board.task.over() && !waits(); ) {
             List<StepMap.Step> plan = board.way();
             fewer = false;
-            for (StepMap.Step step : plan) {
-                if (isNew(step) && !board.task.over() && !waits()) {
-                    asked.add(step);
-                    rules(step, plan.indexOf(step) < FRONT ? DEEP_PARTS : MOST_PARTS);
+            for (int i = 0; i < plan.size(); i++) {
+                StepMap.Step step = plan.get(i);
+                if (isNew(step, parts(i)) && !board.task.over() && !waits()) {
+                    asked.put(step, parts(i));
+                    rules(step, parts(i));
                     fewer |= step.never();
                 }
             }
         }
-        handed.retainAll(asked);
+        handed.keySet().retainAll(asked.keySet());
     }
 
     void rules(StepMap.Step step) {
@@ -95,14 +156,21 @@ final class StepProof {
 
     private void rules(StepMap.Step step, int parts) {
         if (!step.never() && !step.landed() && neverLands(step, parts)) {
-            synchronized (board) {
-                step.rulesOut();
-                if (board.scout != null) {
-                    board.scout.learns();
-                }
-            }
-            board.steps.respread();
+            rulesOut(Collections.singletonList(step));
         }
+    }
+
+    private void rulesOut(List<StepMap.Step> steps) {
+        if (steps.isEmpty()) {
+            return;
+        }
+        synchronized (board) {
+            steps.forEach(StepMap.Step::rulesOut);
+            if (board.scout != null) {
+                board.scout.learns();
+            }
+        }
+        board.steps.respread();
     }
 
     private static boolean asks(StepLand.Node from, StepMap.Step step) {
