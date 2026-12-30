@@ -786,7 +786,11 @@ final class RouteJob {
         RouteEngine.Task task = new RouteEngine.Task(seen[0], seen, origin, goal, 1, () -> 0, this::stopped, Thread::new);
         Path way = new Path(found.keys, found.yaws, turnBefore, 0, null);
         List<InputRow> rows = rows(found, seen);
-        if (played(rows, way, seen, task.origin()) == null) return false;
+        if (played(rows, way, seen, task.origin()) == null) {
+            FastPlayer end = RouteRows.play(rows, task.origin(), seen).end();
+            RouteWhy.says("ROWS of a way with %d ticks end beside the goal at %s %s %s, on ground %b", size, end.posX, end.posY, end.posZ, end.onGround);
+            return false;
+        }
         Offer offer = offer(rows, seen, after -> found.worlds.on(after, size));
         if (offer == null) return false;
         offer.route.clicks = found.clicks;
