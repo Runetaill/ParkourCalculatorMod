@@ -228,7 +228,7 @@ public final class JumpTouch {
         List<double[]> out = new ArrayList<double[]>();
         out.add(rect);
         for (double[] floor : places.floors(rect, top)) {
-            out = without(out, floor);
+            out = without(out, floor, SAME);
         }
         for (int x = (int) Math.floor(rect[0]) - 1; x <= (int) Math.floor(rect[1]) + 1; x++) {
             for (int z = (int) Math.floor(rect[2]) - 1; z <= (int) Math.floor(rect[3]) + 1; z++) {
@@ -240,7 +240,7 @@ public final class JumpTouch {
                     }
                     for (int i = 0; i < kind.boxCount && stays; i++) {
                         if (y + kind.boxes[6 * i + 1] < top + MovementRules.HEIGHT - NEAR && y + kind.boxes[6 * i + 4] > top + NEAR) {
-                            out = without(out, kind.grown(i, x, z));
+                            out = without(out, kind.grown(i, x, z), SAME);
                         }
                     }
                 }
@@ -249,13 +249,13 @@ public final class JumpTouch {
         return out.toArray(new double[0][]);
     }
 
-    static List<double[]> without(List<double[]> rects, double[] cut) {
+    static List<double[]> without(List<double[]> rects, double[] cut, double by) {
         List<double[]> out = new ArrayList<double[]>();
         for (double[] r : rects) {
-            double west = Math.max(r[0], cut[0] - SAME);
-            double east = Math.min(r[1], cut[1] + SAME);
-            double north = Math.max(r[2], cut[2] - SAME);
-            double south = Math.min(r[3], cut[3] + SAME);
+            double west = Math.max(r[0], cut[0] - by);
+            double east = Math.min(r[1], cut[1] + by);
+            double north = Math.max(r[2], cut[2] - by);
+            double south = Math.min(r[3], cut[3] + by);
             if (west >= east || north >= south) {
                 out.add(r);
                 continue;
