@@ -76,7 +76,17 @@ public final class RouteHelperMain {
             if (job != next) return;
             job = null;
         }
-        System.gc();
+        Thread ended = Thread.currentThread();
+        new Thread(() -> cleans(ended), "pkc-route-clean").start();
+    }
+
+    private void cleans(Thread ended) {
+        try {
+            ended.join();
+        } catch (InterruptedException e) {
+            return;
+        }
+        if (job == null) System.gc();
     }
 
     private static String state() {
