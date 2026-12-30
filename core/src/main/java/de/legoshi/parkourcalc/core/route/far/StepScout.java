@@ -31,7 +31,7 @@ final class StepScout {
     private static final int NEXT = 3;
     private static final double DOUBTFUL = 1000.0;
     private static final int LEVELS = 9;
-    private static final int DETOURS = 16;
+    private static final int DETOURS = 2;
     private static final double SAME_BOUNCE = 1.0e5;
     private static final double SURELY_SPENT = 3.0e9;
     private static final int FAR_TICKS = 20;
@@ -134,6 +134,7 @@ final class StepScout {
     private final Map<StepMap.Step, Double> bounces = new IdentityHashMap<StepMap.Step, Double>();
     private StepSpread.Reach reach;
     private final Map<StepMap.Step, Double> detours = new HashMap<StepMap.Step, Double>();
+    private Map<StepMap.Step, Double> around = new HashMap<StepMap.Step, Double>();
     private final Map<List<Object>, List<Leaving>> leavings = new HashMap<List<Object>, List<Leaving>>();
     private StepBounces chains;
     private StepArrival front;
@@ -303,7 +304,13 @@ final class StepScout {
 
     boolean opensNext() {
         StepMap.Step next = plan.isEmpty() ? null : plan.get(0);
-        return next != null && !next.landed() && next.look != null && !next.look.busy && next.look.lands.isEmpty() && next.look.level < STRONGER;
+        if (next == null || next.look == null || next.look.busy) {
+            return false;
+        }
+        if (next.landed() || !next.look.lands.isEmpty()) {
+            return board.there(next.to).stream().allMatch(at -> at.slips);
+        }
+        return next.look.level < STRONGER;
     }
 
     boolean asks(StepMap.Step step) {
@@ -698,6 +705,10 @@ final class StepScout {
         return true;
     }
 
+    private double detour(StepMap.Step step, StepSpread.Reach hull, Map<StepMap.Step, Double> all) {
+        return !StepBounces.springs(step.to) || StepBounces.springs(step.from) ? 0.0 : all.computeIfAbsent(step, k -> detour(k, hull));
+    }
+
     private double detour(StepMap.Step step, StepSpread.Reach hull) {
         if (!StepBounces.springs(step.to) || StepBounces.springs(step.from)) {
             return 0.0;
@@ -739,11 +750,14 @@ final class StepScout {
     }
 
     private boolean leadsOn() {
-        reach = board.steps.reach(this::risks, null, 0.0);
+        Map<StepMap.Step, Double> known = around;
+        reach = board.steps.reach(step -> risks(step) + known.getOrDefault(step, 0.0), null, 0.0);
         chains = chains(reach);
         for (int i = 0; i < DETOURS; i++) {
             StepSpread.Reach before = reach;
-            reach = board.steps.reach(step -> risks(step) + detour(step, before), null, 0.0);
+            Map<StepMap.Step, Double> now = new HashMap<StepMap.Step, Double>();
+            reach = board.steps.reach(step -> risks(step) + detour(step, before, now), null, 0.0);
+            around = now;
             if (Arrays.equals(before.left, reach.left)) {
                 break;
             }

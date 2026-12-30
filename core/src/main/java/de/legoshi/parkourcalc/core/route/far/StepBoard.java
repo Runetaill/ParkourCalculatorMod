@@ -57,6 +57,9 @@ final class StepBoard {
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
+    private static final long CHECKING = 6L;
+    private static final long LOOKING = 3L;
+    private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
     private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
@@ -222,6 +225,7 @@ final class StepBoard {
     private int picks;
     private long worked;
     private long scouted;
+    private long checked;
     private long proved;
     private long waded;
     private long webbed;
@@ -492,7 +496,7 @@ final class StepBoard {
     }
 
     private boolean looksAhead() {
-        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4;
+        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4 && scouted <= LOOKING * worked + LOOKS_AFTER;
     }
 
     private void explores() {
@@ -1046,6 +1050,14 @@ final class StepBoard {
 
     synchronized boolean opensNext() {
         return scout != null && scout.opensNext();
+    }
+
+    synchronized boolean checks() {
+        return scout != null && !scout.opensNext() && checked * CHECKING <= worked + scouted;
+    }
+
+    synchronized void checked(long nanos) {
+        checked += nanos;
     }
 
     synchronized double nearest() {

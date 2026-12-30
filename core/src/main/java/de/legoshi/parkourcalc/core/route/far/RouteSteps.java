@@ -312,7 +312,7 @@ public final class RouteSteps implements RouteEngine {
         }
 
         private boolean checks(int hand) {
-            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
+            return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.checks() && probe.checks();
         }
 
         private synchronized boolean stands() {

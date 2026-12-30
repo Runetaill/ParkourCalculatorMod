@@ -22,7 +22,7 @@ final class StepProbe {
     static final double UNKNOWN = 100.0;
     private static final int SURE = 2;
     static final int LANDED = 100;
-    private static final int REPLANS = 40;
+    private static final int REPLANS = 3;
     private static final long QUICK_NANOS = 60_000_000L;
     private static final long[] LONG_NANOS = {150_000_000L, 400_000_000L};
     private static final long[] FIRST_NANOS = {250_000_000L, 1_000_000_000L};
@@ -61,12 +61,14 @@ final class StepProbe {
             checking.add(step);
         }
         long began = System.nanoTime();
+        long worked = StepClock.nanos();
         int missed = misses.getOrDefault(key(step), 0);
         boolean lands = false;
         try {
             lands = lands(step);
         } finally {
             synchronized (board) {
+                board.checked(StepClock.nanos() - worked);
                 checking.remove(step);
                 if (lands ? missed > 0 : !step.landed()) {
                     closed.add(step);
