@@ -604,7 +604,7 @@ final class StepRoad {
         }
     }
 
-    private void works(Job job) {
+    void works(Job job) {
         Start start = starts(job.from);
         StepRoadPiece piece = new StepRoadPiece(this, job, start);
         piece.run();
@@ -892,7 +892,7 @@ final class StepRoad {
         return false;
     }
 
-    private Job again() {
+    Job again() {
         for (int i = agains.size(); i > 0; i--) {
             Again next = agains.poll();
             Place from = next.from;
@@ -922,6 +922,9 @@ final class StepRoad {
                 if (step.to.aim || step.to.stands() && !step.to.slime || ticks > STRETCH) {
                     break;
                 }
+            }
+            if (next.chain.isEmpty() && passes(out)) {
+                continue;
             }
             says("ROAD asks %s > %s again from %s", at(next.stuck.from), at(next.stuck.to), at(from.at.node));
             return begins(out);
@@ -1436,7 +1439,7 @@ final class StepRoad {
         gained = gains ? System.nanoTime() : gained;
         says("ROAD piece %s > %s %s, %s, after %.1f s, %.1f flown, left %.0f > %.0f, %d parts, real %.0f", at(from.at.node), at(job.to), piece.end != null ? "lands" : "misses", piece.ending(), piece.took() / 1.0e9, piece.flown / 1.0e9, piece.least, isle.least(), isles.size(), real.least());
         dears();
-        isle.misses = gains ? 0 : piece.end == null ? isle.misses + 1 : isle.misses;
+        isle.misses = gains ? 0 : piece.end == null && !piece.isLetGo() ? isle.misses + 1 : isle.misses;
         if (piece.end != null && !gains) {
             from.fails++;
             Place there = isle.places.get(job.to.part);
@@ -1445,7 +1448,9 @@ final class StepRoad {
                 joinsAt(there, isle);
             }
         }
-        if (piece.end == null && !gains && job.chain.isEmpty()) {
+        if (piece.isLetGo()) {
+            from.fails += job.chain.isEmpty() ? 1 : 0;
+        } else if (piece.end == null && !gains && job.chain.isEmpty()) {
             roots(job, piece);
             fails(from, start, piece);
         } else if (piece.end != null) {

@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
@@ -184,6 +185,32 @@ public class StepRoadTest {
         assertNotNull(road.failure);
         assertTrue(road.over());
         road.ends();
+    }
+
+    @Test
+    public void aPieceStoppedBecauseItsTargetIsAlreadyReachedDoesNotCountAsMissed() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        road.lands(start, waits(board, 4, 10));
+        road.lands(start, waits(board, 5, 20));
+        StepRoad.Place from = road.real.places.get(stone(board, 5).part);
+        StepRoad.Job job = road.target(from);
+        StepRoad.Start other = new StepRoad.Start(stands(job.to.x), job.to, false);
+        other.isle = road.real;
+        road.real.starts.add(other);
+        road.lands(other, new StepArrival(job.to, stands(job.to.x)));
+        assertTrue(road.passes(job));
+        road.works(job);
+        assertEquals(1, from.fails);
+        assertNull(road.again());
+        assertTrue(road.prices().isEmpty());
+    }
+
+    private StepArrival waits(StepBoard board, int stone, int ticks) {
+        StepLand.Node node = stone(board, stone);
+        return new StepArrival(new StepArrival(board.map.start, board.task.origin()), node, stands(node.x), new int[ticks], new float[ticks]);
     }
 
     private StepArrival bounces(StepLand.Node slime, double up) {
