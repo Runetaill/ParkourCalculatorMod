@@ -421,7 +421,13 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                answers(asked, asks.lands(asked), since);
+                double shut = asked.size() == 1 ? first.direct.shut(asked.get(0)) : 0.0;
+                if (shut > 0.0) {
+                    denies(asked.get(0), shut);
+                    answers(asked, StepAsks.Answer.NO, since);
+                } else {
+                    answers(asked, asks.lands(asked), since);
+                }
                 continue;
             }
             Job job = picks();
@@ -488,6 +494,15 @@ final class StepRoad {
         List<StepMap.Step> out = front == null ? null : asks.next(line(front, null));
         asking += out == null ? 0 : 1;
         return out;
+    }
+
+    private synchronized void denies(StepMap.Step step, double shut) {
+        if (!landed.contains(key(step)) && denied.add(key(step))) {
+            says("ROAD knows no way from %s to %s, %.0f ticks dearer", at(step.from), at(step.to), shut);
+            costs(key(step), shut, Math::max);
+            priced++;
+            stale = true;
+        }
     }
 
     private synchronized void answers(List<StepMap.Step> asked, StepAsks.Answer answer, long since) {
@@ -1087,6 +1102,11 @@ final class StepRoad {
             return;
         }
         stood.merge(stuck.from.part, piece.took(), Long::sum);
+        double shut = first.direct.known(stuck);
+        if (shut > 0.0 && !denied.contains(key(stuck))) {
+            denies(stuck, shut);
+            return;
+        }
         double old = dear.getOrDefault(key(stuck), 0.0);
         boolean rested = old < UNKNOWN && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {

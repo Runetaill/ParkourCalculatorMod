@@ -96,7 +96,7 @@ final class StepDirect implements HeapFloor.Eased {
             return;
         }
         try {
-            lists(jump, board.start, from, step, PROOF_NANOS);
+            lists(jump, board.start, from, step, PROOF_NANOS, true);
             jump.listed = 0L;
             jump.proven = true;
         } finally {
@@ -107,6 +107,28 @@ final class StepDirect implements HeapFloor.Eased {
                 board.scout.learns();
             }
         }
+    }
+
+    double shut(StepMap.Step step) {
+        if (!asks(step.from, step)) {
+            return 0.0;
+        }
+        Jump jump = jumps.computeIfAbsent(key(step.from, step), key -> new Jump());
+        if (!jump.proven && !jump.spent && jump.busy.tryLock()) {
+            try {
+                lists(jump, board.start, step.from, step, PROOF_NANOS, false);
+                jump.listed = 0L;
+                jump.proven = true;
+            } finally {
+                jump.busy.unlock();
+            }
+        }
+        return jump.shut;
+    }
+
+    double known(StepMap.Step step) {
+        Jump jump = asks(step.from, step) ? jumps.get(key(step.from, step)) : null;
+        return jump == null ? 0.0 : jump.shut;
     }
 
     StepArrival lands(StepArrival via, StepMap.Step step, long more) {
@@ -124,7 +146,7 @@ final class StepDirect implements HeapFloor.Eased {
             return null;
         }
         try {
-            List<HopFlights> floors = lists(jump, via, from, step, Math.max(0L, Math.min(PROOF_NANOS, Math.max(LIST_NANOS, spent) - jump.listed)));
+            List<HopFlights> floors = lists(jump, via, from, step, Math.max(0L, Math.min(PROOF_NANOS, Math.max(LIST_NANOS, spent) - jump.listed)), true);
             if (floors.isEmpty() || !isNew(via, step)) {
                 return null;
             }
@@ -154,7 +176,7 @@ final class StepDirect implements HeapFloor.Eased {
         }
     }
 
-    private List<HopFlights> lists(Jump jump, StepArrival via, StepLand.Node from, StepMap.Step step, long nanos) {
+    private List<HopFlights> lists(Jump jump, StepArrival via, StepLand.Node from, StepMap.Step step, long nanos, boolean tells) {
         List<HopFlights> floors = jump.kept.get();
         if (floors == null) {
             floors = floors(via, from, step);
@@ -177,8 +199,10 @@ final class StepDirect implements HeapFloor.Eased {
             jump.shut = climbs ? CLIMBED : CLOSED;
             jump.proven = true;
             jump.kept.clear();
-            closes(jump, step);
-            board.steps.respread();
+            if (tells) {
+                closes(jump, step);
+                board.steps.respread();
+            }
             return Collections.emptyList();
         }
         if (!listed && jump.listed > MOST_NANOS) {
