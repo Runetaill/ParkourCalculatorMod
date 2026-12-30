@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,6 +62,9 @@ final class StepLand {
         double bounce;
         boolean near;
         boolean aim;
+        volatile double off;
+        private double away;
+        private int seen;
         int[] sides = new int[0];
         boolean kicks;
         StepSoak soak;
@@ -288,6 +292,7 @@ final class StepLand {
         double weaker = Double.POSITIVE_INFINITY;
         double soaked = Double.POSITIVE_INFINITY;
         boolean rushed = true;
+        boolean guessed;
         List<StepDoors.Door> doors = Collections.emptyList();
 
         private Hop(Node from, Node to, Hop like) {
@@ -298,6 +303,7 @@ final class StepLand {
             this.weaker = like.weaker;
             this.soaked = like.soaked;
             this.rushed = like.rushed;
+            this.guessed = like.guessed;
             this.doors = like.doors;
         }
 
@@ -374,7 +380,17 @@ final class StepLand {
     final StepCrew crew;
     final List<Node> nodes = new ArrayList<Node>();
     final Node start;
+    private static final double ROAMS = 0.36;
+    private static final double SEEN = 60.0;
+    private static final double KNOWN = 20.0;
+    private static final double FURTHEST = 16.0;
+    private static final double MOST_LACKS = 2.0;
+    private static final double LACKS = 8.0;
+    private static final int PER_PLACE = 3;
+    private static final int MOST_SEEN = 20;
+
     List<Node> aims;
+    private volatile boolean doubted;
     private final List<Node> ends;
     private final TreeMap<Double, List<Node>> floors = new TreeMap<Double, List<Node>>();
     private StepHeights heights;
@@ -571,9 +587,12 @@ final class StepLand {
         return to.dip != null && !from.dips() && !(from.swims() && from.dip == to.dip);
     }
 
-    void joins(Node from, Node to, int ticks, BooleanSupplier stopped) {
+    void joins(Node from, Node to, int ticks) {
         hop(from, to, ticks, false, 0.0);
         reach(from);
+    }
+
+    void joined(BooleanSupplier stopped) {
         aims(stopped);
     }
 
@@ -592,9 +611,13 @@ final class StepLand {
     private void aims(BooleanSupplier stopped) {
         spreads(stopped);
         nodes.forEach(node -> node.near = node.aim = false);
-        this.aims = leads() ? ends : closest();
+        ends.forEach(node -> node.off = 0.0);
+        this.aims = isOpen() ? open() : ends;
         Deque<Node> due = new ArrayDeque<Node>(aims);
-        aims.forEach(node -> node.near = node.aim = true);
+        for (Node node : aims) {
+            node.near = true;
+            node.aim = ends.contains(node) && node.there < Double.POSITIVE_INFINITY;
+        }
         while (!due.isEmpty()) {
             for (Hop hop : due.poll().back) {
                 if (!hop.from.near) {
@@ -1163,20 +1186,110 @@ final class StepLand {
         return out;
     }
 
-    private List<Node> closest() {
+    private List<Node> open() {
         double[] region = {goal.min.x, goal.max.x, goal.min.z, goal.max.z};
-        Node out = start;
-        double least = Double.POSITIVE_INFINITY;
+        List<Node> out = new ArrayList<Node>();
         for (Node node : nodes) {
-            if (node.stands() && node.there < Double.POSITIVE_INFINITY) {
-                double off = Far.of(HopRects.gap(HopRects.hull(node.rects), region), Math.max(0.0, Math.max(goal.min.y - node.height, node.height - goal.max.y)));
-                if (off < least) {
-                    least = off;
-                    out = node;
+            if (node.stands() && node.there < Double.POSITIVE_INFINITY && !ends.contains(node)) {
+                node.away = HopRects.gap(HopRects.hull(node.rects), region) / ROAMS + Far.climbs(goal.min.y - node.height, node.height - goal.max.y);
+                out.add(node);
+            }
+        }
+        if (out.isEmpty()) {
+            return Collections.singletonList(start);
+        }
+        out.sort(Comparator.comparingDouble(node -> node.away));
+        out.forEach(node -> node.off = node.away + SEEN * node.seen);
+        List<Node> all = ends.stream().filter(node -> node.there < Double.POSITIVE_INFINITY).collect(Collectors.toList());
+        all.addAll(out);
+        return all;
+    }
+
+    private double away(Node node, double[] region) {
+        return HopRects.gap(HopRects.hull(node.rects), region) / ROAMS + Far.climbs(goal.min.y - node.height, node.height - goal.max.y);
+    }
+
+    private double lacks(Node from, Node to) {
+        double rise = to.height - from.height - (from.stands() ? 0.0 : 1.0);
+        double vy = from.hangs() ? MovementRules.LADDER_CLIMB : from.swims() ? OUT : Math.max(jump, from.bounce);
+        if (rise > StepFlight.apex(vy) + SAME) {
+            return Double.POSITIVE_INFINITY;
+        }
+        int ticks = 1;
+        for (double y = vy, next = StepFlight.falling(vy); next > 0.0 || y + next >= rise; next = StepFlight.falling(next)) {
+            y += next;
+            ticks++;
+        }
+        return StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) - ticks;
+    }
+
+    boolean guesses(Set<Node> reached, int most) {
+        double[] region = {goal.min.x, goal.max.x, goal.min.z, goal.max.z};
+        List<Object[]> all = new ArrayList<Object[]>();
+        for (Node to : new ArrayList<Node>(nodes)) {
+            if (!to.stands() && !to.hangs() || to == start || reached.contains(to)) {
+                continue;
+            }
+            double away = away(to, region) + (to.there < Double.POSITIVE_INFINITY ? KNOWN : 0.0);
+            for (Node from : reached) {
+                if (!from.stands() && !from.hangs() && !from.swims() || from.part == to.part || from.hops.containsKey(to) || Far.of(from.x - to.x, from.z - to.z) > FURTHEST) {
+                    continue;
+                }
+                double lacks = lacks(from, to);
+                if (lacks <= MOST_LACKS) {
+                    all.add(new Object[]{away + LACKS * Math.max(0.0, lacks), from, to});
                 }
             }
         }
-        return Collections.singletonList(out);
+        all.sort(Comparator.comparingDouble(one -> (Double) one[0]));
+        Map<Node, Integer> given = new HashMap<Node, Integer>();
+        int count = 0;
+        for (Object[] one : all) {
+            Node from = (Node) one[1];
+            Node to = (Node) one[2];
+            if (count == most) {
+                break;
+            }
+            if (given.getOrDefault(from, 0) >= PER_PLACE || given.getOrDefault(to, 0) >= PER_PLACE) {
+                continue;
+            }
+            given.merge(from, 1, Integer::sum);
+            given.merge(to, 1, Integer::sum);
+            hop(from, to, Math.max(1, StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) + REST), false, 0.0);
+            Hop hop = from.hops.get(to);
+            if (hop != null) {
+                hop.guessed = true;
+            }
+            reach(from);
+            count++;
+        }
+        doubted |= count > 0;
+        return count > 0;
+    }
+
+    static boolean guessed(Node from, Node to) {
+        Hop hop = from.hops.get(to);
+        return hop != null && hop.guessed;
+    }
+
+    boolean beyond(Node node) {
+        return isOpen() && node.there == Double.POSITIVE_INFINITY;
+    }
+
+    boolean isOpen() {
+        return doubted || !leads();
+    }
+
+    void doubts(BooleanSupplier stopped) {
+        doubted = true;
+        aims(stopped);
+    }
+
+    void sees(Node node) {
+        if (isOpen() && node.seen < MOST_SEEN && !node.aim) {
+            node.seen++;
+            node.off = node.away + SEEN * node.seen;
+        }
     }
 
     private static int soonest(Hop hop) {
