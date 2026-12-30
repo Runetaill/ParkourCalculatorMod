@@ -1251,7 +1251,7 @@ final class StepBack implements HeapFloor.Eased {
 
     private List<StepArrival> chained(StepArrival from, List<StepLand.Node> nodes, StepLand.Node to, HopGoal goal, int rounds, BooleanSupplier late) {
         List<StepArrival> out = new ArrayList<StepArrival>();
-        StepLand.Node first = from.node.hangs() ? from.node : place(from);
+        StepLand.Node first = from.node.hangs() || from.node.swims() || from.node.dips() ? from.node : place(from);
         if (first == null || nodes.stream().anyMatch(node -> !node.stands() && !node.hangs() && !node.swims() && !node.dips())) {
             return out;
         }

@@ -1256,7 +1256,11 @@ final class StepScout {
 
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
-        if (StepBounces.springs(step.from) && from.before != null && StepLeaps.asks(step) && (elsewhere(ahead, from, landings) || step.carried(from.player.motionY) && runs(steps, from, step, landings) || ahead.level == 0)) {
+        boolean sprung = StepBounces.springs(step.from) && from.before != null;
+        if (sprung && StepLeaps.asks(step) && (elsewhere(ahead, from, landings) || step.carried(from.player.motionY) && runs(steps, from, step, landings))) {
+            return;
+        }
+        if (sprung && (step.to.stands() || step.to.hangs()) && steps.sways(from, step, landings) || sprung && StepLeaps.asks(step) && ahead.level == 0) {
             return;
         }
         steps.stronger(from, step, false);

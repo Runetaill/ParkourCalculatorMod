@@ -71,6 +71,11 @@ final class StepSearch implements HeapFloor.Eased {
     private static final long WHOLE_NANOS = 1_250_000_000L;
     private static final long KICK_NANOS = 2_000_000_000L;
     private static final int PLUNGES = 4;
+    private static final int SWAYS = 4;
+    private static final int SWAYED = 80;
+    private static final int SWAY = -12;
+    private static final int SWAY_ROUNDS = 3;
+    private static final long SWAY_NANOS = 60_000_000L;
     private static final int SOAKS = -11;
     private static final int MOST_SOAKS = 3;
     private static final long SOAK_NANOS = 500_000_000L;
@@ -602,6 +607,9 @@ final class StepSearch implements HeapFloor.Eased {
             landings.addAll(bouncesWhole(from, step));
         }
         if (landings.isEmpty() && springs) {
+            sways(from, step, landings);
+        }
+        if (landings.isEmpty() && springs) {
             landings.addAll(board.back.around(from, step.to, board.back.goal(step.to)));
         }
         if (landings.isEmpty() && springs) {
@@ -681,6 +689,18 @@ final class StepSearch implements HeapFloor.Eased {
         }
         between(via, landing);
         return board.takes(landing) && wanted;
+    }
+
+    boolean sways(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
+        int round = 0;
+        while (round < SWAY_ROUNDS && !from.notes().vainBefore.add(Arrays.asList(SWAY, step.to.id, round))) {
+            round++;
+        }
+        StepArrival at = round < SWAY_ROUNDS ? from.before : null;
+        for (int back = 1; back <= SWAYS && at != null && from.tick - at.tick <= SWAYED && landings.isEmpty(); back++, at = at.before) {
+            landings.addAll(new StepSway(board, from, back, step.to, round).lands(SWAY_NANOS << 2 * round));
+        }
+        return keeps(step, landings);
     }
 
     private boolean kicksAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
