@@ -60,7 +60,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final long ANEW_NANOS = 300_000_000L;
     private static final int WHOLE = 3;
     private static final int WHOLE_ASKS = 2;
-    private static final long WHOLE_NANOS = 2_500_000_000L;
+    private static final long WHOLE_NANOS = 1_250_000_000L;
     private static final int ALONG = -1;
     private static final int ONWARD = -7;
     private static final int CLIMB = -2;
@@ -326,7 +326,7 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     boolean sprung(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
-        if (!StepBounces.springs(from.node) || !unreached(step)) {
+        if (!StepBounces.springs(from.node) || !unreached(step) || board.weigh.unseen(step, from)) {
             return false;
         }
         landings.addAll(bouncesWhole(from, step));
@@ -345,7 +345,7 @@ final class StepSearch implements HeapFloor.Eased {
             places.add(at.node.id);
             at = at.before;
         }
-        if (over.size() < 2 || at == null || !at.node.stands() || StepBounces.springs(at.node) || !step.to.stands() && !step.to.hangs()) {
+        if (over.isEmpty() || at == null || !at.node.stands() || StepBounces.springs(at.node) || !step.to.stands() && !step.to.hangs()) {
             return Collections.<StepArrival>emptyList();
         }
         places.add(at.node.id);
@@ -354,7 +354,7 @@ final class StepSearch implements HeapFloor.Eased {
                 return Collections.<StepArrival>emptyList();
             }
         }
-        return board.back.chained(at, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, WHOLE_NANOS);
+        return board.back.chained(at, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, WHOLE_NANOS * over.size());
     }
 
     boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
@@ -372,6 +372,7 @@ final class StepSearch implements HeapFloor.Eased {
                 landings.addAll(board.back.chained(at.before, over, step.to, board.back.goal(step.to), HopChain.ROUNDS, ANEW_NANOS));
             }
         }
+        springs &= !board.weigh.unseen(step, from);
         if (landings.isEmpty() && springs) {
             landings.addAll(bouncesWhole(from, step));
         }
