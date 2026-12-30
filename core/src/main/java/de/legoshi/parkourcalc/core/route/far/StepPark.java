@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -102,12 +103,20 @@ final class StepPark {
     }
 
     static FastPlayer rests(FastWorld world, StepGround ground, StepLand.Node node, FastPlayer like) {
+        return rests(world, ground, node, like, node, 0);
+    }
+
+    static FastPlayer rests(FastWorld world, StepGround ground, StepLand.Node node, FastPlayer like, StepLand.Node towards, int round) {
         List<double[]> spots = new ArrayList<double[]>();
         spots.add(new double[]{node.x, node.z});
         for (double[] rect : node.rects) {
             for (int i = 0; i < SPOTS * SPOTS; i++) {
                 spots.add(new double[]{rect[0] - OUT + (rect[1] - rect[0] + 2.0 * OUT) * (i % SPOTS) / (SPOTS - 1), rect[2] - OUT + (rect[3] - rect[2] + 2.0 * OUT) * (i / SPOTS) / (SPOTS - 1)});
             }
+        }
+        if (round > 0) {
+            Comparator<double[]> nearest = Comparator.comparingDouble(spot -> Math.hypot(spot[0] - towards.x, spot[1] - towards.z));
+            spots.sort(round % 2 == 1 ? nearest : nearest.reversed());
         }
         for (double[] spot : spots) {
             FastPlayer p = rests(world, node, like, spot);
