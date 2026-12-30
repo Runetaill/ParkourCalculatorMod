@@ -424,7 +424,9 @@ final class StepRoad {
             }
             StepMap.Step leap = steps == null ? null : leaps.next(hands);
             if (leap != null) {
-                leaps.leaps(steps, leap, this::leapt);
+                if (!leaps.leaps(steps, leap, this::reaches, this::leapt)) {
+                    closes(leap);
+                }
                 continue;
             }
             Job job = picks();
@@ -439,6 +441,19 @@ final class StepRoad {
                 ends(job, System.nanoTime() - began);
             }
         }
+    }
+
+    private synchronized void closes(StepMap.Step leap) {
+        if (landed.contains(key(leap))) {
+            return;
+        }
+        costs(key(leap), NO, Math::max);
+        priced++;
+        stale = true;
+    }
+
+    private synchronized boolean reaches(int part) {
+        return isles.stream().anyMatch(isle -> isle.places.containsKey(part));
     }
 
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
