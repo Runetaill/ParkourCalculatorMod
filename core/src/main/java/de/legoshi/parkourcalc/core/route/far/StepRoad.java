@@ -440,7 +440,7 @@ final class StepRoad {
                 spends(0, since);
                 continue;
             }
-            StepMap.Step leap = steps == null ? null : leaps.next(hands);
+            StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
             long began = System.nanoTime();
             if (leap != null) {
                 if (!leaps.leaps(steps, leap, this::reaches, this::leapt)) {
@@ -476,6 +476,10 @@ final class StepRoad {
             kept.checks(asked, out);
         }
         return out;
+    }
+
+    private boolean isLanded(long hop) {
+        return landed.contains(hop);
     }
 
     private synchronized void closes(StepMap.Step leap) {

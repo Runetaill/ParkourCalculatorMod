@@ -19,6 +19,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 
 final class StepRoadLeaps {
 
@@ -51,6 +52,7 @@ final class StepRoadLeaps {
     private final FastPlayer like;
     private final BooleanSupplier over;
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
+    private final Deque<StepMap.Step> later = new ArrayDeque<StepMap.Step>();
     private final Map<Long, Integer> asked = new HashMap<Long, Integer>();
     private final Map<StepMap.Step, List<StepMap.Step>> onward = new HashMap<StepMap.Step, List<StepMap.Step>>();
     private final Set<List<Number>> begun = new HashSet<List<Number>>();
@@ -100,10 +102,24 @@ final class StepRoadLeaps {
         return step.doors.isEmpty() && !step.swims && (step.to.stands() || step.to.hangs()) && !step.to.moved();
     }
 
-    synchronized StepMap.Step next(int hands) {
-        StepMap.Step out = busy >= Math.max(1, hands / PER_LEAP) || spent > FIRST + (System.nanoTime() - began) / SHARE * hands ? null : open.pollLast();
+    synchronized StepMap.Step next(int hands, Predicate<StepMap.Step> landed) {
+        if (busy >= Math.max(1, hands / PER_LEAP) || spent > FIRST + (System.nanoTime() - began) / SHARE * hands) {
+            return null;
+        }
+        later.removeIf(landed.or(open::contains));
+        StepMap.Step out = open.pollLast();
+        if (out == null && !later.isEmpty()) {
+            out = later.pollFirst();
+            asked.merge(StepRoad.key(out), 1, Integer::sum);
+        }
         busy += out == null ? 0 : 1;
         return out;
+    }
+
+    private synchronized void again(StepMap.Step step, int round) {
+        if (round < DEEPEST && !later.contains(step)) {
+            later.addLast(step);
+        }
     }
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
@@ -151,6 +167,9 @@ final class StepRoadLeaps {
             }
         }
         StepRoad.says("ROAD leaps %s > %s %s, round %d, %d starts, %.1f s", StepRoad.at(step.from), StepRoad.at(step.to), landed > 0 ? "lands" : "misses", round, tries, (StepClock.nanos() - since) / 1.0e9);
+        if (landed == 0 && tries > 0) {
+            again(step, round);
+        }
         return landed > 0 || tries == 0 || over.getAsBoolean();
     }
 

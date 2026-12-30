@@ -106,8 +106,9 @@ public class PressLegTest {
         for (int x : new int[]{3, 4, 7, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25}) {
             world.set(x, 0, 0, STONE);
         }
-        world.set(2, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 3, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
-        world.set(3, 1, 0, BlockKind.of("minecraft:stone_button", 4, 0.6F, new double[0]));
+        world.set(2, 0, 0, BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}));
+        world.set(2, 0, -1, STONE);
+        world.set(2, 1, -1, BlockKind.of("minecraft:stone_button", 5, 0.6F, new double[0]));
         goal = goal(25.0, 1.0);
         FastPlayer from = start();
         new Movement189(world).setPosition(from, 3.5, 1.0, 0.5);
