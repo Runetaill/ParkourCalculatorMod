@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopLine;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -45,7 +46,9 @@ final class StepAsks {
     private static final int MOST_SPOTS = 6;
     private static final double ON_LADDER = 0.1;
     private static final double RUN_UP = 1.0;
+    private static final double FULL_RUN = 2.0;
     private static final double ALONG = 0.26;
+    private static final double STEPS_UP = 0.6;
     private static final double RESTING = -0.0784000015258789;
 
     enum Answer { YES, MAYBE, NO, NEVER, UNKNOWN }
@@ -150,14 +153,22 @@ final class StepAsks {
         return this;
     }
 
+    private static boolean isOn(StepLand.Node floor, double[] at) {
+        return Arrays.stream(floor.rects).anyMatch(rect -> off(StepProbe.within(rect, at[0], at[1]), at[0], at[1]) < ON_THE_RECT);
+    }
+
     private boolean carries(StepMap.Step step, double[] spot, double heading) {
-        double[] back = {spot[0] - RUN_UP * Math.cos(heading), spot[1] - RUN_UP * Math.sin(heading)};
-        if (into == null || step.edge.hangs() || Arrays.stream(step.from.rects).anyMatch(rect -> off(StepProbe.within(rect, back[0], back[1]), back[0], back[1]) < ON_THE_RECT)) {
+        double[] back = {spot[0] - FULL_RUN * Math.cos(heading), spot[1] - FULL_RUN * Math.sin(heading)};
+        if (into == null || step.edge.hangs() || isOn(step.from, back)) {
             return true;
         }
         for (StepMap.Step before : into.apply(step.from)) {
             double[] region = before.from.region;
-            for (int i = 0; i <= 4 && before.from != step.to; i++) {
+            if (Math.abs(before.from.height - step.from.height) <= STEPS_UP && isOn(before.from, back)) {
+                return true;
+            }
+            boolean leaps = before.from != step.to && HopRects.gap(before.from.rects, step.edge.rects) >= RUN_UP;
+            for (int i = 0; i <= 4 && leaps; i++) {
                 double x = spot[0] - (i == 4 ? before.from.x : region[i % 2]);
                 double z = spot[1] - (i == 4 ? before.from.z : region[2 + i / 2]);
                 double far = Math.hypot(x, z);
