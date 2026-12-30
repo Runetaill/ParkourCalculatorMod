@@ -57,9 +57,11 @@ final class StepBoard {
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
-    private static final long CHECKING = 6L;
+    private static final long CHECKING = 9L;
     private static final long UNASKED_AFTER = 8_000_000_000L;
     private static final double NEARER = 5.0;
+    private static final long STOOD_NANOS = 1_000_000_000L;
+    private static final double STOOD_TICKS = 25.0;
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
@@ -230,6 +232,7 @@ final class StepBoard {
     private long checked;
     private double before = Double.POSITIVE_INFINITY;
     private long nearedAt;
+    private long stoodAt;
     private long proved;
     private long waded;
     private long webbed;
@@ -585,15 +588,24 @@ final class StepBoard {
             before = nearest;
             nearedAt = worked + scouted;
         }
+        long now = worked + scouted;
+        if (standsLong() && now - stoodAt > STOOD_NANOS * hands && scout != null && spreads && scout.leads()) {
+            stoodAt = now;
+            scout.stands(STOOD_TICKS);
+        }
+    }
+
+    private boolean standsLong() {
+        return best == Integer.MAX_VALUE && worked + scouted - nearedAt > UNASKED_AFTER * hands;
     }
 
     private Job unasked() {
-        if (worked + scouted - nearedAt < UNASKED_AFTER * hands || trying > 0 || triedNew > UNTRIED_SHARE * worked) {
+        if (!standsLong() || trying > 0 || triedNew > UNTRIED_SHARE * worked) {
             return null;
         }
-        StepArrival front = front();
+        StepArrival front = scout.front();
         Job out = null;
-        for (StepMap.Step step : front == null ? Collections.<StepMap.Step>emptyList() : steps.untried(front.node)) {
+        for (StepMap.Step step : front == null || !at.containsKey(front.node) ? Collections.<StepMap.Step>emptyList() : steps.untried(front.node)) {
             out = untried(out, there(front.node), step, ahead(front, step));
         }
         if (out != null) {
@@ -616,6 +628,10 @@ final class StepBoard {
             Job proof = new Job();
             proof.proves = doubt;
             return proof;
+        }
+        Job real = scout == null || !spreads || best < Integer.MAX_VALUE || running > 0 || !scout.leads() || !scout.waits() ? null : runs();
+        if (real != null) {
+            return real;
         }
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {

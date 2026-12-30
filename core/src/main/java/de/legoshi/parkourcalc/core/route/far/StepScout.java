@@ -119,6 +119,7 @@ final class StepScout {
         private final boolean more;
         private StepArrival landed;
         private StepArrival running;
+        private boolean brief;
 
         private Ahead(StepMap.Step step, StepArrival from, Look look, int level, boolean more) {
             this.step = step;
@@ -143,6 +144,7 @@ final class StepScout {
     private long plannedAt;
     private long plannedTook;
     private StepLand.Node stuck;
+    private final Map<StepLand.Node, Double> stood = new HashMap<StepLand.Node, Double>();
     private final Map<List<Object>, List<Integer>> vain = new HashMap<List<Object>, List<Integer>>();
     private boolean idle;
     private boolean changed = true;
@@ -305,6 +307,22 @@ final class StepScout {
         return null;
     }
 
+    StepArrival front() {
+        return front;
+    }
+
+    void stands(double ticks) {
+        if (front != null) {
+            stood.merge(front.node, ticks, Double::sum);
+            learns();
+        }
+    }
+
+    boolean waits() {
+        StepMap.Step next = plan.isEmpty() ? null : plan.get(0);
+        return next != null && next.look != null && !next.look.lands.isEmpty() && opensNext();
+    }
+
     boolean opensNext() {
         StepMap.Step next = plan.isEmpty() ? null : plan.get(0);
         if (next == null || next.look == null || next.look.busy) {
@@ -453,7 +471,7 @@ final class StepScout {
             }
             return look.nearer == step ? risks(step) : look.nearer.cost() + risks(look.nearer) - look.nearer.ticks;
         }
-        double risk = VAIN * look.vain.stream().filter(ticks -> ticks <= step.ticks).count() + (look.level > 0 ? 0.0 : jumps(step));
+        double risk = stood.getOrDefault(step.from, 0.0) + VAIN * look.vain.stream().filter(ticks -> ticks <= step.ticks).count() + (look.level > 0 ? 0.0 : jumps(step));
         for (StepMap.Step leg : step.legs) {
             risk += leg.landed() ? 0.0 : risks(leg);
         }
@@ -1009,6 +1027,7 @@ final class StepScout {
             }
         }
         if (!landings.isEmpty() || step.to.boosts() && ahead.level <= STRONGER || ahead.level <= (StepLeaps.asks(step) ? REAL : STANDING) && (StepBounces.springs(step.from) ? Math.min(closest, chased) : closest) > OFF) {
+            ahead.brief = landings.isEmpty() && !step.to.boosts();
             return;
         }
         long nanos = (long) (seconds(ahead.level) * 1.0e9);
@@ -1079,7 +1098,7 @@ final class StepScout {
         boolean hangs = !ahead.step.from.stands() || StepBounces.springs(ahead.step.from);
         if (!hangs || look.tries % GUESSES == 0) {
             look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, ahead.from.player.motionY);
-            ahead.step.doubts(doubts(look, look.level), ahead.from.player.motionY);
+            ahead.step.doubts(doubts(look, ahead.brief ? 0 : look.level), ahead.from.player.motionY);
             look.level++;
         }
     }
