@@ -848,11 +848,9 @@ final class StepRoad {
         says("ROAD forgives %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
         worked = 0L;
         forgives += FORGIVES / 2;
-        dear.clear();
-        dear.putAll(said);
+        dear.replaceAll((key, price) -> Math.max(said.getOrDefault(key, 0.0), price / 2.0));
         spent.clear();
-        vain.clear();
-        rooted.clear();
+        rooted.replaceAll((part, price) -> price / 2.0);
         shut.clear();
         agained.clear();
         chained.clear();
