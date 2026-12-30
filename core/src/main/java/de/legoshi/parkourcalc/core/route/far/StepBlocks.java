@@ -614,6 +614,12 @@ final class StepBlocks {
         return out;
     }
 
+    FastWorld with(BitSet when, int tick) {
+        int now = version(tick);
+        int next = when.nextSetBit(now);
+        return next == now ? null : worlds.get(next < 0 ? when.previousSetBit(now) : next);
+    }
+
     int settled() {
         return since.get(since.size() - 1);
     }
