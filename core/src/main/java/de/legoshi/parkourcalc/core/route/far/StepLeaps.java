@@ -244,6 +244,21 @@ final class StepLeaps {
         return works(board.worlds(from), from.tick, into, next, StepScout.bounces(into, from.player.motionY)) == StepSprings.NOWHERE;
     }
 
+    HopGoal works(StepArrival from, StepMap.Step into, StepMap.Step next) {
+        double[][] works = works(board.worlds(from), from.tick, into, next, StepScout.bounces(into, from.player.motionY));
+        if (works.length == 0) {
+            return null;
+        }
+        double[] all = works[0].clone();
+        for (double[] one : works) {
+            all[0] = Math.min(all[0], one[0]);
+            all[1] = Math.max(all[1], one[1]);
+            all[2] = Math.min(all[2], one[2]);
+            all[3] = Math.max(all[3], one[3]);
+        }
+        return HopGoal.stand(all[0], all[1], all[2], all[3], into.to.height).rising(next.weakest());
+    }
+
     private double[][] works(StepWorlds worlds, int tick, StepMap.Step into, StepMap.Step next, double bounce) {
         return (next.to.stands() || next.to.hangs()) && StepBounces.springs(next.from) ? springs.pads(worlds, tick, into, next, lands(next), bounce) : new double[0][];
     }

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
@@ -768,6 +769,16 @@ final class StepScout {
         return step.doors.isEmpty() ? -toward(p, step) : StepDoors.away(step.doors, p);
     }
 
+    private HopGoal stops(StepMap.Step step, StepArrival via) {
+        HopGoal out = board.back.goal(step.to);
+        if (!StepBounces.springs(step.to)) {
+            return out;
+        }
+        StepMap.Step onward = StepBounces.springs(step.from) ? onward(step, via) : null;
+        HopGoal works = onward == null ? null : board.leaps.works(via, step, onward);
+        return works == null ? out.rising(STRONG * bounces(step, via.player.motionY)) : works;
+    }
+
     boolean runs(StepSearch steps, StepArrival via, StepMap.Step step, List<StepArrival> landings) {
         StepArrival from = via.before;
         if (from == null) {
@@ -778,6 +789,7 @@ final class StepScout {
         if (turn >= RUNS) {
             return false;
         }
+        HopGoal goal = stops(step, via);
         StepArrival start = rests ? stands(from.node, via.node, from.tick, true) : from;
         boolean falls = StepBounces.springs(step.from);
         StepMap.Step into = board.step(from.node, via.node);
@@ -790,7 +802,7 @@ final class StepScout {
             }
         }
         for (List<StepLand.Node> way : ways) {
-            if (steps.onTheRun(start, way, step, (falls ? FALL_NANOS : RUN_NANOS) << turn, landings)) {
+            if (steps.onTheRun(start, way, step, goal, (falls ? FALL_NANOS : RUN_NANOS) << turn, landings)) {
                 return true;
             }
         }
