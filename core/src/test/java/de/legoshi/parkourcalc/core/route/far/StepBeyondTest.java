@@ -117,6 +117,30 @@ public class StepBeyondTest {
     }
 
     @Test
+    public void aMapMadeAnewReachesNoFurtherThanBefore() {
+        FastWorld world = new FastWorld(-20, -10, -20, 40, 50, 20);
+        world.set(0, 0, 0, STONE);
+        int[][] corners = {{-3, 0}, {-6, 0}, {-6, 3}, {-3, 3}};
+        for (int y = 0; y < 14; y++) {
+            world.set(corners[y % 4][0], y, corners[y % 4][1], STONE);
+        }
+        world.set(BESIDE, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        StepLand land = new StepLand(world, null, start, goal(BESIDE), () -> false);
+        assertTrue(land.leads());
+        long places = placesWithJumps(land);
+        assertTrue(places < land.nodes.size());
+        land.joined(() -> false);
+        assertEquals(places, placesWithJumps(land));
+    }
+
+    private static long placesWithJumps(StepLand land) {
+        return land.nodes.stream().filter(node -> !node.hops.isEmpty()).count();
+    }
+
+    @Test
     public void failedJumpsStayFailedWhenAJumpIsAdded() {
         StepLand land = land(11);
         StepLand.Node beside = at(land, BESIDE + 0.5, 0.5);

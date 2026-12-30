@@ -1082,8 +1082,13 @@ final class StepLand {
         }
     }
 
+    private double furthest(Node end) {
+        return end.there + (end.there < LONG ? scope.spare : Math.max(scope.spare, end.there));
+    }
+
     private void takes(BooleanSupplier stopped) {
-        double most = Double.POSITIVE_INFINITY;
+        double most = ends.stream().mapToDouble(this::furthest).min().orElse(Double.POSITIVE_INFINITY);
+        launches.upTo(most);
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
             Object[] top = open.poll();
             Node node = (Node) top[1];
@@ -1095,7 +1100,7 @@ final class StepLand {
                 continue;
             }
             if (ends.contains(node)) {
-                most = Math.min(most, node.there + (node.there < LONG ? scope.spare : Math.max(scope.spare, node.there)));
+                most = Math.min(most, furthest(node));
                 launches.upTo(most);
             }
             if (launches(node, node.bounce)) {
