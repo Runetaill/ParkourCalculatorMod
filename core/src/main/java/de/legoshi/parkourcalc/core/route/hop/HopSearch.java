@@ -768,8 +768,8 @@ public final class HopSearch {
         if (rest != null) {
             line(rest);
         }
-        node.shade.rests();
         if (doors != null) {
+            node.shade.rests();
             next.forEach(child -> child.shade.rests());
         }
         if (doors != null && size > this.known.room(CROWDED)) {
@@ -991,12 +991,10 @@ public final class HopSearch {
             if (node.later != null) {
                 brood(false, next).grow(node);
             } else if (doors == null) {
-                node.shade.corners();
                 HopBrood brood = brood(true, next);
                 tree.grow(node, scene(node.tick), brood);
                 rest = brood.rest(node);
             } else {
-                node.shade.corners();
                 doors.grow(node, (as, scene) -> tree.grow(as, scene, brood(false, next)));
             }
             put(node, next, rest, by);
