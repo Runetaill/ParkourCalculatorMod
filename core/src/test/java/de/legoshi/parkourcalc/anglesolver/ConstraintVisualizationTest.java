@@ -626,8 +626,8 @@ public class ConstraintVisualizationTest {
         assertEquals(expectedFaces, faces.count);
         assertEquals(expectedLines, lines.count);
 
-        assertEquals(faces.count, boxes.constraintFaceVertexCount(src, PALETTE));
-        assertEquals(lines.count, boxes.constraintLineVertexCount(src, PALETTE));
+        assertEquals(faces.count, boxes.constraintFaceVertexCount(src, PALETTE, 0, 0, 0, Double.POSITIVE_INFINITY));
+        assertEquals(lines.count, boxes.constraintLineVertexCount(src, PALETTE, 0, 0, 0, Double.POSITIVE_INFINITY));
     }
 
     @Test
@@ -660,6 +660,36 @@ public class ConstraintVisualizationTest {
             assertTrue(withC.constraintFaceVerts > 0);
             assertEquals(withC.constraintFaceVerts, facesWith.count - facesWithout.count);
             assertEquals(withC.constraintLineVerts, linesWith.count - linesWithout.count);
+        } finally {
+            PathRenderPlan.setConstraintSource(ConstraintBoxSource.NONE);
+        }
+    }
+
+    @Test
+    public void platesOfTicksBeyondTheRenderDistanceAreLeftOut() {
+        BoxController boxes = boxesWith(new Vec3dCore(0.5, 64.0, 0.5), new Vec3dCore(100.5, 64.0, 0.5));
+        AngleSolverState state = new AngleSolverState();
+        state.tickConstraints(0).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 0.0));
+        state.tickConstraints(1).getConstraints().add(Constraint.scalar(Constraint.Field.X, Constraint.Op.GT, 100.0));
+        Settings settings = new Settings();
+        settings.showConstraints = true;
+        SelectionManager selection = new SelectionManager(null);
+        try {
+            PathRenderPlan.setConstraintSource(new AngleSolverConstraintSource(state, boxes, () -> true, settings, selection, new ConstraintSelection()));
+            PathRenderPlan all = PathRenderPlan.build(boxes, settings, selection);
+            PathRenderPlan none = PathRenderPlan.build(boxes, settings, selection, 50, 64, 0, 30 * 30);
+            PathRenderPlan first = PathRenderPlan.build(boxes, settings, selection, 5, 64, 0, 30 * 30);
+            PathRenderPlan stillFirst = PathRenderPlan.build(boxes, settings, selection, 9, 64, 0, 30 * 30);
+            VertCounter drawn = new VertCounter(BoxRenderer.Mode.FACES);
+            first.constraintFaceEmitter.accept(drawn);
+
+            assertTrue(all.constraintFaceVerts > 0);
+            assertEquals(0, none.constraintFaceVerts);
+            assertEquals(all.constraintFaceVerts, 2 * first.constraintFaceVerts);
+            assertEquals(first.constraintFaceVerts, drawn.count);
+            assertEquals(first.structuralHash, stillFirst.structuralHash);
+            assertTrue(none.structuralHash != first.structuralHash);
+            assertEquals(none.chunkHash, first.chunkHash);
         } finally {
             PathRenderPlan.setConstraintSource(ConstraintBoxSource.NONE);
         }

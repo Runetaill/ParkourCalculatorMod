@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
-import de.legoshi.parkourcalc.core.render.ReachProbe;
 import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -93,9 +92,10 @@ public final class ForgeWorldOverlayRenderer {
         /*GL11.glLineWidth(BoxStyle.LINE_WIDTH);
         *///?}
 
-        PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection);
         double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+        PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection, camX, camY, camZ, maxDistSq);
         cached.ensureBuilt(boxController, plan, settings, camX, camY, camZ, maxDistSq);
+        cached.keepOutlines(marks, camX, camY, camZ);
 
         GlStateManager.pushMatrix();
         GlStateManager.translate(cached.anchorX() - camX, cached.anchorY() - camY, cached.anchorZ() - camZ);
@@ -132,7 +132,7 @@ public final class ForgeWorldOverlayRenderer {
             }
         }
 
-        if (marks.shown()) {
+        if (marks.hasPointers()) {
             Tessellator tess = Tessellator.getInstance();
             //? if >=1.12 {
             BufferBuilder buf = tess.getBuffer();
@@ -140,7 +140,7 @@ public final class ForgeWorldOverlayRenderer {
             /*WorldRenderer buf = tess.getWorldRenderer();
             *///?}
             buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
-            marks.render(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES));
+            marks.renderPointers(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES), camX, camY, camZ);
             tess.draw();
         }
 
@@ -173,12 +173,8 @@ public final class ForgeWorldOverlayRenderer {
                 *///?}
                 buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
                 ForgeBoxRenderer linesRenderer = new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.LINES);
-                ReachProbe probe = PathRenderPlan.reachProbe();
-                int miss = BoxStyle.hitDistanceMissArgb(settings);
-                int hit = BoxStyle.hitDistanceHitArgb(settings);
-                for (int i : selected) {
-                    boxController.renderHitDistanceLineAt(linesRenderer, probe, i, miss, hit);
-                }
+                boxController.renderHitDistanceLinesOf(selected, linesRenderer, PathRenderPlan.reachProbe(),
+                        BoxStyle.hitDistanceMissArgb(settings), BoxStyle.hitDistanceHitArgb(settings), camX, camY, camZ, maxDistSq);
                 tess.draw();
             }
         }

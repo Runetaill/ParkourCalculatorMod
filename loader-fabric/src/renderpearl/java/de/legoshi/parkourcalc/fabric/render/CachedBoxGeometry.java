@@ -16,6 +16,7 @@ import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
 import de.legoshi.parkourcalc.core.render.PathView;
 import de.legoshi.parkourcalc.core.render.SelectionPatchSpec;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
@@ -48,6 +49,8 @@ public final class CachedBoxGeometry implements AutoCloseable {
     private final List<Chunk> visibleChunks = new ArrayList<>();
     private final Chunk tail = new Chunk();
     private final List<Chunk> tailList = Collections.singletonList(tail);
+    private final Chunk outlines = new Chunk();
+    private final List<Chunk> outlineList = Collections.singletonList(outlines);
 
     private final Matrix4f scratchModelView = new Matrix4f();
     private final Vector4f scratchWhite = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -65,12 +68,14 @@ public final class CachedBoxGeometry implements AutoCloseable {
     private Set<Integer> bakedSelection = new HashSet<>();
     private boolean built;
     private boolean pendingTail;
+    private int bakedOutlines;
     private int residentChunks;
 
     private GpuBuffer noFogBuffer;
     private GpuBufferSlice frameTransforms;
     private GpuBufferSlice plateTransforms;
     private boolean frameReady;
+    private boolean outlinesReady;
 
     private record Segment(GpuBuffer buffer, int vertexCount) {
     }
@@ -147,6 +152,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
                     anchorZ = first.z;
                     geometryChanged = true;
                     anchorMoved = true;
+                    outlines.ready = false;
                 }
             }
             int chunkCount = (n + CHUNK - 1) / CHUNK;
@@ -304,6 +310,14 @@ public final class CachedBoxGeometry implements AutoCloseable {
         chunk.dirty = false;
     }
 
+    public void keepOutlines(WorldMarks marks, int revision) {
+        if (outlines.ready && revision == bakedOutlines) return;
+        bakeInto(outlines, marks::renderOutlines, lines -> {
+        });
+        bakedOutlines = revision;
+        outlines.ready = true;
+    }
+
     private void bakeTail(PathRenderPlan plan) {
         bakeInto(tail, plan.constraintFaceEmitter, plan.constraintLineEmitter);
         tail.minX = Double.NEGATIVE_INFINITY;
@@ -345,6 +359,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
                              double maxDistanceSq, float plateAlphaScale) {
         if (!built) {
             frameReady = false;
+            outlinesReady = false;
             return;
         }
         scratchModelView.set(viewRotation).translate(
@@ -375,6 +390,7 @@ public final class CachedBoxGeometry implements AutoCloseable {
         RenderSystem.getCompiledPipeline(FabricRenderLayers.constraintFillPipeline());
         RenderSystem.getCompiledPipeline(FabricRenderLayers.constraintDepthPipeline());
         frameReady = true;
+        outlinesReady = true;
     }
 
     public boolean frameReady() {
@@ -383,6 +399,12 @@ public final class CachedBoxGeometry implements AutoCloseable {
 
     public void finishFrame() {
         frameReady = false;
+    }
+
+    public void drawOutlines(RenderPass pass) {
+        if (!outlinesReady) return;
+        outlinesReady = false;
+        drawChunkPass(pass, FabricRenderLayers.translucentBoxPipeline(), PrimitiveTopology.TRIANGLES, frameTransforms, outlineList, true);
     }
 
     public void drawPathLines(RenderPass pass) {
@@ -503,8 +525,10 @@ public final class CachedBoxGeometry implements AutoCloseable {
         chunks.clear();
         visibleChunks.clear();
         tail.close();
+        outlines.close();
         built = false;
         frameReady = false;
+        outlinesReady = false;
         pendingTail = false;
         residentChunks = 0;
         bakedGeometryRev = -1;

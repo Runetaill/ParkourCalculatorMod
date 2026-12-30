@@ -98,6 +98,7 @@ public final class PathRenderPlan {
     private static long countedRevision = Long.MIN_VALUE;
     private static long countedLiveRevision = Long.MIN_VALUE;
     private static long countedGeometryRev = Long.MIN_VALUE;
+    private static int countedNear;
     private static int countedFaceVerts;
     private static int countedLineVerts;
 
@@ -138,6 +139,11 @@ public final class PathRenderPlan {
     }
 
     public static PathRenderPlan build(BoxController boxController, Settings settings, SelectionManager selection) {
+        return build(boxController, settings, selection, 0, 0, 0, ALL);
+    }
+
+    public static PathRenderPlan build(BoxController boxController, Settings settings, SelectionManager selection,
+                                       double camX, double camY, double camZ, double maxDistanceSq) {
         ConstraintBoxSource source = constraintSource;
         ConstraintBoxSource live = liveSource;
         source.beginFrame();
@@ -154,7 +160,10 @@ public final class PathRenderPlan {
         long liveRevision = drawLive ? live.revision() : 0L;
         TickFocus focus = focusSource.get().within(boxController.size());
         boxController.setFocus(focus);
-        int structHash = 31 * focus.hashCode() + structuralHash(settings, constraintRevision, liveRevision, deviationTick, solverStartTick, solverGoalTick);
+        int nearConstraints = drawConstraints ? boxController.constraintsInRange(source, camX, camY, camZ, maxDistanceSq) : 0;
+        int nearLive = drawLive ? boxController.constraintsInRange(live, camX, camY, camZ, maxDistanceSq) : 0;
+        int near = 31 * nearConstraints + nearLive;
+        int structHash = 31 * (31 * focus.hashCode() + near) + structuralHash(settings, constraintRevision, liveRevision, deviationTick, solverStartTick, solverGoalTick);
         int cHash = 31 * focus.hashCode() + chunkHash(settings, deviationTick, solverStartTick, solverGoalTick);
         long geomRev = boxController.getGeometryRev();
         long selRev = selection.revision();
@@ -192,8 +201,8 @@ public final class PathRenderPlan {
             if (full) boxController.renderHitboxFullWireframe(faces, hitbox, settings.showSubtick, 0, 0, 0, ALL);
             if (arrowsPerBox > 0) boxController.renderFacingArrows(faces, drawYawArrows, drawCombinedArrows,
                     BoxStyle.yawArrowArgb(settings), BoxStyle.pitchArrowArgb(settings), 0, 0, 0, ALL);
-            if (drawConstraints) boxController.renderConstraints(faces, source, palette, false, 0, 0, 0, ALL);
-            if (drawLive) boxController.renderConstraints(faces, live, palette, false, 0, 0, 0, ALL);
+            if (drawConstraints) boxController.renderConstraints(faces, source, palette, false, camX, camY, camZ, maxDistanceSq);
+            if (drawLive) boxController.renderConstraints(faces, live, palette, false, camX, camY, camZ, maxDistanceSq);
         };
 
         boolean drawReach = settings.showHitDistanceLines && !settings.hitDistanceSelectedOnly && boxController.size() >= 2;
@@ -205,18 +214,18 @@ public final class PathRenderPlan {
             if (settings.showSubtick) boxController.renderPath(lines, BoxStyle.subtickPathArgb(settings), 0, 0, 0, ALL);
             if (drawReach) boxController.renderHitDistanceLines(lines, probe,
                     BoxStyle.hitDistanceMissArgb(settings), BoxStyle.hitDistanceHitArgb(settings));
-            if (drawConstraints) boxController.renderConstraints(lines, source, palette, true, 0, 0, 0, ALL);
-            if (drawLive) boxController.renderConstraints(lines, live, palette, true, 0, 0, 0, ALL);
+            if (drawConstraints) boxController.renderConstraints(lines, source, palette, true, camX, camY, camZ, maxDistanceSq);
+            if (drawLive) boxController.renderConstraints(lines, live, palette, true, camX, camY, camZ, maxDistanceSq);
         };
 
         Consumer<BoxRenderer> constraintFaceEmitter = faces -> {
-            if (drawConstraints) boxController.renderConstraints(faces, source, palette, false, 0, 0, 0, ALL);
-            if (drawLive) boxController.renderConstraints(faces, live, palette, false, 0, 0, 0, ALL);
+            if (drawConstraints) boxController.renderConstraints(faces, source, palette, false, camX, camY, camZ, maxDistanceSq);
+            if (drawLive) boxController.renderConstraints(faces, live, palette, false, camX, camY, camZ, maxDistanceSq);
         };
 
         Consumer<BoxRenderer> constraintLineEmitter = lines -> {
-            if (drawConstraints) boxController.renderConstraints(lines, source, palette, true, 0, 0, 0, ALL);
-            if (drawLive) boxController.renderConstraints(lines, live, palette, true, 0, 0, 0, ALL);
+            if (drawConstraints) boxController.renderConstraints(lines, source, palette, true, camX, camY, camZ, maxDistanceSq);
+            if (drawLive) boxController.renderConstraints(lines, live, palette, true, camX, camY, camZ, maxDistanceSq);
         };
 
         SelectionPatchSpec patch = new SelectionPatchSpec(face, line, hitbox, drawHitbox, full, settings.showSubtick, arrowsPerBox,
@@ -229,22 +238,23 @@ public final class PathRenderPlan {
         if (drawConstraints || drawLive) {
             if (countKeySource != countedSource || countKeyLive != countedLiveSource
                     || constraintRevision != countedRevision || liveRevision != countedLiveRevision
-                    || geomRev != countedGeometryRev) {
+                    || geomRev != countedGeometryRev || near != countedNear) {
                 countedFaceVerts = 0;
                 countedLineVerts = 0;
                 if (drawConstraints) {
-                    countedFaceVerts += boxController.constraintFaceVertexCount(source, palette);
-                    countedLineVerts += boxController.constraintLineVertexCount(source, palette);
+                    countedFaceVerts += boxController.constraintFaceVertexCount(source, palette, camX, camY, camZ, maxDistanceSq);
+                    countedLineVerts += boxController.constraintLineVertexCount(source, palette, camX, camY, camZ, maxDistanceSq);
                 }
                 if (drawLive) {
-                    countedFaceVerts += boxController.constraintFaceVertexCount(live, palette);
-                    countedLineVerts += boxController.constraintLineVertexCount(live, palette);
+                    countedFaceVerts += boxController.constraintFaceVertexCount(live, palette, camX, camY, camZ, maxDistanceSq);
+                    countedLineVerts += boxController.constraintLineVertexCount(live, palette, camX, camY, camZ, maxDistanceSq);
                 }
                 countedSource = countKeySource;
                 countedLiveSource = countKeyLive;
                 countedRevision = constraintRevision;
                 countedLiveRevision = liveRevision;
                 countedGeometryRev = geomRev;
+                countedNear = near;
             }
             constraintFaceVerts = countedFaceVerts;
             constraintLineVerts = countedLineVerts;

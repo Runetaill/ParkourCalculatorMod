@@ -8,6 +8,8 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
 import de.legoshi.parkourcalc.core.ui.Settings;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public final class BlockOverrideOutlines {
@@ -20,33 +22,95 @@ public final class BlockOverrideOutlines {
     private BlockOverrideOutlines() {
     }
 
+    static final class Outline {
+        private final BlockOverride row;
+        private final List<AABB> boxes;
+        private final int argb;
+        private final boolean dashed;
+
+        private Outline(BlockOverride row, List<AABB> boxes, int argb, boolean dashed) {
+            this.row = row;
+            this.boxes = boxes;
+            this.argb = argb;
+            this.dashed = dashed;
+        }
+
+        private boolean looksLike(Outline o) {
+            return row == o.row && boxes == o.boxes && argb == o.argb && dashed == o.dashed;
+        }
+    }
+
     public static boolean shouldRender(Settings settings, BlockOverrideWorld world) {
         if (world == null || !world.isAvailable()) return false;
         if (world.isReplaying() && !settings.blockOverrideOutlinesDuringReplay) return false;
         return world.preview() != null || world.previewButton() != null || (settings.viewBlockOverrides && !world.rows().isEmpty());
     }
 
-    public static void render(BoxRenderer faces, Settings settings, BlockOverrideWorld world) {
-        if (!shouldRender(settings, world)) return;
-        double thickness = BoxStyle.blockOverrideOutlineWidth(settings);
-        int[] preview = world.preview();
-        if (preview != null) {
-            cube(faces, preview[0], preview[1], preview[2], world.previewArgb(), false, thickness * PREVIEW_SCALE);
-        }
-        if (world.previewButton() != null) button(faces, world, world.previewButton(), BoxStyle.blockOverrideSelectedArgb(settings), thickness);
-        if (!settings.viewBlockOverrides) return;
+    static List<Outline> outlines(Settings settings, BlockOverrideWorld world, double camX, double camY, double camZ) {
+        if (!settings.viewBlockOverrides || !shouldRender(settings, world)) return Collections.emptyList();
+        double maxDistanceSq = BoxStyle.pathMaxDistanceSq(settings);
         int row = world.viewRow();
         int placed = BoxStyle.blockOverridePlacedArgb(settings);
         int ahead = BoxStyle.blockOverrideAheadArgb(settings);
         int selected = BoxStyle.blockOverrideSelectedArgb(settings);
         BlockOverride chosen = world.selected();
+        List<Outline> out = new ArrayList<Outline>();
         for (BlockOverride b : world.rows()) {
-            if (!b.spec().valid()) continue;
+            if (!isNear(b.x, b.y, b.z, camX, camY, camZ, maxDistanceSq) || !b.spec().valid()) continue;
             boolean active = b.activeAtRow(row);
             int argb = b == chosen ? selected : active ? placed : ahead;
-            shape(faces, world.shape(b.block), b.x, b.y, b.z, argb, !active && !(b == chosen && b.waits()), thickness);
+            out.add(new Outline(b, world.shape(b.block), argb, !active && !(b == chosen && b.waits())));
         }
-        if (chosen != null && world.previewButton() == null && chosen.button() != null && chosen.spec().valid()) button(faces, world, chosen, selected, thickness);
+        return out;
+    }
+
+    static boolean lookAlike(List<Outline> a, List<Outline> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.get(i).looksLike(b.get(i))) return false;
+        }
+        return true;
+    }
+
+    static void render(BoxRenderer faces, List<Outline> outlines, double thickness) {
+        for (Outline o : outlines) shape(faces, o.boxes, o.row.x, o.row.y, o.row.z, o.argb, o.dashed, thickness);
+    }
+
+    static boolean hasPointers(Settings settings, BlockOverrideWorld world) {
+        if (!shouldRender(settings, world)) return false;
+        return world.preview() != null || world.previewButton() != null || chosenWithButton(settings, world) != null;
+    }
+
+    static void renderPointers(BoxRenderer faces, Settings settings, BlockOverrideWorld world, double camX, double camY, double camZ) {
+        double thickness = BoxStyle.blockOverrideOutlineWidth(settings);
+        int selected = BoxStyle.blockOverrideSelectedArgb(settings);
+        int[] preview = world.preview();
+        if (preview != null) {
+            cube(faces, preview[0], preview[1], preview[2], world.previewArgb(), false, thickness * PREVIEW_SCALE);
+        }
+        if (world.previewButton() != null) {
+            button(faces, world, world.previewButton(), selected, thickness);
+            return;
+        }
+        BlockOverride chosen = chosenWithButton(settings, world);
+        if (chosen == null) return;
+        int[] at = chosen.button();
+        double maxDistanceSq = BoxStyle.pathMaxDistanceSq(settings);
+        if (isNear(chosen.x, chosen.y, chosen.z, camX, camY, camZ, maxDistanceSq) || isNear(at[0], at[1], at[2], camX, camY, camZ, maxDistanceSq)) {
+            button(faces, world, chosen, selected, thickness);
+        }
+    }
+
+    private static BlockOverride chosenWithButton(Settings settings, BlockOverrideWorld world) {
+        BlockOverride chosen = settings.viewBlockOverrides ? world.selected() : null;
+        return chosen != null && chosen.button() != null && chosen.spec().valid() ? chosen : null;
+    }
+
+    private static boolean isNear(int x, int y, int z, double camX, double camY, double camZ, double maxDistanceSq) {
+        double dx = x + 0.5 - camX;
+        double dy = y + 0.5 - camY;
+        double dz = z + 0.5 - camZ;
+        return dx * dx + dy * dy + dz * dz <= maxDistanceSq;
     }
 
     private static void button(BoxRenderer faces, BlockOverrideWorld world, BlockOverride row, int argb, double thickness) {

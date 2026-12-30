@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.render.PathRenderPlan;
 import de.legoshi.parkourcalc.core.render.PathVertexLayout;
 import de.legoshi.parkourcalc.core.render.PathView;
 import de.legoshi.parkourcalc.core.render.SelectionPatchSpec;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
@@ -37,6 +38,7 @@ public final class ForgePathGeometry {
 
     private final List<Chunk> chunks = new ArrayList<>();
     private final Chunk plates = new Chunk();
+    private final Mesh outlines = new Mesh();
     private final CornerWriter writer = new CornerWriter();
     private final Pattern boxFaces = new Pattern(GL11.GL_TRIANGLES, PathVertexLayout.BOX_TRIANGLES, PathVertexLayout.BOX_CORNERS);
     private final Pattern boxEdges = new Pattern(GL11.GL_LINES, PathVertexLayout.BOX_EDGES, PathVertexLayout.BOX_CORNERS);
@@ -52,6 +54,8 @@ public final class ForgePathGeometry {
     private Set<Integer> bakedSelection = new HashSet<>();
     private boolean built;
     private boolean platesPending;
+    private boolean outlinesPending = true;
+    private int bakedOutlines;
     private int residentChunks;
 
     private static final class Mesh {
@@ -193,6 +197,7 @@ public final class ForgePathGeometry {
             anchorZ = start.z;
             for (Chunk c : chunks) release(c);
             platesPending = true;
+            outlinesPending = true;
         }
         for (int k = first; k < count; k++) {
             Chunk c = chunks.get(k);
@@ -317,6 +322,16 @@ public final class ForgePathGeometry {
         c.restyled = false;
     }
 
+    public void keepOutlines(WorldMarks marks, double camX, double camY, double camZ) {
+        int revision = marks.outlineRevision(camX, camY, camZ);
+        if (!outlinesPending && revision == bakedOutlines) return;
+        begin(BoxRenderer.Mode.FACES);
+        marks.renderOutlines(writer);
+        uploadTo(outlines);
+        bakedOutlines = revision;
+        outlinesPending = false;
+    }
+
     private void bakePlates(PathRenderPlan plan) {
         begin(BoxRenderer.Mode.FACES);
         plan.constraintFaceEmitter.accept(writer);
@@ -379,6 +394,10 @@ public final class ForgePathGeometry {
             drawAllBoxes(boxFaces, plates.faces);
             GL11.glDisable(GL11.GL_CULL_FACE);
             GL11.glDepthMask(true);
+        }
+        if (outlines.vertices > 0) {
+            boxFaces.bind();
+            drawAllBoxes(boxFaces, outlines);
         }
 
         GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -471,6 +490,8 @@ public final class ForgePathGeometry {
         for (Chunk c : chunks) c.releaseGpu();
         chunks.clear();
         plates.releaseGpu();
+        outlines.close();
+        outlinesPending = true;
         boxFaces.close();
         boxEdges.close();
         arrows.close();

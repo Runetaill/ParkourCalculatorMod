@@ -5,6 +5,8 @@ import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
 import de.legoshi.parkourcalc.core.ui.Settings;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Supplier;
 
 public final class WorldMarks {
@@ -18,6 +20,9 @@ public final class WorldMarks {
     private final Settings settings;
     private final BlockOverrideWorld blocks;
     private final Supplier<Glow> glow;
+    private List<BlockOverrideOutlines.Outline> outlines = Collections.emptyList();
+    private double outlineWidth;
+    private int revision;
 
     public WorldMarks(Settings settings, BlockOverrideWorld blocks, Supplier<Glow> glow) {
         this.settings = settings;
@@ -25,17 +30,34 @@ public final class WorldMarks {
         this.glow = glow;
     }
 
-    public boolean shown() {
-        return BlockOverrideOutlines.shouldRender(settings, blocks);
+    public int outlineRevision(double camX, double camY, double camZ) {
+        List<BlockOverrideOutlines.Outline> now = BlockOverrideOutlines.outlines(settings, blocks, camX, camY, camZ);
+        double width = BoxStyle.blockOverrideOutlineWidth(settings);
+        if (width != outlineWidth || !BlockOverrideOutlines.lookAlike(now, outlines)) revision++;
+        outlines = now;
+        outlineWidth = width;
+        return revision;
+    }
+
+    public boolean hasOutlines() {
+        return !outlines.isEmpty();
+    }
+
+    public void renderOutlines(BoxRenderer faces) {
+        BlockOverrideOutlines.render(faces, outlines, outlineWidth);
+    }
+
+    public boolean hasPointers() {
+        return BlockOverrideOutlines.hasPointers(settings, blocks);
+    }
+
+    public void renderPointers(BoxRenderer faces, double camX, double camY, double camZ) {
+        BlockOverrideOutlines.renderPointers(faces, settings, blocks, camX, camY, camZ);
     }
 
     public boolean glows() {
         Glow now = glow.get();
         return now != null && now.shown();
-    }
-
-    public void render(BoxRenderer faces) {
-        BlockOverrideOutlines.render(faces, settings, blocks);
     }
 
     public void renderGlow(BoxRenderer faces, double camX, double camY, double camZ) {

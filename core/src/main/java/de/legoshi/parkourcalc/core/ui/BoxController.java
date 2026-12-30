@@ -447,9 +447,18 @@ public final class BoxController {
             return;
         }
         for (int i = 0; i < n; i++) {
-            if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
             emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass, i);
         }
+    }
+
+    public int constraintsInRange(ConstraintBoxSource source, double camX, double camY, double camZ, double maxDistanceSq) {
+        Iterable<Integer> sparse = source.populatedTicks();
+        if (sparse == null || maxDistanceSq == Double.POSITIVE_INFINITY) return 0;
+        int hash = 1;
+        for (int i : sparse) {
+            if (i >= 0 && i < positions.size() && inRange(i, camX, camY, camZ, maxDistanceSq)) hash = 31 * hash + i;
+        }
+        return hash;
     }
 
     private void emitConstraintPlates(BoxRenderer renderer, List<ConstraintPlate> plates,
@@ -474,15 +483,17 @@ public final class BoxController {
         }
     }
 
-    public int constraintFaceVertexCount(ConstraintBoxSource source, ConstraintPalette palette) {
+    public int constraintFaceVertexCount(ConstraintBoxSource source, ConstraintPalette palette,
+                                         double camX, double camY, double camZ, double maxDistanceSq) {
         CountingBoxRenderer counter = new CountingBoxRenderer(BoxRenderer.Mode.FACES);
-        renderConstraints(counter, source, palette, false, 0, 0, 0, Double.POSITIVE_INFINITY);
+        renderConstraints(counter, source, palette, false, camX, camY, camZ, maxDistanceSq);
         return (int) counter.vertexCount();
     }
 
-    public int constraintLineVertexCount(ConstraintBoxSource source, ConstraintPalette palette) {
+    public int constraintLineVertexCount(ConstraintBoxSource source, ConstraintPalette palette,
+                                         double camX, double camY, double camZ, double maxDistanceSq) {
         CountingBoxRenderer counter = new CountingBoxRenderer(BoxRenderer.Mode.LINES);
-        renderConstraints(counter, source, palette, true, 0, 0, 0, Double.POSITIVE_INFINITY);
+        renderConstraints(counter, source, palette, true, camX, camY, camZ, maxDistanceSq);
         return (int) counter.vertexCount();
     }
 
@@ -670,6 +681,15 @@ public final class BoxController {
         int end = Math.min(to, states.size() - 1);
         for (int i = Math.max(0, from); i < end; i++) {
             renderHitDistanceLineAt(renderer, probe, i, focus.argbAt(i, missArgb), focus.argbAt(i, hitArgb));
+        }
+    }
+
+    public void renderHitDistanceLinesOf(Iterable<Integer> ticks, BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb,
+                                         double camX, double camY, double camZ, double maxDistanceSq) {
+        for (int i : ticks) {
+            if (i >= 0 && i < positions.size() && inRange(i, camX, camY, camZ, maxDistanceSq)) {
+                renderHitDistanceLineAt(renderer, probe, i, missArgb, hitArgb);
+            }
         }
     }
 

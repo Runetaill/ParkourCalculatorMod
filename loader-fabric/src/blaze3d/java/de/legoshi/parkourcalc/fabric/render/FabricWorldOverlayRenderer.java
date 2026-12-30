@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
-import de.legoshi.parkourcalc.core.render.ReachProbe;
 import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -60,13 +59,16 @@ public final class FabricWorldOverlayRenderer {
     public void render(PoseStack poseStack, MultiBufferSource.BufferSource buffers, Vec3 camPos) {
         long renderStart = Perf.now();
 
+        double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+        int outlineRevision = marks.outlineRevision(camPos.x, camPos.y, camPos.z);
         if (boxController.isEmpty()) {
             cached.close();
         } else {
             boxController.setBoxSize(BoxStyle.tickBoxSize(settings));
-            double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
-            cached.ensureBuilt(boxController, PathRenderPlan.build(boxController, settings, selection), settings,
+            cached.ensureBuilt(boxController, PathRenderPlan.build(boxController, settings, selection,
+                    camPos.x, camPos.y, camPos.z, maxDistSq), settings,
                     camPos.x, camPos.y, camPos.z, maxDistSq);
+            cached.keepOutlines(marks, outlineRevision);
             boolean platesAfterTranslucent = !Minecraft.useShaderTransparency();
             cached.draw(poseStack.last().pose(), camPos.x, camPos.y, camPos.z, maxDistSq,
                     platesAfterTranslucent, platesAfterTranslucent ? BoxStyle.constraintFillLayerAlphaScale(settings) : 1.0f);
@@ -74,9 +76,10 @@ public final class FabricWorldOverlayRenderer {
         }
 
         boolean hasBlocks = hasSelectionBlocks();
-        boolean hasOutlines = marks.shown();
+        boolean hasOutlines = boxController.isEmpty() && marks.hasOutlines();
+        boolean hasPointers = marks.hasPointers();
         boolean glows = marks.glows();
-        boolean hasMarks = hasOutlines || glows;
+        boolean hasMarks = hasOutlines || hasPointers || glows;
         boolean hasGizmo = !boxController.isEmpty() && yawGizmo.getSelectedIndex() >= 0;
         boolean hasHitDist = !boxController.isEmpty() && settings.showHitDistanceLines
                 && settings.hitDistanceSelectedOnly && !selection.getSelectedBoxes().isEmpty();
@@ -88,14 +91,15 @@ public final class FabricWorldOverlayRenderer {
             if (hasBlocks || hasMarks) {
                 FabricBoxRenderer faces = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.TRANSLUCENT_FACES), BoxRenderer.Mode.FACES);
                 if (hasBlocks) emitSelectionFaces(faces);
-                if (hasOutlines) marks.render(faces);
+                if (hasOutlines) marks.renderOutlines(faces);
+                if (hasPointers) marks.renderPointers(faces, camPos.x, camPos.y, camPos.z);
                 if (glows) marks.renderGlow(faces, camPos.x, camPos.y, camPos.z);
             }
 
             FabricBoxRenderer lines = new FabricBoxRenderer(pose, buffers.getBuffer(FabricRenderLayers.LINES), BoxRenderer.Mode.LINES);
             if (hasBlocks) emitSelectionLines(lines);
             if (hasGizmo) emitGizmo(lines, camPos);
-            if (hasHitDist) emitSelectedHitDistance(lines);
+            if (hasHitDist) emitSelectedHitDistance(lines, camPos, maxDistSq);
 
             poseStack.popPose();
             if (hasBlocks || hasMarks) buffers.endBatch(FabricRenderLayers.TRANSLUCENT_FACES);
@@ -133,16 +137,12 @@ public final class FabricWorldOverlayRenderer {
         }
     }
 
-    private void emitSelectedHitDistance(FabricBoxRenderer lines) {
+    private void emitSelectedHitDistance(FabricBoxRenderer lines, Vec3 camPos, double maxDistSq) {
         if (!settings.showHitDistanceLines || !settings.hitDistanceSelectedOnly) return;
         Set<Integer> selected = selection.getSelectedBoxes();
         if (selected.isEmpty()) return;
-        ReachProbe probe = PathRenderPlan.reachProbe();
-        int miss = BoxStyle.hitDistanceMissArgb(settings);
-        int hit = BoxStyle.hitDistanceHitArgb(settings);
-        for (int i : selected) {
-            boxController.renderHitDistanceLineAt(lines, probe, i, miss, hit);
-        }
+        boxController.renderHitDistanceLinesOf(selected, lines, PathRenderPlan.reachProbe(),
+                BoxStyle.hitDistanceMissArgb(settings), BoxStyle.hitDistanceHitArgb(settings), camPos.x, camPos.y, camPos.z, maxDistSq);
     }
 
     private void emitSelectionFaces(FabricBoxRenderer faces) {

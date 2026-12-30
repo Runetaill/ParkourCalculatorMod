@@ -851,6 +851,12 @@ public class FabricParkourCalculator implements ClientModInitializer {
         }
     }
 
+    public static void renderBlockOverrideOutlines(RenderPass pass) {
+        if (pass != null && shouldDrawPath()) {
+            worldRenderer.drawOutlines(pass);
+        }
+    }
+
     public static void renderWorldOverlayAfterTranslucent(RenderPass pass) {
         if (pass == null) return;
         if (shouldDrawPath()) {

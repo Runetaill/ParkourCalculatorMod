@@ -16,6 +16,7 @@ import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
 import de.legoshi.parkourcalc.core.render.PathView;
 import de.legoshi.parkourcalc.core.render.SelectionPatchSpec;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxController;
 import de.legoshi.parkourcalc.core.ui.BoxStyle;
@@ -51,6 +52,8 @@ public final class CachedBoxGeometry {
     private final List<Chunk> visibleChunks = new ArrayList<>();
     private final Chunk tail = new Chunk();
     private final List<Chunk> tailList = Collections.singletonList(tail);
+    private final Chunk outlines = new Chunk();
+    private final List<Chunk> outlineList = Collections.singletonList(outlines);
     private final Matrix4f scratchModel = new Matrix4f();
     private final Matrix4f scratchModelView = new Matrix4f();
     private final Matrix4f scratchProjection = new Matrix4f();
@@ -67,6 +70,7 @@ public final class CachedBoxGeometry {
     private final Matrix4f lateModelView = new Matrix4f();
     private final Matrix4f lateProjection = new Matrix4f();
     private boolean pendingTail;
+    private int bakedOutlines;
     private int residentChunks;
 
     private static final class Chunk {
@@ -149,6 +153,7 @@ public final class CachedBoxGeometry {
                     anchorZ = first.z;
                     geometryChanged = true;
                     anchorMoved = true;
+                    outlines.ready = false;
                 }
             }
             int chunkCount = (n + CHUNK - 1) / CHUNK;
@@ -305,6 +310,14 @@ public final class CachedBoxGeometry {
         chunk.dirty = false;
     }
 
+    public void keepOutlines(WorldMarks marks, int revision) {
+        if (outlines.ready && revision == bakedOutlines) return;
+        bakeInto(outlines, marks::renderOutlines, lines -> {
+        });
+        bakedOutlines = revision;
+        outlines.ready = true;
+    }
+
     private void bakeTail(PathRenderPlan plan) {
         bakeInto(tail, plan.constraintFaceEmitter, plan.constraintLineEmitter);
         tail.minX = Double.NEGATIVE_INFINITY;
@@ -417,6 +430,7 @@ public final class CachedBoxGeometry {
                 lateProjection.set(scratchProjection);
             }
         }
+        drawPass(FabricRenderLayers.TRANSLUCENT_FACES, true, scratchModelView, scratchProjection, outlineList);
     }
 
     public void drawAfterTranslucent() {
@@ -488,6 +502,7 @@ public final class CachedBoxGeometry {
         chunks.clear();
         visibleChunks.clear();
         tail.close();
+        outlines.close();
         //? if >=1.21 {
         if (faceBytes != null) {
             faceBytes.close();

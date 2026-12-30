@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.ports.BlockPatcher;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.BlockOverrideOutlines;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.core.save.Result;
 import de.legoshi.parkourcalc.core.save.SaveFile;
@@ -436,7 +437,9 @@ public class BlockOverridesTest {
         Settings settings = new Settings();
         settings.viewBlockOverrides = true;
         final List<AABB> drawn = new ArrayList<AABB>();
-        BlockOverrideOutlines.render(new BoxRenderer() {
+        WorldMarks marks = new WorldMarks(settings, world, () -> null);
+        marks.outlineRevision(10, 64, 10);
+        marks.renderOutlines(new BoxRenderer() {
             @Override
             public void drawBox(AABB box, int argb) {
                 drawn.add(box);
@@ -450,7 +453,7 @@ public class BlockOverridesTest {
             public void drawTriangle(double x1, double y1, double z1, double x2, double y2, double z2,
                                      double x3, double y3, double z3, int argb) {
             }
-        }, settings, world);
+        });
 
         double headTop = Double.NEGATIVE_INFINITY;
         double stoneTop = Double.NEGATIVE_INFINITY;
@@ -501,7 +504,9 @@ public class BlockOverridesTest {
         settings.viewBlockOverrides = true;
         selection.selectOnly(17);
         final List<AABB> drawn = new ArrayList<AABB>();
-        BlockOverrideOutlines.render(new BoxRenderer() {
+        WorldMarks marks = new WorldMarks(settings, world, () -> null);
+        marks.outlineRevision(10, 64, 10);
+        marks.renderOutlines(new BoxRenderer() {
             @Override
             public void drawBox(AABB box, int argb) {
                 drawn.add(box);
@@ -515,7 +520,7 @@ public class BlockOverridesTest {
             public void drawTriangle(double x1, double y1, double z1, double x2, double y2, double z2,
                                      double x3, double y3, double z3, int argb) {
             }
-        }, settings, world);
+        });
         assertEquals(17, world.viewRow() + 1);
         assertEquals(12 * 4, drawn.size());
     }
