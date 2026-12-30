@@ -147,7 +147,7 @@ public final class StepWays {
         ground = new StepGround(land, true);
         start = new StepArrival(land.start, task.origin());
         start.player.follows = false;
-        chains = new WayLines(world, scenes, this::goal, task::over);
+        chains = new WayLines(world, scenes, this::goal, task::over, shapes.kept);
         wide = new WayChains(this, scenes, task, found);
         for (StepLand.Node node : land.nodes) {
             if (node.near) {

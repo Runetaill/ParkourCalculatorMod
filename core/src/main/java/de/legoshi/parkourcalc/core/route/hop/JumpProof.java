@@ -35,6 +35,10 @@ public final class JumpProof {
         return pace == null ? 1 : (int) least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::soonest);
     }
 
+    public int leastTicks(double[][] floor, double height, double[][] goal, double goalHeight, boolean hangs, double carry, int most) {
+        return pace == null ? 1 : new JumpReach(pace, new JumpReach.Place(floor, height, false), new JumpReach.Place(goal, goalHeight, hangs), carry, most).soonest();
+    }
+
     public double leastBounce(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {
         return pace == null ? 0.0 : least(floor, height, bounce, goal, goalHeight, hangs, most, JumpReach::weakest);
     }

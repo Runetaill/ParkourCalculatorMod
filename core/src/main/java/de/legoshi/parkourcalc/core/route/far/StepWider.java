@@ -47,7 +47,10 @@ final class StepWider {
             scope = scope.wider();
         }
         StepBoard next = scope == now.map.scope ? null : maker.board(task, scope, null);
-        now = next == null ? now : next;
+        if (next != null) {
+            next.takesOver(now);
+            now = next;
+        }
         return now;
     }
 

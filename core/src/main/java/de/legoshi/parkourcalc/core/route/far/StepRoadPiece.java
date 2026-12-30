@@ -20,7 +20,7 @@ final class StepRoadPiece {
     private static final long PATIENCE = 3_000_000_000L;
     private static final long LOOKS = 250_000_000L;
     private static final int LEARNS = 4;
-    private static final long LONGEST = 60_000_000_000L;
+    private static final long LONGEST = 10_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -52,6 +52,7 @@ final class StepRoadPiece {
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
+    private boolean vain;
     StepArrival end;
 
     StepRoadPiece(StepRoad road, StepRoad.Job job, StepRoad.Start start) {
@@ -86,17 +87,39 @@ final class StepRoadPiece {
             next.proof.shares(road.first.proof);
         }
         knows(next);
+        if (road.deepens(next.map.nodes, next.steps)) {
+            next.deepens();
+        }
         board = next;
+        StepLand.Node rung = start.moves && start.node.hangs() ? new StepGround(map, true).under(start.player, task.world) : null;
+        if (rung != null && rung.hangs()) {
+            next.takes(new StepArrival(next.start, rung, start.player.copy(), new int[0], new float[0]));
+        }
         new StepFlyer(next, this::over).flies();
         flown = System.nanoTime() - gained;
         gained = Math.max(gained, System.nanoTime());
-        RouteSteps.run(next);
+        RouteSteps.runs(next, this::over);
+        vain = !ends && !road.over() && System.nanoTime() - gained < patience;
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
         if (end != null && !job.to.aim) {
             lands(end);
         }
         learns();
+        road.misses(misses());
+    }
+
+    private Map<Long, int[]> misses() {
+        Map<Long, int[]> out = new HashMap<Long, int[]>();
+        for (StepLand.Node to : board.map.nodes) {
+            for (StepMap.Step step : to.id < parts.length ? board.steps.into(to) : new ArrayList<StepMap.Step>()) {
+                int[] missed = step.beside || step.landed() || !step.doors.isEmpty() || step.from.part == to.part ? new int[0] : step.missed();
+                if (missed.length > 0) {
+                    out.merge(StepRoad.key(step), missed, StepRoad::adds);
+                }
+            }
+        }
+        return out;
     }
 
     private boolean over() {
@@ -120,7 +143,7 @@ final class StepRoadPiece {
             knows(board);
         }
         for (StepArrival at : board.arrivals()) {
-            if (at.before == null || at.guessed || at.slips || !seen.add(at)) {
+            if (at.before == null || at.tick == 0 || at.guessed || at.slips || !seen.add(at)) {
                 continue;
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
@@ -196,6 +219,14 @@ final class StepRoadPiece {
             all[1] -= before == null ? 0.0 : before[1];
         });
         road.learns(costs, lands, start);
+    }
+
+    String ending() {
+        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : System.nanoTime() - gained > patience ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean isVain() {
+        return vain && reached.isEmpty();
     }
 
     boolean searched() {

@@ -15,10 +15,13 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadKeptTest {
@@ -45,7 +48,7 @@ public class StepRoadKeptTest {
             world.set(x, 0, 0, STONE);
         }
         ways = KnownWays.open(KnownWays.file(folder.getRoot().toPath(), "road"), world, start(0.5));
-        assertTrue(road(0.5, MOST_NANOS).run());
+        assertTrue(runs(0.5, MOST_NANOS));
     }
 
     private FastPlayer start(double x) {
@@ -55,40 +58,68 @@ public class StepRoadKeptTest {
         return player.following();
     }
 
-    private StepRoad road(double x, long nanos) {
+    private boolean runs(double x, long nanos) {
+        StepBoard board = board(x, nanos);
+        return StepRoadTest.runs(new StepRoad(board, ways, true), board);
+    }
+
+    private StepBoard board(double x, long nanos) {
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, LAST - 0.3, LAST + 1.3, true, true),
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
         AtomicLong until = new AtomicLong(Long.MAX_VALUE);
         RouteEngine.Task task = new RouteEngine.Task(world, null, start(x), goal, 2, () -> 0, () -> System.nanoTime() > until.get(), Thread::new);
         StepBoard board = RouteSteps.board(task, (keys, yaws) -> true);
         until.set(System.nanoTime() + nanos);
-        return new StepRoad(board, ways);
+        return board;
     }
 
     @Test
     public void theNextPressHasTheWholeWayWithoutASearch() {
-        assertTrue(road(0.5, 0L).run());
+        assertTrue(runs(0.5, 0L));
     }
 
     @Test
     public void aSecondPressAddsNothingTwice() {
         assertTrue(ways.all().size() > 5);
-        assertTrue(road(0.5, 0L).run());
+        assertTrue(runs(0.5, 0L));
         int size = ways.all().size();
         for (int i = 0; i < 5; i++) {
-            assertTrue(road(0.5, 0L).run());
+            assertTrue(runs(0.5, 0L));
         }
         assertEquals(size, ways.all().size());
     }
 
     @Test
     public void anotherStartGoesOnWithTheKeptPieces() {
-        assertTrue(road(-0.7, MOST_NANOS).run());
+        assertTrue(runs(-0.7, MOST_NANOS));
     }
 
     @Test
     public void aMissingBlockStopsTheKeptWayThere() {
         world.set(GAP, 0, 0, BlockKind.EMPTY);
-        assertFalse(road(0.5, 0L).run());
+        assertFalse(runs(0.5, 0L));
+    }
+
+    private StepAsks.Answer checked(StepAsks.Answer[] says) {
+        StepBoard board = board(0.5, 0L);
+        List<StepMap.Step> run = board.map.nodes.stream().flatMap(to -> board.steps.into(to).stream())
+                .filter(step -> step.from.stands() && step.to.stands() && step.from.part != step.to.part && step.to.x > step.from.x + 1.0 && Math.abs(step.to.x - GAP - 0.5) < 1.0).limit(1).collect(Collectors.toList());
+        StepRoadKept kept = new StepRoadKept(new StepRoad(board, ways, true), ways);
+        for (StepAsks.Answer one : says) {
+            kept.checks(run, one);
+        }
+        return kept.checked(run);
+    }
+
+    @Test
+    public void aQuickCheckIsNotAskedAgainUntilABlockThereChanges() {
+        assertNull(checked(new StepAsks.Answer[0]));
+        for (StepAsks.Answer says : StepAsks.Answer.values()) {
+            StepAsks.Answer known = says == StepAsks.Answer.MAYBE ? checked(new StepAsks.Answer[0]) : says;
+            assertEquals(known, checked(new StepAsks.Answer[]{says}));
+            assertEquals(known, checked(new StepAsks.Answer[0]));
+        }
+        world.set(GAP - 1, 1, 0, STONE);
+        assertNull(checked(new StepAsks.Answer[0]));
     }
 }
