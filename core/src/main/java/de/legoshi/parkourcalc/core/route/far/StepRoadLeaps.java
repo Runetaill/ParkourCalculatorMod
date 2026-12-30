@@ -23,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Random;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
@@ -68,6 +69,7 @@ final class StepRoadLeaps {
     private static final long SOON = 8_000_000_000L;
     private static final double WELL_INSIDE = 0.15;
     private static final long OWN_FIRST = 3_000_000_000L;
+    private static final long SOON_IN_DOUBT = 3_000_000_000L;
     private static final long LOOKS = 1_000_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
@@ -82,8 +84,10 @@ final class StepRoadLeaps {
     private static final double SPARE = 0.02;
     private static final long THROWING = 800_000_000L;
     private static final int URGENT = 1;
-    private static final long HARD = 4_000_000_000L;
-    private static final int MOST_HARD = 10_000_000;
+    private static final long AROUND = 1_000_000_000L;
+    private static final int ROUNDS_AROUND = 3;
+    private static final int THROWS_PER_SPOT = 400;
+    private static final long HARD = 2_000_000_000L;
     private static final int MOST_CONTACTS = 8;
     private static final long MENDING = 2_000_000_000L;
     private static final long STARTING = 2_000_000_000L;
@@ -129,7 +133,7 @@ final class StepRoadLeaps {
     private final Set<List<Number>> begun = new HashSet<List<Number>>();
     private final Set<Long> landed = new HashSet<Long>();
     private final Set<Long> solved = new HashSet<Long>();
-    private final Map<Thread, Long> running = new HashMap<Thread, Long>();
+    private final Map<Thread, Turn> running = new HashMap<Thread, Turn>();
     private final Map<Long, Long> sought = new HashMap<Long, Long>();
     private final long began = System.nanoTime();
     private int busy;
@@ -230,7 +234,7 @@ final class StepRoadLeaps {
         }
         busy += out == null ? 0 : 1;
         if (out != null) {
-            running.put(Thread.currentThread(), StepRoad.key(out));
+            running.put(Thread.currentThread(), new Turn(out));
         }
         turns += out == null ? 0 : 1;
         return out;
@@ -249,7 +253,8 @@ final class StepRoadLeaps {
     }
 
     private boolean isFree(StepMap.Step step) {
-        return !running.containsValue(StepRoad.key(step));
+        long key = StepRoad.key(step);
+        return running.values().stream().noneMatch(turn -> StepRoad.key(turn.step) == key);
     }
 
     private StepMap.Step free(Iterator<StepMap.Step> from) {
@@ -328,10 +333,10 @@ final class StepRoadLeaps {
 
     private synchronized void ends(long since) {
         busy--;
-        Long key = running.remove(Thread.currentThread());
+        Turn turn = running.remove(Thread.currentThread());
         spent += StepClock.nanos() - since;
-        if (key != null) {
-            sought.merge(key, StepClock.nanos() - since, Long::sum);
+        if (turn != null) {
+            sought.merge(StepRoad.key(turn.step), StepClock.nanos() - since, Long::sum);
         }
     }
 
@@ -339,7 +344,7 @@ final class StepRoadLeaps {
         boolean quick = isLanded(step);
         if (!quick && round(step) > 0 && after(step).isEmpty()) {
             long throwing = StepClock.nanos();
-            if (round(step) == 1 && thrown.add(StepRoad.key(step)) && throwsHard(step, lands)) {
+            if (round(step) == 1 && thrown.add(StepRoad.key(step)) && throwsAround(step, HARD, ROUNDS_AROUND, Integer.MAX_VALUE, lands)) {
                 ends(throwing);
                 return true;
             }
@@ -350,7 +355,7 @@ final class StepRoadLeaps {
         }
         long before = StepClock.nanos();
         Parts parts = new Parts(step);
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (parts.took("climbs", climbs(steps, step, reached, lands)) || parts.took("throws", throwsOnto(steps, step, reached, lands)) || parts.took("runs in", runsIn(steps, step, lands, RUNNING_IN / SHARE)))) {
+        if (!quick && took(step) == 0L && after(step).isEmpty() && (parts.took("climbs", climbs(steps, step, reached, lands)) || parts.took("throws", throwsOnto(steps, step, reached, lands)) || parts.took("runs in", runsIn(steps, step, lands, RUNNING_IN / SHARE)) || parts.took("every spot", throwsAround(step, AROUND, 0, ROUNDS_AROUND, lands)))) {
             ends(before);
             return true;
         }
@@ -575,26 +580,39 @@ final class StepRoadLeaps {
         return false;
     }
 
-    private boolean throwsHard(StepMap.Step step, Lands lands) {
+    private boolean throwsAround(StepMap.Step step, long most, int from, int to, Lands lands) {
         if (!StepBeam.asks(step.edge, step.to) || StepBounces.springs(step.from)) {
             return false;
         }
-        long began = StepClock.nanos();
-        StepClock clock = StepClock.after(HARD);
-        List<FastPlayer> rests = StepAsks.rests(world, like, step);
-        boolean[] landed = {false};
-        if (!rests.isEmpty()) {
-            new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).gathers(MOST_HARD, MOST_HARD, MOST_HARD, () -> over.getAsBoolean() || clock.over(), (start, end, keys, yaws) -> {
-                StepArrival flown = flown(step.from, rests.get(start), step.to, keys, yaws);
-                if (flown == null) {
-                    return 0.0;
+        StepClock clock = StepClock.after(most);
+        BooleanSupplier ends = () -> over.getAsBoolean() || clock.over();
+        List<FastPlayer> rests = step.edge.hangs() ? StepAsks.rests(world, like, step) : StepAsks.everyRest(world, like, step.edge);
+        Collections.shuffle(rests, new Random(StepRoad.key(step)));
+        for (int round = from; round < to; round++) {
+            for (FastPlayer rest : rests) {
+                if (ends.getAsBoolean()) {
+                    return false;
                 }
-                StepRoad.says("ROAD hard throws from %s land on %s, %d ticks, %.2f s", StepRoad.at(step.from), StepRoad.at(step.to), flown.tick, (StepClock.nanos() - began) / 1.0e9);
-                lands.lands(step.from, rests.get(start), flown);
-                landed[0] = true;
-                return Double.NaN;
-            });
+                if (throwsFrom(step, rest, StepRoad.key(step) + round, ends, lands)) {
+                    return true;
+                }
+            }
         }
+        return false;
+    }
+
+    private boolean throwsFrom(StepMap.Step step, FastPlayer rest, long seed, BooleanSupplier ends, Lands lands) {
+        boolean[] landed = {false};
+        new StepToss(world, like, step.edge, step.to).from(Collections.singletonList(rest), seed).gathers(THROWS_PER_SPOT, THROWS_PER_SPOT, ends, (start, end, keys, yaws) -> {
+            StepArrival flown = flown(step.from, rest, step.to, keys, yaws);
+            if (flown == null) {
+                return 0.0;
+            }
+            StepRoad.says("ROAD throws from every spot of %s land on %s from %.3f %.3f, %d ticks", StepRoad.at(step.from), StepRoad.at(step.to), rest.posX, rest.posZ, flown.tick);
+            lands.lands(step.from, rest, flown);
+            landed[0] = true;
+            return Double.NaN;
+        });
         return landed[0];
     }
 
@@ -800,6 +818,15 @@ final class StepRoadLeaps {
         }
     }
 
+    private static final class Turn {
+        private final StepMap.Step step;
+        private final long began = StepClock.nanos();
+
+        private Turn(StepMap.Step step) {
+            this.step = step;
+        }
+    }
+
     private final class Try {
         private final StepLand.Node from;
         private final FastPlayer rest;
@@ -883,8 +910,20 @@ final class StepRoadLeaps {
         return took.containsKey(key) && took.get(key) < MOST_NANOS + looked.getOrDefault(key, 0L);
     }
 
-    synchronized boolean soughtInVain(StepMap.Step step) {
-        return sought.getOrDefault(StepRoad.key(step), 0L) >= SOON && !solved.contains(StepRoad.key(step));
+    synchronized boolean soughtInVain(StepMap.Step step, boolean sure) {
+        return isInVain(step, 0L, sure);
+    }
+
+    synchronized List<StepMap.Step> inVain(Predicate<StepMap.Step> sure, long earlier) {
+        return running.entrySet().stream().filter(one -> isInVain(one.getValue().step, earlier + StepClock.nanos(one.getKey()) - one.getValue().began, sure.test(one.getValue().step))).map(one -> one.getValue().step).collect(Collectors.toList());
+    }
+
+    static long patience(boolean sure) {
+        return sure ? SOON : SOON_IN_DOUBT;
+    }
+
+    private boolean isInVain(StepMap.Step step, long now, boolean sure) {
+        return sought.getOrDefault(StepRoad.key(step), 0L) + now >= patience(sure) && !solved.contains(StepRoad.key(step));
     }
 
     private synchronized void waits(StepMap.Step step, Deep begun) {
