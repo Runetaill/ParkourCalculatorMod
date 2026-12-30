@@ -36,6 +36,7 @@ final class StepScout {
     private static final int LEVELS = 9;
     private static final int DETOURS = 2;
     private static final double SAME_BOUNCE = 1.0e5;
+    private static final int TIGHTENED = 2;
     private static final double SURELY_SPENT = 3.0e9;
     private static final int FAR_TICKS = 20;
     private static final int CREW = 2;
@@ -48,7 +49,7 @@ final class StepScout {
     private static final int STANDING = 1;
     private static final int STRONGER = 2;
     private static final int REAL = 3;
-    private static final double SPRINGS = 0.6;
+    static final double SPRINGS = 0.6;
     static final double STRONG = 0.85;
     private static final double TALL = 1.8F;
     private static final double RESTS = -0.0784000015258789;
@@ -866,6 +867,26 @@ final class StepScout {
     }
 
     private boolean leadsOn() {
+        boolean leads = follows();
+        for (int i = 0; i < TIGHTENED && tightens(); i++) {
+            leads = follows();
+        }
+        return leads;
+    }
+
+    private boolean tightens() {
+        boolean out = false;
+        for (StepMap.Step step : plan) {
+            if (StepBounces.springs(step.from)) {
+                double least = step.weakest();
+                step.tightens();
+                out |= step.weakest() > least;
+            }
+        }
+        return out;
+    }
+
+    private boolean follows() {
         Map<StepMap.Step, Double> known = around;
         reach = board.steps.reach(step -> risks(step) + known.getOrDefault(step, 0.0), null, 0.0);
         chains = chains(reach);
@@ -1121,7 +1142,7 @@ final class StepScout {
         if (StepBounces.springs(step.from) && from.before != null && StepLeaps.asks(step) && (elsewhere(ahead, from, landings) || ahead.level == 0)) {
             return;
         }
-        steps.stronger(from, step);
+        steps.stronger(from, step, false);
         StepMap.Step onward = onward(step, from.player.motionY);
         boolean strongest = onward != null && strongest(step, from);
         if (onward != null && StepLeaps.asks(step)) {
@@ -1141,7 +1162,7 @@ final class StepScout {
             }
             return;
         }
-        StepArrival glided = ahead.level == 0 ? null : steps.glides(from, step);
+        StepArrival glided = steps.glides(from, step);
         if (glided != null) {
             glided.asks(from, step);
             landings.add(glided);
@@ -1157,13 +1178,13 @@ final class StepScout {
             if (!StepGoals.tooFar(step, from.player.motionY, board.map.pace) && step.carried(from.player.motionY)) {
                 from.before.ends(board.step(from.before.node, from.node), step);
             }
-            if (!aside && steps.landsAnew(from, step, landings)) {
+            if (!aside && (steps.stronger(from, step, true) || steps.landsAnew(from, step, landings))) {
                 return;
             }
         }
         if (!hopeless && from.before != null && StepBounces.springs(step.from) && StepGoals.tooSlow(step, from.player, board.map.pace)) {
             hopeless = true;
-            if (aside || from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
+            if (aside || steps.stronger(from, step, true) || from.notes().vain.add(step.to.id) && steps.landsAnew(from, step, landings)) {
                 return;
             }
         }
@@ -1182,7 +1203,7 @@ final class StepScout {
                 return;
             }
             hopeless = from.notes().vain.contains(step.to.id);
-            if (hopeless && !aside && steps.landsAnew(from, step, landings)) {
+            if (hopeless && !aside && (steps.stronger(from, step, true) || steps.landsAnew(from, step, landings))) {
                 return;
             }
             closest = board.leaps.closest();
@@ -1195,7 +1216,7 @@ final class StepScout {
         if (hopeless || landings.isEmpty() && steps.onTheRun(running, step, RUN_NANOS << Math.min(LEAP_LEVELS, ahead.level), landings)) {
             return;
         }
-        if (landings.isEmpty() && (closest < OFF || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
+        if (landings.isEmpty() && (closest < OFF || springy || ahead.level >= STANDING) && StepCorners.asks(from, step)) {
             StepArrival hard = board.corners.lands(from, step, ahead.level);
             if (hard != null && hard.node == step.to) {
                 hard.asks(hard.before, step);

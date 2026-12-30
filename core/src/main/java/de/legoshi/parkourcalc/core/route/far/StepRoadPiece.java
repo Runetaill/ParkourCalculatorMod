@@ -173,6 +173,10 @@ final class StepRoadPiece {
     }
 
     private StepArrival whole(StepArrival at, StepLand.Node node) {
+        return whole(start, at, node);
+    }
+
+    static StepArrival whole(StepRoad.Start start, StepArrival at, StepLand.Node node) {
         List<StepPresser.Click> clicks = new ArrayList<StepPresser.Click>();
         for (StepArrival one = at; one != null; one = one.before) {
             clicks.addAll(0, one.clicks);

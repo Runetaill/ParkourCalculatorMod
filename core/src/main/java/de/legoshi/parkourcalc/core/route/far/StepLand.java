@@ -76,6 +76,7 @@ final class StepLand {
         private double launched = Double.NaN;
         StepLaunches.Job jobs;
         private volatile Map<Double, Flown> flown;
+        private final Map<Integer, Set<Node>> graded = new ConcurrentHashMap<Integer, Set<Node>>(2);
         private volatile int[] beside;
         private volatile double soaked = Double.NEGATIVE_INFINITY;
         volatile int[] box;
@@ -407,6 +408,7 @@ final class StepLand {
     private static final double DRIFTS_BELOW = 12.0;
     private static final int DRIFTS = 10;
     static final double JUMP = 0.42;
+    static final double GRADE = 0.02;
     private static final double IN = 0.001;
     private static final double WEAKER = 0.05;
     private static final double FINE = 0.001;
@@ -1463,6 +1465,34 @@ final class StepLand {
 
     static boolean carries(double bounce, Hop hop) {
         return flies(bounce, hop) > 0;
+    }
+
+    static int grade(double bounce) {
+        return (int) Math.ceil((bounce - JUMP) / GRADE - SAME);
+    }
+
+    boolean lands(Hop hop, int grade) {
+        Node node = hop.from;
+        double bounce = JUMP + grade * GRADE;
+        if (!node.slime || node == start || hop.by.weaker <= 0.0 || grade <= 0 || bounce >= node.bounce || !hop.by.doors.isEmpty()) {
+            return true;
+        }
+        Set<Node> there = node.graded.get(grade);
+        if (there == null) {
+            Notes known = notes();
+            Launch out = new Launch(node, bounce, StepDoors.NONE, known);
+            Flown flown = out.flies(() -> new StepFlight(this, out).bounces(node.cells.copy(), node.height, bounce));
+            notes.add(known);
+            there = new HashSet<Node>();
+            for (Seen seen : flown.seen) {
+                there.add(seen.to);
+                if (dives(node, seen.to)) {
+                    there.add(seen.to.dip);
+                }
+            }
+            node.graded.put(grade, there);
+        }
+        return there.contains(hop.to);
     }
 
     static int flies(double bounce, Hop hop) {

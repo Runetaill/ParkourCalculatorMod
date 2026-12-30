@@ -65,6 +65,36 @@ public class StepCornerTest {
     }
 
     @Test
+    public void aBounceOntoTheGoalIsLandedTogetherWithTheFallBeforeIt() {
+        world.set(-1, 9, 0, STONE);
+        world.set(0, 9, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(5, 4, 2, STONE);
+        StepBoard board = board(-0.5, 10.0, 5, 5.0);
+        StepLand.Node slime = board.map.nodes.stream().filter(node -> node.slime).findFirst().get();
+        StepLand.Node up = board.map.nodes.stream().filter(node -> node.aim).findFirst().get();
+        FastPlayer far = board.start.player.copy();
+        Movement189.on(world).reset(far, 2.8, 1.0, 0.2, -0.1, 0.98, -0.1, -90.0F);
+        far.onGround = true;
+        StepArrival via = new StepArrival(board.start, slime, far, new int[20], new float[20]);
+        StepMap.Step step = board.step(slime, up);
+        assertTrue(StepCorners.asks(via, step));
+        StepArrival got = null;
+        for (int i = 0; i < 20 && got == null; i++) {
+            got = board.corners.lands(via, step, 0);
+        }
+        assertSame(up, got.node);
+        assertSame(slime, got.before.node);
+        StepArrival first = got;
+        while (first.before != null) {
+            first = first.before;
+        }
+        assertSame(board.start, first);
+        replays(board, got);
+        assertTrue(board.takes(got));
+    }
+
+    @Test
     public void theWayAroundAWallIsLongerThanTheStraightLineAndTheOpenOneIsNot() {
         for (int z = -2; z <= 2; z++) {
             for (int y = 0; y <= 5; y++) {

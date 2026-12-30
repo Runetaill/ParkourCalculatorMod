@@ -58,6 +58,7 @@ final class StepMap {
     private static final double OPENED = 10.0;
     private static final double PERHAPS = 60.0;
     private static final double GUESSED = 15.0;
+    private static final double SOAKS_FIRST = 1.0;
     private static final double DOUBTED = 200.0;
     private static final int ONE_JUMP = 14;
     private static final int SURE_AFTER = 3;
@@ -73,6 +74,7 @@ final class StepMap {
 
         private volatile double carrying = Double.MAX_VALUE;
         private volatile double weakest = -1.0;
+        private volatile byte[] grades = {};
         private volatile double[] bounces;
         private double cost;
         private boolean asked;
@@ -143,12 +145,14 @@ final class StepMap {
         final List<StepLand.Hop> springs;
         private Rise rise;
         final boolean rushed;
+        private final StepLand.Hop leaves;
         private final boolean guessed;
         final Alike alike;
         private final Alike rung;
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
         List<Step> legs = Collections.emptyList();
+        private final Step soaks;
         StepScout.Look look;
         private volatile Tried tried = Tried.NOTHING;
         private boolean judged;
@@ -166,10 +170,12 @@ final class StepMap {
             this.springs = way.springs;
             this.rushed = way.rushed;
             this.guessed = way.guessed;
+            this.leaves = way.leaves;
             this.alike = alike;
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
+            this.soaks = way.soaks;
             double soaks = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
             this.rise = way.rises == 0.0 && way.weaker == 0.0 && soaks == 0.0 ? Rise.NONE : new Rise(way.rises, way.weaker, soaks);
             if (soaks > 0.0) {
@@ -241,7 +247,34 @@ final class StepMap {
 
         boolean carriedUp(double speed) {
             Tried now = tried;
-            return falls() || speed >= now.carrying || (now.weakest < StepLand.JUMP || speed >= now.weakest) && carries(speed);
+            return (falls() || speed >= now.carrying || (now.weakest < StepLand.JUMP || speed >= now.weakest) && carries(speed)) && flown(speed);
+        }
+
+        private boolean flown(double speed) {
+            if (leaves == null || speed <= StepLand.JUMP) {
+                return true;
+            }
+            int grade = StepLand.grade(speed);
+            Tried now = tried();
+            byte known = grade < now.grades.length ? now.grades[grade] : 0;
+            if (known == 0) {
+                known = (byte) (map.lands(leaves, grade) ? 1 : 2);
+                synchronized (this) {
+                    if (grade >= now.grades.length) {
+                        now.grades = Arrays.copyOf(now.grades, grade + 1);
+                    }
+                    now.grades[grade] = known;
+                }
+            }
+            return known == 1;
+        }
+
+        void tightens() {
+            double least = weakest();
+            while (leaves != null && least < from.bounce && !flown(least + FINE)) {
+                least = StepLand.JUMP + StepLand.grade(least + FINE) * StepLand.GRADE;
+            }
+            tried().weakest = least;
         }
 
         private boolean falls() {
@@ -391,6 +424,7 @@ final class StepMap {
             for (Step leg : legs) {
                 failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
             }
+            failed += soaks == null || soaks.landed() ? 0.0 : SOAKS_FIRST + soaks.price();
             return failed + Math.max(around(), seconds <= 0.0 ? doubts : Math.max(doubts, Math.min(DEAREST, FAILED * (Math.pow(2.0, seconds / doubles) - 1.0))));
         }
 
@@ -744,11 +778,13 @@ final class StepMap {
         private final List<StepLand.Hop> springs;
         private final double rises;
         private final double weaker;
+        private final StepLand.Hop leaves;
         private final boolean rushed;
         private final boolean guessed;
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
         private final boolean left;
+        private Step soaks;
 
         private Way(StepLand.Node at, double ticks) {
             this(at, ticks, Collections.<StepDoors.Door>emptyList());
@@ -762,6 +798,7 @@ final class StepMap {
             this.springs = Collections.emptyList();
             this.rises = 0.0;
             this.weaker = 0.0;
+            this.leaves = null;
             this.rushed = false;
             this.guessed = false;
             this.edge = null;
@@ -776,10 +813,12 @@ final class StepMap {
             this.springs = shut.springs;
             this.rises = shut.rise.high;
             this.weaker = shut.rise.weaker;
+            this.leaves = shut.leaves;
             this.rushed = shut.rushed;
             this.guessed = shut.guessed;
             this.edge = shut.edge;
             this.left = false;
+            this.soaks = shut.soaks;
         }
 
         private Way(Way before, StepLand.Hop hop) {
@@ -789,8 +828,10 @@ final class StepMap {
             this.doors = joined(before.doors, hop.by.doors);
             this.edge = before.left ? before.edge : hop.from;
             this.left = before.left || !alongside(hop.from, hop.to);
+            this.soaks = before.soaks;
             this.rises = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.rises, hop.by.soaked - hop.from.height) : before.rises;
             this.weaker = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.weaker, hop.by.weaker) : before.weaker;
+            this.leaves = hop.from.slime && hop.by.weaker > 0.0 ? hop : before.leaves;
             this.rushed = before.rushed || hop.by.rushed;
             this.guessed = before.guessed || hop.by.guessed;
             if (before.at.bounce > 0.0 && !hop.by.swims) {
@@ -1227,10 +1268,12 @@ final class StepMap {
             }
             boolean same = at == from || alongside(at, from);
             if (at != from && (at.stands() ? !same || at.aim : at.hangs() || at.boosts() || at.dips())) {
-                out.add(new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false));
+                Step step = new Step(from, at, way, alike.computeIfAbsent(pair(from, at), k -> new Alike()), false);
+                out.add(step);
                 if (wide.contains(at)) {
                     out.add(new Step(from, at, way, new Alike(), true));
                 }
+                way.soaks = at.boosts() && way.soaks == null ? step : way.soaks;
             }
             if (strolls && at != from && same && at.stands() && way.ticks > STROLL && way.ticks < LONGEST_STROLL) {
                 out.add(new Step(from, at, way, new Alike(), false));
