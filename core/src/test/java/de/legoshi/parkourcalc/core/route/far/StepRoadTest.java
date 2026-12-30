@@ -42,6 +42,23 @@ public class StepRoadTest {
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
         assertTrue(runs(new StepRoad(board, null, true), board));
+        replays(board);
+    }
+
+    @Test
+    public void whatTheOrdinarySearchReachedCountsForThePiecesToo() {
+        StepBoard board = board(3);
+        RouteSteps.runs(board, () -> board.arrivals().size() > 12);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        double before = road.least(road.realStart());
+        road.hears();
+        assertTrue(road.least(road.realStart()) < before - 20.0);
+        assertTrue(runs(road, board));
+        replays(board);
+    }
+
+    private void replays(StepBoard board) {
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -118,6 +135,17 @@ public class StepRoadTest {
         FastPlayer from = stands(1.5);
         Movement189.on(world).setPosition(from, 1.5, 1.0, 1.5);
         stopsAt(from, stands(0.5));
+    }
+
+    @Test
+    public void aStopOneMillimetreFromTheEdgeDoesNotFall() {
+        for (int i = 0; i < 24; i++) {
+            FastPlayer from = stands(0.3 + 0.03 * i);
+            from.motionX = 0.1 * Math.cos(i);
+            from.motionZ = 0.1 * Math.sin(i);
+            stopsAt(from, stands(1.299));
+            stopsAt(from, stands(-0.299));
+        }
     }
 
     private void stopsAt(FastPlayer from, FastPlayer spot) {

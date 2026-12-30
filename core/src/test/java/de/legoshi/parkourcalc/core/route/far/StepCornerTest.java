@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -62,6 +63,36 @@ public class StepCornerTest {
         StepArrival got = sliced(board, Collections.singletonList(slime), up);
         assertSame(up, got.node);
         replays(board, got);
+    }
+
+    @Test
+    public void aBounceOntoTheGoalIsLandedTogetherWithTheFallBeforeIt() {
+        world.set(-1, 9, 0, STONE);
+        world.set(0, 9, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(5, 4, 2, STONE);
+        StepBoard board = board(-0.5, 10.0, 5, 5.0);
+        StepLand.Node slime = board.map.nodes.stream().filter(node -> node.slime).findFirst().get();
+        StepLand.Node up = board.map.nodes.stream().filter(node -> node.aim).findFirst().get();
+        FastPlayer far = board.start.player.copy();
+        Movement189.on(world).reset(far, 2.8, 1.0, 0.2, -0.1, 0.98, -0.1, -90.0F);
+        far.onGround = true;
+        StepArrival via = new StepArrival(board.start, slime, far, new int[20], new float[20]);
+        StepMap.Step step = board.step(slime, up);
+        assertTrue(StepCorners.asks(via, step));
+        StepArrival got = null;
+        for (int i = 0; i < 20 && got == null; i++) {
+            got = board.corners.lands(via, step, 0);
+        }
+        assertSame(up, got.node);
+        assertSame(slime, got.before.node);
+        StepArrival first = got;
+        while (first.before != null) {
+            first = first.before;
+        }
+        assertSame(board.start, first);
+        replays(board, got);
+        assertTrue(board.takes(got));
     }
 
     @Test
@@ -115,6 +146,64 @@ public class StepCornerTest {
         assertTrue(high.look.lands.stream().allMatch(landing -> landing.node == high.to));
     }
 
+    @Test
+    public void aBlockTooFarForAStepOffTheLadderIsReachedByClimbingOffItWithSpeed() {
+        climbsOff(-1, 0.35);
+    }
+
+    @Test
+    public void theWayOffTheLadderIsFoundFromItsFarEdgeToo() {
+        climbsOff(1, 0.137);
+    }
+
+    private void climbsOff(int side, double z) {
+        for (int y = 0; y <= 3; y++) {
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, 0, LADDER);
+            world.set(0, y, side, STONE);
+        }
+        world.set(3, 0, 1, STONE);
+        StepBoard board = board(0.5, 5.0, 3, 1.0);
+        FastPlayer player = new FastPlayer();
+        Movement189.on(world).reset(player, 0.741, 3.068, z, 0.042, 0.04, -0.003, 90.0F);
+        StepLand.Node ladder = board.map.nodes.stream().filter(node -> node.hangs() && node.height == 3.0).findFirst().get();
+        StepArrival via = new StepArrival(board.start, ladder, player, new int[1], new float[1]);
+        StepLand.Node block = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.0).findFirst().get();
+        StepMap.Step step = board.steps.from(ladder).stream().filter(one -> one.to == block && !one.beside).findFirst().get();
+        assertTrue(StepCorners.asks(via, step));
+        StepCorner corner = new StepCorner(board, via, Collections.<StepLand.Node>emptyList(), block, Collections.singleton(block), 0, Double.NEGATIVE_INFINITY, 7L);
+        StepArrival got = sliced(corner);
+        assertSame(block, got.node);
+        replays(board, got);
+    }
+
+    @Test
+    public void theQuickCheckAsksTheClimbOffALadderBeforeItDoubtsTheJump() {
+        for (int y = 0; y <= 3; y++) {
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, 0, LADDER);
+        }
+        world.set(3, 0, 0, STONE);
+        StepBoard board = board(0.5, 5.0, 3, 1.0);
+        StepLand.Node ladder = board.map.nodes.stream().filter(node -> node.hangs() && node.height == 2.0).findFirst().get();
+        StepMap.Step step = board.steps.from(ladder).stream().filter(one -> one.to.stands() && one.to.height == 1.0 && one.to.x > 2.0 && !one.beside).findFirst().get();
+        for (int y = 0; y <= 6; y++) {
+            for (int z = -6; z <= 6; z++) {
+                world.set(2, y, z, STONE);
+            }
+        }
+        List<StepArrival> from = new ArrayList<StepArrival>();
+        assertNotEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false), step));
+        assertEquals(StepAsks.Answer.YES, checks(new StepAsks(world, board.start.player, () -> false).climbing((via, off) -> from.add(via)), step));
+        assertTrue(from.get(0).node.hangs());
+        assertTrue(StepCorners.asks(from.get(0), step));
+    }
+
+    private static StepAsks.Answer checks(StepAsks asks, StepMap.Step step) {
+        StepAsks.Answer first = asks.lands(Collections.singletonList(step));
+        return first == StepAsks.Answer.MAYBE ? asks.lands(Collections.singletonList(step)) : first;
+    }
+
     private StepBoard lowCatch() {
         world.set(0, 0, 0, PANE);
         world.set(3, 1, 2, SOUTH_LADDER);
@@ -137,7 +226,10 @@ public class StepCornerTest {
     }
 
     private StepArrival sliced(StepBoard board, List<StepLand.Node> between, StepLand.Node to) {
-        StepCorner corner = new StepCorner(board, board.start, between, to, Collections.singleton(to), 0, Double.NEGATIVE_INFINITY, 7L);
+        return sliced(new StepCorner(board, board.start, between, to, Collections.singleton(to), 0, Double.NEGATIVE_INFINITY, 7L));
+    }
+
+    private static StepArrival sliced(StepCorner corner) {
         List<StepArrival> landings = new ArrayList<StepArrival>();
         for (int i = 0; i < SLICES && landings.isEmpty(); i++) {
             long end = System.nanoTime() + SLICE_NANOS;

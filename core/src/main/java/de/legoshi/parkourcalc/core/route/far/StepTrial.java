@@ -145,7 +145,7 @@ final class StepTrial {
             until = StepClock.nanos() + (began + used + budget - StepClock.nanos()) * (lands() ? kinds : 1) / (searches.length - i);
             looks = System.nanoTime();
             ended = false;
-            searches[i].shorterThan(shorter);
+            searches[i].within(shorter);
             over &= searches[i].run(this::stops);
         }
         board.room.leaves();

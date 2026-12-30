@@ -73,15 +73,15 @@ public final class HopTail {
     }
 
     static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, BooleanSupplier over) {
-        return of(scene, states, goal, NEAR, over);
+        return of(scene, states, goal, NEAR, true, over);
     }
 
-    static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, double near, BooleanSupplier over) {
-        HopTail first = of(scene, states, goal, near, over, 1);
-        return first.works() ? first : of(scene, states, goal, near, over, MOST);
+    static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, double near, boolean touches, BooleanSupplier over) {
+        HopTail first = of(scene, states, goal, near, touches, over, 1);
+        return first.works() ? first : of(scene, states, goal, near, touches, over, MOST);
     }
 
-    private static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, double near, BooleanSupplier over, int width) {
+    private static HopTail of(HopScene scene, FastPlayer[] states, HopGoal goal, double near, boolean touches, BooleanSupplier over, int width) {
         FastPlayer from = states[0];
         boolean misses = near > NEAR;
         HopTree tree = new HopTree(goal, from);
@@ -109,7 +109,7 @@ public final class HopTail {
                 tree.slips = pass >= now.size();
                 tree.grow(node, scene, child -> {
                     if (child.ends != last && !(last && enters) || Math.abs(child.y - to.posY) > SAME_Y || Math.abs(child.vy - to.motionY) > SAME_SPEED || child.ground != to.onGround
-                            || (misses ? child.hits && !to.collidedHorizontally : child.hits != to.collidedHorizontally) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? wide : BESIDE) || isOff(child.into, spot, beside)) {
+                            || (touches ? child.hits != to.collidedHorizontally : child.hits && !to.collidedHorizontally) || HopRects.gap(child.shade.box(), spot) > beside || isOff(child.over, was, misses ? wide : BESIDE) || isOff(child.into, spot, beside)) {
                         return;
                     }
                     child.bumps = 0;

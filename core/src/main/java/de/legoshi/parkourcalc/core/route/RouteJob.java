@@ -60,6 +60,7 @@ final class RouteJob {
     static final double LONG_TICKS = 250.0;
     private static final long WIDEST_NANOS = 120_000_000_000L;
     private static final long MOST_ALONE_NANOS = 30_000_000_000L;
+    private static final int SHARING_THREADS = 4;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
     private static final long TURN_NANOS = 1_000_000_000L;
@@ -570,7 +571,7 @@ final class RouteJob {
     }
 
     private boolean sharesWithWidest() {
-        return nowhere || maps && lostAt != 0L && !isApart();
+        return nowhere || maps && lostAt != 0L && ask.threads >= SHARING_THREADS && !isApart();
     }
 
     private boolean waitsForMap() {

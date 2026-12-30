@@ -210,7 +210,7 @@ final class StepPark {
             }
             return true;
         });
-        search.shorterThan(MOST_JUMPS);
+        search.within(MOST_JUMPS);
         search.run(ends);
         boolean near = there[0] && park.steers(NEAR, false);
         if (!near && RouteWhy.on()) {
@@ -338,7 +338,7 @@ final class StepPark {
 
     private void taps(FastPlayer at, int from, float yaw, boolean real) {
         for (int i = 0; i < SETTLES; i++) {
-            int key = i == 0 ? FastMovement.W | FastMovement.SNEAK : 0;
+            int key = i == 0 ? FastMovement.W | FastMovement.SNEAK : i < SETTLES - 1 ? FastMovement.SNEAK : 0;
             if (real) {
                 tick(key, yaw);
             } else {

@@ -26,6 +26,8 @@ final class StepFlight {
     private static final double SINKS = 0.12;
     private static final double RISES = 0.35;
     private static final double SWUM = 0.2;
+    private static final double PADDLE = 0.04;
+    private static final double SHALLOW = 1.0 / 9.0;
     private static final double EDGE = 1.0e-7;
     private static final double SPARE = 0.02;
     private static final double KICK = 0.3;
@@ -252,7 +254,8 @@ final class StepFlight {
     void bounces(StepPatch cells, double y, double vy) {
         Leg leg = new Leg(cells);
         leg.y = y;
-        leg.vy = vy;
+        leg.wet = soaks(0.0, from.wet);
+        leg.vy = leg.wet ? paddles(vy) : vy;
         leg.speed = fallen(vy) + offSlime(land.pace);
         leg.drag = SLIME;
         rises(leg);
@@ -336,7 +339,19 @@ final class StepFlight {
     }
 
     private static double slows(Leg leg, double vy) {
-        return leg.wet ? vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY : falling(vy);
+        return leg.wet ? wades(vy) : falling(vy);
+    }
+
+    static boolean soaks(double above, int wet) {
+        return above + StepBlocks.WET < wet - SHALLOW;
+    }
+
+    static double paddles(double vy) {
+        return vy > RISES ? vy + PADDLE : vy;
+    }
+
+    static double wades(double vy) {
+        return vy * MovementRules.WATER_DRAG - MovementRules.WATER_GRAVITY;
     }
 
     private void lands(Leg leg, StepLand.Floor floor) {
@@ -456,6 +471,7 @@ final class StepFlight {
             if (water == null || !bathes(leg, leg.cells) && leg.vy > -SINKS && leg.vy <= RISES) {
                 leg.tick = LONGEST + 1;
             }
+            leg.vy = paddles(leg.vy);
         } else if (water != null && leg.cells.meets(water)) {
             Leg in = leg.with(leg.cells.both(water));
             leg.cells.drop(water);

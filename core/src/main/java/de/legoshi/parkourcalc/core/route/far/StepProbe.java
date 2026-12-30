@@ -7,19 +7,26 @@ import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class StepProbe {
 
     static final double FAILS = 3000.0;
     static final double UNKNOWN = 100.0;
+    private static final double[] TOSSED = {UNKNOWN, 600.0, FAILS};
     private static final int SURE = 2;
     static final int LANDED = 100;
     private static final int REPLANS = 3;
@@ -38,12 +45,40 @@ final class StepProbe {
     private static final double GRIP = 0.3;
     private static final double RESTING = -0.0784000015258789;
 
+    private static final double SLACK = 60.0;
+    private static final int BATCH = 256;
+    private static final int BATCH_AGAIN = 32;
+    private static final int MOST_PLACES = 20_000;
+
+    private static final class Way implements Comparable<Way> {
+        private final StepLand.Node node;
+        private final StepMap.Step step;
+        private final double ticks;
+        private final double ends;
+
+        private Way(StepLand.Node node, StepMap.Step step, double ticks, double ends) {
+            this.node = node;
+            this.step = step;
+            this.ticks = ticks;
+            this.ends = ends;
+        }
+
+        @Override
+        public int compareTo(Way other) {
+            return Double.compare(ends, other.ends);
+        }
+    }
+
     private final StepBoard board;
     private final Map<Object, Integer> misses;
     private final Set<Object> unanswered;
-    private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
+    private final Set<StepMap.Step> closed = ConcurrentHashMap.newKeySet();
     private final Set<StepMap.Step> refused = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
+    private final Deque<StepMap.Step> batch = new ArrayDeque<StepMap.Step>();
+    private List<StepMap.Step> settled;
+    private boolean filling;
+    private volatile boolean shuts;
 
     StepProbe(StepBoard board) {
         this.board = board;
@@ -52,14 +87,9 @@ final class StepProbe {
     }
 
     boolean checks() {
-        StepMap.Step step;
-        synchronized (board) {
-            closes();
-            step = next();
-            if (step == null) {
-                return false;
-            }
-            checking.add(step);
+        StepMap.Step step = takes();
+        if (step == null) {
+            return false;
         }
         long began = System.nanoTime();
         long worked = StepClock.nanos();
@@ -67,9 +97,6 @@ final class StepProbe {
         boolean lands = false;
         try {
             lands = lands(step);
-            if (!lands && unanswered.contains(key(step)) && !board.direct.isProven(step)) {
-                board.direct.proves(step);
-            }
         } finally {
             synchronized (board) {
                 board.checked(StepClock.nanos() - worked);
@@ -80,33 +107,120 @@ final class StepProbe {
                 if (lands ? missed > 0 : !step.landed()) {
                     closed.add(step);
                     step.refuses(lands ? 0.0 : price(step));
-                    board.scout.learns();
+                    shuts = true;
                 }
                 if (board.why != null) {
                     board.why.helped(lands ? "check yes" : "check no", missed, step, System.nanoTime() - began, 0, false);
                 }
             }
-            board.steps.respread();
         }
         return true;
     }
 
-    double price(StepMap.Step step) {
-        return unanswered.contains(key(step)) ? UNKNOWN : FAILS;
-    }
-
-    private StepMap.Step next() {
-        StepMap.Step again = null;
-        for (StepMap.Step step : board.scout == null ? Collections.<StepMap.Step>emptyList() : board.scout.plan()) {
-            if (step.landed() || !step.legs.isEmpty() || checking.contains(step) || !asks(step) || board.direct.isShut(step)) {
-                continue;
+    private StepMap.Step takes() {
+        List<StepMap.Step> plan;
+        synchronized (board) {
+            while (!batch.isEmpty()) {
+                StepMap.Step step = batch.poll();
+                if (!step.landed() && asks(step) && !checking.contains(step)) {
+                    checking.add(step);
+                    return step;
+                }
             }
-            if (!misses.containsKey(key(step))) {
+            if (!checking.isEmpty() || filling || board.scout == null) {
+                return null;
+            }
+            filling = true;
+        }
+        boolean renews = false;
+        try {
+            if (shuts) {
+                shuts = false;
+                board.steps.respread();
+                renews = true;
+            }
+            synchronized (board) {
+                if (renews) {
+                    board.scout.learns();
+                }
+                closes();
+                plan = new ArrayList<StepMap.Step>(board.scout.plan());
+            }
+            long now = StepClock.nanos();
+            List<StepMap.Step> next = plan.isEmpty() || plan.equals(settled) ? Collections.<StepMap.Step>emptyList() : near(plan.get(0).from);
+            synchronized (board) {
+                board.checked(StepClock.nanos() - now);
+                settled = next.isEmpty() ? plan : null;
+                batch.addAll(next);
+                StepMap.Step step = batch.poll();
+                if (step != null) {
+                    checking.add(step);
+                }
                 return step;
             }
-            again = again == null ? step : again;
+        } finally {
+            synchronized (board) {
+                filling = false;
+            }
         }
-        return again;
+    }
+
+    private List<StepMap.Step> near(StepLand.Node start) {
+        double most = board.steps.left(start) + SLACK;
+        Map<StepLand.Node, Double> ticks = new HashMap<StepLand.Node, Double>();
+        PriorityQueue<Way> due = new PriorityQueue<Way>();
+        List<Way> open = new ArrayList<Way>();
+        List<Way> again = new ArrayList<Way>();
+        Set<Object> seen = new HashSet<Object>();
+        ticks.put(start, 0.0);
+        due.add(new Way(start, null, 0.0, board.steps.left(start)));
+        while (!due.isEmpty() && open.size() < BATCH && ticks.size() < MOST_PLACES) {
+            Way way = due.poll();
+            if (way.ticks > ticks.get(way.node)) {
+                continue;
+            }
+            if (way.node.aim) {
+                most = Math.min(most, way.ends + SLACK);
+                continue;
+            }
+            for (StepMap.Step step : board.steps.from(way.node)) {
+                double at = way.ticks + step.cost();
+                Way next = new Way(step.to, step, at, at + board.steps.left(step.to));
+                boolean twice = !step.landed() && step.legs.isEmpty() && fails(step) && asks(step);
+                if (twice && next.ends - price(step) <= most && seen.add(key(step))) {
+                    again.add(next);
+                }
+                if (next.ends > most) {
+                    continue;
+                }
+                if (!step.landed() && step.legs.isEmpty() && asks(step)) {
+                    boolean fresh = !misses.containsKey(key(step));
+                    if (!fresh && closed.add(step)) {
+                        step.refuses(price(step));
+                        shuts = true;
+                        continue;
+                    }
+                    if (fresh && seen.add(key(step))) {
+                        open.add(next);
+                    }
+                } else if (!step.landed() && fails(step) && closed.add(step)) {
+                    step.refuses(price(step));
+                    shuts = true;
+                    continue;
+                }
+                if (at < ticks.getOrDefault(step.to, Double.POSITIVE_INFINITY)) {
+                    ticks.put(step.to, at);
+                    due.add(next);
+                }
+            }
+        }
+        Collections.sort(open);
+        Collections.sort(again);
+        return Stream.concat(again.stream().limit(BATCH_AGAIN), open.stream()).map(way -> way.step).collect(Collectors.toList());
+    }
+
+    double price(StepMap.Step step) {
+        return StepToss.asks(step.edge, step.to) ? TOSSED[Math.max(0, Math.min(TOSSED.length, misses.getOrDefault(key(step), 1)) - 1)] : unanswered.contains(key(step)) ? UNKNOWN : FAILS;
     }
 
     private void closes() {
@@ -142,7 +256,11 @@ final class StepProbe {
     }
 
     boolean asks(StepMap.Step step) {
-        return step.doors.isEmpty() && !step.swims && (step.edge.stands() || step.edge.hangs()) && !StepBounces.springs(step.edge) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && misses.getOrDefault(key(step), 0) < SURE;
+        return step.doors.isEmpty() && !step.swims && (step.edge.stands() || step.edge.hangs()) && !StepBounces.springs(step.edge) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && misses.getOrDefault(key(step), 0) < most(step);
+    }
+
+    private static int most(StepMap.Step step) {
+        return StepToss.asks(step.edge, step.to) ? StepToss.THROWS.length : SURE;
     }
 
     boolean fails(StepMap.Step step) {
@@ -152,7 +270,7 @@ final class StepProbe {
 
     boolean lands(StepMap.Step step) {
         int missed = misses.getOrDefault(key(step), 0);
-        if (missed >= SURE) {
+        if (missed >= most(step)) {
             return missed == LANDED;
         }
         boolean lands = tries(step, missed);
@@ -161,6 +279,23 @@ final class StepProbe {
     }
 
     private boolean tries(StepMap.Step step, int missed) {
+        if (!StepToss.asks(step.edge, step.to)) {
+            return solves(step, missed);
+        }
+        StepToss toss = new StepToss(board.worlds.at(0), board.task.origin(), step.edge, step.to);
+        if (toss.lands(StepToss.THROWS[missed], board.task::over)) {
+            return !toss.isExact() || sure(step, toss.start(), toss.keys(), toss.yaws(), toss.end());
+        }
+        return board.task.over() || missed + 1 == most(step) && glides(step);
+    }
+
+    private boolean glides(StepMap.Step step) {
+        double[] spot = onto(step.edge, step.to.x, step.to.z);
+        FastWorld world = board.worlds.at(0);
+        return StepAsks.glides(world, new StepArrival(step.edge, starts(world, step.edge, spot, 0.0, 0.0)), step.to) != null;
+    }
+
+    private boolean solves(StepMap.Step step, int missed) {
         StepLand.Node from = step.edge;
         StepLand.Node to = step.to;
         List<HopGoal> places = Arrays.asList(goal(from), goal(to));
