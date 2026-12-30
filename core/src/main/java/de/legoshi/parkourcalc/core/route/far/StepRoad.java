@@ -441,8 +441,8 @@ final class StepRoad {
             StepMap.Step leap = steps == null ? null : leaps.next(hands);
             long began = System.nanoTime();
             if (leap != null) {
-                if (!leaps.leaps(steps, leap, this::leapt)) {
-                    rules(leap);
+                if (!leaps.leaps(steps, leap, this::reaches, this::leapt)) {
+                    closes(leap);
                 }
                 spends(1, began);
                 continue;
@@ -464,6 +464,19 @@ final class StepRoad {
         }
     }
 
+    private synchronized void closes(StepMap.Step leap) {
+        if (landed.contains(key(leap))) {
+            return;
+        }
+        costs(key(leap), NO, Math::max);
+        priced++;
+        stale = true;
+    }
+
+    private synchronized boolean reaches(int part) {
+        return isles.stream().anyMatch(isle -> isle.places.containsKey(part));
+    }
+
     private void leapt(StepLand.Node from, FastPlayer rest, StepArrival at) {
         Start start = begun(from, rest);
         if (start.player.posX == rest.posX && start.player.posY == rest.posY && start.player.posZ == rest.posZ) {
@@ -480,14 +493,6 @@ final class StepRoad {
         }
         stale = true;
         return start;
-    }
-
-    private synchronized void rules(StepMap.Step step) {
-        if (refuses(step)) {
-            costs(key(step), NO, Math::max);
-            priced++;
-            stale = true;
-        }
     }
 
     private synchronized void spends(int kind, long since) {
