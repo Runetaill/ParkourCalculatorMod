@@ -35,6 +35,8 @@ final class StepRoad {
     private static final int MOST_LEADS = 24;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 1;
+    private static final int MOST_IN_LINE = 2;
+    private static final double IN_LINE = 0.7;
     private static final int MOST_BEHIND = 8;
     private static final double RUN_UP = 6.0;
     private static final double STEPS_AROUND = 3.0;
@@ -1160,14 +1162,45 @@ final class StepRoad {
         while (!before.isEmpty() && before.get(0).at.node.slime) {
             before.remove(0);
         }
-        if (before.isEmpty()) {
+        List<Place> behind = asked == 0 ? behindTakeoff(at, before.isEmpty() ? at : before.get(0), stuck) : Collections.<Place>emptyList();
+        if (before.isEmpty() && behind.isEmpty()) {
             return false;
         }
         chained.put(key(stuck), asked + 1);
+        behind.forEach(place -> agains.add(new Again(place, stuck, Arrays.asList(stuck.from, stuck.to))));
+        if (before.isEmpty()) {
+            return true;
+        }
         List<StepLand.Node> chain = before.stream().skip(1).map(place -> place.at.node).collect(Collectors.toList());
         chain.addAll(Arrays.asList(stuck.from, stuck.to));
         agains.add(new Again(before.get(0), stuck, chain));
         return true;
+    }
+
+    private List<Place> behindTakeoff(Place at, Place asked, StepMap.Step stuck) {
+        List<Place> out = new ArrayList<Place>();
+        for (Place place : at.from.isle.places.values()) {
+            StepLand.Node node = place.at.node;
+            if (node.stands() && !node.slime && !node.moved() && node.part != asked.at.node.part && node.part != stuck.from.part && node.part != stuck.to.part && away(place, stuck) <= RUN_UP && inLine(node, stuck) >= IN_LINE
+                    && steps.from(node).stream().anyMatch(step -> step.to.part == stuck.from.part && !step.beside && step.doors.isEmpty())) {
+                out.add(place);
+            }
+        }
+        out.sort(Comparator.comparingDouble(place -> -inLine(place.at.node, stuck)));
+        List<Place> nearest = out.subList(0, Math.min(MOST_IN_LINE, out.size()));
+        if (!nearest.isEmpty()) {
+            says("ROAD asks %s > %s from %d places behind the takeoff, first %s", at(stuck.from), at(stuck.to), nearest.size(), at(nearest.get(0).at.node));
+        }
+        return nearest;
+    }
+
+    private static double inLine(StepLand.Node node, StepMap.Step stuck) {
+        double x = stuck.from.x - node.x;
+        double z = stuck.from.z - node.z;
+        double onX = stuck.to.x - stuck.from.x;
+        double onZ = stuck.to.z - stuck.from.z;
+        double size = Math.hypot(x, z) * Math.hypot(onX, onZ);
+        return size == 0.0 ? 0.0 : (x * onX + z * onZ) / size;
     }
 
     private List<Place> runUp(Place at, StepMap.Step stuck) {
