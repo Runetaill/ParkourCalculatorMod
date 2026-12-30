@@ -35,6 +35,8 @@ final class StepRoad {
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 2;
     private static final int MOST_BEHIND = 8;
+    private static final double RUN_UP = 6.0;
+    private static final double STEPS_AROUND = 3.0;
     private static final int MOST_UNBROKEN = 4;
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
@@ -1023,7 +1025,7 @@ final class StepRoad {
             return;
         }
         int asked = agained.getOrDefault(key(stuck), 0);
-        Place behind = asked < MOST_AGAINS ? behind(from, stuck, asked + 1) : null;
+        Place behind = asked < MOST_AGAINS ? asked == MOST_AGAINS - 1 ? runsUp(from, stuck) : behind(from, stuck, asked + 1) : null;
         if (behind != null) {
             agained.put(key(stuck), asked + 1);
             agains.add(new Again(behind, stuck, Collections.<StepLand.Node>emptyList()));
@@ -1038,7 +1040,7 @@ final class StepRoad {
         if (at == null || asked >= MOST_AGAINS || stuck.from.slime || stuck.to.aim || !stuck.doors.isEmpty() || landed.contains(key(stuck))) {
             return false;
         }
-        List<Place> before = contacts(at, asked + CHAINED);
+        List<Place> before = asked == MOST_AGAINS - 1 ? runUp(at, stuck) : contacts(at, asked + CHAINED);
         while (!before.isEmpty() && before.get(0).at.node.slime) {
             before.remove(0);
         }
@@ -1050,6 +1052,25 @@ final class StepRoad {
         chain.addAll(Arrays.asList(stuck.from, stuck.to));
         agains.add(new Again(before.get(0), stuck, chain));
         return true;
+    }
+
+    private List<Place> runUp(Place at, StepMap.Step stuck) {
+        List<Place> all = contacts(at, MOST_BEHIND);
+        int first = all.size() - 1;
+        while (first > 0 && away(all.get(first), stuck) < RUN_UP) {
+            first--;
+        }
+        List<Place> out = new ArrayList<Place>();
+        for (int i = Math.max(0, first); i < all.size(); i++) {
+            if (i == first || away(all.get(i), stuck) > STEPS_AROUND) {
+                out.add(all.get(i));
+            }
+        }
+        return out;
+    }
+
+    private static double away(Place place, StepMap.Step stuck) {
+        return Math.hypot(place.at.node.x - stuck.from.x, place.at.node.z - stuck.from.z);
     }
 
     private List<Place> contacts(Place from, int most) {
@@ -1078,6 +1099,17 @@ final class StepRoad {
             }
         }
         return out;
+    }
+
+    private static Place runsUp(Place from, StepMap.Step stuck) {
+        Place next = before(from);
+        for (int i = 0; i < MOST_BEHIND && next != null; i++) {
+            if (away(next, stuck) >= RUN_UP) {
+                return next;
+            }
+            next = before(next);
+        }
+        return behind(from, stuck, MOST_AGAINS);
     }
 
     private static Place behind(Place from, StepMap.Step stuck, int back) {
