@@ -61,7 +61,7 @@ public final class RouteSteps implements RouteEngine {
             do {
                 if (!asked && isLong(wider.now())) {
                     asked = true;
-                    if (new StepRoad(fresh ? wider.widest() : wider.now()).run()) {
+                    if (new StepRoad(fresh ? wider.widest() : wider.now(), ways).run()) {
                         return true;
                     }
                 }
