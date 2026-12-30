@@ -286,7 +286,13 @@ final class StepProbe {
         if (toss.lands(StepToss.THROWS[missed], board.task::over)) {
             return !toss.isExact() || sure(step, toss.start(), toss.keys(), toss.yaws(), toss.end());
         }
-        return board.task.over();
+        return board.task.over() || missed + 1 == most(step) && glides(step);
+    }
+
+    private boolean glides(StepMap.Step step) {
+        double[] spot = onto(step.edge, step.to.x, step.to.z);
+        FastWorld world = board.worlds.at(0);
+        return StepAsks.glides(world, new StepArrival(step.edge, starts(world, step.edge, spot, 0.0, 0.0)), step.to) != null;
     }
 
     private boolean solves(StepMap.Step step, int missed) {

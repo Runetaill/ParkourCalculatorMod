@@ -138,7 +138,7 @@ final class StepAsks {
     private Answer lands(List<StepMap.Step> run, boolean glances) {
         StepMap.Step only = run.get(0);
         if (run.size() == 1 && StepToss.asks(only.edge, only.to)) {
-            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over);
+            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
             return lands ? Answer.YES : over.getAsBoolean() ? Answer.UNKNOWN : glances ? Answer.MAYBE : Answer.NO;
         }
         StepClock until = StepClock.after((glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1));
@@ -194,10 +194,7 @@ final class StepAsks {
 
     private Answer searches(List<StepMap.Step> run, double[] spot, boolean whole) {
         StepLand.Node edge = run.get(0).edge;
-        if (run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null) {
-            return Answer.YES;
-        }
-        if (run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot)) {
+        if (isSpecial(run, spot)) {
             return Answer.YES;
         }
         for (double speed : run.size() > 1 || edge.hangs() ? new double[0] : SEARCHED) {
@@ -213,6 +210,12 @@ final class StepAsks {
             whole &= !until.over();
         }
         return whole && !over.getAsBoolean() ? Answer.NO : Answer.UNKNOWN;
+    }
+
+    private boolean isSpecial(List<StepMap.Step> run, double[] spot) {
+        StepLand.Node edge = run.get(0).edge;
+        boolean glides = run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null;
+        return glides || run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot);
     }
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {
