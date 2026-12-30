@@ -608,8 +608,11 @@ final class StepMap {
             if (judged || !rushed && !swims || landed()) {
                 return false;
             }
-            judged = true;
             double soaks = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
+            if (Double.isNaN(soaks)) {
+                return false;
+            }
+            judged = true;
             if (soaks > tried.refused) {
                 rise = new Rise(rise.high, rise.weaker, Math.max(rise.doubts, soaks));
                 refuses(soaks);

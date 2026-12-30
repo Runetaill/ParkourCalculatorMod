@@ -27,6 +27,7 @@ final class StepSoaks {
     private static final long LOOK_NANOS = 200_000_000L;
     private static final long WATER_NANOS = 50_000_000L;
     private static final long POOLS_NANOS = 100_000_000L;
+    private static final int MOST_LATE = 4;
 
     private static final class Proof {
         private final FastPlayer origin;
@@ -52,13 +53,15 @@ final class StepSoaks {
     private final double apex;
     private final double pace;
     private final Map<Object, Double> known;
+    private final Map<Object, Integer> late;
     private final Map<Object, Boolean> carried;
 
     StepSoaks(FastPlayer origin, List<FastWorld> worlds, double apex, double pace) {
-        this(new Proof(origin, worlds), apex, pace, new ConcurrentHashMap<Object, Boolean>(), new ConcurrentHashMap<Object, Double>());
+        this(new Proof(origin, worlds), apex, pace, new ConcurrentHashMap<Object, Boolean>(), new ConcurrentHashMap<Object, Double>(), new ConcurrentHashMap<Object, Integer>());
     }
 
-    private StepSoaks(Proof proof, double apex, double pace, Map<Object, Boolean> carried, Map<Object, Double> known) {
+    private StepSoaks(Proof proof, double apex, double pace, Map<Object, Boolean> carried, Map<Object, Double> known, Map<Object, Integer> late) {
+        this.late = late;
         this.known = known;
         this.proof = proof;
         this.apex = apex;
@@ -67,7 +70,7 @@ final class StepSoaks {
     }
 
     StepSoaks anew() {
-        return new StepSoaks(proof, apex, pace, carried, known);
+        return new StepSoaks(proof, apex, pace, carried, known, late);
     }
 
     boolean needsSpeed(StepMap.Step step, List<StepLand.Node> nodes) {
@@ -88,8 +91,9 @@ final class StepSoaks {
     }
 
     private JumpProof asks(BooleanSupplier over, long most) {
+        JumpProof made = proof.get();
         StepClock ends = StepClock.after(most);
-        return proof.get().until(() -> ends.over() || over.getAsBoolean());
+        return made.until(() -> ends.over() || over.getAsBoolean());
     }
 
     void rests() {
@@ -97,14 +101,18 @@ final class StepSoaks {
     }
 
     double price(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes) {
+        return price(from, to, nodes, WATER_NANOS);
+    }
+
+    double price(StepLand.Node from, StepLand.Node to, List<StepLand.Node> nodes, long most) {
         if (!from.stands() || from.slime) {
             return 0.0;
         }
         if (isWet(to)) {
-            double direct = enters(from, to, nodes);
-            return direct < OUT_OF_REACH ? direct : enters(from, nodes);
+            double direct = enters(from, to, nodes, most);
+            return direct == OUT_OF_REACH ? enters(from, nodes, most) : direct;
         }
-        return to.height > from.height + apex ? enters(from, nodes) : 0.0;
+        return to.height > from.height + apex ? enters(from, nodes, most) : 0.0;
     }
 
     boolean blips(double height, double goal) {
@@ -134,25 +142,42 @@ final class StepSoaks {
         return pools.flatMap(pool -> Arrays.stream(pool.rects).map(rect -> pool.dips() ? new double[]{Math.rint(rect[0] + MovementRules.HALF_WIDTH), Math.rint(rect[1] - MovementRules.HALF_WIDTH), Math.rint(rect[2] + MovementRules.HALF_WIDTH), Math.rint(rect[3] - MovementRules.HALF_WIDTH)} : rect)).toArray(double[][]::new);
     }
 
-    private double enters(StepLand.Node from, List<StepLand.Node> nodes) {
+    private double enters(StepLand.Node from, List<StepLand.Node> nodes, long most) {
         long began = StepClock.nanos();
         double out = Double.POSITIVE_INFINITY;
+        boolean open = false;
         for (StepLand.Node pool : from.hops.keySet()) {
             if (isWet(pool)) {
-                out = Math.min(out, enters(from, pool, nodes));
-                if (out <= 0.0 || StepClock.nanos() - began > POOLS_NANOS) {
+                double price = enters(from, pool, nodes, most);
+                open |= Double.isNaN(price);
+                out = Double.isNaN(price) ? out : Math.min(out, price);
+                if (out <= 0.0) {
                     return 0.0;
+                }
+                if (StepClock.nanos() - began > POOLS_NANOS) {
+                    return Double.NaN;
                 }
             }
         }
-        return out < Double.POSITIVE_INFINITY ? out : 0.0;
+        return open ? Double.NaN : out < Double.POSITIVE_INFINITY ? out : 0.0;
     }
 
-    private double enters(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
+    private double enters(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes, long most) {
         if (from.height + apex >= pool.height + 2.0 || HopRects.gap(from.rects, pool.rects) < NEAR) {
             return 0.0;
         }
-        return known.computeIfAbsent(Arrays.<Object>asList(Arrays.deepHashCode(from.rects), from.height, Arrays.deepHashCode(pool.rects), pool.height), k -> judges(from, pool, nodes));
+        Object key = Arrays.<Object>asList(Arrays.deepHashCode(from.rects), from.height, Arrays.deepHashCode(pool.rects), pool.height);
+        Double told = known.get(key);
+        if (told != null) {
+            return told;
+        }
+        int asked = late.merge(key, 1, Integer::sum);
+        double price = judges(from, pool, nodes, most << Math.min(asked, MOST_LATE) - 1);
+        price = Double.isNaN(price) && asked >= MOST_LATE ? 0.0 : price;
+        if (!Double.isNaN(price)) {
+            known.put(key, price);
+        }
+        return price;
     }
 
     private static double floats(double height, StepLand.Node pool, List<StepLand.Node> nodes) {
@@ -179,21 +204,24 @@ final class StepSoaks {
         return node.swims() || node.dips();
     }
 
-    private double judges(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
+    private double judges(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes, long most) {
         double floats = floats(from.height, pool, nodes);
         if (from.height + apex >= floats + 1.0) {
             return 0.0;
         }
         double[][] cells = cells(Stream.of(pool));
         double low = pool.height - pool.deep;
-        JumpProof proof = asks(() -> false, WATER_NANOS);
+        JumpProof made = proof.get();
+        StepClock ends = StepClock.after(most);
+        JumpProof proof = made.until(ends::over);
         if (proof.missesWater(from.rects, from.height, 0.0, cells, low, pool.height, MOST_NODES)) {
             return OUT_OF_REACH;
         }
         boolean sinks = floats > pool.height - StepBlocks.SOAKED;
         double shallow = sinks ? floats + StepBlocks.SOAKED : low;
-        return sinks && proof.missesWater(from.rects, from.height, 0.0, cells, shallow, pool.height, MOST_NODES)
-                || isSmall(from, nodes) && proof.missesWater(from.rects, from.height, SLOW * pace, cells, shallow, pool.height, MOST_NODES) ? NEEDS_SPEED : 0.0;
+        boolean dear = sinks && proof.missesWater(from.rects, from.height, 0.0, cells, shallow, pool.height, MOST_NODES)
+                || isSmall(from, nodes) && proof.missesWater(from.rects, from.height, SLOW * pace, cells, shallow, pool.height, MOST_NODES);
+        return dear ? NEEDS_SPEED : ends.over() ? Double.NaN : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {

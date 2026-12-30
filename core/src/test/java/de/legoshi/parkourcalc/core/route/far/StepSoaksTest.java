@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -38,6 +39,14 @@ public class StepSoaksTest {
     public void hangingWaterThePlayerOnlyFallsThroughIsDearFromAnyFloor() {
         assertEquals(StepSoaks.NEEDS_SPEED, price(5, 5, 12, false, false), 0.0);
         assertEquals(0.0, price(5, 5, 12, false, false, true), 0.0);
+    }
+
+    @Test
+    public void anAnswerThatRanOutOfTimeIsAskedAgain() {
+        StepLand map = map(pool(5, 5, 12, false, true), 5, 3.0);
+        StepLand.Node pool = water(map, 5);
+        assertTrue(Double.isNaN(map.soaks.price(at(map, 0.5, 1.0, 0.5), pool, map.nodes, 0L)));
+        assertEquals(StepSoaks.OUT_OF_REACH, price(map, pool), 0.0);
     }
 
     @Test
@@ -150,8 +159,16 @@ public class StepSoaksTest {
 
     private static double price(int x, int to, int length, boolean hasRunIn, boolean onAWall, boolean isDeep) {
         StepLand map = map(pool(x, to, length, hasRunIn, onAWall, isDeep), to, 3.0);
-        StepLand.Node pool = map.nodes.stream().filter(node -> (node.swims() || node.dips()) && (int) Math.floor(node.x) == to).findFirst().orElse(null);
+        return price(map, water(map, to));
+    }
+
+    private static StepLand.Node water(StepLand map, int x) {
+        StepLand.Node pool = map.nodes.stream().filter(node -> (node.swims() || node.dips()) && (int) Math.floor(node.x) == x).findFirst().orElse(null);
         assertNotNull(pool);
-        return map.soaks.price(at(map, 0.5, 1.0, 0.5), pool, map.nodes);
+        return pool;
+    }
+
+    private static double price(StepLand map, StepLand.Node pool) {
+        return IntStream.range(0, 4).mapToDouble(i -> map.soaks.price(at(map, 0.5, 1.0, 0.5), pool, map.nodes)).filter(price -> !Double.isNaN(price)).findFirst().orElse(-1.0);
     }
 }
