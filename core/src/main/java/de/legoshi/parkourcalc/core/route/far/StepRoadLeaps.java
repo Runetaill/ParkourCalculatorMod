@@ -81,6 +81,7 @@ final class StepRoadLeaps {
     private final Set<Long> landed = new HashSet<Long>();
     private final long began = System.nanoTime();
     private int busy;
+    private int turns;
     private long spent;
 
     StepRoadLeaps(StepGround ground, FastWorld world, FastPlayer like, BooleanSupplier over) {
@@ -141,8 +142,10 @@ final class StepRoadLeaps {
         }
         later.removeIf(landed.or(open::contains));
         deep.keySet().removeIf(landed);
-        StepMap.Step out = open.isEmpty() ? later.pollFirst() : open.pollLast();
+        boolean waits = open.isEmpty() || turns % 2 == 1 && !later.isEmpty();
+        StepMap.Step out = waits ? later.pollFirst() : open.pollLast();
         busy += out == null ? 0 : 1;
+        turns += out == null ? 0 : 1;
         return out;
     }
 

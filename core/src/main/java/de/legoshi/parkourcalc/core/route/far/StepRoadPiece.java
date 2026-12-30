@@ -102,6 +102,10 @@ final class StepRoadPiece {
         flown = System.nanoTime() - flying;
         rest = StepClock.after(patience);
         flying = 0L;
+        harvests();
+        if (!over()) {
+            road.stands(job, this);
+        }
         RouteSteps.runs(next, this::over);
         vain = !ends && !road.over() && !rest.over();
         harvests();

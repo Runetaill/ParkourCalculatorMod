@@ -1329,6 +1329,23 @@ final class StepRoad {
         }
     }
 
+    private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
+        for (StepMap.Step step : plan) {
+            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
+            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
+                return step;
+            }
+        }
+        return null;
+    }
+
+    synchronized void stands(Job job, StepRoadPiece piece) {
+        StepMap.Step stuck = over() ? null : stuck(job.from, line(job.from, null), piece);
+        if (stuck != null && !landed.contains(key(stuck))) {
+            leaps.lands(stuck);
+        }
+    }
+
     boolean bouncesTooWeakly(StepArrival at, StepMap.Step stuck) {
         double up = at.player.motionY;
         if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
@@ -1390,16 +1407,6 @@ final class StepRoad {
         pricesColumn(stuck, more);
         priced++;
         stale = true;
-    }
-
-    private static StepMap.Step stuck(Place from, List<StepMap.Step> plan, StepRoadPiece piece) {
-        for (StepMap.Step step : plan) {
-            boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
-            if (step.from.part != step.to.part && begun && !piece.reached.contains(step.to.part)) {
-                return step;
-            }
-        }
-        return null;
     }
 
     private void pricesColumn(StepMap.Step stuck, double more) {
@@ -1486,10 +1493,7 @@ final class StepRoad {
             return;
         }
         into.places.remove(join.place.at.node.part, join.place);
-        if (!join.fresh) {
-            return;
-        }
-        says("ROAD refuses a join at %s", at(start.node));
+        says("ROAD refuses a join at %s, asked before %b", at(start.node), !join.fresh);
         if (++isle.refused >= MOST_REFUSED) {
             advances(isle);
         }
