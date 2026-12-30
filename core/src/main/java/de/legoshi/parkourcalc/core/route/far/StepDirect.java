@@ -165,12 +165,15 @@ final class StepDirect implements HeapFloor.Eased {
 
     void proves(StepMap.Step step) {
         board.proof.rules(step);
-        if (step.never()) {
-            return;
-        }
         StepLand.Node from = from(board.start, step);
         Jump jump = from == null ? null : jumps.computeIfAbsent(key(from, step), key -> new Jump());
         if (jump == null) {
+            return;
+        }
+        if (step.never()) {
+            jump.proof = jump.proof == null && asks(from, step) ? new Proof(from, step, floors(from, step), board.worlds(board.start).at(board.start.tick)) : jump.proof;
+            jump.shut = CLOSED;
+            jump.proven = true;
             return;
         }
         if (!jump.busy.tryLock()) {

@@ -27,9 +27,9 @@ final class StepProof {
     private static final int FRONT = 3;
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
-    private static final int SHARE = 4;
+    private static final int SHARE = 3;
     private static final double PACES = 0.05;
-    private static final long FREE_NANOS = 5_000_000_000L;
+    private static final long FREE_NANOS = 8_000_000_000L;
 
     private static final Map<FastWorld, SoftReference<Map<List<Object>, Shared>>> ALL = new WeakHashMap<FastWorld, SoftReference<Map<List<Object>, Shared>>>();
 
@@ -45,6 +45,7 @@ final class StepProof {
     private final StepBoard board;
     private final Map<Integer, Integer> floors = new ConcurrentHashMap<Integer, Integer>();
     private final Set<StepMap.Step> asked = ConcurrentHashMap.newKeySet();
+    private final Set<StepMap.Step> handed = ConcurrentHashMap.newKeySet();
     private final AtomicLong spent = new AtomicLong();
     private volatile StepProof like;
     private volatile Optional<Shared> shared;
@@ -65,7 +66,7 @@ final class StepProof {
     }
 
     boolean isBehind(List<StepMap.Step> plan) {
-        return !waits() && plan.stream().anyMatch(this::isNew);
+        return !waits() && plan.stream().filter(step -> isNew(step) && handed.add(step)).count() > 0;
     }
 
     private boolean isNew(StepMap.Step step) {
@@ -74,11 +75,7 @@ final class StepProof {
 
     void asks() {
         for (boolean fewer = true; fewer && !board.task.over() && !waits(); ) {
-            List<StepMap.Step> plan;
-            synchronized (board) {
-                board.scout.replans();
-                plan = new ArrayList<StepMap.Step>(board.scout.plan());
-            }
+            List<StepMap.Step> plan = board.way();
             fewer = false;
             for (StepMap.Step step : plan) {
                 if (isNew(step) && !board.task.over() && !waits()) {
@@ -88,6 +85,7 @@ final class StepProof {
                 }
             }
         }
+        handed.retainAll(asked);
     }
 
     void rules(StepMap.Step step) {

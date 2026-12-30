@@ -32,6 +32,8 @@ final class StepBoard {
 
     static final int FIRST_PART = 100;
     static final int DONE = 199;
+    private static final long WAY_NANOS = 50_000_000L;
+    private static final int WAY_STEPS = 12;
     private static final int AIM = -1;
     private static final int BESIDE = -2;
     private static final long FREE_NANOS = 1_000_000_000L;
@@ -260,6 +262,7 @@ final class StepBoard {
     private int scouting;
     private int proving;
     private boolean asking;
+    private long wayAt;
     private int running;
     private int narrowing;
     private int straying;
@@ -662,14 +665,15 @@ final class StepBoard {
     }
 
     private Job chosen() {
-        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers || touching * TOUCHING > worked + scouted + TOUCHES * TOUCHING ? null : first();
-        if (first != null) {
-            return first;
-        }
-        if (scout != null && spreads && best == Integer.MAX_VALUE && !asking && proof.isBehind(scout.plan())) {
+        if (spreads && best == Integer.MAX_VALUE && !asking && (scout != null || searched > wayAt) && proof.isBehind(scout != null ? scout.plan() : way())) {
             Job asks = new Job();
             asks.asks = true;
             return asks;
+        }
+        wayAt = Math.max(wayAt, searched + WAY_NANOS);
+        Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers || touching * TOUCHING > worked + scouted + TOUCHES * TOUCHING ? null : first();
+        if (first != null) {
+            return first;
         }
         Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > worked + scouted || !scout.leads() ? null : webs();
         if (web != null) {
@@ -1274,6 +1278,24 @@ final class StepBoard {
             }
         }
         return null;
+    }
+
+    synchronized List<StepMap.Step> way() {
+        if (scout != null) {
+            scout.replans();
+            return new ArrayList<StepMap.Step>(scout.plan());
+        }
+        List<StepMap.Step> out = new ArrayList<StepMap.Step>();
+        StepLand.Node node = at.isEmpty() ? null : Collections.min(at.keySet(), Comparator.comparingDouble(steps::left));
+        while (node != null && !node.aim && out.size() < WAY_STEPS && steps.left(node) < StepMap.NEVER) {
+            List<StepMap.Step> next = leading(node);
+            if (next.isEmpty()) {
+                break;
+            }
+            out.add(next.get(0));
+            node = next.get(0).to;
+        }
+        return out;
     }
 
     synchronized List<StepMap.Step> leading(StepArrival from) {
