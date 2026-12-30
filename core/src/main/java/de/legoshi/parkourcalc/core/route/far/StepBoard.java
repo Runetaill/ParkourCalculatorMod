@@ -20,6 +20,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
@@ -510,7 +511,15 @@ final class StepBoard {
     }
 
     private boolean looksAhead() {
-        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4 && scouted <= LOOKING * worked + LOOKS_AFTER;
+        return scouted <= (hands == 1 ? worked : LOOKING * worked + LOOKS_AFTER);
+    }
+
+    private boolean sparesLook() {
+        return hands == 1 ? looksAhead() : scouting < hands * 3 / 4;
+    }
+
+    synchronized String shares() {
+        return String.format(Locale.ROOT, "real %.1f s, looks ahead %.1f s, proofs %.1f s, first tries %.1f s, checks %.1f s", worked / 1.0e9, scouted / 1.0e9, proved / 1.0e9, touching / 1.0e9, checked / 1.0e9);
     }
 
     private void explores() {
@@ -663,7 +672,7 @@ final class StepBoard {
         if (real != null) {
             return real;
         }
-        StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
+        StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !sparesLook() ? null : looksAhead() ? scout.next() : scout.soonest();
         if (ahead != null) {
             return new Job(ahead);
         }

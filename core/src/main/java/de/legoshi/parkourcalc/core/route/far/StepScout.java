@@ -291,20 +291,34 @@ final class StepScout {
         for (int i = 0; i < plan.size() && later(i) <= turn; i++) {
             StepMap.Step step = plan.get(i);
             Look look = look(step);
-            int level = turn - later(i);
-            if (look.level == level && level < LEVELS && opens(step, look)) {
-                StepArrival from = from(step, before, look, (int) tick);
-                if (from != null) {
-                    look.busy = true;
-                    look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, from.player.motionY);
-                    look.tries++;
-                    return running(new Ahead(step, from, look, level, false), before);
-                }
+            Ahead out = look.level == turn - later(i) ? first(step, before, (int) tick) : null;
+            if (out != null) {
+                return out;
             }
             tick += step.cost() < DOUBTS[0] ? step.cost() : step.ticks;
             before = look;
         }
         return null;
+    }
+
+    Ahead soonest() {
+        if (reach == null || idle || plan.isEmpty()) {
+            return null;
+        }
+        Ahead real = real(plan.get(0));
+        return real == null ? first(plan.get(0), null, front.tick) : real;
+    }
+
+    private Ahead first(StepMap.Step step, Look before, int tick) {
+        Look look = look(step);
+        StepArrival from = look.level < LEVELS && opens(step, look) ? from(step, before, look, tick) : null;
+        if (from == null) {
+            return null;
+        }
+        look.busy = true;
+        look.speed = Math.max(look.level == 0 ? Double.NEGATIVE_INFINITY : look.speed, from.player.motionY);
+        look.tries++;
+        return running(new Ahead(step, from, look, look.level, false), before);
     }
 
     StepArrival front() {
