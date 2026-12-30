@@ -663,6 +663,9 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     boolean corners(StepArrival via, StepMap.Step step, int level) {
+        if (step.to.aim && step.landed()) {
+            return false;
+        }
         StepArrival landing = board.corners.lands(via, step, level);
         if (landing == null) {
             return false;
