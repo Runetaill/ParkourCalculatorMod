@@ -26,6 +26,7 @@ final class StepWhy {
 
     private static final double FALSELY = 100.0;
     private static final long EVERY_NANOS = 5_000_000_000L;
+    private static final long LONG_NANOS = 2_000_000_000L;
     private static final int TIMED = 6;
     private static final int NEXT = 4;
     private static final int ARRIVALS = 12;
@@ -309,6 +310,9 @@ final class StepWhy {
         StepMap.Step step = job.ahead != null ? job.ahead.step : job.step;
         String at = step != null ? " " + name(step.from) + " to " + name(step.to) : job.from != null ? " " + name(job.from.node) : "";
         says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
+        if (nanos > LONG_NANOS) {
+            says("  PARTS of it%s", RouteTimes.parts());
+        }
     }
 
     void weighed(StepMap.Step step, double speed, int lands, long nanos) {

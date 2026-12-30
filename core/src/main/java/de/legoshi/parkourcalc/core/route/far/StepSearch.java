@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopChain;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopCarry;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
@@ -593,6 +594,12 @@ final class StepSearch implements HeapFloor.Eased {
     }
 
     boolean landsAnew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
+        try (RouteTimes.Span span = RouteTimes.span("lands on the takeoff anew")) {
+            return anew(from, step, landings);
+        }
+    }
+
+    private boolean anew(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
         boolean springs = StepBounces.springs(from.node);
         if (from.node.boosts()) {
             return kicksAnew(from, step, landings);
@@ -654,7 +661,10 @@ final class StepSearch implements HeapFloor.Eased {
         if (best == null) {
             return false;
         }
-        StepBack.Answer answer = board.back.sprung(from, best.to, board.back.goal(best.to), best.weakest());
+        StepBack.Answer answer;
+        try (RouteTimes.Span span = RouteTimes.span("asks for a stronger bounce")) {
+            answer = board.back.sprung(from, best.to, board.back.goal(best.to), best.weakest());
+        }
         for (StepArrival landing : answer.lands() ? answer.landings : answer.reached) {
             StepMap.Step into = board.step(landing.before.node, landing.node);
             landing.asks(landing.before, into == null ? best : into);
