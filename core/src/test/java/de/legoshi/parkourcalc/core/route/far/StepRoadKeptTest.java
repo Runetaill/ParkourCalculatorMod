@@ -57,7 +57,7 @@ public class StepRoadKeptTest {
 
     private boolean runs(double x, long nanos) {
         StepBoard board = board(x, nanos);
-        return StepRoadTest.runs(new StepRoad(board, ways, board.workers), board);
+        return StepRoadTest.runs(new StepRoad(board, ways, true), board);
     }
 
     private StepBoard board(double x, long nanos) {

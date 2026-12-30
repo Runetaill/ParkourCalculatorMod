@@ -25,6 +25,7 @@ public final class RouteSteps implements RouteEngine {
     private static final double NEARER = 5.0;
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
+    private static final long ALL_NANOS = 40_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -67,7 +68,7 @@ public final class RouteSteps implements RouteEngine {
                     pieced = true;
                     StepBoard widest = wider.widest();
                     boolean whole = widest.steps.left(widest.map.start) >= WHOLE_WAY;
-                    widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole ? widest.workers : widest.workers / 2);
+                    widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole);
                 }
                 StepBoard board = wider.now();
                 if (shows) {
@@ -259,23 +260,11 @@ public final class RouteSteps implements RouteEngine {
     private static void work(Crew crew, int hands) {
         List<Thread> beside = new ArrayList<Thread>();
         StepRoad road = crew.board.road;
-        boolean whole = road != null && road.isWhole();
         for (int i = 1; i < hands; i++) {
-            boolean helps = !whole && road != null && i % 2 == 1;
-            beside.add(crew.board.task.beside(() -> {
-                if (helps) {
-                    crew.work(crew::stands);
-                }
-                if (whole || helps) {
-                    road.helps();
-                }
-                crew.work();
-            }));
+            boolean helps = i % 2 == 1;
+            beside.add(crew.board.task.beside(() -> work(crew, road, helps)));
         }
-        if (whole) {
-            road.helps();
-        }
-        crew.work();
+        work(crew, road, false);
         for (Thread thread : beside) {
             try {
                 thread.join();
@@ -284,6 +273,23 @@ public final class RouteSteps implements RouteEngine {
                 break;
             }
         }
+        if (road != null) {
+            road.ends();
+        }
+    }
+
+    private static void work(Crew crew, StepRoad road, boolean helps) {
+        boolean whole = road != null && road.isWhole();
+        for (boolean pieces = whole; road != null && !road.over(); pieces = true) {
+            if (pieces) {
+                road.helps(helps == whole);
+            }
+            long since = System.nanoTime();
+            if (!road.over() && !crew.work(() -> crew.stands(since, helps ? STANDS_NANOS : ALL_NANOS))) {
+                return;
+            }
+        }
+        crew.work(() -> false);
     }
 
     private static final class Crew {
@@ -318,7 +324,7 @@ public final class RouteSteps implements RouteEngine {
             return far && hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && probe.checks();
         }
 
-        private synchronized boolean stands() {
+        private synchronized boolean stands(long since, long most) {
             long now = System.nanoTime();
             if (now - lookedAt > LOOK_NANOS) {
                 lookedAt = now;
@@ -328,19 +334,15 @@ public final class RouteSteps implements RouteEngine {
                     nearedAt = now;
                 }
             }
-            return now - nearedAt > STANDS_NANOS;
+            return now - Math.max(since, nearedAt) > most;
         }
 
-        private void work() {
-            work(() -> false);
-        }
-
-        private void work(BooleanSupplier stops) {
+        private boolean work(BooleanSupplier stops) {
             int hand;
             synchronized (this) {
                 hand = hands++;
             }
-            for (StepBoard.Job job = next(); job != null; job = stops.getAsBoolean() ? null : next()) {
+            for (StepBoard.Job job = next(); job != null; job = next()) {
                 long began = System.nanoTime();
                 try (RouteTimes.Span span = RouteTimes.span(job.name())) {
                     try (RouteTimes.Span soaked = RouteTimes.span("kicks from every new place in water")) {
@@ -358,7 +360,11 @@ public final class RouteSteps implements RouteEngine {
                 }
                 while (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand)) {
                 }
+                if (stops.getAsBoolean()) {
+                    return true;
+                }
             }
+            return false;
         }
 
         private StepBoard.Job next() {

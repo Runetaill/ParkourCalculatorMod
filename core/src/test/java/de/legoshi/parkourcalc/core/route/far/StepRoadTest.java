@@ -33,7 +33,7 @@ public class StepRoadTest {
     @Test
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
-        assertTrue(runs(new StepRoad(board, null, board.workers), board));
+        assertTrue(runs(new StepRoad(board, null, true), board));
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -112,7 +112,7 @@ public class StepRoadTest {
     @Test
     public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
         StepBoard board = board(1);
-        StepRoad road = new StepRoad(board, null, board.workers);
+        StepRoad road = new StepRoad(board, null, true);
         road.renews();
         StepRoad.Start ahead = road.recalls(stands(APART + 0.5), stone(board, 1));
         road.recalls(ahead, new StepArrival(stone(board, 25), stands(25 * APART + 0.5)), false);
@@ -127,7 +127,7 @@ public class StepRoadTest {
     static boolean runs(StepRoad road, StepBoard board) {
         List<Thread> threads = new ArrayList<Thread>();
         for (int i = 0; i < board.workers; i++) {
-            threads.add(board.task.beside(road::helps));
+            threads.add(board.task.beside(() -> road.helps(false)));
         }
         for (Thread thread : threads) {
             try {
@@ -136,6 +136,7 @@ public class StepRoadTest {
                 throw new AssertionError(e);
             }
         }
+        road.ends();
         return board.best() < Integer.MAX_VALUE;
     }
 

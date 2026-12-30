@@ -59,7 +59,6 @@ final class StepRoad {
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
     private static final int MARKS = 16;
-    private static final double WHOLE = 2000.0;
 
     static final class Start {
         FastPlayer player;
@@ -171,8 +170,8 @@ final class StepRoad {
     final RouteEngine.Task task;
     final StepGround ground;
     private final StepAsks asks;
-    private final long patience;
-    private final int hands;
+    private final boolean whole;
+    private volatile int hands;
     private StepMap steps;
     private final List<Isle> isles = new ArrayList<Isle>();
     final Isle real = new Isle();
@@ -196,6 +195,7 @@ final class StepRoad {
     private volatile long gained = System.nanoTime();
     private volatile boolean done;
     private long told;
+    private long handed;
     private final StepRoadKept kept;
     private int recalled;
     private boolean taken;
@@ -204,17 +204,15 @@ final class StepRoad {
     private long opened;
     private int turns;
     private int warned = -1;
-    private int helpers;
-    private int left;
+    private volatile boolean begun;
     private int unbroken;
 
-    StepRoad(StepBoard first, KnownWays ways, int hands) {
+    StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
         this.task = first.task;
-        this.hands = hands;
+        this.whole = whole;
         this.steps = first.steps;
         this.ground = new StepGround(first.map, true);
-        this.patience = first.steps.left(first.map.start) < WHOLE ? PATIENCE / hands : PATIENCE;
         this.asks = new StepAsks(task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
         start.isle = real;
@@ -227,7 +225,7 @@ final class StepRoad {
     }
 
     boolean over() {
-        return done || first.best() < Integer.MAX_VALUE || task.over() || System.nanoTime() - gained > patience;
+        return done || first.best() < Integer.MAX_VALUE || task.over() || begun && System.nanoTime() - gained > PATIENCE;
     }
 
     static long key(StepMap.Step step) {
@@ -239,26 +237,25 @@ final class StepRoad {
     }
 
     boolean isWhole() {
-        return hands == first.workers;
+        return whole;
     }
 
-    void helps() {
-        int hand;
+    void helps(boolean leaves) {
+        long since = System.nanoTime();
         synchronized (this) {
-            if (helpers == 0 && (first.best() < Integer.MAX_VALUE || task.over())) {
-                return;
-            }
-            hand = helpers++;
-            if (hand == 0) {
+            hands++;
+            if (!begun && (whole || !over())) {
+                gained = System.nanoTime();
+                begun = true;
                 begins();
             }
         }
-        works(() -> hand % 2 == 1 && isWhole() && System.nanoTime() - gained > STANDS);
+        works(() -> leaves && System.nanoTime() - Math.max(since, gained) > STANDS);
         synchronized (this) {
-            if (++left == hands) {
-                ends();
-            } else if (left == 1 && !over()) {
-                says("ROAD stands, half of the threads search from the front");
+            hands--;
+            if (!over() && handed < gained) {
+                handed = System.nanoTime();
+                says("ROAD stands, %d threads left, the front goes to the ordinary search", hands);
                 tells();
             }
         }
@@ -277,7 +274,10 @@ final class StepRoad {
         gained = System.nanoTime();
     }
 
-    private void ends() {
+    synchronized void ends() {
+        if (!begun) {
+            return;
+        }
         if (kept != null) {
             keeps();
         }
@@ -465,7 +465,7 @@ final class StepRoad {
     }
 
     private synchronized List<StepMap.Step> asked() {
-        if (known == null || hands - left > FEW && real.busy == 0 || asking >= Math.max(1, (hands - left) / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
+        if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
             return null;
         }
         Place front = front(real, true);
@@ -546,7 +546,7 @@ final class StepRoad {
             }
         }
         Place front = leads(real);
-        if (front != null && real.busy == 0 && (hands - left > FEW || turns++ % 2 == 0)) {
+        if (front != null && real.busy == 0 && (hands > FEW || turns++ % 2 == 0)) {
             return job(front, beside);
         }
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
