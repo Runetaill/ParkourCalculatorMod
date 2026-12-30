@@ -196,6 +196,18 @@ public class StepRoadTest {
         }
     }
 
+    @Test
+    public void aWalkGoesAroundTheCornersOfItsFloor() {
+        for (int i = -14; i <= 0; i++) {
+            world.set(i, 0, 0, STONE);
+            world.set(-14, 0, i, STONE);
+            world.set(i, 0, -14, STONE);
+        }
+        FastPlayer spot = stands(0.5);
+        Movement189.on(world).setPosition(spot, -0.5, 1.0, -13.5);
+        stopsAt(stands(0.5), spot);
+    }
+
     private void stopsAt(FastPlayer from, FastPlayer spot) {
         stopsAt(from, spot, 1.0e-4);
     }

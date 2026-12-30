@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
@@ -82,10 +83,13 @@ final class StepRoadLeaps {
     private static final int MOST_ASKED = 4;
     private static final double GRADES = 20.0;
     private static final double SPARE = 0.02;
+    private static final long PER_BOUNCE = 150_000_000L;
     private static final long THROWING = 800_000_000L;
     private static final int URGENT = 1;
     private static final long AROUND = 1_000_000_000L;
     private static final int ROUNDS_AROUND = 3;
+    private static final int ROUNDS_APART = 1_000;
+    private static final int MOST_LOOKS = 3;
     private static final int THROWS_PER_SPOT = 400;
     private static final long HARD = 2_000_000_000L;
     private static final int MOST_CONTACTS = 8;
@@ -117,7 +121,7 @@ final class StepRoadLeaps {
 
     private final Set<List<Long>> ownAsked = new HashSet<List<Long>>();
     private BiPredicate<StepMap.Step, Integer> front = (step, part) -> false;
-    private final Set<Long> thrown = Collections.synchronizedSet(new HashSet<Long>());
+    private final Map<Long, Integer> thrown = new ConcurrentHashMap<Long, Integer>();
     private final StepGround ground;
     private final FastWorld world;
     private final FastPlayer like;
@@ -342,15 +346,10 @@ final class StepRoadLeaps {
 
     boolean leaps(StepMap steps, StepMap.Step step, IntPredicate reached, Lands lands) {
         boolean quick = isLanded(step);
+        if (!quick && (took(step) > 0L || round(step) > 0) && after(step).isEmpty() && looksAgain(step, lands)) {
+            return true;
+        }
         if (!quick && round(step) > 0 && after(step).isEmpty()) {
-            long throwing = StepClock.nanos();
-            if (round(step) == 1 && thrown.add(StepRoad.key(step)) && throwsAround(step, HARD, ROUNDS_AROUND, Integer.MAX_VALUE, lands)) {
-                ends(throwing);
-                return true;
-            }
-            synchronized (this) {
-                spent += StepClock.nanos() - throwing;
-            }
             return deeper(steps, step, reached, lands);
         }
         long before = StepClock.nanos();
@@ -573,6 +572,49 @@ final class StepRoadLeaps {
                 if (flown != null) {
                     StepRoad.says("ROAD throws from %s over %d jumps land on %s, %d ticks, %.2f s", StepRoad.at(from), way.size() - 1, StepRoad.at(step.to), flown.tick, (StepClock.nanos() - began) / 1.0e9);
                     lands.lands(from, rest, flown);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean looksAgain(StepMap.Step step, Lands lands) {
+        int looks = thrown.merge(StepRoad.key(step), 1, Integer::sum);
+        long throwing = StepClock.nanos();
+        boolean out = looks <= MOST_LOOKS && throwsAround(step, HARD, looks * ROUNDS_APART, Integer.MAX_VALUE, lands);
+        if (out) {
+            ends(throwing);
+        } else {
+            synchronized (this) {
+                spent += StepClock.nanos() - throwing;
+            }
+        }
+        return out;
+    }
+
+    boolean bounces(StepMap steps, StepMap.Step bounce, StepLand.Node own, IntPredicate reached, Lands lands, long most) {
+        StepClock clock = StepClock.after(most);
+        double wanted = needs(bounce, 0.0);
+        Set<Integer> seen = new HashSet<Integer>(Arrays.asList(bounce.from.part, bounce.to.part));
+        List<StepLand.Node> from = steps.into(bounce.from).stream().filter(into -> !into.from.slime && into.doors.isEmpty() && StepBeam.asks(into.from, bounce.from) && needs(into, wanted) < StepMap.NEVER)
+                .map(into -> into.from).filter(node -> reached.test(node.part) || node.part == own.part || steps.left(node) >= steps.left(bounce.to))
+                .sorted(Comparator.comparing((StepLand.Node node) -> node.part != own.part).thenComparing(node -> !reached.test(node.part)).thenComparingDouble(node -> Math.hypot(node.x - bounce.from.x, node.z - bounce.from.z)))
+                .filter(node -> seen.add(node.part)).collect(Collectors.toList());
+        for (StepLand.Node node : from) {
+            StepClock turn = StepClock.after(PER_BOUNCE);
+            BooleanSupplier ends = () -> over.getAsBoolean() || clock.over() || turn.over();
+            FastPlayer rest = ends.getAsBoolean() ? null : StepPark.rests(world, ground, node, like);
+            if (rest == null) {
+                continue;
+            }
+            StepBeam beam = new StepBeam(world, ends);
+            beam.flies(new StepArrival(node, rest), Arrays.asList(node, bounce.from, bounce.to), StepBeam.THROWS);
+            for (StepArrival at : beam.levels.size() < 2 ? new ArrayList<StepArrival>() : beam.levels.get(1)) {
+                StepArrival flown = flown(node, rest, bounce.to, at.allKeys(), at.allYaws());
+                if (flown != null) {
+                    StepRoad.says("ROAD bounces from %s off %s onto %s, %d ticks, reached %b", StepRoad.at(node), StepRoad.at(bounce.from), StepRoad.at(bounce.to), flown.tick, reached.test(node.part));
+                    lands.lands(node, rest, flown);
                     return true;
                 }
             }

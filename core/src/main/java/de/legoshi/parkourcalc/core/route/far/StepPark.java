@@ -11,16 +11,18 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
 final class StepPark {
 
     static final int AFTER = 5;
-    private static final double EXACT = 1.0e-3;
+    private static final double EXACT = 1.5e-3;
     private static final int MOST = 700;
     private static final int STEERS = 200;
     private static final int TAPS = 460;
@@ -44,6 +46,10 @@ final class StepPark {
     private static final double SLIDES = 0.05;
     private static final double RESTING = -0.0784000015258789;
     private static final double NEAR = 0.12;
+    private static final double CELL = 0.25;
+    private static final int FAR = 160;
+    private static final int TIGHT = 3;
+    private static final double[] ROOMS = {0.12, 0.0};
     private static final double SOMEWHERE = 0.35;
     private static final double CLOSE = 1.0e-5;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -192,8 +198,105 @@ final class StepPark {
             if (park.steers(NEAR, false)) {
                 return park.taps();
             }
+            Stop round = i < 0 ? walks(worlds, at, spot) : null;
+            if (round != null) {
+                return round;
+            }
         }
         return jumps(worlds, at, spot);
+    }
+
+    private static Stop walks(StepWorlds worlds, StepArrival at, FastPlayer spot) {
+        for (double room : ROOMS) {
+            Stop out = walks(worlds, at, spot, corners(worlds.at(at.tick), at, spot, room));
+            if (out != null) {
+                return out;
+            }
+        }
+        return null;
+    }
+
+    private static Stop walks(StepWorlds worlds, StepArrival at, FastPlayer spot, List<double[]> corners) {
+        StepPark park = null;
+        for (int i = 0; i < corners.size(); i++) {
+            StepPark next = new StepPark(worlds, at, corners.get(i)[0], spot.posY, corners.get(i)[1]);
+            if (park != null) {
+                next.goesOn(park);
+            }
+            if (!next.steers(NEAR, false)) {
+                return null;
+            }
+            park = next;
+        }
+        return park == null ? null : park.taps();
+    }
+
+    static List<double[]> corners(FastWorld world, StepArrival at, FastPlayer spot, double room) {
+        int side = 2 * FAR + 1;
+        int first = FAR * side + FAR;
+        int east = (int) Math.round((at.player.posX - spot.posX) / CELL);
+        int south = (int) Math.round((at.player.posZ - spot.posZ) / CELL);
+        List<double[]> out = new ArrayList<double[]>();
+        if (Math.abs(at.player.posY - spot.posY) > SAME_HEIGHT || Math.max(Math.abs(east), Math.abs(south)) > FAR) {
+            return out;
+        }
+        int start = first + east * side + south;
+        int[] next = new int[side * side];
+        next[first] = first + 1;
+        next[start] = start == first ? next[first] : 0;
+        ArrayDeque<Integer> open = new ArrayDeque<Integer>(Collections.singletonList(first));
+        while (!open.isEmpty() && next[start] == 0) {
+            int cell = open.poll();
+            for (int[] turn : TURNS) {
+                int toEast = cell / side + turn[0];
+                int toSouth = cell % side + turn[1];
+                int to = toEast * side + toSouth;
+                if (toEast < 0 || toSouth < 0 || toEast >= side || toSouth >= side || next[to] != 0) {
+                    continue;
+                }
+                next[to] = to == start || stands(world, at.node, spot, spot.posX + (toEast - FAR) * CELL, spot.posZ + (toSouth - FAR) * CELL, Math.min(apart(to, first, side), apart(to, start, side)) <= TIGHT ? 0.0 : room) ? cell + 1 : -1;
+                if (next[to] > 0) {
+                    open.add(to);
+                }
+            }
+        }
+        int cell = start;
+        while (next[start] > 0 && cell != first) {
+            int ahead = next[cell] - 1;
+            for (int far = ahead; ahead != first && sees(next, side, cell, next[far] - 1); far = next[far] - 1) {
+                ahead = next[far] - 1;
+                if (ahead == first) {
+                    break;
+                }
+            }
+            cell = ahead;
+            out.add(new double[]{spot.posX + (cell / side - FAR) * CELL, spot.posZ + (cell % side - FAR) * CELL});
+        }
+        return out;
+    }
+
+    private static int apart(int one, int other, int side) {
+        return Math.max(Math.abs(one / side - other / side), Math.abs(one % side - other % side));
+    }
+
+    private static boolean sees(int[] next, int side, int from, int to) {
+        int east = to / side - from / side;
+        int south = to % side - from % side;
+        int most = 2 * Math.max(Math.abs(east), Math.abs(south));
+        for (int i = 1; i < most; i++) {
+            if (next[(from / side + (int) Math.round((double) east * i / most)) * side + from % side + (int) Math.round((double) south * i / most)] <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean stands(FastWorld world, StepLand.Node node, FastPlayer spot, double x, double z, double room) {
+        if (room > 0.0 && !(free(world, x - room, spot.posY, z) && free(world, x + room, spot.posY, z) && free(world, x, spot.posY, z - room) && free(world, x, spot.posY, z + room))) {
+            return false;
+        }
+        FastPlayer rest = rests(world, node, spot, new double[]{x, z});
+        return rest != null && Math.abs(rest.posY - spot.posY) < SAME_HEIGHT;
     }
 
     private static Stop jumps(StepWorlds worlds, StepArrival at, FastPlayer spot) {
@@ -292,9 +395,10 @@ final class StepPark {
     private boolean steers(double near, boolean anywhere) {
         double closest = Double.POSITIVE_INFINITY;
         double deepest = MOST_FALL + Math.abs(p.posY - y);
+        int began = ticks;
         int gained = ticks;
         while (!(rests(p) && (anywhere && ticks > 0 && Math.abs(p.posY - y) < SAME_HEIGHT || off(p) < near))) {
-            if (ticks >= STEERS || ticks - gained > STANDS || Math.abs(p.posY - y) > deepest) {
+            if (ticks - began >= STEERS || ticks >= TAPS || ticks - gained > STANDS || Math.abs(p.posY - y) > deepest) {
                 return false;
             }
             double least = Double.POSITIVE_INFINITY;

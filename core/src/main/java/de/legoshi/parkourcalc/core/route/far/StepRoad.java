@@ -111,6 +111,7 @@ final class StepRoad {
     private static final int OTHER_PARTS = 4;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
+    private static final long SOON_NANOS = 1_000_000_000L;
     private static final long PER_STRIKE = 8_000_000_000L;
     private static final long NOTED_NANOS = 500_000_000L;
     private static final double SHORT = 60.0;
@@ -273,6 +274,7 @@ final class StepRoad {
     private final Set<Long> unrested = new HashSet<Long>();
     private final Queue<StepMap.Step> unsure = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
+    private final Set<Long> thrownSoon = ConcurrentHashMap.newKeySet();
     private final Set<Long> sure = ConcurrentHashMap.newKeySet();
     private final Set<Long> untouched = ConcurrentHashMap.newKeySet();
     private final Set<Integer> looked = new HashSet<Integer>();
@@ -592,7 +594,7 @@ final class StepRoad {
             if (asked != null) {
                 long since = System.nanoTime();
                 List<StepMap.Step> judged = asked;
-                StepAsks.Answer answer = checks(asked);
+                StepAsks.Answer answer = throwsSoon(asked) ? StepAsks.Answer.YES : checks(asked);
                 List<StepMap.Step> open = answer == StepAsks.Answer.YES || answer == StepAsks.Answer.NO ? asked : asked.stream().map(first.proof::open).collect(Collectors.toList());
                 if (open.contains(null)) {
                     judged = Collections.singletonList(asked.get(open.indexOf(null)));
@@ -691,16 +693,7 @@ final class StepRoad {
     private void leaps(StepMap.Step leap) {
         Set<Integer> from = new HashSet<Integer>();
         long since = StepClock.nanos();
-        boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
-            from.add(node.part);
-            if (node.part != leap.from.part && leaps.passes(rest, at, leap.from.part)) {
-                needsSpeed.add(key(leap));
-            }
-            if (node.part == leap.from.part && at.node.part == leap.to.part) {
-                trusts(leap);
-            }
-            leapt(node, rest, at);
-        });
+        boolean lands = leaps.leaps(steps, leap, this::reaches, taking(leap, from));
         if (from.isEmpty() && StepClock.nanos() - since > NOTED_NANOS) {
             says("ROAD tries %s > %s for %.1f s, no landing yet", at(leap.from), at(leap.to), (StepClock.nanos() - since) / 1.0e9);
             strikes(leap, StepClock.nanos() - since);
@@ -725,6 +718,31 @@ final class StepRoad {
         } else if (!over() && leaps.soughtInVain(leap, sure.contains(key(leap)))) {
             pricesVain(leap);
         }
+    }
+
+    private StepRoadLeaps.Lands taking(StepMap.Step leap, Set<Integer> from) {
+        return (node, rest, at) -> {
+            from.add(node.part);
+            if (node.part != leap.from.part && leaps.passes(rest, at, leap.from.part)) {
+                needsSpeed.add(key(leap));
+            }
+            if (node.part == leap.from.part && at.node.part == leap.to.part) {
+                trusts(leap);
+            }
+            leapt(node, rest, at);
+        };
+    }
+
+    private boolean throwsSoon(List<StepMap.Step> asked) {
+        StepMap.Step bounce = asked.get(asked.size() - 1);
+        if (asked.size() == 1 || !bounce.from.slime || isLanded(key(bounce)) || !thrownSoon.add(key(bounce))) {
+            return false;
+        }
+        Set<Integer> from = new HashSet<Integer>();
+        long since = StepClock.nanos();
+        boolean lands = leaps.bounces(steps, bounce, asked.get(asked.size() - 2).from, this::reaches, taking(bounce, from), SOON_NANOS);
+        says("ROAD bounce %s > %s thrown soon, %s, %.2f s", at(bounce.from), at(bounce.to), lands ? "lands" : "misses", (StepClock.nanos() - since) / 1.0e9);
+        return asked.size() == 2 && from.contains(asked.get(0).from.part);
     }
 
     private void doubtsInVain() {

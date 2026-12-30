@@ -8,11 +8,13 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -22,7 +24,9 @@ import static org.junit.Assert.fail;
 public class StepRoadLeapsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final AABB GOAL = new AABB(new Vec3dCore(8.2, 1.0, 0.2), new Vec3dCore(8.8, 1.0, 0.8));
+    private static final AABB HIGH_GOAL = new AABB(new Vec3dCore(4.2, 4.0, 0.2), new Vec3dCore(4.8, 4.0, 0.8));
     private static final int HANDS = 4;
     private static final List<Long> NO_PLAN = Collections.emptyList();
 
@@ -107,6 +111,25 @@ public class StepRoadLeapsTest {
         List<List<StepMap.Step>> lines = StepRoadLeaps.lines(steps, jump, Collections.emptyList());
         assertTrue(lines.stream().anyMatch(line -> line.get(0).from.x > -2.5));
         assertTrue(lines.get(0).get(0).from.x < -3.5);
+    }
+
+    @Test
+    public void aBounceIsThrownFromThePlaceAboveTheSlimeThatIsReachedAndHighEnough() {
+        world.set(-3, 6, 0, STONE);
+        world.set(-3, 2, 3, STONE);
+        world.set(0, 0, 0, SLIME);
+        world.set(4, 3, 0, STONE);
+        Movement189.on(world).setPosition(player, -2.5, 7.0, 0.5);
+        player.onGround = true;
+        land = new StepLand(world, null, player, HIGH_GOAL, StepScope.FIRST, StepDoors.NOTHING, StepCrew.ALONE, () -> false);
+        steps = new StepMap(land, HIGH_GOAL);
+        StepLand.Node slime = land.nodes.stream().filter(node -> node.slime).findFirst().get();
+        StepLand.Node low = land.nodes.stream().filter(node -> node.height == 3.0).findFirst().get();
+        StepLand.Node high = land.nodes.stream().filter(node -> node.height == 7.0).findFirst().get();
+        StepMap.Step bounce = steps.from(slime).stream().filter(step -> step.to.height == 4.0).findFirst().get();
+        List<Integer> from = new ArrayList<Integer>();
+        assertTrue(leaps(() -> false).bounces(steps, bounce, low, part -> part == high.part, (node, rest, at) -> from.add(node.part), 5_000_000_000L));
+        assertEquals(Collections.singletonList(high.part), from);
     }
 
     private static StepMap.Step to(List<StepMap.Step> jumps, double height) {
