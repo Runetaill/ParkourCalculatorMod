@@ -57,6 +57,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final double PACE = 0.05;
     private static final double DEEPER = 0.15;
     private static final int ANEW = 2;
+    private static final double VAINLY = 50.0;
     private static final long ANEW_NANOS = 300_000_000L;
     private static final int ALONG = -1;
     private static final int ONWARD = -7;
@@ -359,24 +360,25 @@ final class StepSearch implements HeapFloor.Eased {
         return keeps(step, landings);
     }
 
-    void stronger(StepArrival from, StepMap.Step step) {
+    boolean stronger(StepArrival from, StepMap.Step step, boolean refused) {
         if (!StepBounces.springs(from.node) || from.before == null) {
-            return;
+            return false;
         }
-        List<StepMap.Step> better = new ArrayList<StepMap.Step>();
+        Map<StepMap.Step, Double> better = new HashMap<StepMap.Step, Double>();
         synchronized (board) {
-            double least = step.ticks + board.steps.left(step.to);
+            double least = refused ? StepMap.NEVER : step.cost() + board.steps.left(step.to);
             for (StepMap.Step other : board.steps.from(from.node)) {
                 boolean open = !other.beside && other.doors.isEmpty() && other.to != from.node && (other.to.stands() || other.to.hangs());
-                if (open && !other.carried(from.player.motionY) && board.there(other.to).isEmpty() && other.ticks + board.steps.left(other.to) < least) {
-                    better.add(other);
+                double left = other.cost() + board.steps.left(other.to);
+                if (open && !other.carried(from.player.motionY) && board.there(other.to).isEmpty() && left < least) {
+                    better.put(other, left);
                 }
             }
-            better.sort(Comparator.comparingDouble(other -> other.ticks + board.steps.left(other.to)));
         }
-        StepMap.Step best = better.stream().filter(other -> board.back.offers(from, other.to, other.weakest())).findFirst().orElse(null);
+        better.replaceAll((other, left) -> left + VAINLY * board.back.vain(from, other.to));
+        StepMap.Step best = better.entrySet().stream().sorted(Map.Entry.comparingByValue()).map(Map.Entry::getKey).filter(other -> board.back.offers(from, other.to, other.weakest())).findFirst().orElse(null);
         if (best == null) {
-            return;
+            return false;
         }
         StepBack.Answer answer = board.back.sprung(from, best.to, board.back.goal(best.to), best.weakest());
         for (StepArrival landing : answer.lands() ? answer.landings : answer.reached) {
@@ -385,6 +387,7 @@ final class StepSearch implements HeapFloor.Eased {
             landing.further = landing.node != best.to;
             board.takes(landing);
         }
+        return answer.lands();
     }
 
     private boolean keeps(StepMap.Step step, List<StepArrival> landings) {

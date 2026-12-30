@@ -967,7 +967,7 @@ final class StepScout {
 
     private void jumps(StepSearch steps, Ahead ahead, StepArrival from, List<StepArrival> landings) {
         StepMap.Step step = ahead.step;
-        steps.stronger(from, step);
+        steps.stronger(from, step, false);
         StepMap.Step onward = onward(step, from.player.motionY);
         if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
             return;
@@ -1013,7 +1013,7 @@ final class StepScout {
                 return;
             }
             hopeless = from.notes().vain.contains(step.to.id);
-            if (hopeless && steps.landsAnew(from, step, landings)) {
+            if (hopeless && (steps.stronger(from, step, true) || steps.landsAnew(from, step, landings))) {
                 return;
             }
             closest = board.leaps.closest();
