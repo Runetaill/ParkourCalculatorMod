@@ -196,4 +196,16 @@ public class RowsBackTest {
         }
         assertFalse(back.lands(other, cut));
     }
+
+    @Test
+    public void theRowOfTheEndAloneAsksNothingOfAFasterRoute() {
+        rows.subList(SPAN + 1, rows.size()).clear();
+        Played other = RouteRows.play(turned(20.0F), start, worlds);
+        FastWorld[] gone = {new FastWorld(-30, -4, -30, 30, 10, 30)};
+        assertTrue(back().lands(other, gone));
+        game.resetToStart();
+        RowsBack held = back();
+        held.ask.held.add(Collections.singletonList(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 0.0)));
+        assertFalse(held.lands(other, gone));
+    }
 }

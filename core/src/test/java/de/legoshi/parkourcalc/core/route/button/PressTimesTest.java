@@ -39,6 +39,9 @@ public class PressTimesTest {
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final BlockKind HATCH = BlockKind.of("minecraft:iron_trapdoor", 2, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
     private static final BlockKind BUTTON = BlockKind.of("minecraft:wooden_button", 2, 0.6F, new double[0]);
+    private static final BlockKind LADDER_WEST = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER_SOUTH = BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+    private static final BlockKind BOARD = BlockKind.of("minecraft:trapdoor", 10, 0.6F, new double[]{0, 0.8125, 0, 1, 1, 1});
     private static final int MOST = 110;
     private static final int WAITS = 16;
     private static final int RUN = 80;
@@ -120,6 +123,46 @@ public class PressTimesTest {
         assertNotNull(sooner);
         assertTrue(sooner.keys.length < (found.get() != null ? way.keys.length : span.left()));
         assertTrue(found.get() != null || !parts.onward(way, sooner).isEmpty());
+    }
+
+    @Test
+    public void aTrapdoorOpenedByHandOnAFlightIsShutAgainAlthoughAnotherBlockChangesLater() {
+        for (int y = 0; y <= 2; y++) {
+            for (int x = 1; x <= 3; x++) {
+                for (int z = 0; z <= 2; z++) {
+                    world.set(x, y, z, STONE);
+                }
+            }
+        }
+        world.set(0, 0, 0, LADDER_WEST);
+        world.set(1, 1, 3, LADDER_SOUTH);
+        world.set(0, 2, 2, BOARD);
+        FastWorld later = world.copy();
+        later.set(-4, 2, 7, STONE);
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).setPosition(start, 0.5945699204385, 1.03083509620073, 0.386930652952);
+        start.motionX = 0.017835999030560212;
+        start.motionY = -0.042288957922058;
+        start.motionZ = -0.06778035429481453;
+        start.yaw = 2430.0303F;
+        start.sprinting = true;
+        start.jumpMovementFactor = 0.025999999F;
+        start.prevMoveForward = 1.0F;
+        FastWorld[] worlds = new FastWorld[2 * MOST + 1];
+        Arrays.fill(worlds, 0, MOST, world);
+        Arrays.fill(worlds, MOST, worlds.length, later);
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 1.7, 3.3, true, true),
+                Constraint.range(Constraint.Field.Z, 1.7, 3.3, true, true)), 3.0);
+        AtomicReference<RoutePresser.Pressed> found = new AtomicReference<RoutePresser.Pressed>();
+        long until = System.nanoTime() + SECONDS * 1_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, worlds, start, goal, 2, () -> MOST, () -> found.get() != null || System.nanoTime() >= until, Thread::new);
+        new PressSearch(2, Collections.<ButtonHint>emptyList()).search(task, 0.0F, false, null, way -> found.compareAndSet(null, way));
+
+        RoutePresser.Pressed way = found.get();
+        assertNotNull(way);
+        FastPlayer[] played = ModelReplay.states(way.worlds.on(worlds, 0), 0, start, way.keys, way.yaws);
+        assertTrue(GoalReach.of(goal).reached(played[way.keys.length]));
+        assertTrue(way.clicks.length >= 1);
     }
 
     @Test

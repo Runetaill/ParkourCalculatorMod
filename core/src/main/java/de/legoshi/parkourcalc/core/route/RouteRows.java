@@ -123,13 +123,13 @@ final class RouteRows {
         }
     }
 
-    static List<BlockOverride> shifted(List<BlockOverride> rows, int first, int last, int kept) {
+    static List<BlockOverride> shifted(List<BlockOverride> rows, List<BlockOverride> timed, int first, int last, int kept) {
         int cut = last - first + 1 - kept;
         int keptEnd = first + kept;
         int after = last + 2;
         List<BlockOverride> next = new ArrayList<BlockOverride>(rows.size());
         for (BlockOverride o : rows) {
-            if (o.waits()) {
+            if (o.waits() || timed.contains(o)) {
                 next.add(o);
                 continue;
             }
