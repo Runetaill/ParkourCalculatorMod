@@ -99,11 +99,6 @@ final class StepDirect implements HeapFloor.Eased {
         }
     }
 
-    boolean isShut(StepMap.Step step) {
-        Jump jump = jumps.get(key(step.from, step));
-        return jump != null && jump.shut > 0.0;
-    }
-
     void keeps(KnownWays ways, FastWorld world) {
         for (Jump jump : jumps.values()) {
             Proof proof = jump.proof;
