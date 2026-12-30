@@ -805,6 +805,7 @@ public final class ReachPace {
         }
         List<Top> out = new ArrayList<Top>();
         FastWorld world = worlds[0];
+        double[] rect = null;
         for (int y = world.minY(); y <= world.maxY(); y++) {
             BlockKind kind = world.at(x, y, z);
             boolean loose = false;
@@ -814,7 +815,8 @@ public final class ReachPace {
             for (int i = 0; i < (loose ? worlds.length : 1); i++) {
                 BlockKind one = worlds[i].at(x, y, z);
                 for (int b = 0; b < one.boxCount; b++) {
-                    out.add(new Top(x, z, one.grown(b, x, z), y + one.boxes[6 * b + 1], y + one.boxes[6 * b + 4], loose, one.has(BlockKind.SLIME), false));
+                    rect = same(rect, one.grown(b, x, z));
+                    out.add(new Top(x, z, rect, y + one.boxes[6 * b + 1], y + one.boxes[6 * b + 4], loose, one.has(BlockKind.SLIME), false));
                 }
                 if (one.has(BlockKind.WATER)) {
                     out.add(new Top(x, z, new double[]{x - 0.3, x + 1.3, z - 0.3, z + 1.3}, y, y + 1.0, loose, false, true));
@@ -845,6 +847,10 @@ public final class ReachPace {
         }
         Top[] first = beyond.putIfAbsent(key(x, z), made);
         return first == null ? made : first;
+    }
+
+    private static double[] same(double[] last, double[] rect) {
+        return Arrays.equals(last, rect) ? last : rect;
     }
 
     private static long key(int x, int z) {
