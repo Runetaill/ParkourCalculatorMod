@@ -24,6 +24,8 @@ final class StepRoadPiece {
     private static final int LEARNS = 4;
     private static final long LONGEST = 4_000_000_000L;
     private static final long SEARCHING = 600_000_000L;
+    private static final long WHOLE_LONGER = 6_000_000_000L;
+    private static final long WHOLE_SEARCH = 4_000_000_000L;
     private static final long CLICKING = 12_000_000_000L;
     private static final long RUNNING_UP = 3_000_000_000L;
     private static final long CHAINS = 12_000_000_000L;
@@ -59,6 +61,7 @@ final class StepRoadPiece {
     private double nearest;
     private final long began = System.nanoTime();
     private StepClock rest;
+    private StepClock whole;
     private long flying;
     private long looked;
     private int looks;
@@ -139,6 +142,7 @@ final class StepRoadPiece {
             rest = StepClock.after(flight);
             flying = System.nanoTime();
         }
+        whole = StepClock.after(WHOLE_LONGER);
         if (worlds == null) {
             flyer.throwing(!job.to.aim);
         }
@@ -153,13 +157,14 @@ final class StepRoadPiece {
         }
         flown = System.nanoTime() - flying;
         rest = StepClock.after(chained ? patience : Math.min(patience, PATIENCE));
+        whole = StepClock.after(job.clicks || job.runsUp ? WHOLE_LONGER : WHOLE_SEARCH);
         flying = 0L;
         harvests();
         if (!over()) {
             road.stands(job, this);
         }
         RouteSteps.runs(next, this::over);
-        vain = !ends && !road.over() && !rest.over();
+        vain = !ends && !road.over() && !rest.over() && !whole.over();
         harvests();
         StepArrival last = next.last() == null ? null : whole(next.last(), job.to);
         end = last == null ? null : really(last, next.last());
@@ -198,7 +203,7 @@ final class StepRoadPiece {
             passed |= road.passes(job);
             ends |= passed;
         }
-        return rest.over() || board != null && board.isIdle();
+        return rest.over() || whole != null && whole.over() || board != null && board.isIdle();
     }
 
     private void harvests() {
@@ -320,7 +325,7 @@ final class StepRoadPiece {
     }
 
     String ending() {
-        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : rest.over() || whole != null && whole.over() ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
     }
 
     boolean tried(StepMap.Step step) {
