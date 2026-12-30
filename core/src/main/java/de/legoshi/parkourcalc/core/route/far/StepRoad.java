@@ -136,6 +136,7 @@ final class StepRoad {
         StepLand.Node to;
         long free;
         boolean refused;
+        boolean clicks;
 
         private Job(Place from) {
             this.from = from;
@@ -454,8 +455,10 @@ final class StepRoad {
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
             long began = System.nanoTime();
             if (leap != null) {
-                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap) || !leaps.leaps(steps, leap, this::reaches, this::leapt)) {
-                    closes(leap);
+                if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
+                    closes(leap, NO);
+                } else {
+                    leaps(leap);
                 }
                 spends(1, began);
                 continue;
@@ -493,11 +496,24 @@ final class StepRoad {
         return landed.contains(hop);
     }
 
-    private synchronized void closes(StepMap.Step leap) {
+    private void leaps(StepMap.Step leap) {
+        Set<Integer> from = new HashSet<Integer>();
+        boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
+            from.add(node.part);
+            leapt(node, rest, at);
+        });
+        if (!lands) {
+            closes(leap, NO);
+        } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
+            closes(leap, UNKNOWN);
+        }
+    }
+
+    private synchronized void closes(StepMap.Step leap, double price) {
         if (landed.contains(key(leap))) {
             return;
         }
-        costs(key(leap), NO, Math::max);
+        costs(key(leap), price, Math::max);
         priced++;
         stale = true;
     }
@@ -811,6 +827,7 @@ final class StepRoad {
             }
             Job out = new Job(from);
             out.free = key(next.stuck);
+            out.clicks = !next.stuck.doors.isEmpty();
             out.line.add(next.stuck.from);
             out.line.add(next.stuck.to);
             out.to = next.stuck.to;
@@ -937,6 +954,7 @@ final class StepRoad {
             }
             ticks += step.ticks;
             out.line.add(step.to);
+            out.clicks |= !step.doors.isEmpty();
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
                 out.refused |= denies(step);
@@ -1295,6 +1313,10 @@ final class StepRoad {
 
     private void roots(Job job, StepRoadPiece piece) {
         if (job.to.aim || isle(job.to.part) == null || !piece.searched() || over()) {
+            return;
+        }
+        StepMap.Step stuck = stuck(job.from, line(job.from, null), piece);
+        if (stuck == null || stuck.to.part != job.to.part) {
             return;
         }
         int misses = vain.merge(job.to.part, 1, Integer::sum);

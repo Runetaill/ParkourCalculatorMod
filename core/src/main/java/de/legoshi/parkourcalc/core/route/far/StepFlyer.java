@@ -35,6 +35,9 @@ final class StepFlyer {
     private static final long QUIET = 1_800_000_000L;
     private static final long SOON = 400_000_000L;
     private static final long PER_LINE = 700_000_000L;
+    private static final long PER_CHAIN = 150_000_000L;
+    private static final long PER_ROUND = 200_000_000L;
+    private static final int MOST_ROUNDS = 3;
     private static final int MOST_LINED = 3;
     private static final int MOST_BACK = 2;
     private static final int MOST_SLIMES = 2;
@@ -98,7 +101,7 @@ final class StepFlyer {
         List<Landing> nearest = landings.stream().filter(one -> left(one.at) < StepMap.NEVER).sorted(Comparator.comparingDouble(one -> left(one.at))).limit(MOST_LINED).collect(Collectors.toList());
         for (Landing one : nearest) {
             List<StepMap.Step> options = options(one.at.node, speed(one.at));
-            if (options.isEmpty() || one.at.before == null || !lined.add(Arrays.asList((long) System.identityHashCode(one), StepRoad.key(options.get(0))))) {
+            if (options.isEmpty() || !lined.add(Arrays.asList((long) System.identityHashCode(one), StepRoad.key(options.get(0))))) {
                 continue;
             }
             if (lines(one.at, options.get(0))) {
@@ -124,6 +127,47 @@ final class StepFlyer {
         if (StepBounces.springs(line.getLast().to)) {
             return false;
         }
+        return around(front, line) || back(front, line);
+    }
+
+    private boolean around(StepArrival front, List<StepMap.Step> line) {
+        StepLand.Node own = front.node;
+        if (!own.stands() || own.slime || own.moved()) {
+            return false;
+        }
+        Map<StepMap.Step, Integer> ways = new HashMap<StepMap.Step, Integer>();
+        for (StepMap.Step out : board.steps.from(own)) {
+            StepMap.Step back = out.beside || !plain(out) || out.to.aim || out.to.slime || out.to.moved() || !out.to.stands() || out.to.part == own.part || out.to.part == line.get(0).to.part ? null
+                    : board.steps.from(out.to).stream().filter(step -> step.to.part == own.part && !step.beside && plain(step)).findFirst().orElse(null);
+            if (back != null) {
+                ways.put(out, out.ticks + back.ticks);
+            }
+        }
+        for (StepMap.Step out : ways.keySet().stream().sorted(Comparator.comparingInt(ways::get)).limit(MOST_ROUNDS).collect(Collectors.toList())) {
+            List<StepLand.Node> nodes = new ArrayList<StepLand.Node>(Arrays.asList(own, out.to, own));
+            line.forEach(step -> nodes.add(step.to));
+            if (!over.getAsBoolean() && chains(front, nodes, PER_ROUND)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean chains(StepArrival from, List<StepLand.Node> nodes, long nanos) {
+        List<StepArrival> all = lands(from, nodes, nanos, HopChain.ROUNDS);
+        all.forEach(this::lands);
+        if (!all.isEmpty()) {
+            StepRoad.says("FLYER chain of %d jumps from %s lands on %s", nodes.size() - 1, StepRoad.at(from.node), StepRoad.at(nodes.get(nodes.size() - 1)));
+        }
+        return !all.isEmpty();
+    }
+
+    private void lands(StepArrival at) {
+        landed.add(StepRoad.key(at.before.node.part, at.node.part));
+        takes(at);
+    }
+
+    private boolean back(StepArrival front, LinkedList<StepMap.Step> line) {
         StepArrival from = front;
         for (int back = 0; back < MOST_BACK && from.before != null && !over.getAsBoolean(); back++) {
             StepMap.Step into = board.step(from.before.node, from.node);
@@ -132,6 +176,11 @@ final class StepFlyer {
             }
             line.addFirst(into);
             from = from.before;
+            List<StepLand.Node> nodes = new ArrayList<StepLand.Node>(Collections.singletonList(from.node));
+            line.forEach(step -> nodes.add(step.to));
+            if (chains(from, nodes, PER_CHAIN)) {
+                return true;
+            }
             StepClock clock = StepClock.after(PER_LINE);
             StepArrival at = new StepRoadLine(scenes, board.worlds(from).at(from.tick), new ArrayList<StepMap.Step>(line), () -> over.getAsBoolean() || clock.over()).lands(from);
             StepRoad.says("FLYER line of %d jumps from %s to %s %s", line.size(), StepRoad.at(from.node), StepRoad.at(line.getLast().to), at == null ? "misses" : "lands");
@@ -140,10 +189,7 @@ final class StepFlyer {
                 for (StepArrival one = at; one != from; one = one.before) {
                     all.push(one);
                 }
-                for (StepArrival one : all) {
-                    landed.add(StepRoad.key(one.before.node.part, one.node.part));
-                    takes(one);
-                }
+                all.forEach(this::lands);
                 return true;
             }
         }
@@ -165,10 +211,7 @@ final class StepFlyer {
             return;
         }
         List<StepArrival> found = lands(from, line, bounces ? BOUNCING : PER_JUMP * turn[1], bounces ? BOUNCES : 1);
-        for (StepArrival at : found) {
-            landed.add(StepRoad.key(at.before.node.part, at.node.part));
-            takes(at);
-        }
+        found.forEach(this::lands);
         if (found.isEmpty() && (turn[1] == 1 || bounces)) {
             misses.merge(StepRoad.key(first), 1, Integer::sum);
             reach = null;
@@ -210,7 +253,11 @@ final class StepFlyer {
         HopChain.lands(scenes, board.worlds(from).at(from.tick), from.player.copy(), places, () -> over.getAsBoolean() || clock.over(), (keys, yaws, way) -> {
             out.clear();
             out.addAll(landings(from, line, keys, yaws));
-            return true;
+            StepArrival last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && last.node.hangs() && !board.worlds(last).holds(last.player, last.tick)) {
+                out.clear();
+            }
+            return !out.isEmpty();
         }, rounds);
         return out;
     }

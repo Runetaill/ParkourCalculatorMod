@@ -28,8 +28,8 @@ public class StepWeighTest {
         StepMap.Step up = board.step(top(board, 3, 1.0), top(board, 8, 7.0));
         double least = up.weakest();
         assertTrue(up.carried(least + 0.01));
-        assertTrue(board.back.weighs(bounces(board, up.from, least + 0.01), up.to, board.back.goal(board, up), 0.3, 24, 1, 25_000_000L) == 0);
-        assertTrue(board.back.weighs(bounces(board, up.from, least + 0.4), up.to, board.back.goal(board, up), 0.3, 24, 1, 25_000_000L) > 0);
+        assertTrue(board.back.weighs(bounces(board, up.from, least + 0.01), up.to, board.back.goal(board, up), null, 0.3, 24, 1, 25_000_000L) == 0);
+        assertTrue(board.back.weighs(bounces(board, up.from, least + 0.4), up.to, board.back.goal(board, up), null, 0.3, 24, 1, 25_000_000L) > 0);
         up.weighed = up.weighed.with(Double.NEGATIVE_INFINITY, least + 0.02, StepMap.NEVER);
         assertFalse(up.carried(least + 0.01));
         assertTrue(up.carried(least + 0.4));
@@ -48,6 +48,51 @@ public class StepWeighTest {
         assertTrue(board.weigh.unseen(up, bouncing));
         assertTrue(up.carried(speed));
         assertTrue(up.cost(speed) > before);
+    }
+
+    @Test(timeout = 60000)
+    public void aBounceNoFallBeforeItLandsRightForGetsDearerOnlyAtThatStrength() {
+        StepBoard board = overASlime(8, 6);
+        StepMap.Step up = board.step(top(board, 3, 1.0), top(board, 8, 7.0));
+        double speed = up.weakest() + 0.05;
+        double before = up.cost(speed + 0.1);
+        StepArrival bouncing = bounces(board, up.from, speed);
+        board.weigh.misses(up, bouncing);
+        assertTrue(board.weigh.unseen(up, bouncing));
+        assertTrue(up.carried(speed));
+        assertFalse(board.weigh.unseen(up, bounces(board, up.from, speed + 0.1)));
+        assertEquals(before, up.cost(speed + 0.1), 0.0);
+    }
+
+    @Test
+    public void aFallAcrossTheSlimeCannotLeaveItSideways() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(3, 8, -6, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(9, 3, 0, STONE);
+        StepBoard board = board(world, 9, 4.0);
+        StepLand.Node slime = top(board, 3, 1.0);
+        StepLand.Node high = board.map.nodes.stream().filter(node -> node.stands() && node.height == 9.0).findFirst().get();
+        StepFall fall = StepFall.onto(high, slime, 1.0);
+        FastPlayer across = bounces(board, slime, 0.9).player;
+        across.motionX = 0.0;
+        across.motionZ = 0.25;
+        FastPlayer sideways = across.copy();
+        sideways.motionX = 0.25;
+        sideways.motionZ = 0.0;
+        assertTrue(fall.gives(across));
+        assertFalse(fall.gives(sideways));
+        assertTrue(StepFall.onto(slime, slime, 1.0) == null);
+    }
+
+    @Test
+    public void aBounceOutOfReachAfterOneFallStaysCheapAfterAnother() {
+        StepBoard board = overASlime(8, 6);
+        StepMap.Step up = board.step(top(board, 3, 1.0), top(board, 8, 7.0));
+        double speed = up.weakest() + 0.4;
+        StepArrival bouncing = bounces(board, up.from, speed);
+        assertFalse(board.weigh.closes(up, bouncing));
+        assertFalse(board.weigh.unseen(up, bouncing));
     }
 
     @Test
