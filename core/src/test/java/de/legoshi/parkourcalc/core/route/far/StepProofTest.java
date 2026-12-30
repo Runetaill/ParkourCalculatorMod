@@ -11,7 +11,10 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -120,6 +123,14 @@ public class StepProofTest {
         assertEquals(30.0, run(5.0, 10, true), 0.0);
     }
 
+    private static StepBoard floors(FastWorld world, double x, double height) {
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, 0.5, 10.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
+        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+    }
+
     private static double run(double x, int y, boolean low) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         for (int k = -4; k <= 0; k++) {
@@ -129,11 +140,7 @@ public class StepProofTest {
         if (low) {
             world.set(-1, 12, 0, STONE);
         }
-        FastPlayer start = new FastPlayer();
-        Movement189.on(world).reset(start, 0.5, 10.0, 0.5, 0.0, -0.0784000015258789, 0.0, -90.0F);
-        start.onGround = true;
-        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), y + 1.0);
-        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+        StepBoard board = floors(world, x, y + 1.0);
         StepMap.Step step = board.steps.known(board.map.start).stream().filter(one -> one.to.stands() && one.to.height == y + 1.0 && one.to.rects[0][0] > 1.5).findFirst().get();
         assertFalse(board.proof.neverLands(step));
         return board.proof.run(step);
@@ -146,6 +153,24 @@ public class StepProofTest {
         assertEquals(600.0, board.proof.run(round), 0.0);
         round.spends(2_000_000_000L);
         assertEquals(1500.0, board.proof.run(round), 0.0);
+    }
+
+    @Test(timeout = 60000)
+    public void aMissedJumpFromTheFarEndOfAFloorIsJudgedFromThereWhenTheFloorHasANearerPlace() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        for (int x = -7; x <= 0; x++) {
+            world.set(x, 9, 0, STONE);
+        }
+        world.set(5, 9, 0, STONE);
+        StepBoard board = floors(world, 5.0, 10.0);
+        List<StepMap.Step> steps = board.map.nodes.stream().filter(StepLand.Node::stands).flatMap(node -> board.steps.known(node).stream()).filter(step -> step.to.stands() && step.from.part != step.to.part && step.to.rects[0][0] > 1.5).collect(Collectors.toList());
+        StepMap.Step near = steps.stream().max(Comparator.comparingDouble(step -> step.from.x)).get();
+        StepMap.Step far = steps.stream().min(Comparator.comparingDouble(step -> step.from.x)).get();
+        assertEquals(30.0, board.proof.run(far), 0.0);
+        far.spends(2_000_000_000L);
+        near.spends(2_000_000_000L);
+        assertEquals(1500.0, board.proof.run(far), 0.0);
+        assertEquals(30.0, board.proof.run(near), 0.0);
     }
 
     private static StepLand.Node on(StepBoard board, double x, double z) {

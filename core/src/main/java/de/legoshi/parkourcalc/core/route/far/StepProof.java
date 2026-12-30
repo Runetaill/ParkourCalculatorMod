@@ -262,14 +262,15 @@ final class StepProof {
             return 0.0;
         }
         boolean fine = parts(step) >= FINE_PARTS;
-        List<Object> key = Arrays.<Object>asList(key(from, step.to), fine);
+        boolean alone = fine && besides(step).anyMatch(other -> other.from != step.from);
+        List<Object> key = Arrays.<Object>asList(key(from, step.to), fine, alone ? Arrays.deepHashCode(from.rects) : 0);
         Double known = shared.runs.get(key);
         if (known == null) {
             if (plans && waits()) {
                 return 0.0;
             }
             long began = StepClock.nanos();
-            known = price(fine ? shared.fine : shared.proof, from, step.to, fine ? FINE_PARTS : MOST_PARTS);
+            known = price(fine ? shared.fine : shared.proof, from, alone ? Collections.singletonMap(from.height, Arrays.asList(from.rects)) : levels(from, true), step.to, fine ? FINE_PARTS : MOST_PARTS);
             if (board.task.over()) {
                 return 0.0;
             }
@@ -279,15 +280,21 @@ final class StepProof {
         return known;
     }
 
-    private double price(JumpProof proof, StepLand.Node from, StepLand.Node to, int parts) {
-        if (!needs(proof, from, to, AT_REST, parts)) {
+    private double price(JumpProof proof, StepLand.Node from, Map<Double, List<double[]>> levels, StepLand.Node to, int parts) {
+        double[][] goal = goal(from, to);
+        if (levels == null || goal.length == 0 || !needs(proof, levels, goal, to, AT_REST, parts)) {
             return 0.0;
         }
-        if (!needs(proof, from, to, ORDINARY_RUN, parts)) {
+        if (!needs(proof, levels, goal, to, ORDINARY_RUN, parts)) {
             return NEEDS_RUN;
         }
         boolean low = isLow(from);
-        return needs(proof, from, to, low ? FASTEST_RUN : FAST_RUN, parts) ? NEEDS_FASTEST_RUN : low ? NEEDS_RUN : NEEDS_FAST_RUN;
+        return needs(proof, levels, goal, to, low ? FASTEST_RUN : FAST_RUN, parts) ? NEEDS_FASTEST_RUN : low ? NEEDS_RUN : NEEDS_FAST_RUN;
+    }
+
+    private boolean needs(JumpProof proof, Map<Double, List<double[]>> levels, double[][] goal, StepLand.Node to, double speed, int parts) {
+        JumpProof quick = until(proof, parts < FINE_PARTS ? RUN_NANOS : FINE_RUN_NANOS);
+        return levels.entrySet().stream().allMatch(level -> quick.leastTicks(level.getValue().toArray(new double[0][]), level.getKey(), goal, to.height, to.hangs(), speed, parts) == JumpProof.NEVER);
     }
 
     private boolean isLow(StepLand.Node from) {
@@ -298,13 +305,6 @@ final class StepProof {
 
     private static Stream<double[]> spots(double[] rect) {
         return Stream.of(new double[]{rect[0], rect[2]}, new double[]{rect[0], rect[3]}, new double[]{rect[1], rect[2]}, new double[]{rect[1], rect[3]}, new double[]{(rect[0] + rect[1]) / 2.0, (rect[2] + rect[3]) / 2.0});
-    }
-
-    private boolean needs(JumpProof proof, StepLand.Node from, StepLand.Node to, double speed, int parts) {
-        double[][] goal = goal(from, to);
-        Map<Double, List<double[]>> levels = levels(from, true);
-        JumpProof quick = until(proof, parts < FINE_PARTS ? RUN_NANOS : FINE_RUN_NANOS);
-        return levels != null && goal.length > 0 && levels.entrySet().stream().allMatch(level -> quick.leastTicks(level.getValue().toArray(new double[0][]), level.getKey(), goal, to.height, to.hangs(), speed, parts) == JumpProof.NEVER);
     }
 
     private Map<Double, List<double[]>> levels(StepLand.Node from, boolean slimes) {
