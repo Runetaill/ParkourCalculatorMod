@@ -11,10 +11,12 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -24,6 +26,13 @@ public class RowsDetoursTest {
     private static final int THERE = 10;
     private static final int LONG = 900;
     private static final int LEAST_SHARED = 100;
+    private static final int STRAIGHT = 125;
+    private static final int SEAM = 52;
+    private static final int IDLE = 10;
+    private static final int TILTED = 10;
+    private static final float TILT = 1.0F;
+    private static final float WEAVE = 10.0F;
+    private static final double BESIDE = 0.01;
 
     private static FastWorld floor() {
         FastWorld world = new FastWorld(-22, -4, -12, 22, 10, 80);
@@ -110,5 +119,26 @@ public class RowsDetoursTest {
         RowsParts.Whole last = before;
         detours.looks(last, Collections.<int[]>emptyList(), (from, to) -> part(rows, last, world, from, to));
         assertEquals(0, detours.windows().size());
+    }
+
+    @Test
+    public void aWindowMayEndBesideItsOldEndWhenTheRowsBehindComeBack() {
+        FastWorld world = floor();
+        FastWorld[] worlds = {world};
+        List<InputRow> rows = thereAndBack(STRAIGHT);
+        for (int i = 0; i < IDLE; i++) rows.set(i, new InputRow());
+        rows.get(SEAM + 3).setYaw(WEAVE);
+        rows.get(SEAM + 15).setYaw(-2.0F * WEAVE);
+        rows.get(SEAM + 27).setYaw(WEAVE);
+        RouteRows.Played way = RouteRows.play(rows, standing(world), worlds);
+        RowsParts.Whole whole = new RowsParts.Whole(rows, standing(world), new int[0], worlds);
+        int[] keys = Arrays.copyOfRange(way.keys, IDLE / 2, SEAM);
+        float[] yaws = Arrays.copyOfRange(way.yaws, IDLE / 2, SEAM);
+        Arrays.fill(yaws, 0, TILTED, TILT);
+        assertFalse(part(rows, whole, world, 0, SEAM).takes(keys, yaws));
+        RowsParts.Part part = part(rows, whole, world, 0, SEAM).bends();
+        assertTrue("the rows behind do not come back", part.takes(keys, yaws));
+        FastPlayer old = way.states[SEAM];
+        assertTrue("the end stayed where it was", Math.abs(new RouteRows.Played(keys, yaws, standing(world), world).end().posX - old.posX) > BESIDE);
     }
 }

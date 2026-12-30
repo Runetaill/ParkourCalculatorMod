@@ -2,8 +2,10 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
+import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastSimulator;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepWaysTest {
@@ -27,6 +30,9 @@ public class StepWaysTest {
     private static final int[][] AROUND = {{0, 4}, {1, 8}, {5, 10}, {9, 8}, {12, 5}};
     private static final int[][] STRAIGHT = {{4, 1}, {8, 0}};
     private static final int FEWER = 15;
+    private static final int JUMP = 13;
+    private static final int LEG = 2 * JUMP;
+    private static final int LEGS = 4;
     private static final long NANOS = 20_000_000_000L;
 
     private static FastWorld world(boolean isStraight) {
@@ -97,6 +103,40 @@ public class StepWaysTest {
         StepWays ways = new StepWays(task, scenes, best::get, (keys, yaws) -> takes(world, best, keys, yaws), 1);
         search.run(ways, new StepShortcuts(task, ways, best::get, 1), task);
         assertTrue("still " + best.get().keys.length + " ticks, " + most + " wanted", best.get().keys.length <= most);
+    }
+
+    @Test
+    public void aStretchThatTakesLongerThanTheMapSaysIsAskedAsOneSearch() {
+        FastWorld world = new FastWorld(-22, -4, -12, 22, 10, 80);
+        for (int x = -20; x <= 20; x++) {
+            for (int z = -10; z <= 78; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        int[] keys = new int[LEGS * LEG];
+        float[] yaws = new float[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = FastMovement.W | FastMovement.SPRINT | (i % JUMP == 0 ? FastMovement.JUMP : 0);
+            yaws[i] = i / LEG == 1 ? 180.0F : 0.0F;
+        }
+        AtomicReference<StepWays.Way> best = new AtomicReference<StepWays.Way>(way(world, keys, yaws));
+        FastPlayer end = best.get().states[keys.length];
+        NearGoal goal = new NearGoal(end.posX, end.posY, end.posZ, 0.3);
+        RouteEngine.Task task = new RouteEngine.Task(world, null, origin(world), goal, 1, () -> best.get().keys.length, () -> false, Thread::new);
+        HopScenes scenes = new HopScenes();
+        scenes.covers(world, best.get().states);
+        StepWays ways = new StepWays(task, scenes, best::get, (found, turns) -> {
+            StepWays.Way next = way(world, found, turns);
+            return best.updateAndGet(was -> found.length < was.keys.length ? next : was) == next;
+        }, 1);
+        ways.readies();
+        WaySteps steps = new WaySteps(ways, task);
+        assertNull(steps.next());
+        steps.asks(10.0);
+        WaySteps.Stretch stretch = steps.next();
+        assertNotNull(stretch);
+        steps.solves(stretch);
+        assertTrue("still " + best.get().keys.length + " of " + keys.length, best.get().keys.length < keys.length - LEG);
     }
 
     private static boolean takes(FastWorld world, AtomicReference<StepWays.Way> best, int[] keys, float[] yaws) {

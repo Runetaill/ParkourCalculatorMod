@@ -24,6 +24,10 @@ final class WayEnds {
     private final FastWorld world;
     private final RouteGoal goal;
     private final StepWays.Way way;
+    private final int[] keys;
+    private final float[] yaws;
+    private final FastPlayer[] states;
+    private final FastWorld[] worlds;
     private final Map<Integer, HopRest> rests = new HashMap<Integer, HopRest>();
     private final Map<Integer, Integer> turns = new HashMap<Integer, Integer>();
 
@@ -32,15 +36,24 @@ final class WayEnds {
         this.world = world;
         this.goal = goal;
         this.way = way;
+        StepWays.Way behind = way.behind;
+        keys = behind == null ? way.keys : StepShortcuts.joined(way.keys, behind.keys);
+        yaws = behind == null ? way.yaws : StepShortcuts.joined(way.yaws, behind.yaws);
+        states = Arrays.copyOf(way.states, keys.length + 1);
+        worlds = new FastWorld[states.length];
+        Arrays.fill(worlds, world);
+        if (behind != null) {
+            System.arraycopy(behind.states, 1, states, way.keys.length + 1, behind.keys.length);
+            System.arraycopy(way.behindWorlds, 0, worlds, way.keys.length, behind.keys.length);
+            worlds[keys.length] = worlds[keys.length - 1];
+        }
     }
 
     boolean rejoins(StepArrival landing, int at, BooleanSupplier over, RouteEngine.Found found) {
-        FastPlayer known = way.states[at];
-        if (!known.onGround) {
+        if (!way.states[at].onGround) {
             return false;
         }
-        RowsReturn.Result back = landing.player.onGround && known.isLevelWith(landing.player) ? after(landing.player, at, over) : null;
-        if (back != null && back.keys != null && takes(at, landing.allKeys(), landing.allYaws(), back, found)) {
+        if (returns(landing, at, over, found)) {
             return true;
         }
         HopRest rest = turn(at, at - landing.tick);
@@ -67,6 +80,12 @@ final class WayEnds {
         return taken[0];
     }
 
+    boolean returns(StepArrival landing, int at, BooleanSupplier over, RouteEngine.Found found) {
+        FastPlayer known = way.states[at];
+        RowsReturn.Result back = known.onGround && landing.player.onGround && known.isLevelWith(landing.player) ? after(landing.player, at, over) : null;
+        return back != null && back.keys != null && takes(at, landing.allKeys(), landing.allYaws(), back, found);
+    }
+
     private synchronized HopRest turn(int at, int lead) {
         if (turns.merge(at * way.states.length + lead, 1, Integer::sum) > MOST_TURNS) {
             return null;
@@ -79,13 +98,12 @@ final class WayEnds {
     }
 
     private RowsReturn.Result after(FastPlayer from, int at, BooleanSupplier over) {
-        FastWorld[] worlds = new FastWorld[way.states.length];
-        Arrays.fill(worlds, world);
-        return RowsReturn.after(worlds, from, way.keys, way.yaws, way.states, at, over);
+        return RowsReturn.after(Arrays.copyOfRange(worlds, at, worlds.length), from, keys, yaws, states, at, over);
     }
 
-    private boolean takes(int at, int[] keys, float[] yaws, RowsReturn.Result back, RouteEngine.Found found) {
-        RowsJoined all = RowsJoined.within(way.keys, way.yaws, 0, at, keys, yaws, back);
-        return found.take(all.keys, all.yaws);
+    private boolean takes(int at, int[] headKeys, float[] headYaws, RowsReturn.Result back, RouteEngine.Found found) {
+        RowsJoined all = RowsJoined.within(keys, yaws, 0, at, headKeys, headYaws, back);
+        int size = all.keys.length - (keys.length - way.keys.length);
+        return found.take(Arrays.copyOf(all.keys, size), Arrays.copyOf(all.yaws, size));
     }
 }

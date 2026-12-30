@@ -201,6 +201,7 @@ final class RowsParts {
         private boolean busy;
         private boolean apart;
         private boolean steers;
+        private boolean bends;
 
         Part(Whole whole, int from, int to, RouteGoal goal) {
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
@@ -244,7 +245,28 @@ final class RowsParts {
 
         StepWays.Way way() {
             Played way = now.way;
-            return new StepWays.Way(way.keys, way.yaws, way.states);
+            StepWays.Way out = new StepWays.Way(way.keys, way.yaws, way.states);
+            int until = until();
+            return until == end ? out : new StepWays.Way(out, new StepWays.Way(Arrays.copyOfRange(old.played.keys, end, until), Arrays.copyOfRange(old.played.yaws, end, until), Arrays.copyOfRange(old.played.states, end, until + 1)), behind(until));
+        }
+
+        private int until() {
+            return bends && !last ? Math.min(old.rows.size(), end + STEERS) : end;
+        }
+
+        private FastWorld[] behind(int until) {
+            return IntStream.range(end, until).mapToObj(i -> ModelReplay.at(old.worlds, i)).toArray(FastWorld[]::new);
+        }
+
+        private boolean comesBack(FastPlayer from) {
+            int until = until();
+            long over = System.nanoTime() + STEER_NANOS;
+            return until > end && RowsReturn.after(behind(until), from.copy(), Arrays.copyOfRange(old.played.keys, end, until), Arrays.copyOfRange(old.played.yaws, end, until), Arrays.copyOfRange(old.played.states, end, until + 1), 0, () -> System.nanoTime() > over).keys != null;
+        }
+
+        Part bends() {
+            bends = true;
+            return this;
         }
 
         boolean isLost() {
@@ -260,7 +282,8 @@ final class RowsParts {
         }
 
         Part on(Whole whole) {
-            return new Part(whole, from, from + size, goal);
+            Part out = new Part(whole, from, from + size, goal);
+            return bends ? out.bends() : out;
         }
 
         private boolean presses() {
@@ -270,7 +293,7 @@ final class RowsParts {
         synchronized boolean takes(int[] keys, float[] yaws) {
             if (!isWanted(keys.length)) return false;
             Played next = new Played(keys, turned(yaws), now.way.states[0], worlds);
-            if (!last && (!isNear(next.end(), now.way.end(), SAME) || !steers && !goesOn(next.end()))) return false;
+            if (!last && (!isNear(next.end(), now.way.end(), SAME) || !steers && !goesOn(next.end())) && !comesBack(next.end())) return false;
             now = new Piece(next, now.clicks, now.pitches, worlds);
             return true;
         }
@@ -450,7 +473,7 @@ final class RowsParts {
 
     private void looks() {
         if (detours == null) return;
-        detours.looks(whole, steady(), (from, to) -> part(from, to));
+        detours.looks(whole, steady(), (from, to) -> part(from, to).bends());
     }
 
     private int aside() {
