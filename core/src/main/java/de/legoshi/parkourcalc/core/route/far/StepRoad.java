@@ -54,6 +54,7 @@ final class StepRoad {
     private static final double DEAREST = 3000.0;
     private static final double FAR_JUMP = 0.2;
     private static final double BESIDE = 5.0;
+    private static final int CLICKED = 1 << 30;
     private static final int MOST_ISLES = 40;
     private static final int MOST_OTHERS = 6;
     private static final int MOST_REFUSED = 3;
@@ -269,7 +270,11 @@ final class StepRoad {
     }
 
     static long key(StepMap.Step step) {
-        return key(step.from.part, step.to.part);
+        return step.doors.isEmpty() ? key(step.from.part, step.to.part) : key(step.from.part ^ CLICKED, step.to.part);
+    }
+
+    private static long twin(long key) {
+        return key ^ (long) CLICKED << 32;
     }
 
     static long key(int from, int to) {
@@ -1215,7 +1220,7 @@ final class StepRoad {
     synchronized void learns(Map<Long, double[]> costs, Set<Long> lands, Start start) {
         int skip = (start.moves || start.node == first.map.start) && !StepBounces.springs(start.node) ? 0 : start.node.part;
         costs.forEach((key, cost) -> {
-            if (skip != 0 && (int) (key >> 32) == skip) {
+            if (skip != 0 && ((int) (key >> 32) == skip || (int) (twin(key) >> 32) == skip)) {
                 return;
             }
             double[] all = spent.computeIfAbsent(key, k -> new double[2]);
@@ -1231,6 +1236,7 @@ final class StepRoad {
         });
         landed.addAll(lands);
         lands.forEach(key -> {
+            landed.add(twin(key));
             if (dear.getOrDefault(key, 0.0) > 100.0) {
                 says("ROAD hop %d > %d landed, was %.0f", key >> 32, key & 0xFFFFFFFFL, dear.get(key));
             }
