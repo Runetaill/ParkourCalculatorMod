@@ -58,9 +58,9 @@ final class StepCorners {
         StepCorner rested = resumed(key);
         ThreadLocalRandom luck = ThreadLocalRandom.current();
         StepCorner corner = rested != null ? rested : new StepCorner(board, from, between, step.to, Collections.singleton(step.to), luck.nextInt(StepStroll.MOST_SPOTS), springs, luck.nextLong());
-        long end = System.nanoTime() + (NANOS << Math.min(LONGER, level));
+        StepClock end = StepClock.after(NANOS << Math.min(LONGER, level));
         List<StepArrival> found = new ArrayList<StepArrival>();
-        corner.lands(() -> System.nanoTime() > end || board.task.over(), 1, found);
+        corner.lands(() -> end.over() || board.task.over(), 1, found);
         if (found.isEmpty()) {
             rests(key, corner);
             return null;
