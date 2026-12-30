@@ -69,6 +69,7 @@ final class StepRoad {
     private static final int MOST_OTHERS = 6;
     private static final int MOST_SAID = 6;
     private static final int MOST_REFUSED = 3;
+    private static final int MOST_JOINS = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
     private static final long TIMES = 20_000_000_000L;
@@ -183,6 +184,7 @@ final class StepRoad {
         private FastPlayer spot;
         private StepArrival first;
         private StepArrival at;
+        private Place onto;
         private StepPark.Stop stop;
         private boolean fresh;
 
@@ -444,7 +446,7 @@ final class StepRoad {
                 Start start = isle.starts.get(0);
                 Place before = isle == real || !isles.contains(isle) ? null : kept.onto(start, into);
                 if (before != null) {
-                    joins(before.from.isle, isle, start, before, null);
+                    joins(before.from.isle, isle, start, before, null, null);
                     any = true;
                 }
             }
@@ -1696,7 +1698,7 @@ final class StepRoad {
             Start start = isle.starts.get(0);
             Place known = kept == null ? null : kept.onto(start, into);
             if (known != null) {
-                joins(into, isle, start, known, null);
+                joins(into, isle, start, known, null, null);
                 finishes();
                 continue;
             }
@@ -1740,21 +1742,64 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void parked(Join join) {
+    private void parked(Join join) {
+        for (int i = 0; i < MOST_JOINS; i++) {
+            StepRoadSeams seams = seams(join);
+            if (seams == null) {
+                return;
+            }
+            seams.renews(join.start, null);
+            if (joins(join, seams)) {
+                return;
+            }
+        }
+        synchronized (this) {
+            StepRoadSeams seams = seams(join);
+            if (seams != null) {
+                seams.renews(join.start, null);
+                joins(join, seams);
+            }
+        }
+    }
+
+    private boolean waits(Join join) {
         Isle isle = join.isle;
         Isle into = join.place.from.isle.now();
         if (over() || !isles.contains(isle) || !isles.contains(into) || into == isle || join.place.from.lost) {
-            return;
+            return false;
         }
         Start start = isle.starts.get(0);
         if (start != join.start || start.player != join.spot || join.place.at != join.first) {
             joins.add(join);
-            return;
+            return false;
         }
+        return true;
+    }
+
+    private synchronized boolean joins(Join join, StepRoadSeams seams) {
+        if (!waits(join)) {
+            return true;
+        }
+        if (!seams.fits(places(join.isle, join.start), join.isle.starts)) {
+            return false;
+        }
+        joins(join.place.from.isle.now(), join.isle, join.start, join.onto, join.stop, seams);
+        finishes();
+        return true;
+    }
+
+    private synchronized StepRoadSeams seams(Join join) {
+        if (!waits(join)) {
+            return null;
+        }
+        Isle isle = join.isle;
+        Isle into = join.place.from.isle.now();
+        Start start = join.start;
         if (join.stop != null) {
-            joins(into, isle, start, join.at == join.first ? join.place : new Place(join.place.from, join.at, join.place.left), join.stop);
-            finishes();
-            return;
+            join.onto = join.at == join.first ? join.place : new Place(join.place.from, join.at, join.place.left);
+            StepRoadSeams out = new StepRoadSeams(task, places(isle, start), isle.starts, isle.end);
+            out.joins(start, join.onto, join.stop, running(join.onto, join.stop.keys.length));
+            return out;
         }
         if (into.places.size() > 1) {
             into.places.remove(join.place.at.node.part, join.place);
@@ -1763,15 +1808,18 @@ final class StepRoad {
         if (++isle.refused >= MOST_REFUSED) {
             advances(isle);
         }
+        return null;
     }
 
-    private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop) {
+    private void joins(Isle into, Isle isle, Start start, Place place, StepPark.Stop stop, StepRoadSeams seams) {
         start.before = place;
         start.stop = stop;
         start.running = running(place, stop == null ? 0 : stop.keys.length);
         start.renewed = true;
-        if (stop != null || !start.running.isEmpty()) {
-            renews(isle, start, null);
+        if (seams != null) {
+            renews(isle, start, seams);
+        } else if (stop != null || !start.running.isEmpty()) {
+            renews(isle, start, (Place) null);
         }
         gained = isle.places.size() > 1 ? System.nanoTime() : gained;
         for (Start one : isle.starts) {
@@ -1789,14 +1837,23 @@ final class StepRoad {
         stale = true;
     }
 
-    private void renews(Isle isle, Start root, Place wrong) {
+    private static Set<Place> places(Isle isle, Start root) {
         Set<Place> all = new LinkedHashSet<Place>(isle.places.values());
         isle.starts.stream().filter(start -> start != root && start.before != null).forEach(start -> all.add(start.before));
         if (isle.end != null) {
             all.add(isle.end);
         }
-        StepRoadSeams seams = new StepRoadSeams(task, all, isle.starts, isle.end);
+        return all;
+    }
+
+    private void renews(Isle isle, Start root, Place wrong) {
+        StepRoadSeams seams = new StepRoadSeams(task, places(isle, root), isle.starts, isle.end);
         seams.renews(root, wrong);
+        renews(isle, root, seams);
+    }
+
+    private void renews(Isle isle, Start root, StepRoadSeams seams) {
+        seams.applies();
         int before = isle.places.size();
         Place end = isle.end;
         List<Start> lost = isle.starts.stream().filter(start -> !seams.begun.contains(start)).collect(Collectors.toList());
@@ -1811,7 +1868,7 @@ final class StepRoad {
             }
         }
         isle.places.values().stream().filter(place -> lost.contains(place.start)).forEach(place -> place.start = null);
-        says("ROAD behind %s %d of %d places hold, %d clicks still run, %d seams stopped anew, %d starts lost, end kept %b of %b", at(root.node), isle.places.size(), before, root.running.size(), seams.anew, lost.stream().filter(start -> start.lost).count(), isle.end != null, end != null);
+        says("ROAD behind %s %d of %d places hold, %d clicks still run, %d seams stopped anew, %d starts lost, end kept %b of %b, %.2f s", at(root.node), isle.places.size(), before, root.running.size(), seams.anew, lost.stream().filter(start -> start.lost).count(), isle.end != null, end != null, seams.took / 1.0e9);
     }
 
     private void splits(Start root, List<Start> starts, List<Place> places, Place end) {
@@ -1835,7 +1892,7 @@ final class StepRoad {
     }
 
     private boolean replays(Place place) {
-        StepArrival at = StepRoadSeams.plays(task, place, place.from.player, place.from.running);
+        StepArrival at = StepRoadSeams.plays(task, place, place.at, place.from.player, place.from.running);
         if (at == null) {
             return false;
         }
