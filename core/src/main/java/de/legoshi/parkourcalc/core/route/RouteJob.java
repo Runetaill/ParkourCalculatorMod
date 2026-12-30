@@ -57,6 +57,7 @@ final class RouteJob {
     private static final int WHOLE_TICKS = 60;
     static final double LONG_TICKS = 250.0;
     private static final long WIDEST_NANOS = 60_000_000_000L;
+    private static final int SHARING_THREADS = 4;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
     private static final long TURN_NANOS = 1_000_000_000L;
@@ -561,8 +562,12 @@ final class RouteJob {
         return roams && !late && ticks == 0;
     }
 
+    private boolean sharesWithWidest() {
+        return nowhere || maps && lostAt != 0L && ask.threads >= SHARING_THREADS && !isApart();
+    }
+
     private boolean waitsForMap() {
-        return maps && !nowhere && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
+        return maps && !sharesWithWidest() && ticks == 0 && System.nanoTime() - began > MAPS_NANOS;
     }
 
     private boolean pressesNow() {
@@ -596,7 +601,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> sharesWithWidest() ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> lostAt = System.nanoTime(), found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);

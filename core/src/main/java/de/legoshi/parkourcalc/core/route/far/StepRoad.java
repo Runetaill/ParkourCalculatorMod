@@ -21,11 +21,13 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BinaryOperator;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
@@ -220,6 +222,8 @@ final class StepRoad {
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
+    private final Set<Integer> judged = new HashSet<Integer>();
+    private final Queue<StepMap.Step> leaving = new ConcurrentLinkedQueue<StepMap.Step>();
     private final Deque<StepLand.Node> exits = new ArrayDeque<StepLand.Node>();
     private final Set<Integer> exited = new HashSet<Integer>();
     private final Map<Integer, Integer> vain = new HashMap<Integer, Integer>();
@@ -475,6 +479,13 @@ final class StepRoad {
                 spends(2, since);
                 continue;
             }
+            StepMap.Step leaving = leaving();
+            if (leaving != null) {
+                long since = System.nanoTime();
+                rulesOut(leaving);
+                spends(0, since);
+                continue;
+            }
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
@@ -485,6 +496,7 @@ final class StepRoad {
             }
             StepMap.Step leap = steps == null ? null : leaps.next(hands, step -> isLanded(key(step)));
             long began = System.nanoTime();
+            long busy = StepClock.nanos();
             if (leap != null) {
                 if (leap.doors.isEmpty() && !landed.contains(key(leap)) && asks.isNever(leap)) {
                     leaps.drops();
@@ -492,6 +504,7 @@ final class StepRoad {
                 } else {
                     leaps(leap);
                 }
+                first.proof.works(StepClock.nanos() - busy);
                 spends(1, began);
                 continue;
             }
@@ -508,6 +521,7 @@ final class StepRoad {
                 works(job);
             } finally {
                 ends(job, System.nanoTime() - began);
+                first.proof.works(StepClock.nanos() - busy);
                 spends(4, began);
             }
         }
@@ -631,6 +645,37 @@ final class StepRoad {
     static List<StepPresser.Click> running(List<StepPresser.Click> clicks, int now) {
         return clicks.stream().filter(click -> click.blocks.stays() || click.blocks.staysOpen() || click.tick + click.blocks.busy() + StepPark.AFTER > now)
                 .map(click -> new StepPresser.Click(click.blocks, click.tick - now)).collect(Collectors.toList());
+    }
+
+    private StepMap.Step leaving() {
+        if (first.proof.rests()) {
+            return null;
+        }
+        StepMap.Step next = leaving.poll();
+        if (next != null) {
+            return next;
+        }
+        synchronized (this) {
+            Place front = known == null ? null : front(real, true);
+            if (front == null || !judged.add(front.at.node.part)) {
+                return null;
+            }
+            first.map.nodes.stream().filter(node -> node.part == front.at.node.part).flatMap(node -> steps.known(node).stream())
+                    .filter(step -> !isLanded(key(step)) && left(step, StepLand.JUMP, known) < StepMap.NEVER)
+                    .sorted(Comparator.comparingDouble(step -> left(step, StepLand.JUMP, known))).forEach(leaving::add);
+        }
+        return leaving.poll();
+    }
+
+    private void rulesOut(StepMap.Step step) {
+        if (isLanded(key(step)) || !first.proof.leaves(step)) {
+            return;
+        }
+        synchronized (this) {
+            costs(key(step), NEVER, Math::max);
+            denied.add(key(step));
+            stale = true;
+        }
     }
 
     private synchronized List<StepMap.Step> asked() {

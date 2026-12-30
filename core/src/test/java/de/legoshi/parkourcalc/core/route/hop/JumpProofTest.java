@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import org.junit.Test;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Collectors;
@@ -13,6 +14,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class JumpProofTest {
@@ -66,6 +68,28 @@ public class JumpProofTest {
             }
         }
         assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(4, 0, 0), 1.0));
+    }
+
+    @Test
+    public void aBlockOnTheWayThatNobodyKnowsLeavesTheJumpOpen() {
+        floor(-9, 0);
+        world.set(4, 0, 0, STONE);
+        world.set(7, 0, 0, STONE);
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(7, 0, 0), 1.0));
+        assertTrue(touches(top(7, 0, 0), Collections.<double[]>emptyList()));
+        assertFalse(touches(top(7, 0, 0), Collections.singletonList(top(4, 0, 0)[0])));
+        world.set(4, 1, 0, STONE);
+        world.set(4, 2, 0, STONE);
+        assertFalse(touches(top(7, 0, 0), Collections.<double[]>emptyList()));
+    }
+
+    @Test
+    public void aFallOntoTheFloorBesideABlockStepsUpOntoIt() {
+        floor(-9, 0);
+        world.set(7, -1, 0, STONE);
+        assertEquals(JumpProof.NEVER, ticks(tops(-9, 0), top(7, -1, 0), 0.0));
+        world.set(6, -2, 0, STONE);
+        assertEquals(15, ticks(tops(-9, 0), top(7, -1, 0), 0.0));
     }
 
     @Test
@@ -184,6 +208,21 @@ public class JumpProofTest {
 
     private JumpProof proof() {
         return new JumpProof(new FastPlayer(), world);
+    }
+
+    private boolean touches(double[][] goal, List<double[]> known) {
+        JumpTouch.Places places = new JumpTouch.Places() {
+            @Override
+            public List<double[]> floors(double[] rect, double height) {
+                return known;
+            }
+
+            @Override
+            public boolean hangs(int x, int y, int z) {
+                return false;
+            }
+        };
+        return new JumpProof(JumpProof.EXACT, 0, 0, 0, null, world).mayTouch(tops(-9, 0), 1.0, null, goal, 1.0, false, places, 12, NODES, () -> false);
     }
 
     private void floor(int first, int last) {

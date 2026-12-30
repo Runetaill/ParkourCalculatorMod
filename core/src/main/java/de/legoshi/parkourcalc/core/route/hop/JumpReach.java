@@ -34,6 +34,7 @@ public final class JumpReach {
     private static final double[] AIRBORNE = {MovementRules.SPRINT_AIR_PUSH * TABLE, AIR, MovementRules.SPRINT_AIR_PUSH * TABLE};
     private static final double UNDER = 0.2;
     private static final double STRIDE = 0.6;
+    private static final double FALLS = 4.0;
     private static final double SINKS = 0.15;
     private static final double LEAVES = 1.5;
     private static final double EDGE = 5.0e-5;
@@ -350,26 +351,34 @@ public final class JumpReach {
         }
         region = new double[]{Math.min(a[0], b[0]) - reach, Math.max(a[1], b[1]) + reach, Math.min(a[2], b[2]) - reach, Math.max(a[3], b[3]) + reach};
         gather(region,
-                Math.min(from.height, to.height) - 1.0, from.top() + over + TALL);
+                Math.min(from.height, to.height) - 1.0 - FALLS, from.top() + over + TALL);
         roofs();
         lowStarts = from.climbs || from.exact ? new double[0][] : lows(from.height, starts).values().stream().flatMap(Arrays::stream).toArray(double[][]::new);
         lowEnds.clear();
         if (!to.hangs) {
             lowEnds.putAll(lows(to.height, ends));
         }
-        lowest = lowEnds.isEmpty() ? to.height : lowEnds.firstKey();
+        lowest = lowEnds.isEmpty() ? to.height : to.height - MovementRules.STEP_HEIGHT;
     }
 
     private TreeMap<Double, double[][]> lows(double height, double[][] rects) {
         TreeMap<Double, List<double[]>> found = new TreeMap<Double, List<double[]>>();
-        for (Block block : blocks(height - MovementRules.STEP_HEIGHT - 1.0, height)) {
+        for (Block block : blocks(height - MovementRules.STEP_HEIGHT - FALLS - 1.0, height)) {
             boolean near = false;
-            for (int i = 0; i < rects.length && !near && !block.cell && block.high < height - TINY && block.high >= height - MovementRules.STEP_HEIGHT - TINY; i++) {
+            for (int i = 0; i < rects.length && !near && !block.cell && block.high < height - TINY && block.high >= height - MovementRules.STEP_HEIGHT - FALLS - TINY; i++) {
                 near = touches(block.rect, rects[i], carry + STRIDE);
             }
             if (near) {
                 double[] r = block.rect;
-                found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).add(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
+                List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
+                for (Block above : blocks(block.high, height - MovementRules.STEP_HEIGHT + TALL)) {
+                    if (!above.cell && !above.loose && above.high > block.high + TINY && above.low < height - MovementRules.STEP_HEIGHT + TALL - TINY) {
+                        open = JumpTouch.without(open, above.rect, 0.0);
+                    }
+                }
+                if (!open.isEmpty()) {
+                    found.computeIfAbsent(block.high, h -> new ArrayList<double[]>()).addAll(open);
+                }
             }
         }
         TreeMap<Double, double[][]> out = new TreeMap<Double, double[][]>();
@@ -618,7 +627,7 @@ public final class JumpReach {
         }
         if (fly <= 0.0) {
             for (Map.Entry<Double, double[][]> low : lowEnds.entrySet()) {
-                if (low.getKey() > next && low.getKey() <= top[k] + TINY) {
+                if (low.getKey() > next && low.getKey() <= top[k] + TINY && to.height <= top[k] + MovementRules.STEP_HEIGHT + TINY) {
                     steps(how, y, top, push, drag, under, k, low.getValue());
                 }
             }
