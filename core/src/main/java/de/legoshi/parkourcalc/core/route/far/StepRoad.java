@@ -39,6 +39,7 @@ final class StepRoad {
     private static final int ALL_LEADS = 64;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 1;
+    private static final int MOST_BOUNCES = 4;
     private static final int MOST_BEHIND = 8;
     private static final double RUN_UP = 6.0;
     private static final double STEPS_AROUND = 3.0;
@@ -1353,6 +1354,39 @@ final class StepRoad {
         }
     }
 
+    private boolean chainsBounces(Place from, List<StepMap.Step> plan, StepMap.Step stuck) {
+        int asked = chained.getOrDefault(key(stuck), 0);
+        if (asked >= MOST_AGAINS || stuck.to.aim || !stuck.doors.isEmpty()) {
+            return false;
+        }
+        LinkedList<Place> before = new LinkedList<Place>();
+        if (from.at.node.slime) {
+            before.addAll(contacts(from, MOST_BOUNCES + asked));
+            while (!before.isEmpty() && before.stream().skip(1).anyMatch(place -> !place.at.node.slime)) {
+                before.removeFirst();
+            }
+            if (before.isEmpty() || before.getFirst().at.node.slime) {
+                return false;
+            }
+        }
+        before.add(from);
+        List<StepLand.Node> chain = before.stream().map(place -> place.at.node).collect(Collectors.toList());
+        for (StepMap.Step step : plan) {
+            if (step.from.part != step.to.part) {
+                chain.add(step.to);
+            }
+            if (key(step) == key(stuck)) {
+                break;
+            }
+        }
+        if (chain.size() > MOST_BOUNCES + 2 || !before.getFirst().at.node.stands() || chain.subList(before.size(), chain.size() - 1).stream().anyMatch(node -> !node.slime)) {
+            return false;
+        }
+        chained.put(key(stuck), asked + 1);
+        agains.add(new Again(before.getFirst(), stuck, chain));
+        return true;
+    }
+
     private boolean chains(Place from, StepMap.Step stuck) {
         Place at = stuck.from.part == from.at.node.part ? from : from.from.isle.places.get(stuck.from.part);
         int asked = chained.getOrDefault(key(stuck), 0);
@@ -2109,7 +2143,7 @@ final class StepRoad {
             }
         }
         from.fails += piece.isVain() ? VAIN : 0;
-        if (chains(from, stuck) && (stuck.from.swims() || stuck.from.dips())) {
+        if (stuck.from.slime && chainsBounces(from, plan, stuck) || chains(from, stuck) && (stuck.from.swims() || stuck.from.dips())) {
             return;
         }
         if (from.from.isle == real && !stuck.from.slime && !stuck.from.aim && exited.add(stuck.from.part)) {
