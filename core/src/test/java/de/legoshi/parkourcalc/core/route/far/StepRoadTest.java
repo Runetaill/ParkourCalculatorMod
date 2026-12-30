@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -32,7 +33,7 @@ public class StepRoadTest {
     @Test
     public void aLongWayIsJoinedFromPiecesAndReplaysToTheGoal() {
         StepBoard board = board(3);
-        assertTrue(new StepRoad(board).run());
+        assertTrue(runs(new StepRoad(board, null, true), board));
         FastPlayer player = board.task.origin();
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < keys.length; i++) {
@@ -78,6 +79,77 @@ public class StepRoadTest {
         assertEquals(spot.posZ, ends.posZ, 1.0e-4);
         assertEquals(0.0, Math.hypot(ends.motionX, ends.motionZ), 0.0);
         assertTrue(ends.onGround);
+    }
+
+    @Test
+    public void aPlayerWhoWouldSlideOffTheBlockStillStops() {
+        FastPlayer from = stands(0.95);
+        from.motionX = 0.25;
+        stopsAt(from, stands(0.5));
+    }
+
+    @Test
+    public void aSpotBehindAWallCornerAndAGapIsReached() {
+        world.set(1, 0, 1, STONE);
+        world.set(0, 1, 1, STONE);
+        world.set(0, 2, 1, STONE);
+        FastPlayer from = stands(1.5);
+        Movement189.on(world).setPosition(from, 1.5, 1.0, 1.5);
+        stopsAt(from, stands(0.5));
+    }
+
+    private void stopsAt(FastPlayer from, FastPlayer spot) {
+        StepBoard board = board(1);
+        StepArrival at = new StepArrival(board.map.start, from);
+        StepWorlds worlds = new StepWorlds(board.task);
+        StepPark.Stop stop = StepPark.onto(worlds, at, spot);
+        assertNotNull(stop);
+        FastPlayer ends = worlds.plays(at, stop.keys, stop.yaws);
+        assertEquals(0.0, Math.hypot(ends.posX - spot.posX, ends.posZ - spot.posZ), 1.0e-4);
+        assertTrue(StepPark.rests(ends));
+    }
+
+    @Test
+    public void aPieceAlsoSearchesWithAimedJumps() {
+        StepBoard board = board(1);
+        long until = System.nanoTime() + LONGEST;
+        RouteSteps.runs(board, () -> board.hears != null || System.nanoTime() > until);
+        assertNotNull(board.hears);
+    }
+
+    @Test
+    public void aPieceEndsWhereAnotherPieceGoesOnInsteadOfPastItsFarEnd() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start ahead = road.recalls(stands(APART + 0.5), stone(board, 1));
+        road.recalls(ahead, new StepArrival(stone(board, 25), stands(25 * APART + 0.5)), false);
+        road.renews();
+        StepRoad.Job job = road.target(new StepRoad.Place(road.real.starts.get(0), new StepArrival(board.map.start, board.task.origin()), 0.0));
+        assertEquals(APART + 0.5, job.to.x, 0.5);
+        for (int i = 1; i < job.line.size(); i++) {
+            assertTrue(job.line.get(i).x - job.line.get(i - 1).x < 3 * APART);
+        }
+    }
+
+    static boolean runs(StepRoad road, StepBoard board) {
+        List<Thread> threads = new ArrayList<Thread>();
+        for (int i = 0; i < board.workers; i++) {
+            threads.add(board.task.beside(() -> road.helps(false)));
+        }
+        for (Thread thread : threads) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        }
+        road.ends();
+        return board.best() < Integer.MAX_VALUE;
+    }
+
+    private static StepLand.Node stone(StepBoard board, int stone) {
+        return board.map.nodes.stream().filter(node -> node != board.map.start && Math.abs(node.x - APART * stone - 0.5) < 0.5).findFirst().get();
     }
 
     private StepBoard board(int threads) {

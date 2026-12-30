@@ -69,6 +69,23 @@ public class HopChainTest {
     }
 
     @Test
+    public void runningToTheNextPlaceOnTheSameFloorIsAnArrival() {
+        for (int x = 0; x < 3; x++) {
+            block(x, 0, 0, STONE);
+        }
+        block(5, 0, 0, STONE);
+        FastPlayer from = on(0, 0, 0);
+        from.motionX = 0.15;
+        from.sprinting = true;
+        int[] least = {99};
+        HopChain.lands(new HopScenes(), world, from, Arrays.asList(top(0, 0, 0), top(2, 0, 0), top(5, 0, 0)), over, (keys, yaws, end) -> {
+            least[0] = Math.min(least[0], keys.length);
+            return false;
+        }, 1, () -> least[0] - 1);
+        assertTrue("it took " + least[0] + " ticks", least[0] <= 17);
+    }
+
+    @Test
     public void blocksFarFromTheChainCostItNothing() {
         block(0, 0, 0, STONE);
         block(4, 0, 0, STONE);

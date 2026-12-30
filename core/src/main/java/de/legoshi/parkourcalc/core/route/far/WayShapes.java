@@ -10,6 +10,7 @@ public final class WayShapes {
 
     private final Map<List<Object>, WayShape> all = new HashMap<List<Object>, WayShape>();
     private final List<WayShape> order = new ArrayList<WayShape>();
+    final KeptLines kept = new KeptLines();
 
     static Object place(StepLand.Node node) {
         return Arrays.<Object>asList(node.kind, node.height, node.region[0], node.region[1], node.region[2], node.region[3]);

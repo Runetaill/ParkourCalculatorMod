@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,7 +28,7 @@ final class HopScene {
     private static final double UNDER = 0.2;
     private static final double BESIDE = 0.01;
     private static final int CUTS = 1 << 10;
-    private static final int FIRST_CUTS = 1 << 3;
+    private static final int FIRST_CUTS = 1 << 4;
     private static final int PICKS = 16;
 
     private static final class Box {
@@ -98,7 +97,7 @@ final class HopScene {
         private final double[][] boxes;
         private final double widest;
         private volatile Cut[] cuts = new Cut[FIRST_CUTS];
-        private int filled;
+        private int held;
 
         private Slab(double[][] boxes) {
             this.boxes = boxes;
@@ -109,41 +108,45 @@ final class HopScene {
             this.widest = wide;
         }
 
-        private static int slot(int hash, int size) {
-            return (hash ^ hash >>> 10) & size - 1;
+        private static int slot(int hash, Cut[] in) {
+            return (hash ^ hash >>> 10) & in.length - 1;
         }
 
-        private Cut known(int hash) {
-            Cut[] now = cuts;
-            return now[slot(hash, now.length)];
+        private Cut cut(int[] picks, int count, int hash) {
+            Cut[] in = cuts;
+            Cut known = in[slot(hash, in)];
+            return known != null && known.is(picks, count) ? known : null;
         }
 
-        private synchronized void keeps(Cut cut) {
-            filled += known(cut.hash) == null ? 1 : 0;
-            if (2 * filled > cuts.length && cuts.length < CUTS) {
-                Cut[] wider = new Cut[2 * cuts.length];
-                for (Cut one : cuts) {
-                    if (one != null) {
-                        wider[slot(one.hash, wider.length)] = one;
+        private synchronized Cut keeps(Cut cut) {
+            Cut[] in = cuts;
+            held += in[slot(cut.hash, in)] == null ? 1 : 0;
+            if (2 * held > in.length && in.length < CUTS) {
+                in = new Cut[4 * in.length];
+                held = 1;
+                for (Cut old : cuts) {
+                    if (old != null) {
+                        held += in[slot(old.hash, in)] == null ? 1 : 0;
+                        in[slot(old.hash, in)] = old;
                     }
                 }
-                cuts = wider;
-                filled = (int) Arrays.stream(wider).filter(Objects::nonNull).count() + (known(cut.hash) == null ? 1 : 0);
             }
-            cuts[slot(cut.hash, cuts.length)] = cut;
+            in[slot(cut.hash, in)] = cut;
+            cuts = in;
+            return cut;
         }
     }
 
     private static final class Cut {
         private final int[] picks;
         private final int count;
-        private final double[][] rects;
         private final int hash;
+        private final double[][] rects;
 
-        private Cut(int hash, int[] picks, int count, double[][] rects) {
-            this.hash = hash;
-            this.picks = picks;
+        private Cut(int[] picks, int count, int hash, double[][] rects) {
+            this.picks = Arrays.copyOf(picks, count);
             this.count = count;
+            this.hash = hash;
             this.rects = rects;
         }
 
@@ -545,14 +548,13 @@ final class HopScene {
         if (count == 0) {
             return NOTHING;
         }
-        Cut known = layer.known(hash);
-        if (known == null || !known.is(picks, count)) {
+        Cut known = layer.cut(picks, count, hash);
+        if (known == null) {
             List<double[]> found = new ArrayList<double[]>(count);
             for (int i = 0; i < count; i++) {
                 found.add(all[picks[i]]);
             }
-            known = new Cut(hash, Arrays.copyOf(picks, count), count, HopRects.joined(found));
-            layer.keeps(known);
+            known = layer.keeps(new Cut(picks, count, hash, HopRects.joined(found)));
         }
         return known.rects;
     }

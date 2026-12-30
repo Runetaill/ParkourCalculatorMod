@@ -85,6 +85,14 @@ public final class StepDoors {
         return out == null ? NONE : out.id;
     }
 
+    boolean together(int a, int b) {
+        return a == b || all.get(a).switches.stream().anyMatch(all.get(b).switches::contains);
+    }
+
+    boolean blocks(int over, int under, boolean opens) {
+        return together(over, under) ? !opens : goesBack(all.get(over));
+    }
+
     List<Door> between(StepLand.Node from, StepLand.Node to) {
         List<Door> out = new ArrayList<Door>();
         for (Door door : all) {
@@ -113,13 +121,17 @@ public final class StepDoors {
         return all.get(door).switches.get(0).opened(start);
     }
 
+    private static boolean goesBack(Door door) {
+        return door.switches.stream().noneMatch(PressedBlocks::stays);
+    }
+
     boolean isMoved(Door door, FastWorld world) {
         int[] at = door.at;
         return world.at(at[0], at[1], at[2]) != start.at(at[0], at[1], at[2]);
     }
 
     List<List<List<PressedBlocks>>> asks(StepLand.Node from, StepLand.Node to, List<Door> doors, FastWorld world) {
-        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved())).collect(Collectors.toList());
+        List<Door> needed = doors.stream().filter(door -> isMoved(door, world) != (door.id != to.door || to.moved()) && !(isMoved(door, world) && goesBack(door))).collect(Collectors.toList());
         List<List<Door>> out = new ArrayList<List<Door>>(Collections.singletonList(needed));
         for (Door door : between(from, to)) {
             if (!needed.contains(door) && (isMoved(door, world) || !needed.isEmpty()) && out.size() <= MOST_MORE) {

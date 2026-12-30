@@ -43,16 +43,19 @@ final class StepWider {
 
     StepBoard widest() {
         StepScope scope = now.map.scope;
-        while (scope.wider() != null) {
+        while (scope.tight() && scope.wider() != null) {
             scope = scope.wider();
         }
         StepBoard next = scope == now.map.scope ? null : maker.board(task, scope, null);
-        now = next == null ? now : next;
+        if (next != null) {
+            next.takesOver(now);
+            now = next;
+        }
         return now;
     }
 
     void looks() {
-        for (StepScope scope = now.map.scope.wider(); scope != null; scope = scope.wider()) {
+        for (StepScope scope = now.map.scope.wider(); scope != null && !(now.map.leads() && scope.everywhere()); scope = scope.wider()) {
             while (!now.stuck()) {
                 if (over || task.over()) {
                     return;

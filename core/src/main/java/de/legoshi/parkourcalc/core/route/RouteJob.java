@@ -135,6 +135,7 @@ final class RouteJob {
     private Path raw;
     private volatile int ticks;
     private volatile int hands;
+    private volatile BooleanSupplier lost = () -> false;
     private int quickFor;
     private volatile int calmings;
     private volatile long gainedAt;
@@ -241,7 +242,9 @@ final class RouteJob {
             stops = Math.max(1, stops);
         } catch (Throwable t) {
             t.printStackTrace();
-            progress.failure = "Route search failed: " + t;
+            full = t instanceof OutOfMemoryError;
+            if (!full) progress.failure = "Route search failed: " + t;
+            else if (ticks == 0) progress.failure = FULL;
         }
         synchronized (this) {
             searchedUntil = System.nanoTime();
@@ -547,9 +550,17 @@ final class RouteJob {
         return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
     }
 
+    private boolean pressRests() {
+        return waitsForMap() || late && !pressesNow() || restsFromPressing();
+    }
+
+    private boolean restsFromPressing() {
+        return ticks == 0 && isLate() && lost.getAsBoolean() && !presser.hasClimbed() && (System.nanoTime() - began) / TURN_NANOS % 2 == 1;
+    }
+
     private boolean pressIsOver() {
         try {
-            while ((waitsForMap() || late && !pressesNow()) && !over()) {
+            while (pressRests() && !over()) {
                 Thread.sleep(LOOK_MILLIS);
             }
         } catch (InterruptedException e) {
@@ -666,7 +677,8 @@ final class RouteJob {
 
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
         RouteSteps blocks = new RouteSteps(alone, ends, ways);
-        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        lost = blocks::isLost;
+        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
@@ -720,7 +732,7 @@ final class RouteJob {
     private void press(int taken) {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1 - taken) : (ask.threads + 1) / PRESS_SHARE;
-        RouteEngine.Task task = pressing(threads, plain, this::pressIsOver);
+        RouteEngine.Task task = pressing(threads, plain, this::pressIsOver).resting(this::pressRests);
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         if (isLongWay()) presser.forgetsAll();
         long found = System.nanoTime();
@@ -910,12 +922,11 @@ final class RouteJob {
         return seen == null ? worlds : seen;
     }
 
-    private Path laid(int[] keys, float[] yaws, HeldViews views) {
+    Path laid(int[] keys, float[] yaws, HeldViews views) {
         Path way = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null, views, null);
-        if (spins.length == 0 || played(way) != null) return way;
-        Path spun = way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
-        if (played(spun) == null) return spun;
-        float[] flat = RowsUnspun.laid(origin, keys, spun.yaws, worlds);
+        if (played(way) != null) return way;
+        Path spun = spins.length == 0 ? way : way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
+        float[] flat = RowsUnspun.laid(origin, keys, spins.length == 0 ? yaws : spun.yaws, worlds, goal);
         return flat == null || played(way.with(keys, flat)) == null ? spun : way.with(keys, flat);
     }
 

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.ToDoubleBiFunction;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
@@ -60,7 +61,7 @@ final class StepBounces {
 
     private final StepMap steps;
     private final double pace;
-    private final ToDoubleFunction<StepMap.Step> risks;
+    private final ToDoubleBiFunction<StepMap.Step, Double> risks;
     private final ToDoubleFunction<StepLand.Node> rest;
     private final boolean once;
     private final double[][] reaches = new double[LONGEST + 1][];
@@ -68,10 +69,10 @@ final class StepBounces {
     private final Map<StepLand.Node, Map<Long, Way>> known = new HashMap<StepLand.Node, Map<Long, Way>>();
 
     StepBounces(StepMap steps, double pace) {
-        this(steps, pace, step -> 0.0, node -> steps.left(node), false);
+        this(steps, pace, (step, vy) -> 0.0, node -> steps.left(node), false);
     }
 
-    StepBounces(StepMap steps, double pace, ToDoubleFunction<StepMap.Step> risks, ToDoubleFunction<StepLand.Node> rest, boolean once) {
+    StepBounces(StepMap steps, double pace, ToDoubleBiFunction<StepMap.Step, Double> risks, ToDoubleFunction<StepLand.Node> rest, boolean once) {
         this.steps = steps;
         this.pace = pace;
         this.risks = risks;
@@ -138,8 +139,8 @@ final class StepBounces {
         double fastest = StepGoals.fastest(vy, pace);
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
-            if (ticks > 0 && vy > bounce.step.springs.get(0).by.weaker && ticks > bounce.step.springs.get(0).by.needs && bounce.gap < StepGoals.reach(reaches[ticks - 1], fastest)) {
-                adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
+            if (ticks > 0 && !bounce.step.weighed.closes(vy) && vy > bounce.step.springs.get(0).by.weaker && ticks > bounce.step.springs.get(0).by.needs && bounce.gap < StepGoals.reach(reaches[ticks - 1], fastest)) {
+                adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step, vy), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
         }
         int again = once ? 0 : lands(heights, top, 0.0);

@@ -183,19 +183,7 @@ public class StepBackTest {
         StepBoard board = board(0.5, 4.0, 0.5, 6, 4.0);
         StepLand.Node slime = top(board, 3, 0);
         StepLand.Node far = top(board, 6, 0);
-        int[][] keys = {null};
-        float[][] yaws = {null};
-        HopSearch search = new HopSearch(new FastWorld[]{world}, board.start.player.copy(), HopGoal.stand(2.7, 4.3, -0.3, 1.3, 1.0).rising(0.65), () -> keys[0] != null, (pressed, turned, end) -> {
-            keys[0] = pressed.clone();
-            yaws[0] = turned.clone();
-            return true;
-        });
-        search.run(() -> keys[0] != null);
-        assertNotNull(keys[0]);
-        FastPlayer landed = ModelReplay.states(new FastWorld[]{world}, 0, board.start.player.copy(), keys[0], yaws[0])[keys[0].length];
-        landed.motionX = 0.0;
-        landed.motionZ = 0.0;
-        StepArrival via = new StepArrival(board.start, slime, landed, keys[0], yaws[0]);
+        StepArrival via = stopsOn(board, slime);
         assertTrue(String.valueOf(via.player.motionY), via.player.motionY > 0.65);
         HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 4.0);
         StepBack.Answer got = board.back.sprung(via, far, goal);
@@ -210,6 +198,75 @@ public class StepBackTest {
         StepArrival last = got.landings.get(1);
         assertSame(far, last.node);
         replays(board, last, 4.0);
+    }
+
+    @Test(timeout = 60000)
+    public void aSearchTakesTheLandingsOfABounceThatFallsShortOnlyWhileItsBlockIsUnreached() {
+        world.set(0, 3, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        StepArrival via = stopsOn(board, slime);
+        StepSearch search = new StepSearch(board);
+        List<StepArrival> landings = new ArrayList<StepArrival>();
+        for (int i = 0; i < 8 && !search.sprung(via, board.step(slime, far), landings); i++) {
+            assertTrue(landings.isEmpty());
+        }
+        assertEquals(1, landings.size());
+        assertSame(far, landings.get(0).node);
+        replays(board, landings.get(0), 4.0);
+        landings.get(0).asks(landings.get(0).before, board.step(slime, far));
+        board.takes(landings.get(0));
+        assertFalse(search.sprung(via, board.step(slime, far), new ArrayList<StepArrival>()));
+    }
+
+    private StepArrival stopsOn(StepBoard board, StepLand.Node slime) {
+        int[][] keys = {null};
+        float[][] yaws = {null};
+        HopSearch search = new HopSearch(new FastWorld[]{world}, board.start.player.copy(), HopGoal.stand(2.7, 4.3, -0.3, 1.3, 1.0).rising(0.65), () -> keys[0] != null, (pressed, turned, end) -> {
+            keys[0] = pressed.clone();
+            yaws[0] = turned.clone();
+            return true;
+        });
+        search.run(() -> keys[0] != null);
+        assertNotNull(keys[0]);
+        FastPlayer landed = ModelReplay.states(new FastWorld[]{world}, 0, board.start.player.copy(), keys[0], yaws[0])[keys[0].length];
+        landed.motionX = 0.0;
+        landed.motionZ = 0.0;
+        return new StepArrival(board.start, slime, landed, keys[0], yaws[0]);
+    }
+
+    @Test(timeout = 60000)
+    public void aBounceMissedOutOfOneBlockIsLandedOutOfAnotherBlockAlreadyReached() {
+        world.set(0, 3, 0, STONE);
+        world.set(3, 3, -3, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        FastPlayer beside = board.start.player.copy();
+        Movement189.on(world).reset(beside, 3.5, 4.0, -2.5, 0.0, -0.0784000015258789, 0.0, 0.0F);
+        beside.onGround = true;
+        StepArrival side = new StepArrival(null, top(board, 3, -3), beside, new int[0], new float[0]);
+        FastPlayer sideways = rising(board, 0.65);
+        sideways.posX = 3.5;
+        sideways.posY = 1.0;
+        sideways.posZ = 0.5;
+        sideways.motionX = 0.0;
+        sideways.motionZ = 0.2;
+        StepArrival via = new StepArrival(side, slime, sideways, new int[0], new float[0]);
+        List<StepArrival> got = new ArrayList<StepArrival>();
+        for (int i = 0; i < 8 && got.isEmpty(); i++) {
+            got = board.back.around(via, far, HopGoal.stand(5.7, 7.3, -0.3, 1.3, 4.0));
+        }
+        assertFalse(got.isEmpty());
+        assertSame(board.start, got.get(0).before);
+        assertSame(slime, got.get(got.size() - 2).node);
+        assertSame(far, got.get(got.size() - 1).node);
+        replays(board, got.get(got.size() - 1), 4.0);
     }
 
     @Test(timeout = 60000)
@@ -244,11 +301,14 @@ public class StepBackTest {
         world.set(6, 3, 0, STONE);
         StepBoard board = board(0.5, 4.0, 0.5, 6, 4.0);
         StepLand.Node slime = top(board, 3, 0);
-        StepArrival soft = new StepArrival(board.start, slime, rising(board, 0.65), new int[0], new float[0]);
+        double jumped = StepBounces.strength(StepLand.JUMP, -3.0);
+        StepArrival soft = new StepArrival(board.start, slime, rising(board, jumped), new int[0], new float[0]);
         StepArrival strong = new StepArrival(board.start, slime, rising(board, 0.95), new int[0], new float[0]);
+        StepArrival softer = new StepArrival(board.start, slime, rising(board, jumped - 0.05), new int[0], new float[0]);
         assertTrue(StepBack.befores(board, slime, soft, new double[]{1.0, 0.0}).contains(board.start));
         assertFalse(StepBack.befores(board, slime, soft, new double[]{-1.0, 0.0}).contains(board.start));
         assertFalse(StepBack.befores(board, slime, strong, new double[]{1.0, 0.0}).contains(board.start));
+        assertFalse(StepBack.befores(board, slime, softer, new double[]{1.0, 0.0}).contains(board.start));
     }
 
     @Test(timeout = 60000)
@@ -261,8 +321,9 @@ public class StepBackTest {
         StepLand.Node second = top(board, 3, 0);
         StepArrival high = new StepArrival(board.start, first, rising(board, 0.9), new int[0], new float[0]);
         StepArrival low = new StepArrival(board.start, first, rising(board, 0.3), new int[0], new float[0]);
-        assertTrue(StepBack.befores(board, second, new StepArrival(high, second, rising(board, 0.6), new int[0], new float[0]), new double[]{1.0, 0.0}).contains(high));
-        assertFalse(StepBack.befores(board, second, new StepArrival(low, second, rising(board, 0.6), new int[0], new float[0]), new double[]{1.0, 0.0}).contains(low));
+        double bounced = StepBounces.strength(0.9, 0.0);
+        assertTrue(StepBack.befores(board, second, new StepArrival(high, second, rising(board, bounced), new int[0], new float[0]), new double[]{1.0, 0.0}).contains(high));
+        assertFalse(StepBack.befores(board, second, new StepArrival(low, second, rising(board, bounced), new int[0], new float[0]), new double[]{1.0, 0.0}).contains(low));
     }
 
     @Test(timeout = 60000)
@@ -273,8 +334,47 @@ public class StepBackTest {
         StepBoard board = board(0.5, 14.0, 0.5, 6, 4.0);
         StepLand.Node slime = top(board, 3, 0);
         StepArrival other = new StepArrival(board.start, slime, rising(board, 0.5), new int[0], new float[0]);
-        StepArrival via = new StepArrival(other, slime, rising(board, 0.65), new int[0], new float[0]);
+        StepArrival via = new StepArrival(other, slime, rising(board, StepBounces.strength(StepLand.JUMP, -13.0)), new int[0], new float[0]);
         assertTrue(StepBack.befores(board, slime, via, new double[]{0.0, 1.0}).contains(board.start));
+    }
+
+    @Test(timeout = 60000)
+    public void theBounceFromTheSlimeBeforeIsOfferedAsAStrength() {
+        world.set(0, 3, 0, SLIME);
+        world.set(4, 0, 0, SLIME);
+        world.set(7, 3, 0, STONE);
+        StepBoard board = board(0.5, 4.0, 0.5, 7, 4.0);
+        StepLand.Node first = top(board, 0, 0);
+        StepLand.Node second = top(board, 4, 0);
+        StepArrival high = new StepArrival(board.start, first, rising(board, 0.75), new int[0], new float[0]);
+        assertTrue(board.takes(high));
+        StepArrival via = new StepArrival(high, second, rising(board, 0.6), new int[0], new float[0]);
+        double bounced = StepBounces.strength(0.75, second.height - first.height);
+        assertTrue(bounced > 0.8);
+        assertTrue(StepBack.alike(board, second, via).stream().anyMatch(at -> Math.abs(at.player.motionY - bounced) < 1.0e-9));
+    }
+
+    @Test(timeout = 60000)
+    public void theFastestArrivalOnTheSlimeBeforeIsAskedFirst() {
+        world.set(0, 0, 0, SLIME);
+        world.set(3, 0, 0, SLIME);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 1.0, 0.5, 6, 4.0);
+        StepLand.Node first = top(board, 0, 0);
+        StepLand.Node second = top(board, 3, 0);
+        FastPlayer slow = rising(board, 0.9);
+        slow.motionX = 0.1;
+        FastPlayer fast = rising(board, 0.9);
+        fast.motionX = 0.26;
+        fast.posZ += 0.2;
+        StepArrival slowly = new StepArrival(board.start, first, slow, new int[0], new float[0]);
+        StepArrival quickly = new StepArrival(board.start, first, fast, new int[0], new float[0]);
+        assertTrue(board.takes(slowly));
+        assertTrue(board.takes(quickly));
+        StepArrival via = new StepArrival(board.start, second, rising(board, StepBounces.strength(0.9, 0.0)), new int[0], new float[0]);
+        List<StepArrival> asked = StepBack.befores(board, second, via, new double[]{1.0, 0.0});
+        assertTrue(asked.contains(slowly));
+        assertTrue(asked.indexOf(quickly) >= 0 && asked.indexOf(quickly) < asked.indexOf(slowly));
     }
 
     private static FastPlayer rising(StepBoard board, double up) {

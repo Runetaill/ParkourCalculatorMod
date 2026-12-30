@@ -36,11 +36,39 @@ public class StepBounceTest {
     private static final BlockKind HALF = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final AABB STAIR_TOP = new AABB(new Vec3dCore(34.7, 18.4, -0.3), new Vec3dCore(36.3, 18.4, 1.3));
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind POST = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.25, 0, 0.25, 0.75, 1.5, 0.75});
+    private static final BlockKind CHEST = BlockKind.of("minecraft:chest", 0, 0.6F, new double[]{0.0625, 0, 0.0625, 0.9375, 0.875, 0.9375});
+    private static final BlockKind BUTTON = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0.875, 0.375, 0.3125, 1, 0.625, 0.6875});
     private static final double WEAK = 0.68;
     private static final double HARD = 3000.0;
     private static final double RESTS = -0.0784000015258789;
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+
+    @Test
+    public void onlyThePartOfASlimeThatBouncesCountsAsSlime() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-4, 5, 0, STONE);
+        world.set(0, 0, 0, SLIME);
+        world.set(0, 1, 1, CHEST);
+        world.set(1, 1, 1, CHEST);
+        world.set(-1, 1, 0, BUTTON);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -3.5, 6.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(-0.3, 1.0, -0.3), new Vec3dCore(1.3, 1.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        List<StepLand.Node> beside = new ArrayList<StepLand.Node>();
+        for (StepLand.Node node : land.nodes) {
+            if (node.stands() && node.height == 1.0 && node.cells != null && node.id > 0) {
+                boolean bounces = Arrays.stream(node.rects).anyMatch(rect -> HopRects.meet(rect, new double[]{0.0, 1.0, 0.0, 1.0}) != null);
+                assertEquals(bounces, node.slime);
+                beside.add(node);
+            }
+        }
+        assertEquals(2, beside.size());
+        assertEquals(1, beside.stream().filter(node -> node.slime).count());
+    }
 
     @Test
     public void aWeakerBounceThatReachesStaysOnTheMapBesideAStrongerOne() {
@@ -394,6 +422,32 @@ public class StepBounceTest {
     }
 
     @Test
+    public void aLandingIsNeverAskedForInsideAPostOnTheSlime() {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 40, 20);
+        world.set(0, 0, 0, SLIME);
+        world.set(1, 0, 0, SLIME);
+        world.set(0, 1, 0, POST);
+        world.set(0, 0, 4, STONE);
+        world.set(0, 8, -3, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 9.0, -2.5);
+        start.onGround = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 0.2, 0.8, true, true), Constraint.range(Constraint.Field.Z, 4.2, 4.8, true, true)), 1.0);
+        StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+        StepLand.Node slime = board.map.nodes.stream().filter(node -> node.slime).findFirst().get();
+        StepLand.Node flat = board.map.nodes.stream().filter(node -> node.stands() && node.z > 3.0).findFirst().get();
+        StepMap.Step on = step(board.steps, slime, flat);
+        FastPlayer landed = start.copy();
+        new Movement189(world).setPosition(landed, 1.2, 1.0, 0.5);
+        landed.motionY = 0.9;
+        landed.motionZ = 0.2;
+        landed.sprinting = true;
+        double[] box = StepAims.box(board, on, StepTrial.on(goal, on.to), Collections.singletonList(new StepArrival(board.start, slime, landed, new int[30], new float[30])));
+        new Movement189(world).setPosition(landed, (box[0] + box[1]) / 2.0, 1.0, (box[2] + box[3]) / 2.0);
+        assertTrue(new Movement189(world).free(landed));
+    }
+
+    @Test
     public void aSlimeCountsAsReachedOnlyByABounceOfTheSameStrength() {
         StepBoard board = stairs();
         StepLand.Node low = at(board.map, 11.0);
@@ -581,6 +635,24 @@ public class StepBounceTest {
         List<StepMap.Step> plan = plans(board);
         assertTrue(plan.get(plan.size() - 1).to.aim);
         assertTrue(plan.contains(hard));
+    }
+
+    @Test
+    public void aBlockBeforeASlimeIsAsFarFromTheGoalAsTheBounceItReallyGets() {
+        StepBoard board = aroundTheSlime();
+        StepLand.Node slime = top(board.map, 5, 0);
+        StepArrival before = lands(board.start, top(board.map, 0, 0), 12, RESTS);
+        board.takes(before);
+        StepMap.Step down = step(board.steps, before.node, slime);
+        double real = down.bounce - 0.04;
+        StepArrival low = jumps(board, before, slime, real);
+        down.look.level = 1;
+        down.springs(0.0, 0.0);
+        misses(board, step(board.steps, top(board.map, 13, 4), top(board.map, 9, 0)), HARD);
+        step(board.steps, slime, top(board.map, 9, 0)).doubts(HARD, real - 0.03);
+        board.map.nodes.stream().flatMap(node -> board.steps.known(node).stream()).filter(step -> step.to == slime && step != down).forEach(step -> misses(board, step, 3.0 * HARD));
+        plans(board);
+        assertTrue(board.scout.ends(down, RESTS) + " ticks over the slime, " + board.scout.left(low) + " from it", board.scout.ends(down, RESTS) >= Math.min(HARD, board.scout.left(low)));
     }
 
     private static StepArrival jumps(StepBoard board, StepArrival from, StepLand.Node to, double speed) {

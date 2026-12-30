@@ -49,6 +49,8 @@ final class StepMap {
     private static final double FAR_PRESS = 60.0;
     private static final double OPENED = 10.0;
     private static final double PERHAPS = 60.0;
+    private static final double GUESSED = 15.0;
+    private static final double DOUBTED = 200.0;
     private static final int ONE_JUMP = 14;
     private static final int SURE_AFTER = 3;
     static final int GONE = 1 << 20;
@@ -56,6 +58,52 @@ final class StepMap {
     private static final double TOO_LATE = 30.0;
 
     private volatile double doubles = DOUBLES;
+
+    private static final class Tried {
+        private static final Tried NOTHING = new Tried();
+
+        private volatile double carrying = Double.MAX_VALUE;
+        private volatile double weakest = -1.0;
+        private volatile double[] bounces;
+        private double cost;
+        private boolean asked;
+        private int[] missed;
+        private int deep;
+        private int failures;
+        private long spent;
+        private int starts;
+        private int least;
+        private volatile double after;
+        private int falseBounces;
+        private boolean bounced;
+        private double weak = -UNKNOWN;
+        private double sprung;
+        private double stronger;
+
+        private Tried() {
+        }
+
+        private Tried(Tried was) {
+            asked = was.asked;
+            cost = was.cost;
+            missed = was.missed == null ? null : was.missed.clone();
+            deep = was.deep;
+            failures = was.failures;
+            spent = was.spent;
+            starts = was.starts;
+            least = was.least;
+            after = was.after;
+            falseBounces = was.falseBounces;
+            bounced = was.bounced;
+            weak = was.weak;
+            sprung = was.sprung;
+            stronger = was.stronger;
+        }
+
+        private boolean landed() {
+            return asked && cost < NEVER;
+        }
+    }
 
     final class Step {
         final StepLand.Node from;
@@ -68,31 +116,22 @@ final class StepMap {
         private final double rises;
         private final double weaker;
         final boolean rushed;
+        private final boolean guessed;
         final Alike alike;
         private final Alike rung;
         final List<StepDoors.Door> doors;
         final StepLand.Node edge;
         List<Step> legs = Collections.emptyList();
         StepScout.Look look;
-        private volatile double carrying = Double.MAX_VALUE;
-        private volatile double weakest = -1.0;
-        private volatile double[] bounces;
-        private double cost;
-        private boolean asked;
-        private int[] missed;
-        private int failures;
-        private long spent;
-        private int starts;
-        private int least;
+        private volatile StepArrival struck;
+        private volatile Tried tried = Tried.NOTHING;
         private volatile double beyond;
-        private volatile double after;
-        private int falseBounces;
-        private boolean bounced;
-        private double weak = -UNKNOWN;
         private double doubts;
-        private double sprung;
-        private double stronger;
+        private double refused;
+        volatile StepArrival sure;
         private int id = -1;
+        private volatile Step later;
+        StepWeigh.Known weighed = StepWeigh.Known.NOTHING;
 
         private Step(StepLand.Node from, StepLand.Node to, Way way, Alike alike, boolean beside) {
             this.beside = beside;
@@ -105,15 +144,36 @@ final class StepMap {
             this.rises = way.rises;
             this.weaker = way.weaker;
             this.rushed = way.rushed;
+            this.guessed = way.guessed;
             this.alike = alike;
             this.rung = to.hangs() ? rungs.computeIfAbsent((long) (from.part & 0xFFFFF) << 24 | to.id & 0xFFFFFF, k -> new Alike()) : alike;
             this.doors = way.doors;
             this.edge = way.edge == null ? from : way.edge;
-            this.cost = this.ticks;
+            this.doubts = !way.guessed ? 0.0 : map.isOpen() ? GUESSED : DOUBTED;
+            this.refused = swims ? map.soaks.price(edge, to, map.nodes) : 0.0;
         }
 
         Step opened() {
             return new Step(from, to, new Way(this), new Alike(), beside);
+        }
+
+        private void recalls(Step was) {
+            tried = was.tried == Tried.NOTHING ? Tried.NOTHING : new Tried(was.tried);
+            doubts = was.doubts;
+            look = was.look;
+            weighed = was.weighed;
+            was.later = this;
+        }
+
+        private Tried tried() {
+            if (tried == Tried.NOTHING) {
+                synchronized (this) {
+                    if (tried == Tried.NOTHING) {
+                        tried = new Tried();
+                    }
+                }
+            }
+            return tried;
         }
 
         private double strongest(StepLand.Node from, StepLand.Node to, boolean swims) {
@@ -127,7 +187,11 @@ final class StepMap {
         }
 
         boolean carried(double speed) {
-            return falls() || speed >= carrying || carries(speed);
+            return !weighed.closes(speed) && carriedUp(speed);
+        }
+
+        private boolean carriedUp(double speed) {
+            return falls() || speed >= tried.carrying || carries(speed);
         }
 
         private boolean falls() {
@@ -143,13 +207,20 @@ final class StepMap {
                     return false;
                 }
             }
-            carrying = Math.min(carrying, speed);
+            if (!falls()) {
+                Tried now = tried();
+                now.carrying = Math.min(now.carrying, speed);
+            }
             return true;
         }
 
         double weakest() {
-            if (weakest < 0.0) {
-                double out = falls() ? 0.0 : StepLand.JUMP;
+            if (falls()) {
+                return Math.max(0.0, weighed.least());
+            }
+            Tried now = tried();
+            if (now.weakest < 0.0) {
+                double out = StepLand.JUMP;
                 while (out > 0.0 && out < from.bounce && !carries(out)) {
                     out += GRADES;
                 }
@@ -162,46 +233,51 @@ final class StepMap {
                         lacks = half;
                     }
                 }
-                weakest = lacks;
+                now.weakest = lacks;
             }
-            return weakest;
+            return Math.max(now.weakest, weighed.least());
         }
 
         double bouncing(double least) {
-            if (bounces == null) {
+            Tried now = tried();
+            if (now.bounces == null) {
                 double[] all = new double[1 + (int) Math.ceil(Math.max(0.0, from.bounce - StepLand.JUMP) / FINE)];
                 for (int i = 0; i < all.length; i++) {
                     double speed = StepBounces.strength(StepLand.JUMP + i * FINE, to.height - from.height);
                     all[i] = i == 0 ? speed : Math.max(all[i - 1], speed);
                 }
-                bounces = all;
+                now.bounces = all;
             }
-            int grade = Arrays.binarySearch(bounces, least);
+            int grade = Arrays.binarySearch(now.bounces, least);
             return Math.max(weakest(), StepLand.JUMP + ((grade < 0 ? -1 - grade : grade) - 1) * FINE);
         }
 
         void spends(long nanos) {
-            if (!asked || cost >= NEVER) {
-                spent += nanos;
+            if (later != null) {
+                later.spends(nanos);
+                return;
+            }
+            if (!landed()) {
+                tried().spent += nanos;
                 alike.spent += nanos;
             }
         }
 
         long spent() {
-            return spent;
+            return tried.spent;
         }
 
         double doubted() {
-            return asked && cost < NEVER ? 0.0 : price() - price(0.0);
+            return landed() ? 0.0 : price() - price(0.0);
         }
 
         private double price() {
-            return price(doubts);
+            return price(Math.max(doubts, refused));
         }
 
         private double price(double doubts) {
-            double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
-            double failed = FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures));
+            double seconds = Math.max(tried.spent, SPENT_ALIKE * alike.spent) / 1.0e9;
+            double failed = FAILED * Math.min(COUNTED, Math.max(tried.failures, FAILED_ALIKE * alike.failures));
             for (Step leg : legs) {
                 failed += leg.landed() ? 0.0 : leg.cost() - leg.ticks;
             }
@@ -209,36 +285,40 @@ final class StepMap {
         }
 
         void bounces(boolean once) {
-            bounced |= once;
-            falseBounces += once ? 0 : 1;
+            Tried now = tried();
+            now.bounced |= once;
+            now.falseBounces += once ? 0 : 1;
         }
 
         double bounceCost(double speed, int flies) {
-            return Math.max(flies, bounced ? 0.0 : cost(speed)) + (bounced ? 0.0 : FAILED * Math.min(COUNTED, falseBounces));
+            Tried now = tried;
+            return Math.max(flies, now.bounced ? 0.0 : cost(speed)) + (now.bounced ? 0.0 : FAILED * Math.min(COUNTED, now.falseBounces));
         }
 
         void leaves(double ticks) {
-            after = Math.max(after, ticks);
+            if (ticks > tried.after) {
+                tried().after = ticks;
+            }
         }
 
         int failures() {
-            return failures;
+            return tried.failures;
         }
 
         double cost(double speed) {
-            return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
+            return (from.bounce > 0.0 && tried.failures > 0 && speed > tried.weak + STRONGER ? ticks : cost()) + (landed() ? 0.0 : weighed.price(speed));
         }
 
         double unfailed() {
-            return from.bounce > 0.0 && failures > 0 ? Math.nextUp(weak + STRONGER) : 0.0;
+            return from.bounce > 0.0 && tried.failures > 0 ? Math.nextUp(tried.weak + STRONGER) : 0.0;
         }
 
         double cost(double speed, int expected) {
-            return Math.max(cost(speed), asked && cost < NEVER ? expected : expected + price());
+            return Math.max(cost(speed), landed() ? expected : expected + price());
         }
 
         double paid() {
-            return asked && cost < NEVER ? 0.0 : price();
+            return landed() ? 0.0 : price();
         }
 
         int flies(double speed) {
@@ -251,10 +331,11 @@ final class StepMap {
         }
 
         private double plain() {
-            if (asked && cost < NEVER) {
-                return cost;
+            Tried now = tried;
+            if (now.landed()) {
+                return now.cost;
             }
-            double sure = ticks + trust(starts) * Math.max(0, least - ticks);
+            double sure = ticks + trust(now.starts) * Math.max(0, now.least - ticks);
             if (!alike.known) {
                 return sure + price();
             }
@@ -269,11 +350,12 @@ final class StepMap {
         }
 
         int atLeast() {
-            return starts < SURE_AFTER ? ticks : (int) Math.max(ticks, Math.min(least, cost));
+            Tried now = tried;
+            return now.starts < SURE_AFTER ? ticks : (int) Math.max(ticks, Math.min(now.least, now.cost));
         }
 
         boolean untried() {
-            return !rung.begun && !asked;
+            return !rung.begun && !tried.asked;
         }
 
         int id() {
@@ -281,30 +363,55 @@ final class StepMap {
         }
 
         double after() {
-            return after;
+            return tried.after;
         }
 
         double springs() {
-            return sprung > 0.0 ? sprung : bounce;
+            Tried now = tried;
+            return now.sprung > 0.0 ? now.sprung : bounce;
         }
 
         double stronger() {
-            return stronger;
+            return tried.stronger;
+        }
+
+        void strikes(StepArrival landing) {
+            if (struck == null || landing.player.motionY > struck.player.motionY) {
+                struck = landing;
+            }
+        }
+
+        StepArrival struck() {
+            return struck;
         }
 
         void springs(double most, double doubts) {
-            sprung = most;
-            stronger = doubts;
+            Tried now = tried();
+            now.sprung = most;
+            now.stronger = doubts;
         }
 
         boolean landed() {
-            return asked && cost < NEVER;
+            return tried.landed();
+        }
+
+        void refutes(double speed) {
+            doubts(DEAREST, speed);
         }
 
         void doubts(double ticks, double speed) {
+            if (later != null) {
+                later.doubts(ticks, speed);
+                return;
+            }
             doubts = Math.max(doubts, ticks);
-            weak = Math.max(weak, speed);
-            failures = Math.max(1, failures);
+            Tried now = tried();
+            now.weak = Math.max(now.weak, speed);
+            now.failures = Math.max(1, now.failures);
+        }
+
+        void refuses(double ticks) {
+            refused = ticks;
         }
 
         void begins() {
@@ -317,14 +424,23 @@ final class StepMap {
         }
 
         void lands(double took) {
+            if (later != null) {
+                later.lands(took);
+                return;
+            }
             double real = Math.max(ticks, took);
-            cost = asked && cost < real ? cost : real;
-            asked = true;
+            Tried now = tried();
+            now.cost = now.asked && now.cost < real ? now.cost : real;
+            now.asked = true;
             alike.known = true;
             alike.more = Math.min(alike.more, real - ticks);
         }
 
         void unlands(double ticks, double speed) {
+            if (later != null) {
+                later.unlands(ticks, speed);
+                return;
+            }
             forgets();
             alike.known = false;
             alike.more = UNKNOWN;
@@ -332,41 +448,66 @@ final class StepMap {
         }
 
         private void forgets() {
-            asked = false;
-            cost = ticks;
-            falseBounces = 0;
-            after = 0.0;
-            failures = 0;
-            spent = 0L;
-            starts = 0;
-            least = 0;
-            weak = -UNKNOWN;
+            Tried now = tried();
+            now.asked = false;
+            now.falseBounces = 0;
+            now.after = 0.0;
+            now.failures = 0;
+            now.spent = 0L;
+            now.starts = 0;
+            now.least = 0;
+            now.weak = -UNKNOWN;
+            now.sprung = 0.0;
             doubts = 0.0;
-            sprung = 0.0;
             alike.forgets();
         }
 
         int deeper(int level) {
+            Tried now = tried;
             int out = level;
-            while ((!asked || cost >= NEVER) && missed != null && out + 1 < missed.length && missed[out] >= ENOUGH) {
+            while (!now.landed() && now.missed != null && out + 1 < now.missed.length && now.missed[out] >= ENOUGH) {
                 out++;
             }
             return out;
         }
 
+        int[] missed() {
+            int[] known = tried.missed;
+            return known == null ? new int[0] : known.clone();
+        }
+
+        int deep() {
+            return tried.deep;
+        }
+
+        void deepens(int[] before) {
+            int level = tried.deep;
+            while (level + 1 < before.length && before[level] >= ENOUGH) {
+                level++;
+            }
+            if (level > tried.deep) {
+                tried().deep = level;
+            }
+        }
+
         void misses(int possible, int level, double speed) {
-            weak = Math.max(weak, speed);
-            starts += level == 0 ? 1 : 0;
-            missed = missed == null ? new int[StepSearch.MOST_LEVELS] : missed;
-            missed[level]++;
-            cost = asked ? cost : UNKNOWN;
-            asked = true;
-            failures++;
+            if (later != null) {
+                later.misses(possible, level, speed);
+                return;
+            }
+            Tried now = tried();
+            now.weak = Math.max(now.weak, speed);
+            now.starts += level == 0 ? 1 : 0;
+            now.missed = now.missed == null ? new int[StepSearch.MOST_LEVELS] : now.missed;
+            now.missed[level]++;
+            now.cost = now.asked ? now.cost : UNKNOWN;
+            now.asked = true;
+            now.failures++;
             alike.known = true;
             alike.failures++;
             alike.least = Math.min(alike.least, Math.max(0, possible - ticks));
             if (possible > 0) {
-                least = least == 0 ? possible : Math.min(least, possible);
+                now.least = now.least == 0 ? possible : Math.min(now.least, possible);
             }
         }
     }
@@ -405,6 +546,7 @@ final class StepMap {
         private final double rises;
         private final double weaker;
         private final boolean rushed;
+        private final boolean guessed;
         private final List<StepDoors.Door> doors;
         private final StepLand.Node edge;
         private final boolean left;
@@ -422,6 +564,7 @@ final class StepMap {
             this.rises = 0.0;
             this.weaker = 0.0;
             this.rushed = false;
+            this.guessed = false;
             this.edge = null;
             this.left = false;
         }
@@ -435,6 +578,7 @@ final class StepMap {
             this.rises = shut.rises;
             this.weaker = shut.weaker;
             this.rushed = shut.rushed;
+            this.guessed = shut.guessed;
             this.edge = shut.edge;
             this.left = false;
         }
@@ -449,6 +593,7 @@ final class StepMap {
             this.rises = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.rises, hop.by.soaked - hop.from.height) : before.rises;
             this.weaker = before.at.bounce > 0.0 && hop.by.swims ? Math.max(before.weaker, hop.by.weaker) : before.weaker;
             this.rushed = before.rushed || hop.by.rushed;
+            this.guessed = before.guessed || hop.by.guessed;
             if (before.at.bounce > 0.0 && !hop.by.swims) {
                 this.springs = new ArrayList<StepLand.Hop>(before.springs);
                 this.springs.add(hop);
@@ -522,7 +667,15 @@ final class StepMap {
     private volatile long spreadTook;
 
     StepMap(StepLand map, AABB goal) {
+        this(map, goal, null);
+    }
+
+    StepMap(StepLand map, AABB goal, StepMap old) {
         this.map = map;
+        if (old != null) {
+            alike.putAll(old.alike);
+            rungs.putAll(old.rungs);
+        }
         this.wide = wide(map, goal);
         this.there = there();
         connects();
@@ -537,6 +690,50 @@ final class StepMap {
         }
         plain = left.clone();
         notes.clear();
+        if (old != null) {
+            recalls(old);
+            spread();
+        }
+    }
+
+    void takesOver(StepMap old) {
+        Map<List<Object>, StepLand.Node> places = new HashMap<List<Object>, StepLand.Node>();
+        map.nodes.forEach(node -> places.put(place(node), node));
+        for (Map.Entry<StepLand.Node, List<Step>> all : old.steps.entrySet()) {
+            StepLand.Node from = places.get(place(all.getKey()));
+            for (Step was : from == null ? Collections.<Step>emptyList() : all.getValue()) {
+                if (was.landed() || was.tried.failures == 0 && was.tried.spent == 0L || was.beside) {
+                    continue;
+                }
+                StepLand.Node to = places.get(place(was.to));
+                for (Step now : known(from)) {
+                    if (now.to == to && !now.beside && !now.landed() && now.doors.equals(was.doors)) {
+                        now.recalls(was);
+                        now.look = null;
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<Object> place(StepLand.Node node) {
+        return Arrays.<Object>asList(node.kind, node.height, Arrays.hashCode(node.region));
+    }
+
+    private void recalls(StepMap old) {
+        for (Map.Entry<StepLand.Node, List<Step>> all : steps.entrySet()) {
+            for (Step was : old.steps.getOrDefault(all.getKey(), Collections.<Step>emptyList())) {
+                for (Step now : all.getValue()) {
+                    if (now.to == was.to && now.ticks == was.ticks && now.beside == was.beside && now.doors.equals(was.doors)) {
+                        now.recalls(was);
+                    }
+                }
+            }
+        }
+    }
+
+    double failed() {
+        return left[map.start.id] >= NEVER ? 0.0 : left[map.start.id] - plain[map.start.id];
     }
 
     private void connects() {
@@ -651,7 +848,7 @@ final class StepMap {
 
     private static Set<StepLand.Node> wide(StepLand map, AABB goal) {
         Set<StepLand.Node> out = new HashSet<StepLand.Node>();
-        for (StepLand.Node aim : map.aims) {
+        for (StepLand.Node aim : map.isOpen() ? map.aims.subList(0, 1) : map.aims) {
             double[] pad = aim.region;
             if (aim.stands() && (goal.min.x - pad[0] > WIDER || pad[1] - goal.max.x > WIDER || goal.min.z - pad[2] > WIDER || pad[3] - goal.max.z > WIDER)) {
                 out.add(aim);
@@ -929,7 +1126,7 @@ final class StepMap {
             Arrays.fill(now, (float) UNKNOWN);
             for (StepLand.Node aim : map.aims) {
                 if (tick == 0 || there[tick - 1][aim.id]) {
-                    now[aim.id] = tick;
+                    now[aim.id] = tick + (float) aim.off;
                 }
             }
             for (int k = 0; k + 1 < starts.length; k++) {
