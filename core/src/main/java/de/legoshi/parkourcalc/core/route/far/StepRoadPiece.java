@@ -119,7 +119,7 @@ final class StepRoadPiece {
             knows(board);
         }
         for (StepArrival at : board.arrivals()) {
-            if (at.before == null || at.guessed || !seen.add(at)) {
+            if (at.before == null || at.guessed || at.slips || !seen.add(at)) {
                 continue;
             }
             StepLand.Node node = road.ground.under(at.player, board.worlds(at).at(at.tick));
