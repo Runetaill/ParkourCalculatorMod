@@ -120,6 +120,16 @@ final class StepKnown {
         return out;
     }
 
+    void shuts(StepBoard board) {
+        for (StepLand.Node to : map.nodes) {
+            for (StepMap.Step step : board.steps.into(to)) {
+                if (StepDirect.asks(step.from, step) && ways.shut(world, at(step.from), at(step.to))) {
+                    board.direct.knows(step);
+                }
+            }
+        }
+    }
+
     void playsAll() {
         roots.parallelStream().forEach(Root::ways);
         for (Root root : roots) {
@@ -196,6 +206,7 @@ final class StepKnown {
             return null;
         }
         StepKnown known = new StepKnown(ways, board);
+        known.shuts(board);
         Root root = known.root(board.start.player);
         int given = root == null ? 0 : known.gives(root, board);
         RouteWhy.says("KNOWN from earlier presses: %d places to start from, %d landings taken from this start", known.roots.size(), given);
@@ -265,6 +276,7 @@ final class StepKnown {
         Map<StepLand.Node, List<StepArrival>> there = new IdentityHashMap<StepLand.Node, List<StepArrival>>();
         List<StepArrival> all = board.arrivals();
         int had = legs.size();
+        board.direct.keeps(ways, world);
         wanted.forEach(this::leg);
         for (StepArrival at : all) {
             List<StepArrival> known = there.computeIfAbsent(at.node, k -> new ArrayList<StepArrival>());
