@@ -838,12 +838,11 @@ final class RouteJob {
         return seen == null ? worlds : seen;
     }
 
-    private Path laid(int[] keys, float[] yaws, HeldViews views) {
+    Path laid(int[] keys, float[] yaws, HeldViews views) {
         Path way = new Path(keys, FacingTurn.followed(origin.yaw, yaws), turnBefore, 0, null, views, null);
-        if (spins.length == 0 || played(way) != null) return way;
-        Path spun = way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
-        if (played(spun) == null) return spun;
-        float[] flat = RowsUnspun.laid(origin, keys, spun.yaws, worlds);
+        if (played(way) != null) return way;
+        Path spun = spins.length == 0 ? way : way.with(keys, FacingTurn.followed(origin.yaw, yaws, spins, ask.old.size()));
+        float[] flat = RowsUnspun.laid(origin, keys, spins.length == 0 ? yaws : spun.yaws, worlds, goal);
         return flat == null || played(way.with(keys, flat)) == null ? spun : way.with(keys, flat);
     }
 
