@@ -23,10 +23,12 @@ public final class JumpProof {
     }
 
     public JumpProof(int depth, FastPlayer start, FastWorld... worlds) {
+        this(depth, start.speed, start.slowness, start.jumpBoost, new double[]{start.posX, start.posY, start.posZ, Math.hypot(start.motionX, start.motionZ)}, worlds);
+    }
+
+    public JumpProof(int depth, int speed, int slowness, int boost, double[] begin, FastWorld... worlds) {
         this.depth = depth;
-        double[] begin = {start.posX, start.posY, start.posZ, Math.hypot(start.motionX, start.motionZ)};
-        pace = worlds[0].rules() != MovementRules.V1_8_9 ? null
-                : new ReachPace(worlds, start.speed, start.slowness, start.jumpBoost, begin, depth);
+        pace = worlds[0].rules() != MovementRules.V1_8_9 ? null : new ReachPace(worlds, speed, slowness, boost, begin, depth);
     }
 
     public int leastTicks(double[][] floor, double height, double bounce, double[][] goal, double goalHeight, boolean hangs, int most) {

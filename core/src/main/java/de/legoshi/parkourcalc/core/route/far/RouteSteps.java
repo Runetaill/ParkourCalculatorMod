@@ -372,6 +372,10 @@ public final class RouteSteps implements RouteEngine {
                 board.windows.search(steps, job.window);
                 return;
             }
+            if (job.asks) {
+                board.proof.asks();
+                return;
+            }
             if (job.proves != null) {
                 board.direct.proves(job.proves);
                 return;

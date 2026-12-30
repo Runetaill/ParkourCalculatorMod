@@ -116,6 +116,7 @@ final class StepBoard {
         private boolean first;
         StepLand.Node walks;
         StepMap.Step proves;
+        boolean asks;
 
         private Job() {
             this(null, null);
@@ -149,7 +150,7 @@ final class StepBoard {
         }
 
         boolean wild() {
-            return from == null && window == null && ahead == null && proves == null;
+            return from == null && window == null && ahead == null && proves == null && !asks;
         }
 
         boolean runs() {
@@ -169,7 +170,7 @@ final class StepBoard {
         }
 
         String name() {
-            return proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
+            return asks ? "job: can the plan land" : proves != null ? "job: can it land" : window != null ? "job: shorter window" : ahead != null ? "job: look ahead" : wild() ? "job: wild tries" : first ? "job: first try" : drifts() ? "job: out of webs" : runs ? "job: walks the plan" : untried ? "job: untried step" : "job: next step";
         }
     }
 
@@ -248,6 +249,7 @@ final class StepBoard {
     private int active;
     private int scouting;
     private int proving;
+    private boolean asking;
     private int running;
     private int narrowing;
     private int straying;
@@ -457,6 +459,9 @@ final class StepBoard {
                 job.began = StepClock.nanos();
                 if (job.window != null) {
                     narrowing++;
+                } else if (job.asks) {
+                    asking = true;
+                    proving++;
                 } else if (job.proves != null) {
                     proving++;
                 } else if (job.ahead != null) {
@@ -532,6 +537,12 @@ final class StepBoard {
         narrowing -= job.window == null ? 0 : 1;
         long nanos = StepClock.nanos() - job.began;
         searched += nanos;
+        if (job.asks) {
+            asking = false;
+            proving--;
+            notifyAll();
+            return;
+        }
         if (job.proves != null) {
             proving--;
             proved += nanos;
@@ -643,6 +654,11 @@ final class StepBoard {
         Job first = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() || firsts * FIRSTS >= workers ? null : first();
         if (first != null) {
             return first;
+        }
+        if (scout != null && spreads && best == Integer.MAX_VALUE && !asking && proof.isBehind(scout.plan())) {
+            Job asks = new Job();
+            asks.asks = true;
+            return asks;
         }
         Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > worked + scouted || !scout.leads() ? null : webs();
         if (web != null) {
