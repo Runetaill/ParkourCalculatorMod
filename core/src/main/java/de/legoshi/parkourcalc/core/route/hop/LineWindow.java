@@ -23,7 +23,7 @@ final class LineWindow {
     private static final double FASTER = 1.1;
     private static final double ALIKE = 1.0e-5;
     private static final long LOOKS = 100_000L;
-    private static final int[] OPENED = {10, 30, 100};
+    private static final int[] OPENED = {10, 30, 100, 300};
 
     private static final class Mine {
         private final Object pad;
