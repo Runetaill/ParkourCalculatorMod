@@ -33,6 +33,9 @@ final class StepRoad {
     private static final double FAILED = 60.0;
     private static final double NO = 600.0;
     private static final double WARY = 3000.0;
+    private static final int FEW = 3;
+    private static final long ASKS = 4_000_000_000L;
+    private static final long ASKED = 3L;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -171,6 +174,9 @@ final class StepRoad {
     private boolean taken;
     private final List<Isle> aside = new ArrayList<Isle>();
     private boolean wary;
+    private long checked;
+    private long opened;
+    private int turns;
     private int warned = -1;
     private int helpers;
     private int left;
@@ -353,7 +359,8 @@ final class StepRoad {
         while (!over()) {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
-                answers(asked, asks.lands(asked));
+                long since = System.nanoTime();
+                answers(asked, asks.lands(asked), since);
                 continue;
             }
             Job job = picks();
@@ -413,7 +420,7 @@ final class StepRoad {
     }
 
     private synchronized List<StepMap.Step> asked() {
-        if (real.busy == 0 || asking >= Math.max(1, hands / 2)) {
+        if (hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
             return null;
         }
         Place front = front(real, true);
@@ -422,8 +429,9 @@ final class StepRoad {
         return out;
     }
 
-    private synchronized void answers(List<StepMap.Step> asked, boolean lands) {
+    private synchronized void answers(List<StepMap.Step> asked, boolean lands, long since) {
         asking--;
+        checked += System.nanoTime() - since;
         says("ROAD says %s to %s > %s", lands ? "yes" : "no", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (!lands) {
             StepMap.Step last = asked.get(asked.size() - 1);
@@ -442,10 +450,6 @@ final class StepRoad {
         if (again != null) {
             return again;
         }
-        Place front = leads(real);
-        if (front != null && real.busy == 0) {
-            return job(front);
-        }
         Place lead = front(real, true);
         List<Isle> on = new ArrayList<Isle>();
         if (lead != null) {
@@ -453,6 +457,10 @@ final class StepRoad {
             places(plan);
             line(lead, on);
             asides(plan);
+        }
+        Place front = leads(real);
+        if (front != null && real.busy == 0 && (hands > FEW || turns++ % 2 == 0)) {
+            return job(front);
         }
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
                 .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
