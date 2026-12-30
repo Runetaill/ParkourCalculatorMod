@@ -73,6 +73,7 @@ public final class HopChain {
     private static final double NEAR_PER_TICK = 0.15;
     private static final double EASED = 0.3;
     private static final double FARTHEST = 3.0;
+    private static final double ALMOST = 0.02;
     private static final double BETTER = 1.0e-4;
     private static final double SPARE = 0.004;
     private static final double NEARLY = 5.0e-3;
@@ -817,7 +818,7 @@ public final class HopChain {
             if (line.lines.shape.ticks(to) > most.getAsInt()) {
                 continue;
             }
-            LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, least.miss, MORE_STEPS);
+            LineDesk.Fit fit = desk.fit(line.lines.shape, to, line.fit, null, least.miss, line.settled ? FIRST_STEPS : MORE_STEPS);
             if (fit != null && fit.miss < least.miss - BETTER && line.lines.shifted(to) != null) {
                 best = to;
                 least = fit;
@@ -835,7 +836,7 @@ public final class HopChain {
         LineDesk.Fit fit = desk.fit(line.lines.shape, line.shift, null, null, line.fit.miss, FIRST_STEPS);
         boolean isBetter = fit != null && fit.miss < line.fit.miss - BETTER;
         line.fit = isBetter ? fit : line.fit;
-        return isBetter;
+        return isBetter || line.fit.miss < ALMOST;
     }
 
     private boolean lands(Line line, HopLine.Landed landed) {
