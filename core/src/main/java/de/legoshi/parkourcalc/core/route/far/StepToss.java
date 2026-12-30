@@ -67,6 +67,7 @@ final class StepToss {
     static final double LATE = 0.02;
     private static final double BLOCKED = 1.0;
     private static final double SOAKED = 0.6;
+    private static final double WETS = 0.25;
     private static final double BELOW = 0.7;
     private static final double NEARBY = 0.4;
     private static final double BESIDE = 0.4;
@@ -262,7 +263,9 @@ final class StepToss {
     StepToss into(HopGoal water) {
         this.water = water;
         level = water.low() + SOAKED;
-        rects = new double[][]{water.box()};
+        double[] box = water.box();
+        double wide = to.dips() ? 0.0 : WETS;
+        rects = new double[][]{{box[0] - wide, box[1] + wide, box[2] - wide, box[3] + wide}};
         return this;
     }
 
@@ -314,6 +317,10 @@ final class StepToss {
 
     FastPlayer began() {
         return start.copy();
+    }
+
+    double closest() {
+        return missed == null ? NEVER : Arrays.stream(missed).min().orElse(NEVER);
     }
 
     List<Near> nears(double most) {
@@ -759,8 +766,8 @@ final class StepToss {
             } else if (flies && hops > 0) {
                 yaw = line.hop + line.sways * air;
             } else if (flies) {
-                int fall = falls(player.posY, player.motionY, level);
-                fall = fall > 1 ? fall - 1 : fall;
+                int fall = water == null ? falls(player.posY, player.motionY, level) : soaks();
+                fall = fall > 1 && water == null ? fall - 1 : fall;
                 double x = line.toX - player.posX - CARRY[fall] * player.motionX;
                 double z = line.toZ - player.posZ - CARRY[fall] * player.motionZ;
                 double part = fall == 0 ? 0.0 : Math.sqrt(x * x + z * z) / PUSH[fall];
@@ -788,7 +795,8 @@ final class StepToss {
             } else {
                 flies = true;
             }
-            if (!line.replays && line.strafes != 0 && held == RUNS) {
+            held |= water != null && flew ? FastMovement.JUMP : 0;
+            if (!line.replays && line.strafes != 0 && (held & ~FastMovement.JUMP) == RUNS) {
                 held |= line.strafes > 0 ? FastMovement.A : FastMovement.D;
                 yaw += SLANTED * line.strafes;
             }
@@ -920,6 +928,18 @@ final class StepToss {
 
     private boolean stands() {
         return Math.abs(player.posY - to.height) < EDGE && off() < RIM && (!StepBounces.springs(to) || player.motionY > 0.0);
+    }
+
+    private int soaks() {
+        double y = player.posY;
+        double speed = player.motionY;
+        int last = 0;
+        for (int tick = 0; tick < LONGEST_FALL && (speed > 0.0 || water.floats(y, speed)); tick++) {
+            last = tick;
+            y += speed;
+            speed = (speed - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+        return last;
     }
 
     private double off() {

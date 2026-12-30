@@ -158,7 +158,7 @@ public final class HopGoal {
         return carry;
     }
 
-    private boolean floats(double y, double vy) {
+    public boolean floats(double y, double vy) {
         double at = y;
         for (double v = vy + HopWater.LIFT; swims && rises < 0.0 && v < 0.0 && at > low(); v = HopWater.sinks(v) + HopWater.LIFT) {
             at += v;
