@@ -68,6 +68,7 @@ final class StepBoard {
     private static final long LOOKING = 3L;
     private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
+    private static final long FANS_AFTER = 1_000_000_000L;
     private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
     private static final int MOST_RENEWED = 4;
@@ -104,6 +105,7 @@ final class StepBoard {
     private static final double WILD_SHARE = 0.5;
     private static final double STUCK_SHARE = 1.0;
     private static final long STUCK_AFTER = 4_000_000_000L;
+    private static final long STUCK_ASKED = 500_000_000L;
     private static final long STUCK_FAR = 40_000_000_000L;
 
     static final class Job {
@@ -119,6 +121,8 @@ final class StepBoard {
         private boolean first;
         StepLand.Node walks;
         StepMap.Step proves;
+        StepArrival by;
+        int round;
 
         private Job() {
             this(null, null);
@@ -213,11 +217,12 @@ final class StepBoard {
     final StepScout scout;
     final StepArrival start;
     final boolean throwsAhead;
-    private StepDarts hears;
+    StepDarts hears;
     private final RouteEngine.Found found;
     private final int levels;
     final int workers;
     StepRoad road;
+    private boolean deepened;
     private int hands;
     private int lent;
     private final List<StepArrival> arrivals = new ArrayList<StepArrival>();
@@ -239,6 +244,7 @@ final class StepBoard {
     private long touching;
     private final Deque<StepMap.Step> seen = new ArrayDeque<StepMap.Step>();
     private long proved;
+    private boolean asked;
     private long waded;
     private long webbed;
     private int soaking;
@@ -331,7 +337,7 @@ final class StepBoard {
     }
 
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? asked ? STUCK_ASKED : STUCK_AFTER : STUCK_FAR) || scout != null && (map.scope.tight() || scout.lost()));
     }
 
     synchronized void takesOver(StepBoard old) {
@@ -663,6 +669,10 @@ final class StepBoard {
         if (real != null) {
             return real;
         }
+        Job fan = scout != null || !spreads || searched < FANS_AFTER || best < Integer.MAX_VALUE || proving * PROVING >= workers || proved * PROVING * (worked - newest < FANS_AFTER ? 2L : 1L) > searched ? null : fan();
+        if (fan != null) {
+            return fan;
+        }
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
             return new Job(ahead);
@@ -845,6 +855,32 @@ final class StepBoard {
             }
         }
         return null;
+    }
+
+    private Job fan() {
+        Job out = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Map.Entry<StepLand.Node, List<StepArrival>> place : at.entrySet()) {
+            for (StepMap.Step step : steps.untried(place.getKey())) {
+                double worth = step.ticks + steps.left(step.to);
+                if (worth >= least || worth >= StepMap.NEVER) {
+                    continue;
+                }
+                for (StepArrival from : place.getValue()) {
+                    if (worth + from.tick < least && direct.isOpen(from, step)) {
+                        least = worth + from.tick;
+                        out = out == null ? new Job() : out;
+                        out.proves = step;
+                        out.by = from;
+                    }
+                }
+            }
+        }
+        asked = out == null;
+        if (out != null) {
+            out.round = direct.fanned(out.by, out.proves);
+        }
+        return out;
     }
 
     private Job untried() {
@@ -1459,6 +1495,19 @@ final class StepBoard {
         return Math.hypot(at.player.motionX, at.player.motionZ);
     }
 
+    synchronized void deepens() {
+        deepened = true;
+        arrivals.forEach(this::deepens);
+    }
+
+    private void deepens(StepArrival next) {
+        for (StepMap.Step step : deepened ? steps.from(next.node) : Collections.<StepMap.Step>emptyList()) {
+            if (step.deep() > 0) {
+                next.notes().levels.putIfAbsent(slot(step), step.deep());
+            }
+        }
+    }
+
     private void put(StepArrival next) {
         List<StepArrival> there = at.computeIfAbsent(next.node, k -> new ArrayList<StepArrival>());
         for (StepArrival known : there) {
@@ -1478,6 +1527,7 @@ final class StepBoard {
         }
         there.add(next);
         arrivals.add(next);
+        deepens(next);
         map.sees(next.node);
         if (next.before != null && StepLand.guessed(next.before.node, next.node)) {
             quirks.put(next.node, next.before.node);
