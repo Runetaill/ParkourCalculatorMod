@@ -58,10 +58,11 @@ final class RouteWire {
     }
 
     static void send(DataOutputStream out, int type, int run, Object value) throws IOException {
+        String text = value == null ? "" : value instanceof String ? (String) value : json(value);
         synchronized (out) {
             out.writeByte(type);
             out.writeInt(run);
-            text(out, value == null ? "" : value instanceof String ? (String) value : json(value));
+            text(out, text);
             out.flush();
         }
     }

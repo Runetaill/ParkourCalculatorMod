@@ -35,10 +35,12 @@ final class RouteHelper {
     private static final int MOST_THREADS = 16;
     private static final long LEAST_MEMORY = 512L;
     private static final long ENOUGH_MEMORY = 900L;
+    private static final int LONG_SILENT = 3;
     private static final long REST_NANOS = 120_000_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
     private static final long WATCH_MILLIS = 1000L;
-    private static final int MOST_SILENT = 4;
+    private static final int MOST_SILENT = 30;
+    private static final int MOST_SILENT_STOPPED = 5;
     private static final int MOST_STARTS = 3;
     private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final File NICE = new File("/usr/bin/nice");
@@ -51,7 +53,7 @@ final class RouteHelper {
     private static volatile boolean starting;
     private static volatile boolean careful;
 
-    private final Process process;
+    final Process process;
     private final long memory;
     private final long most;
     private final DataOutputStream out;
@@ -62,6 +64,7 @@ final class RouteHelper {
     private volatile RouteRun run;
     private volatile int runs;
     private volatile int silent;
+    private volatile String state = "";
 
     private RouteHelper(Process process, long memory, long most) {
         this.process = process;
@@ -75,8 +78,12 @@ final class RouteHelper {
         return current != null && current.ready && !current.over ? current : null;
     }
 
-    static boolean isStarting() {
-        return starting;
+    static synchronized boolean isLost() {
+        return !starting && starts >= MOST_STARTS;
+    }
+
+    static synchronized void triesAgain() {
+        starts = Math.min(starts, MOST_STARTS - 1);
     }
 
     static synchronized void wanted(Supplier<String> rules, long most) {
@@ -86,7 +93,7 @@ final class RouteHelper {
             current.close();
             starts = 0;
         }
-        if (current != null && !current.over || starts >= MOST_STARTS || starts > 0 && now - startedAt < START_AGAIN_NANOS) return;
+        if (current != null && !current.over || starting || starts >= MOST_STARTS || startedAt != 0L && now - startedAt < START_AGAIN_NANOS) return;
         starts++;
         startedAt = now;
         starting = true;
@@ -103,11 +110,6 @@ final class RouteHelper {
     private static void start(String version, long most) {
         try {
             long memory = memory(CORES, megabytes("getTotalPhysicalMemorySize"), megabytes("getFreePhysicalMemorySize"), careful ? 0L : most);
-            if (!isWorthIt(memory, roomHere())) {
-                System.out.println("[PKC-ROUTE] own process not started, it would get " + memory + " MB");
-                starting = false;
-                return;
-            }
             ProcessBuilder builder = new ProcessBuilder(command(memory, version)).directory(new File(System.getProperty("java.io.tmpdir")));
             builder.environment().keySet().removeAll(FOREIGN_FLAGS);
             RouteHelper h = new RouteHelper(builder.start(), memory, most);
@@ -138,7 +140,8 @@ final class RouteHelper {
     }
 
     static long memory(int cores, long total, long free, long most) {
-        long usual = Math.min(full(cores), Math.min(total / 5L, free / 2L));
+        long least = Math.max(LEAST_MEMORY, Math.min(ENOUGH_MEMORY, total / 5L));
+        long usual = Math.max(least, Math.min(full(cores), Math.min(total / 5L, free / 2L)));
         return cores < WIDE_CORES ? usual : Math.max(usual, Math.min(most, Math.min(total / 5L, free / 3L)));
     }
 
@@ -149,15 +152,6 @@ final class RouteHelper {
     static int lookers(int cores) {
         int all = cleaners(cores);
         return Math.max(1, all - Math.max(1, all / 6));
-    }
-
-    static boolean isWorthIt(long memory, long roomHere) {
-        return memory >= ENOUGH_MEMORY || memory >= LEAST_MEMORY && memory >= roomHere;
-    }
-
-    private static long roomHere() {
-        Runtime game = Runtime.getRuntime();
-        return game.maxMemory() - game.totalMemory() + game.freeMemory() >> 20;
     }
 
     private static List<String> command(long memory, String version) throws IOException {
@@ -249,12 +243,18 @@ final class RouteHelper {
                 int type = in.readByte();
                 int id = in.readInt();
                 String text = RouteWire.text(in);
+                if (silent > LONG_SILENT) System.out.println("[PKC-ROUTE] own process: back after " + silent + " s without a word");
                 silent = 0;
                 RouteRun now = id == runs ? run : null;
                 if (type == RouteWire.READY) {
-                    ready = true;
-                    starting = false;
-                    System.out.println("[PKC-ROUTE] own process ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms");
+                    synchronized (RouteHelper.class) {
+                        ready = true;
+                        starting = false;
+                        starts = 0;
+                    }
+                    System.out.println("[PKC-ROUTE] own process ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms, " + memory + " MB");
+                } else if (type == RouteWire.ALIVE) {
+                    state = text;
                 } else if (type == RouteWire.LINE) {
                     System.out.println(text);
                 } else if (type == RouteWire.ROUTE && now != null) {
@@ -291,14 +291,12 @@ final class RouteHelper {
             }
             send(() -> RouteWire.send(out, RouteWire.ALIVE, 0, null));
             boolean rests = rests();
-            silent = rests ? 0 : silent + 1;
+            RouteRun now = run;
+            silent = ready && rests ? 0 : silent + 1;
             if (rests && System.nanoTime() - wantedAt > REST_NANOS) {
-                synchronized (RouteHelper.class) {
-                    starts = 0;
-                }
                 close();
-            } else if (silent > MOST_SILENT) {
-                System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed");
+            } else if (silent > (now != null && now.isStopped() ? MOST_SILENT_STOPPED : MOST_SILENT)) {
+                System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed. " + megabytes("getFreePhysicalMemorySize") + " MB of memory free, before that: " + state);
                 close();
             }
         }

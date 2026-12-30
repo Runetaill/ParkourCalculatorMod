@@ -3,17 +3,15 @@ package de.legoshi.parkourcalc.core.route;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class RouteHelperTest {
 
     @Test
-    public void aSmallProcessOnlyStartsWhenTheGameHasLessRoom() {
-        assertFalse(RouteHelper.isWorthIt(598L, 4_900L));
-        assertTrue(RouteHelper.isWorthIt(900L, 4_900L));
-        assertTrue(RouteHelper.isWorthIt(700L, 500L));
-        assertFalse(RouteHelper.isWorthIt(400L, 300L));
+    public void startsWithTheLeastMemoryWhenHardlyAnyIsFree() {
+        assertEquals(900L, RouteHelper.memory(32, 32_600L, 300L, 5_000L));
+        assertEquals(800L, RouteHelper.memory(8, 4_000L, 300L, 0L));
+        assertEquals(512L, RouteHelper.memory(2, 2_000L, 300L, 0L));
     }
 
     @Test

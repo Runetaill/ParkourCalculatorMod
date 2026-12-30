@@ -129,6 +129,10 @@ final class RouteRun implements RouteJob.Told {
         return helper == null;
     }
 
+    synchronized boolean isStopped() {
+        return stops > 0 && !forgotten;
+    }
+
     boolean broken() {
         return helper != null && helper.isOver() && !progress.over;
     }
