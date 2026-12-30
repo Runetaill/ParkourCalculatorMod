@@ -49,6 +49,7 @@ final class StepToss {
     private static final double LANDED = 1.0e3;
     static final double LATE = 0.02;
     static final double ENOUGH = 0.4;
+    static final double HOPELESS = -0.9;
     private static final double BLOCKED = 1.0;
     private static final double BELOW = 0.7;
     private static final double NEARBY = 0.4;
@@ -232,9 +233,8 @@ final class StepToss {
         Line[] best = new Line[LINES];
         double[] misses = new double[LINES];
         Arrays.fill(misses, NEVER);
-        boolean good = false;
-        boolean landed = false;
-        for (int round = 0; round < (good ? most : landed ? narrow : first); round++) {
+        double nearest = Double.NEGATIVE_INFINITY;
+        for (int round = 0; round < rounds(nearest, most, first, narrow); round++) {
             if (round % ASKS == 0 && over.getAsBoolean()) {
                 return;
             }
@@ -247,8 +247,7 @@ final class StepToss {
                 if (Double.isNaN(worth)) {
                     return;
                 }
-                good |= worth + LATE * ticks >= ENOUGH;
-                landed = true;
+                nearest = Math.max(nearest, worth + LATE * ticks);
                 miss = slot % 2 == 0 ? 0.0 : -LANDED - worth;
             }
             if (miss <= misses[slot]) {
@@ -256,6 +255,10 @@ final class StepToss {
                 best[slot] = noted(line);
             }
         }
+    }
+
+    private static int rounds(double nearest, int most, int first, int narrow) {
+        return nearest == Double.NEGATIVE_INFINITY ? first : nearest >= ENOUGH || nearest < HOPELESS ? most : narrow;
     }
 
     static boolean asks(StepLand.Node from, StepLand.Node to) {

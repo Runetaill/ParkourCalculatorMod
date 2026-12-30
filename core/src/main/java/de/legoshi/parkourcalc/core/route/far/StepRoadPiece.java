@@ -173,6 +173,7 @@ final class StepRoadPiece {
         learns();
         road.misses(misses());
         road.drowns(flyer.drowned);
+        flyer.weak().forEach(road::bouncesTooWeakly);
     }
 
     private Map<Long, int[]> misses() {

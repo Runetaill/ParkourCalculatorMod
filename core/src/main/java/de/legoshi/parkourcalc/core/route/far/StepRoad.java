@@ -2441,8 +2441,11 @@ final class StepRoad {
     }
 
     boolean bouncesTooWeakly(StepArrival at, StepMap.Step stuck) {
-        double up = at.player.motionY;
-        if (stuck.from.part != at.node.part || !StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
+        return stuck.from.part == at.node.part && bouncesTooWeakly(stuck, at.player.motionY);
+    }
+
+    synchronized boolean bouncesTooWeakly(StepMap.Step stuck, double up) {
+        if (!StepBounces.springs(stuck.from) || isWeak(stuck, up)) {
             return false;
         }
         weak.put(key(stuck), up);

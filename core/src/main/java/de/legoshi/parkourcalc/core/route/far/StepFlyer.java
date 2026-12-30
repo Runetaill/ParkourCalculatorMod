@@ -91,6 +91,7 @@ final class StepFlyer {
     private final HopScenes scenes = HopScenes.narrow();
     private final List<Landing> landings = new ArrayList<Landing>();
     private final Map<Long, Integer> misses = new HashMap<Long, Integer>();
+    private final Map<StepMap.Step, Double> weak = new HashMap<StepMap.Step, Double>();
     private final Set<Long> landed = new HashSet<Long>();
     private final Set<List<Long>> lined = new HashSet<List<Long>>();
     private final Set<StepArrival> taken = new HashSet<StepArrival>();
@@ -269,8 +270,15 @@ final class StepFlyer {
         if (beam.levels.size() < steps.size() && !over.getAsBoolean()) {
             misses.merge(StepRoad.key(steps.get(beam.levels.size())), 1, Integer::sum);
             reach = null;
+            if (beam.weak() > 0.0) {
+                weak.merge(steps.get(beam.levels.size()), beam.weak(), Math::max);
+            }
         }
         StepRoad.says("FLYER throws %d of %d from %s, stops at %s, %.3f s", beam.levels.size(), steps.size(), StepRoad.at(from.node), beam.levels.size() < steps.size() ? StepRoad.at(steps.get(beam.levels.size()).from) + " > " + StepRoad.at(steps.get(beam.levels.size()).to) : "the end", (StepClock.nanos() - began) / 1.0e9);
+    }
+
+    Map<StepMap.Step, Double> weak() {
+        return weak;
     }
 
     private void takesAll(StepArrival from, StepArrival last) {

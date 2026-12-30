@@ -28,6 +28,7 @@ final class StepBeam {
     private final FastWorld world;
     private final BooleanSupplier over;
     final List<List<StepArrival>> levels = new ArrayList<List<StepArrival>>();
+    private double weak;
 
     StepBeam(FastWorld world, BooleanSupplier over) {
         this.world = world;
@@ -40,6 +41,7 @@ final class StepBeam {
 
     void flies(StepArrival start, List<StepLand.Node> way, int most) {
         levels.clear();
+        weak = 0.0;
         List<StepArrival> now = Collections.singletonList(start);
         for (int at = 1; at < way.size(); at++) {
             StepLand.Node from = way.get(at - 1);
@@ -51,8 +53,18 @@ final class StepBeam {
             if (now.isEmpty()) {
                 return;
             }
+            weak = at + 1 < way.size() ? weak(now, to, way.get(at + 1)) : 0.0;
             levels.add(now);
         }
+    }
+
+    double weak() {
+        return weak;
+    }
+
+    private static double weak(List<StepArrival> all, StepLand.Node at, StepLand.Node next) {
+        boolean hopeless = StepBounces.springs(at) && all.stream().allMatch(arrival -> StepToss.spare(arrival.player, at, next) < StepToss.HOPELESS);
+        return hopeless ? all.stream().mapToDouble(arrival -> arrival.player.motionY).max().orElse(0.0) : 0.0;
     }
 
     private List<StepArrival> lands(List<StepArrival> starts, StepLand.Node from, StepLand.Node to, StepLand.Node next, int most, int patience) {
