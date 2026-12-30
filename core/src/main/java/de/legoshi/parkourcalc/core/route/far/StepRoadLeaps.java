@@ -75,6 +75,7 @@ final class StepRoadLeaps {
     private final BooleanSupplier over;
     private final Deque<StepMap.Step> open = new ArrayDeque<StepMap.Step>();
     private final Deque<StepMap.Step> later = new ArrayDeque<StepMap.Step>();
+    private final Map<Long, Deep> paused = new HashMap<Long, Deep>();
     private final Map<Long, Integer> rounds = new HashMap<Long, Integer>();
     private final Map<Long, Integer> asked = new HashMap<Long, Integer>();
     private final Map<StepMap.Step, List<StepMap.Step>> onward = new HashMap<StepMap.Step, List<StepMap.Step>>();
@@ -173,9 +174,14 @@ final class StepRoadLeaps {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
             if (round > 0 && !quick && after.isEmpty()) {
-                List<Try> open = tries(scenes, starts(steps, step), step.to);
-                tries += open.size();
-                landed += deeper(open, MOST_NANOS << round, lands);
+                Deep deep = resumed(step);
+                deep = deep == null ? new Deep(tries(scenes, starts(steps, step), step.to)) : deep;
+                tries += deep.open.size();
+                landed += deeper(deep, MOST_NANOS << round, lands);
+                if (deep.waits) {
+                    pauses(step, deep);
+                    return true;
+                }
             }
             boolean found = landed > 0;
             StepArrival still = !found && after.isEmpty() && begins(step.from, step.to) ? still(scenes, step) : null;
@@ -253,22 +259,55 @@ final class StepRoadLeaps {
         return landed > 0 || tries == 0 || quick || over.getAsBoolean();
     }
 
-    private int deeper(List<Try> open, long most, Lands lands) {
+    private synchronized Deep resumed(StepMap.Step step) {
+        return paused.remove(StepRoad.key(step));
+    }
+
+    private synchronized void pauses(StepMap.Step step, Deep deep) {
+        deep.waits = false;
+        paused.put(StepRoad.key(step), deep);
+        later.remove(step);
+        later.addFirst(step);
+    }
+
+    private synchronized boolean isAskedAnew() {
+        return !open.isEmpty();
+    }
+
+    private int deeper(Deep deep, long most, Lands lands) {
         long since = StepClock.nanos();
-        for (long slice = FIRST_SLICE; !open.isEmpty(); slice *= 2) {
-            for (Try now : open) {
-                if (over.getAsBoolean() || StepClock.nanos() - since > most) {
-                    return 0;
-                }
-                now.runs(slice, HeapFloor.room(MOST_GROWN) / open.size());
-                if (now.landing != null) {
-                    lands.lands(now.from, now.rest, now.landing);
-                    return 1;
-                }
+        long before = deep.spent;
+        while (!deep.open.isEmpty()) {
+            Try now = deep.open.removeFirst();
+            now.runs(FIRST_SLICE << now.turns, HeapFloor.room(MOST_GROWN) / (deep.open.size() + 1));
+            deep.spent = before + StepClock.nanos() - since;
+            if (now.landing != null) {
+                lands.lands(now.from, now.rest, now.landing);
+                return 1;
             }
-            open.removeIf(now -> now.ended);
+            if (!now.ended) {
+                now.turns++;
+                deep.open.addLast(now);
+            }
+            if (over.getAsBoolean() || deep.spent > most) {
+                return 0;
+            }
+            if (deep.spent - before > PER_TURN && isAskedAnew()) {
+                deep.waits = !deep.open.isEmpty();
+                return 0;
+            }
         }
         return 0;
+    }
+
+    private static final class Deep {
+        private final Deque<Try> open;
+        private long spent;
+        private boolean waits;
+
+        private Deep(List<Try> tries) {
+            this.open = new ArrayDeque<Try>(tries);
+        }
     }
 
     private List<Try> tries(HopScenes scenes, List<StepLand.Node> starts, StepLand.Node to) {
@@ -294,6 +333,7 @@ final class StepRoadLeaps {
         private StepArrival landing;
         private StepClock clock = StepClock.after(0L);
         private long most;
+        private int turns;
         private boolean ended;
 
         private Try(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepLand.Node to) {
