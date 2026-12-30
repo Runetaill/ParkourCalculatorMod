@@ -169,7 +169,7 @@ public final class RouteSteps implements RouteEngine {
 
     static StepBoard board(Task task, Found found, StepScope scope, StepLand than) {
         WayOut out = WayOut.caught(task.origin()) ? WayOut.nearest(task) : null;
-        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, task::over);
+        StepLand map = new StepLand(task.world, task.worlds, out == null ? task.origin() : out.player, task.goal.region(), scope, StepDoors.NOTHING, new StepCrew(task), task::over);
         return task.over() || than != null && !map.leadsFurtherThan(than) ? null : new StepBoard(task, found, map, out, StepSearch.MOST_LEVELS, workers(task));
     }
 
