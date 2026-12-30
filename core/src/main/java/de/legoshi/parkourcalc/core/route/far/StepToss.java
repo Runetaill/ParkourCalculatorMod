@@ -187,7 +187,7 @@ final class StepToss {
     StepToss from(List<FastPlayer> starts, long seed) {
         given = starts;
         random = new SplittableRandom(seed);
-        low = !from.hangs() && !starts.isEmpty() && isLow(starts.get(0));
+        low = !from.hangs() && starts.stream().anyMatch(this::isLow);
         return this;
     }
 
