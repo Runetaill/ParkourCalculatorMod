@@ -644,6 +644,7 @@ final class StepScout {
         List<StepArrival> landings = new ArrayList<StepArrival>();
         long began = System.nanoTime();
         long worked = StepClock.nanos();
+        board.leaps.allows(Math.min(LEAP_LEVELS, ahead.level));
         try {
             StepArrival rest = stills(ahead, landings);
             if (landings.isEmpty() && ahead.from.node != ahead.step.from) {
@@ -655,6 +656,7 @@ final class StepScout {
                 presses(steps, ahead, rest, landings);
             }
         } finally {
+            board.leaps.allowsAny();
             if (board.why != null) {
                 board.why.tried(ahead.step, !landings.isEmpty(), ahead.look.closest < OFF ? ahead.look.closest : Double.MAX_VALUE, System.nanoTime() - began, RouteWhy.note(), String.format(Locale.ROOT, " level %d from %s%s", ahead.level, StepWhy.state(ahead.from), landings.isEmpty() ? "" : String.format(Locale.ROOT, " lands %.2f up", landings.get(0).player.motionY)));
             }
