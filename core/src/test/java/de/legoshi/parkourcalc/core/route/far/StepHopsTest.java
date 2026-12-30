@@ -24,6 +24,8 @@ public class StepHopsTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+
     private final FastWorld world = new FastWorld(-12, -10, -12, 12, 20, 12);
 
     private static RouteGoal goal() {
@@ -83,6 +85,21 @@ public class StepHopsTest {
         assertEquals(before, all(whole));
         StepLand.Hop hop = widest(part).hops.values().iterator().next();
         assertNotSame(hop, whole.nodes.get(hop.from.id).hops.get(hop.to));
+    }
+
+    @Test
+    public void aMapCutOutOfALargeOnePlansFlightsOntoLadders() {
+        for (int y = 1; y <= 3; y++) {
+            world.set(3, y, 0, STONE);
+            world.set(3, y, 1, LADDER);
+        }
+        StepLand whole = map();
+        assertTrue(hangsFrom(whole));
+        assertTrue(hangsFrom(new StepLand(whole, start(), goal().region(), node -> true, () -> false)));
+    }
+
+    private static boolean hangsFrom(StepLand map) {
+        return map.start.hops.keySet().stream().anyMatch(StepLand.Node::hangs);
     }
 
     private static List<String> all(StepLand map) {

@@ -381,7 +381,6 @@ public final class JumpReach {
                 double[] r = block.rect;
                 List<double[]> open = Collections.singletonList(new double[]{r[0] - 2 * SLACK, r[1] + 2 * SLACK, r[2] - 2 * SLACK, r[3] + 2 * SLACK});
                 for (Block above : blocks(block.high, height - MovementRules.STEP_HEIGHT + TALL)) {
-                    ReachStop.asks(over);
                     if (!above.cell && !above.loose && above.high > block.high + TINY && above.low < height - MovementRules.STEP_HEIGHT + TALL - TINY) {
                         open = JumpTouch.without(open, above.rect, 0.0);
                     }
