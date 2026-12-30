@@ -16,17 +16,20 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final int STONES = 36;
     private static final int APART = 4;
     private static final long LONGEST = 40_000_000_000L;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, APART * STONES + 20, 30, 20);
+    private int slime = -1;
     private int[] keys;
     private float[] yaws;
 
@@ -132,6 +135,34 @@ public class StepRoadTest {
         }
     }
 
+    @Test
+    public void aBounceThatFailedWithLittleHeightIsStillTriedAfterAStrongerFall() {
+        slime = 2;
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start start = road.real.starts.get(0);
+        StepLand.Node on = stone(board, slime);
+        StepMap.Step next = board.steps.from(on).stream().filter(step -> step.to.x > on.x + 2.0).findFirst().get();
+        road.lands(start, bounces(on, 0.6));
+        road.lands(start, bounces(on, 0.9));
+        assertEquals(0.6, road.real.places.get(on.part).at.player.motionY, 0.0);
+        assertTrue(road.bouncesTooWeakly(road.real.places.get(on.part).at, next));
+        assertFalse(road.bouncesTooWeakly(road.real.places.get(on.part).at, next));
+        road.renews();
+        road.lands(start, bounces(on, 0.61));
+        assertEquals(0.6, road.real.places.get(on.part).at.player.motionY, 0.0);
+        road.lands(start, bounces(on, 0.9));
+        assertEquals(0.9, road.real.places.get(on.part).at.player.motionY, 0.0);
+        assertTrue(road.prices().isEmpty());
+    }
+
+    private StepArrival bounces(StepLand.Node slime, double up) {
+        FastPlayer out = stands(slime.x);
+        out.motionY = up;
+        return new StepArrival(slime, out);
+    }
+
     static boolean runs(StepRoad road, StepBoard board) {
         List<Thread> threads = new ArrayList<Thread>();
         for (int i = 0; i < board.workers; i++) {
@@ -154,7 +185,7 @@ public class StepRoadTest {
 
     private StepBoard board(int threads) {
         for (int i = 0; i < STONES; i++) {
-            world.set(APART * i, 0, 0, STONE);
+            world.set(APART * i, 0, 0, i == slime ? SLIME : STONE);
         }
         RouteGoal goal = goal(STONES - 1);
         FastPlayer start = stands(0.5);

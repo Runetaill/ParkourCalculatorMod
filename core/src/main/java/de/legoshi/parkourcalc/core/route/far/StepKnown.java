@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 final class StepKnown {
 
@@ -58,6 +59,7 @@ final class StepKnown {
     final Map<List<Object>, KnownHop> asked = new HashMap<List<Object>, KnownHop>();
     private final StepLand map;
     private StepGround ground;
+    private Set<Integer> begun = Collections.emptySet();
     private final StepWorlds worlds;
     private final FastWorld world;
     private final Map<List<Object>, StepLand.Node> nodes = new HashMap<List<Object>, StepLand.Node>();
@@ -120,10 +122,16 @@ final class StepKnown {
         return out;
     }
 
+    private Set<Integer> begins() {
+        Set<List<Float>> known = ways.begins();
+        return map.nodes.stream().filter(node -> known.contains(KnownWays.begin(node.x, node.height, node.z))).map(node -> node.part).collect(Collectors.toSet());
+    }
+
     void shuts(StepBoard board) {
-        for (StepLand.Node to : map.nodes) {
+        Set<Integer> begins = begins();
+        for (StepLand.Node to : begins.isEmpty() ? Collections.<StepLand.Node>emptyList() : map.nodes) {
             for (StepMap.Step step : board.steps.into(to)) {
-                if (StepDirect.asks(step.from, step) && ways.shut(world, at(step.from), at(step.to))) {
+                if (begins.contains(step.from.part) && StepDirect.asks(step.from, step) && ways.shut(world, at(step.from), at(step.to))) {
                     board.direct.knows(step);
                 }
             }
@@ -131,9 +139,11 @@ final class StepKnown {
     }
 
     void playsAll() {
+        begun = begins();
         roots.parallelStream().forEach(Root::ways);
         for (Root root : roots) {
             for (StepArrival at : root.ways()) {
+                begun.add(at.before.node.part);
                 landed.add(hop(at.before.node, at.node, at.clicks.isEmpty() ? 0 : 1));
             }
         }
@@ -241,6 +251,10 @@ final class StepKnown {
             taken += board.takes(next) ? 1 : 0;
         }
         return taken;
+    }
+
+    boolean isNew(StepMap.Step step) {
+        return !begun.contains(step.from.part);
     }
 
     boolean lands(StepMap.Step step) {

@@ -56,7 +56,7 @@ final class StepRoadKept {
         known.playsAll();
         for (StepLand.Node to : board.map.nodes) {
             for (StepMap.Step step : board.steps.into(to)) {
-                if (step.beside || step.from.part == to.part) {
+                if (step.beside || step.from.part == to.part || known.isNew(step)) {
                     continue;
                 }
                 if (known.lands(step)) {
