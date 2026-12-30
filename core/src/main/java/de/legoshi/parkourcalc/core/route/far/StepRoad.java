@@ -43,6 +43,8 @@ final class StepRoad {
     private static final double MOST = 20000.0;
     private static final double UNKNOWN = 600.0;
     private static final double MAYBE = 100.0;
+    private static final double BESIDE = 500.0;
+    private static final double NEAR_BY = 1.6;
     private static final double WARY = 3000.0;
     private static final int FEW = 3;
     private static final long ASKS = 4_000_000_000L;
@@ -513,6 +515,7 @@ final class StepRoad {
         });
         if (!lands) {
             closes(leap, NO);
+            closesBeside(leap);
         } else if (!from.isEmpty() && !from.contains(leap.from.part)) {
             closes(leap, UNKNOWN);
         }
@@ -525,6 +528,26 @@ final class StepRoad {
         costs(key(leap), price, Math::max);
         priced++;
         stale = true;
+    }
+
+    private synchronized void closesBeside(StepMap.Step leap) {
+        if (landed.contains(key(leap)) || leap.from.slime || leap.to.hangs() || leap.to.aim) {
+            return;
+        }
+        for (StepMap.Step out : steps.from(leap.from)) {
+            if (!isBeside(out.to, leap.to)) {
+                continue;
+            }
+            for (StepMap.Step in : steps.into(out.to)) {
+                if (isBeside(in.from, leap.from) && in.doors.isEmpty() && !in.beside && !landed.contains(key(in)) && !landed.contains(key(leap))) {
+                    costs(key(in), BESIDE, Math::max);
+                }
+            }
+        }
+    }
+
+    private static boolean isBeside(StepLand.Node one, StepLand.Node other) {
+        return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
     }
 
     private synchronized boolean reaches(int part) {
@@ -641,7 +664,7 @@ final class StepRoad {
         asking--;
         checked += System.nanoTime() - since;
         says("ROAD says %s to %s > %s, %d jumps, %.2f s", answer.name().toLowerCase(), at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size(), (System.nanoTime() - since) / 1.0e9);
-        if (answer == StepAsks.Answer.YES && dear.remove(key(asked.get(asked.size() - 1)), MAYBE)) {
+        if (answer == StepAsks.Answer.YES && (dear.remove(key(asked.get(asked.size() - 1)), MAYBE) || dear.remove(key(asked.get(asked.size() - 1)), BESIDE))) {
             stale = true;
         }
         if (answer == StepAsks.Answer.YES && asked.size() == 1 && asks.isOpen(asked)) {
