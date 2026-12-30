@@ -337,6 +337,25 @@ public class StepRoadTest {
         assertEquals(2, road.prices().size());
     }
 
+    @Test
+    public void aPlaceThatTwoWaysMissedFromIsLeftAloneUntilOneLands() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node from = stone(board, 3);
+        StepMap.Step hop = board.steps.from(from).stream().filter(step -> step.to.part != from.part).findFirst().get();
+        double before = road.price(hop);
+        road.leaves(from, stone(board, 4), false);
+        road.leaves(from, stone(board, 4), false);
+        assertEquals(before, road.price(hop), 0.0);
+        road.leaves(from, stone(board, 5), false);
+        assertEquals(before + 200.0, road.price(hop), 0.0);
+        road.leaves(from, stone(board, 5), true);
+        assertEquals(before, road.price(hop), 0.0);
+        road.leaves(from, stone(board, 6), false);
+        assertEquals(before, road.price(hop), 0.0);
+    }
+
     private StepArrival waits(StepBoard board, int stone, int ticks) {
         StepLand.Node node = stone(board, stone);
         return new StepArrival(new StepArrival(board.map.start, board.task.origin()), node, stands(node.x), new int[ticks], new float[ticks]);
