@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -15,6 +16,8 @@ import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -83,6 +86,20 @@ public class StepRoadLeapsTest {
         assertSame(low, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
         leaps.drops();
         assertSame(high, leaps.next(HANDS, step -> false, Collections.singletonList(StepRoad.key(high))));
+    }
+
+    @Test
+    public void aRunUpFromAPlaceAlreadyReachedComesFirst() {
+        for (int z = 3; z <= 9; z += 3) {
+            world.set(0, 0, z, STONE);
+            world.set(0, 0, -z, STONE);
+        }
+        jumps();
+        StepMap.Step jump = land.nodes.stream().flatMap(node -> steps.into(node).stream()).filter(step -> step.from.x > 3.5 && step.from.x < 5.5 && step.to.x > 7.5).findFirst().get();
+        List<List<StepMap.Step>> lines = StepRoadLeaps.lines(steps, jump, new ArrayList<StepMap.Step>());
+        int last = lines.get(lines.size() - 1).get(0).from.part;
+        assertNotEquals(last, lines.get(0).get(0).from.part);
+        assertEquals(last, StepRoadLeaps.lines(steps, jump, new ArrayList<StepMap.Step>(), part -> part == last).get(0).get(0).from.part);
     }
 
     private static StepMap.Step to(List<StepMap.Step> jumps, double height) {

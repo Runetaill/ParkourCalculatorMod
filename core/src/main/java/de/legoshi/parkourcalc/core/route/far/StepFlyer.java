@@ -68,6 +68,9 @@ final class StepFlyer {
     private static final int MOST_CLIMBED = 110;
     private static final int FLIGHTS = 40_000;
     private static final long CLIMBING = 600_000_000L;
+    private static final int ROUND_FLIGHTS = 200_000;
+    private static final long ROUNDING = 4_000_000_000L;
+    private static final int MOST_CORNERS = 1;
 
     private final StepBoard board;
     private final BooleanSupplier over;
@@ -278,10 +281,31 @@ final class StepFlyer {
         StepClimb climb = new StepClimb(world, front.player, way, Math.min(MOST_CLIMBED, ticks), StepRoad.key(missed) + front.tick);
         double miss = climb.climbs(FLIGHTS, () -> over.getAsBoolean() || clock.over(), (keys, yaws) -> (at[0] = climbed(front, world, last, keys, yaws)) != null);
         StepRoad.says("FLYER climbs %s > %s over %d jumps, %s, nearest %.2f, %.3f s", StepRoad.at(front.node), StepRoad.at(last), way.size(), at[0] == null ? "misses" : "lands", miss, (StepClock.nanos() - began) / 1.0e9);
+        if (at[0] == null && way.size() == 1) {
+            at[0] = roundsTheCorner(front, world, last, Math.min(MOST_CLIMBED, ticks));
+        }
         if (at[0] != null) {
             lands(at[0]);
         }
         return at[0] != null;
+    }
+
+    private StepArrival roundsTheCorner(StepArrival front, FastWorld world, StepLand.Node to, int ticks) {
+        if (!front.player.onGround || !front.node.stands() || front.node.slime) {
+            return null;
+        }
+        StepArrival[] at = new StepArrival[1];
+        for (double[] spot : StepClimb.spots(world, front.player, front.node, to, MOST_CORNERS)) {
+            long began = StepClock.nanos();
+            StepClock clock = StepClock.after(ROUNDING);
+            StepClimb climb = StepClimb.around(world, front.player, front.node, to, spot, ticks, StepRoad.key(front.node.part, to.part) + front.tick);
+            climb.climbs(ROUND_FLIGHTS, () -> over.getAsBoolean() || clock.over(), (keys, yaws) -> (at[0] = climbed(front, world, to, keys, yaws)) != null);
+            StepRoad.says("FLYER rounds %s > %s by %.1f %.1f, %s, nearest %.2f, %.3f s", StepRoad.at(front.node), StepRoad.at(to), spot[0], spot[2], at[0] == null ? "misses" : "lands", climb.closest(), (StepClock.nanos() - began) / 1.0e9);
+            if (at[0] != null || over.getAsBoolean()) {
+                break;
+            }
+        }
+        return at[0];
     }
 
     private StepArrival climbed(StepArrival front, FastWorld world, StepLand.Node to, int[] keys, float[] yaws) {

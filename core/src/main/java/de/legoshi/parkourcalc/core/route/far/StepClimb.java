@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.Movement189;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
@@ -58,6 +59,10 @@ final class StepClimb {
     private static final double EDGE = 1.0e-4;
     private static final double MOST_WIDE = 3.0;
     private static final double HANGS = 0.5;
+    private static final double SPOT = 0.3;
+    private static final double SPOT_HALF = 0.25;
+    private static final double SEES = 0.1;
+    private static final double SLIM = 0.1;
 
     private final Movement189 movement;
     private final FastPlayer from;
@@ -67,12 +72,14 @@ final class StepClimb {
     private final SplittableRandom random;
     private final FastPlayer p = new FastPlayer();
     private final double[][][] free;
+    private final boolean solid;
     private final StepMend mend;
     private final int[] nearKeys;
     private final float[] nearYaws;
     private int landed;
     private int crossing;
     private boolean hops;
+    private boolean around;
     private int near;
     private int rounds;
     private double closest = Double.POSITIVE_INFINITY;
@@ -84,6 +91,7 @@ final class StepClimb {
         this.from = from.copy();
         this.way = way.toArray(new StepLand.Node[0]);
         this.ticks = ticks;
+        this.solid = way.subList(0, way.size() - 1).stream().allMatch(node -> node.stands() && !StepBounces.springs(node));
         this.random = new SplittableRandom(seed);
         this.nearKeys = new int[ticks];
         this.nearYaws = new float[ticks];
@@ -94,6 +102,60 @@ final class StepClimb {
             low = Math.min(low, this.way[i].height);
             floors[i] = Math.min(low, i == 0 ? from.posY : this.way[i - 1].height) - BELOW;
         }
+    }
+
+    static StepClimb around(FastWorld world, FastPlayer from, StepLand.Node floor, StepLand.Node to, double[] spot, int ticks, long seed) {
+        StepClimb out = new StepClimb(world, from, Arrays.asList(floor, to), ticks, seed);
+        out.around = true;
+        out.free[0] = new double[][]{spot};
+        return out;
+    }
+
+    static List<double[]> spots(FastWorld world, FastPlayer from, StepLand.Node floor, StepLand.Node to, int most) {
+        StepClimb sight = new StepClimb(world, from, Collections.singletonList(to), 1, 0L);
+        double level = Math.max(floor.height, to.height) + LEAST;
+        List<double[]> out = new ArrayList<double[]>();
+        if (!floor.stands() || sight.sees(level, from.posX, from.posZ)) {
+            return out;
+        }
+        for (double[] rect : floor.rects) {
+            for (double x = rect[0] - HALF; x <= rect[1] + HALF; x += SPOT) {
+                for (double z = rect[2] - HALF; z <= rect[3] + HALF; z += SPOT) {
+                    if (sight.fits(x, floor.height, z) && sight.sees(level, x, z)) {
+                        out.add(new double[]{x - SPOT_HALF, x + SPOT_HALF, z - SPOT_HALF, z + SPOT_HALF});
+                    }
+                }
+            }
+        }
+        Collections.sort(out, Comparator.comparingDouble(spot -> Math.hypot(spot[0] + SPOT_HALF - from.posX, spot[2] + SPOT_HALF - from.posZ) + sight.off(spot[0] + SPOT_HALF, spot[2] + SPOT_HALF)));
+        List<double[]> apart = new ArrayList<double[]>();
+        for (double[] spot : out) {
+            if (apart.size() < most && apart.stream().noneMatch(one -> Math.hypot(one[0] - spot[0], one[2] - spot[2]) < 2.5 * SPOT)) {
+                apart.add(spot);
+            }
+        }
+        return apart;
+    }
+
+    private double off(double x, double z) {
+        return aside(way[0], free[0], x, z);
+    }
+
+    private boolean sees(double level, double x, double z) {
+        double[] goal = way[0].region;
+        for (double[] rect : free[0]) {
+            goal = outside(rect, 0.0, x, z) < outside(goal, 0.0, x, z) + EDGE ? rect : goal;
+        }
+        double toX = Math.max(goal[0], Math.min(goal[1], x));
+        double toZ = Math.max(goal[2], Math.min(goal[3], z));
+        int parts = (int) Math.ceil(Math.hypot(toX - x, toZ - z) / SEES);
+        for (int i = 0; i <= parts; i++) {
+            double part = parts == 0 ? 0.0 : (double) i / parts;
+            if (!fits(x + (toX - x) * part, level, z + (toZ - z) * part, SLIM)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     double closest() {
@@ -112,14 +174,14 @@ final class StepClimb {
             int[] keys = new int[ticks];
             float[] turned = new float[ticks];
             int[] held = new int[ticks];
-            hops = mends() && from.onGround && rounds++ % RUNS != 0;
+            hops = mends() && from.onGround && (way.length == 1 && rounds++ % RUNS != 0 || around);
             begins(keys, yaws);
             near = 0;
             double now = misses(keys, yaws);
             double best = now;
             double heat = WARM;
             int stale = 0;
-            int most = mends() ? QUICK : STALE;
+            int most = mends() && (way.length == 1 || around) ? QUICK : STALE;
             for (; stale < most && flown < flights && ((flown & 63) != 0 || !over.getAsBoolean()); flown++) {
                 changes(keys, yaws, held, turned);
                 double miss = misses(held, turned);
@@ -163,20 +225,23 @@ final class StepClimb {
     }
 
     private boolean mends() {
-        return way.length == 1 && (way[0].stands() || way[0].hangs());
+        return solid && (way[way.length - 1].stands() || way[way.length - 1].hangs());
     }
 
     private boolean mended(BooleanSupplier over, Lands lands) {
-        StepLand.Node to = way[0];
+        StepLand.Node to = way[way.length - 1];
         HopGoal goal = to.hangs() ? StepTrial.holding(to) : StepTrial.on(StepGoals.on(to), to);
         return mend.lands(from, Arrays.copyOf(nearKeys, near), Arrays.copyOf(nearYaws, near), new int[0], to, goal, over, (keys, yaws, cuts) -> lands.lands(keys, yaws));
     }
 
     private void begins(int[] keys, float[] yaws) {
-        double aim = Math.toDegrees(Math.atan2(from.posX - way[0].x, way[0].z - from.posZ));
+        double toX = around ? free[0][0][0] + SPOT_HALF : way[0].x;
+        double toZ = around ? free[0][0][2] + SPOT_HALF : way[0].z;
+        double aim = Math.toDegrees(Math.atan2(from.posX - toX, toZ - from.posZ));
         if (hops) {
-            int first = random.nextInt(RUNS);
-            int next = first + HOP + random.nextInt(RUNS);
+            int late = around ? HOPS : RUNS;
+            int first = random.nextInt(late);
+            int next = first + HOP + random.nextInt(late);
             float yaw = 0.0F;
             for (int i = 0; i < ticks; i++) {
                 yaw = i == 0 || random.nextInt(RUNS) == 0 ? (float) (aim + spread() * WIDE) : yaw;
@@ -245,6 +310,7 @@ final class StepClimb {
             }
             if (there) {
                 stage++;
+                crossing = 0;
                 best = Double.POSITIVE_INFINITY;
                 crossed = Double.POSITIVE_INFINITY;
                 high = Double.NEGATIVE_INFINITY;
@@ -344,13 +410,17 @@ final class StepClimb {
     }
 
     private boolean fits(double x, double y, double z) {
+        return fits(x, y, z, 0.3);
+    }
+
+    private boolean fits(double x, double y, double z, double wide) {
         p.copyFrom(from);
-        p.minX = x - 0.3;
-        p.maxX = x + 0.3;
+        p.minX = x - wide;
+        p.maxX = x + wide;
         p.minY = y;
         p.maxY = y + 1.8;
-        p.minZ = z - 0.3;
-        p.maxZ = z + 0.3;
+        p.minZ = z - wide;
+        p.maxZ = z + wide;
         return movement.fits(p);
     }
 
