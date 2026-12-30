@@ -113,10 +113,17 @@ public final class PressedBlocks {
 
     private static List<PressedBlocks> each(FastWorld world, int[] low, int[] high, BiFunction<int[], BlockKind, PressedBlocks> at) {
         List<PressedBlocks> out = new ArrayList<PressedBlocks>();
+        BlockKind last = null;
+        boolean wanted = false;
         for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
             for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
                 for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
-                    PressedBlocks found = at.apply(new int[]{x, y, z}, world.at(x, y, z));
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind != last) {
+                        last = kind;
+                        wanted = isButton(kind) || isLever(kind) || isMoving(kind);
+                    }
+                    PressedBlocks found = wanted ? at.apply(new int[]{x, y, z}, kind) : null;
                     if (found != null) {
                         out.add(found);
                     }
