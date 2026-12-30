@@ -303,7 +303,10 @@ final class StepFlight {
 
     private void climbs(Leg leg) {
         leg.tick++;
-        double next = leg.y + (!leg.wet && Math.abs(leg.vy) < land.cut ? 0.0 : leg.vy);
+        if (!leg.wet && Math.abs(leg.vy) < land.cut) {
+            leg.vy = 0.0;
+        }
+        double next = leg.y + leg.vy;
         looks(leg, leg.y, Math.max(leg.y, next) + StepBlocks.TALL);
         if (leg.vy > 0.0) {
             for (double roof : blocks.roofs(leg.y, next)) {
@@ -328,7 +331,8 @@ final class StepFlight {
         }
         leg.y = next;
         leg.clear = next;
-        leg.vy = slows(leg, leg.vy);
+        double vy = slows(leg, leg.vy);
+        leg.vy = !leg.wet && Math.abs(vy) < land.cut ? 0.0 : vy;
     }
 
     private static double slows(Leg leg, double vy) {
@@ -393,9 +397,10 @@ final class StepFlight {
     private double fallsBack(double above) {
         double y = above;
         double vy = land.jump;
-        for (double next = y + vy; next > 0.0; next = y + (Math.abs(vy) < land.cut ? 0.0 : vy)) {
+        for (double next = y + vy; next > 0.0; next = y + vy) {
             y = next;
             vy = falling(vy);
+            vy = Math.abs(vy) < land.cut ? 0.0 : vy;
         }
         return y;
     }

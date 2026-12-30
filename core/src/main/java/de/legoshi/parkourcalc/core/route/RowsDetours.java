@@ -9,7 +9,9 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
@@ -53,6 +55,8 @@ final class RowsDetours implements HeapFloor.Eased {
     }
 
     private final WayShapes shapes = new WayShapes();
+    private final List<RowsParts.Part> webs = new ArrayList<RowsParts.Part>();
+    private final Set<RowsParts.Part> crossing = new HashSet<RowsParts.Part>();
     private List<Window> windows = new ArrayList<Window>();
 
     RowsDetours() {
@@ -64,11 +68,44 @@ final class RowsDetours implements HeapFloor.Eased {
         windows.stream().filter(window -> !window.busy).forEach(window -> window.ways = null);
     }
 
-    synchronized List<Window> windows() {
-        return new ArrayList<Window>(windows);
+    synchronized List<RowsParts.Part> parts() {
+        List<RowsParts.Part> out = new ArrayList<RowsParts.Part>(crossing);
+        windows.forEach(window -> out.add(window.part));
+        return out;
+    }
+
+    synchronized boolean hasWebs() {
+        return !webs.isEmpty() || !crossing.isEmpty();
+    }
+
+    synchronized void webs(List<RowsParts.Part> found) {
+        webs.addAll(found);
+    }
+
+    private synchronized RowsParts.Part web() {
+        while (!webs.isEmpty()) {
+            RowsParts.Part next = webs.remove(0);
+            if (next.isLost()) continue;
+            crossing.add(next);
+            return next;
+        }
+        return null;
+    }
+
+    private void webs(RowsParts.Part part, RouteEngine.Task task) {
+        try {
+            part.webs(task);
+            while (part.isAhead() && !part.isLost() && !task.over()) pauses();
+        } finally {
+            synchronized (this) {
+                crossing.remove(part);
+            }
+        }
     }
 
     synchronized void moves(RowsParts.Whole before, RowsParts.Whole after) {
+        webs.forEach(part -> part.moves(before, after));
+        crossing.stream().filter(part -> !part.isLost()).forEach(part -> part.moves(before, after));
         for (Window window : windows) {
             RowsParts.Part part = window.part;
             if (part.isLost()) {
@@ -102,6 +139,11 @@ final class RowsDetours implements HeapFloor.Eased {
 
     void work(RouteEngine.Task task, BooleanSupplier mine, BooleanSupplier over) {
         while (!over.getAsBoolean()) {
+            RowsParts.Part web = mine.getAsBoolean() ? web() : null;
+            if (web != null) {
+                webs(web, task);
+                continue;
+            }
             Window window = mine.getAsBoolean() ? next() : null;
             if (window == null) {
                 pauses();
@@ -126,6 +168,10 @@ final class RowsDetours implements HeapFloor.Eased {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    synchronized List<Window> windows() {
+        return new ArrayList<Window>(windows);
     }
 
     private StepWays ways(Window window, RouteEngine.Task task) {

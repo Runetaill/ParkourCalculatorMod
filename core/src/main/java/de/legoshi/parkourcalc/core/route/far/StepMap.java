@@ -243,7 +243,8 @@ final class StepMap {
         }
 
         boolean carriedUp(double speed) {
-            return falls() || speed >= tried.carrying || carries(speed);
+            Tried now = tried;
+            return falls() || speed >= now.carrying || (now.weakest < StepLand.JUMP || speed >= now.weakest) && carries(speed);
         }
 
         private boolean falls() {
@@ -1081,6 +1082,10 @@ final class StepMap {
             }
         }
         return out;
+    }
+
+    List<StepLand.Node> nodes() {
+        return map.nodes;
     }
 
     double left(StepLand.Node node) {
