@@ -326,8 +326,21 @@ public class StepTurnsTest {
         top.spends(2_000L);
         assertTrue(board.yields(from, top));
         assertFalse(board.yields(from, rung));
+        StepScout scout = new StepScout(board);
+        assertSame(rung, looks(scout, top));
         rung.spends(2_000L);
         assertFalse(board.yields(from, top));
+        assertSame(top, looks(scout, top));
+        top.spends(2_000L);
+        assertSame(rung, looks(scout, top));
+        rung.lands(9.0);
+        assertNull(scout.first(top, null, 0));
+    }
+
+    private static StepMap.Step looks(StepScout scout, StepMap.Step step) {
+        StepScout.Ahead out = scout.first(step, null, 0);
+        out.step.look.busy = false;
+        return out.step;
     }
 
     @Test

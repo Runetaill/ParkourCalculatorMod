@@ -100,7 +100,7 @@ final class StepScout {
         int level;
         private int tries;
         private double speed;
-        private boolean busy;
+        boolean busy;
         private boolean trusts;
         private boolean rushed;
         private int won;
@@ -357,24 +357,21 @@ final class StepScout {
         return real == null ? first(plan.get(0), null, front.tick) : real;
     }
 
-    private Ahead first(StepMap.Step step, Look before, int tick) {
-        Ahead clicked = clicked(step, before, tick);
-        return clicked == null ? asked(step, before, tick) : clicked;
-    }
-
-    private Ahead clicked(StepMap.Step step, Look before, int tick) {
-        if (!step.doors.isEmpty() || step.landed() || look(step).tries == 0 && step.spent() == 0L) {
-            return null;
-        }
-        for (StepMap.Step other : board.steps.others(step)) {
-            if (!other.doors.isEmpty() && !other.landed() && other.spent() <= StepBoard.CLICKED * step.spent()) {
-                Ahead out = asked(other, before, tick);
-                if (out != null) {
+    Ahead first(StepMap.Step step, Look before, int tick) {
+        boolean missed = step.doors.isEmpty() && !step.landed() && (look(step).tries > 0 || step.spent() > 0L);
+        for (StepMap.Step other : missed ? board.steps.others(step) : Collections.<StepMap.Step>emptyList()) {
+            if (worked(other) < (other.doors.isEmpty() ? 1L : StepBoard.CLICKED) * worked(step)) {
+                Ahead out = other.landed() ? null : asked(other, before, tick);
+                if (out != null || other.landed()) {
                     return out;
                 }
             }
         }
-        return null;
+        return asked(step, before, tick);
+    }
+
+    private long worked(StepMap.Step step) {
+        return step.spent() + look(step).spent;
     }
 
     private Ahead asked(StepMap.Step step, Look before, int tick) {
