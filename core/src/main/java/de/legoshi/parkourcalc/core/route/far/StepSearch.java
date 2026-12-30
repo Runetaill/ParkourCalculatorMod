@@ -73,9 +73,9 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int PLUNGES = 4;
     private static final int SWAYS = 4;
     private static final int SWAYED = 80;
-    private static final int SWAY = -12;
-    private static final int SWAY_ROUNDS = 3;
+    private static final int SWAY_ASKS = 6;
     private static final long SWAY_NANOS = 60_000_000L;
+    private static final long SWAY_LONG_NANOS = 1_200_000_000L;
     private static final int SOAKS = -11;
     private static final int MOST_SOAKS = 3;
     private static final long SOAK_NANOS = 500_000_000L;
@@ -89,6 +89,7 @@ final class StepSearch implements HeapFloor.Eased {
     private static final int MOST_OVER = 40;
     private static final int CLIMBS = 4;
     private static final double UNDER = 2.0;
+    private static final double RUNG = 0.6;
     private static final long RUNG_NANOS = 200_000_000L;
     private static final long LOWER_RUNG_NANOS = 300_000_000L;
     private static final int LONGER = 2;
@@ -601,12 +602,18 @@ final class StepSearch implements HeapFloor.Eased {
             landings.add(both);
             return keeps(step, landings);
         }
-        earlier(from, step.to, board.back.goal(step.to), Arrays.asList(ALONG, step.to.id), landings);
+        boolean swaysFirst = springs && !board.weigh.unseen(step, from) && board.swayed.containsKey(swayed(step));
+        if (swaysFirst) {
+            sways(from, step, landings);
+        }
+        if (landings.isEmpty()) {
+            earlier(from, step.to, board.back.goal(step.to), Arrays.asList(ALONG, step.to.id), landings);
+        }
         springs &= !board.weigh.unseen(step, from);
         if (landings.isEmpty() && springs) {
             landings.addAll(bouncesWhole(from, step));
         }
-        if (landings.isEmpty() && springs) {
+        if (landings.isEmpty() && springs && !swaysFirst) {
             sways(from, step, landings);
         }
         if (landings.isEmpty() && springs) {
@@ -691,14 +698,25 @@ final class StepSearch implements HeapFloor.Eased {
         return board.takes(landing) && wanted;
     }
 
-    boolean sways(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
-        int round = 0;
-        while (round < SWAY_ROUNDS && !from.notes().vainBefore.add(Arrays.asList(SWAY, step.to.id, round))) {
-            round++;
+    private static List<Double> swayed(StepMap.Step step) {
+        return Arrays.asList(step.from.x, step.from.height, step.from.z, step.to.x, step.to.height, step.to.z);
+    }
+
+    private boolean hasRungBelow(StepMap.Step step) {
+        synchronized (board) {
+            return board.steps.known(step.from).stream().anyMatch(other -> other.to.hangs() && !other.beside && Math.abs(other.to.x - step.to.x) < RUNG && Math.abs(other.to.z - step.to.z) < RUNG && other.to.height < step.to.height && other.to.height >= step.to.height - UNDER);
         }
-        StepArrival at = round < SWAY_ROUNDS ? from.before : null;
+    }
+
+    boolean sways(StepArrival from, StepMap.Step step, List<StepArrival> landings) {
+        if (step.to.stands() && hasRungBelow(step)) {
+            return false;
+        }
+        int asked = board.swayed.merge(swayed(step), 1, Integer::sum) - 1;
+        long nanos = asked == 0 ? SWAY_NANOS : SWAY_LONG_NANOS;
+        StepArrival at = asked < SWAY_ASKS ? from.before : null;
         for (int back = 1; back <= SWAYS && at != null && from.tick - at.tick <= SWAYED && landings.isEmpty(); back++, at = at.before) {
-            landings.addAll(new StepSway(board, from, back, step.to, round).lands(SWAY_NANOS << 2 * round));
+            landings.addAll(new StepSway(board, from, back, step.to, asked).lands(back == 1 ? nanos : nanos / 2));
         }
         return keeps(step, landings);
     }

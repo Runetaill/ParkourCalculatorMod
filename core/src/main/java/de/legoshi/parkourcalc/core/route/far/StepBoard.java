@@ -220,6 +220,7 @@ final class StepBoard {
     final StepWild wild;
     final StepLeaps leaps = new StepLeaps(this);
     final Map<Object, Integer> probed = new ConcurrentHashMap<Object, Integer>();
+    final Map<Object, Integer> swayed = new ConcurrentHashMap<Object, Integer>();
     final Set<Object> unanswered = ConcurrentHashMap.newKeySet();
     final StepBack back = StepBack.on(this);
     final StepCorners corners = new StepCorners(this);
@@ -362,6 +363,7 @@ final class StepBoard {
     }
 
     synchronized void takesOver(StepBoard old) {
+        swayed.putAll(old.swayed);
         Map<StepArrival, StepArrival> now = new IdentityHashMap<StepArrival, StepArrival>();
         List<StepArrival> known = new ArrayList<StepArrival>(arrivals);
         Map<Integer, List<StepLand.Node>> places = map.nodes.stream().collect(Collectors.groupingBy(node -> Arrays.hashCode(node.region)));

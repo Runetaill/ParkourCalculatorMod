@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
@@ -26,12 +27,19 @@ final class StepSway {
     private static final int LONGEST = 60;
     private static final int FANS = 12;
     private static final int SHAKES = 12;
-    private static final int STALE = 1_000;
+    private static final int STALE = 400;
     private static final double GAINED = 1.0e-3;
     private static final int LATER = 3;
-    private static final int LONGER = 12;
+    private static final int LONGER = 20;
     private static final int STRETCHED = 4;
     private static final int HOLDS = 10;
+    private static final int KINDS = 4;
+    private static final int HOPS = 1;
+    private static final int RUNS = 2;
+    private static final int RUN = 10;
+    private static final int HOP = 12;
+    private static final double VEERS = 20.0;
+    private static final float HALF_TURN = 180.0F;
 
     private final class Try {
         private final int[] keys;
@@ -66,6 +74,7 @@ final class StepSway {
     private final int[] keys;
     private final float[] yaws;
     private final int longest;
+    private final boolean hopsFirst;
     private int played;
     private int landed;
 
@@ -82,19 +91,23 @@ final class StepSway {
         this.to = to;
         this.goal = StepAsks.goal(to);
         this.movement = Movement189.on(worlds.at(at.tick));
-        this.box = shrunk(HopRects.hull(to.rects));
+        this.box = shrunk(to.hangs() ? room(worlds.at(from.tick), to) : HopRects.hull(to.rects));
         this.slime = HopRects.hull(from.node.rects);
         this.random = new Random(31L * (31L * at.tick + to.id) + round);
         this.keys = new int[from.tick - at.tick + LONGER + LATER + LONGEST];
         this.longest = from.tick - at.tick + LONGER;
+        this.hopsFirst = round % 2 == 1;
         this.yaws = new float[keys.length];
     }
 
     List<StepArrival> lands(long nanos) {
         StepClock clock = StepClock.after(nanos);
         try (RouteTimes.Span span = RouteTimes.span("changes the way onto a slime for the jump behind it")) {
+            Try top = null;
             for (int i = 0; !clock.over() && !board.task.over(); i++) {
-                Try best = climbs(clock, i > 0);
+                int kind = hopsFirst && i % KINDS != KINDS - 1 ? HOPS : i % KINDS;
+                Try best = climbs(clock, kind == KINDS - 1 ? top : null, hopsFirst || i > 0, kind);
+                top = top == null || best.miss < top.miss ? best : top;
                 if (best.miss == 0.0) {
                     return arrivals(best);
                 }
@@ -103,10 +116,10 @@ final class StepSway {
         return new ArrayList<StepArrival>();
     }
 
-    private Try climbs(StepClock clock, boolean shaken) {
+    private Try climbs(StepClock clock, Try top, boolean shaken, int kind) {
         Try best = known();
         for (int i = 1; i < FANS && best.miss > 0.0 && !clock.over(); i++) {
-            Try next = known();
+            Try next = top != null ? top : kind == HOPS || kind == RUNS ? runs(known(), kind == HOPS) : known();
             for (int k = random.nextInt(SHAKES); shaken && k >= 0; k--) {
                 Try other = moved(next);
                 next = other.miss < ASTRAY ? other : next;
@@ -133,6 +146,33 @@ final class StepSway {
         }
         double[] aim = {box[0] + (box[1] - box[0]) * random.nextDouble(), box[2] + (box[3] - box[2]) * random.nextDouble()};
         return new Try(keys, yaws, random.nextInt(HOLDS), 360.0 * random.nextDouble(), aim, LEADS * random.nextDouble());
+    }
+
+    private Try runs(Try known, boolean hops) {
+        int last = over.get(over.size() - 1).keys.length;
+        int since = known.keys.length - last;
+        int jump = since;
+        while (jump < known.keys.length && (known.keys[jump] & FastMovement.JUMP) == 0) {
+            jump++;
+        }
+        int away = random.nextInt(RUN);
+        int towards = hops ? HOP - random.nextInt(2) : 1 + random.nextInt(RUN);
+        int air = known.keys.length - jump;
+        int ticks = since + away + towards + air;
+        if (air == 0 || ticks > longest) {
+            return known;
+        }
+        int[] keys = Arrays.copyOf(known.keys, ticks);
+        float[] yaws = Arrays.copyOf(known.yaws, ticks);
+        float there = known.yaws[jump] + (float) (VEERS * random.nextGaussian());
+        float back = there + HALF_TURN + (float) (2.0 * VEERS * random.nextGaussian());
+        for (int i = since; i < since + away + towards; i++) {
+            keys[i] = FastMovement.W | FastMovement.SPRINT | (hops && i >= since + away ? FastMovement.JUMP : 0);
+            yaws[i] = i < since + away ? back : there;
+        }
+        System.arraycopy(known.keys, jump, keys, ticks - air, air);
+        System.arraycopy(known.yaws, jump, yaws, ticks - air, air);
+        return new Try(keys, yaws, known.holds, known.held, known.aim, known.lead);
     }
 
     private Try moved(Try best) {
@@ -253,6 +293,19 @@ final class StepSway {
         float[] out = Arrays.copyOf(all, all.length - 1);
         System.arraycopy(all, at + 1, out, at, out.length - at);
         return out;
+    }
+
+    private static double[] room(FastWorld world, StepLand.Node rung) {
+        double[] cell = HopRects.hull(rung.rects);
+        double[] free = {cell[1], cell[0], cell[3], cell[2]};
+        for (double x = cell[0] + INSET; x < cell[1]; x += INSET) {
+            for (double z = cell[2] + INSET; z < cell[3]; z += INSET) {
+                if (StepPark.free(world, x, rung.height, z)) {
+                    free = new double[]{Math.min(free[0], x - INSET), Math.max(free[1], x + INSET), Math.min(free[2], z - INSET), Math.max(free[3], z + INSET)};
+                }
+            }
+        }
+        return free[0] < free[1] ? free : cell;
     }
 
     private static double[] shrunk(double[] pad) {
