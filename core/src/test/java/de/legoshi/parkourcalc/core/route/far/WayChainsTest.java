@@ -186,4 +186,32 @@ public class WayChainsTest {
         }
         assertTrue("no block beside is asked", beside);
     }
+
+    @Test
+    public void withNothingElseLeftTheKnownWayIsAskedOneTickFaster() {
+        blocks(BLOCKS);
+        AtomicReference<StepWays.Way> best = new AtomicReference<StepWays.Way>();
+        long end = System.nanoTime() + NANOS;
+        RouteEngine.Task first = new RouteEngine.Task(world, null, origin(), goal(), 2, () -> best.get() == null ? 0 : best.get().keys.length, () -> best.get() != null || System.nanoTime() > end, Thread::new);
+        new RouteSteps().search(first, (keys, yaws) -> best.compareAndSet(null, way(keys, yaws)));
+        assertNotNull("no way", best.get());
+        long until = System.nanoTime() + NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, origin(), goal(), 1, () -> best.get().keys.length, () -> System.nanoTime() > until, Thread::new);
+        HopScenes scenes = new HopScenes();
+        scenes.covers(world, best.get().states);
+        RouteEngine.Found refuses = (keys, yaws) -> false;
+        StepWays ways = new StepWays(task, scenes, best::get, refuses, 1);
+        boolean[] planned = {false};
+        ways.work(() -> planned[0] || !(planned[0] = true));
+        WayChains chains = new WayChains(ways, scenes, task, refuses);
+        boolean faster = false;
+        while (!faster && !task.over()) {
+            chains.asks(LONG);
+            WayChains.Chain chain = chains.next();
+            StepLand.Node last = chain == null ? null : chain.nodes.get(chain.nodes.size() - 1);
+            faster = chain != null && chain.root.tick == 0 && chain.nodes.stream().skip(1).allMatch(node -> node.aim || ways.line.containsKey(node))
+                    && chain.most == (last.aim ? best.get().keys.length : ways.line.get(last)) - 1;
+        }
+        assertTrue("the known way is not asked", faster);
+    }
 }
