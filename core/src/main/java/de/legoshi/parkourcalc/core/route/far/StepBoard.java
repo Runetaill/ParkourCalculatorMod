@@ -1242,7 +1242,13 @@ final class StepBoard {
     }
 
     boolean bouncesFurther(StepArrival next, StepArrival known) {
-        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && (bounces.way(next.node, next.player.motionY).left < bounces.way(known.node, known.player.motionY).left || passesFailed(next, known));
+        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && (bounces.way(next.node, next.player.motionY).left < bounces.way(known.node, known.player.motionY).left || passesFailed(next, known) || reachesMore(next, known));
+    }
+
+    private boolean reachesMore(StepArrival next, StepArrival known) {
+        double strong = next.player.motionY;
+        double weak = known.player.motionY;
+        return strong > weak + StepMap.STRONGER && steps.known(next.node).stream().anyMatch(step -> step.carried(strong) && !step.carried(weak) && steps.left(step.to) < StepMap.NEVER);
     }
 
     private boolean passesFailed(StepArrival next, StepArrival known) {
