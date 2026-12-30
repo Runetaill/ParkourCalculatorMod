@@ -63,6 +63,10 @@ final class RowsParts {
     private static final int BEHIND = 60;
     private static final int WEB_TRIES = 2;
     private static final long PRESS_MILLIS = 6000L;
+    private static final int LOOP_PASSES = 8;
+    private static final int LOOP_TRIES = 3;
+    private static final int BEFORE_LOOP = 60;
+    private static final int BEHIND_LOOP = 200;
 
     interface Taker {
         Whole take(int[] keys, float[] yaws, int[] clicks);
@@ -196,6 +200,7 @@ final class RowsParts {
         private int times;
         private boolean busy;
         private boolean apart;
+        private boolean steers;
 
         Part(Whole whole, int from, int to, RouteGoal goal) {
             int[] clicks = Arrays.stream(whole.clicks).filter(click -> click > from && click < to).map(click -> click - from).toArray();
@@ -265,7 +270,7 @@ final class RowsParts {
         synchronized boolean takes(int[] keys, float[] yaws) {
             if (!isWanted(keys.length)) return false;
             Played next = new Played(keys, turned(yaws), now.way.states[0], worlds);
-            if (!last && (!isNear(next.end(), now.way.end(), SAME) || !goesOn(next.end()))) return false;
+            if (!last && (!isNear(next.end(), now.way.end(), SAME) || !steers && !goesOn(next.end()))) return false;
             now = new Piece(next, now.clicks, now.pitches, worlds);
             return true;
         }
@@ -354,6 +359,10 @@ final class RowsParts {
             }
         }
 
+        private void loops(RouteEngine.Task task) {
+            new RowsLoops(worlds[0], () -> task.over() || refused >= REFUSALS, this::takes).cuts(now.way);
+        }
+
         void webs(RouteEngine.Task task) {
             new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
         }
@@ -403,6 +412,7 @@ final class RowsParts {
     private volatile int working;
     private long shared;
     private final Map<List<Object>, Integer> webbed = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> looped = new HashMap<List<Object>, Integer>();
     private final double[] saved = new double[2];
     private final double[] spent = new double[2];
 
@@ -461,6 +471,7 @@ final class RowsParts {
 
     private void shorten(RouteEngine.Task task, boolean isLong) {
         shared = System.nanoTime();
+        loops(task);
         begins(parts(SIZE, false));
         crew(task, task.threads, () -> false, () -> {
             for (Part part = next(); part != null && !task.over(); part = next()) part.swaps(task);
@@ -470,6 +481,40 @@ final class RowsParts {
             working = threads - aside();
             round(task.on(working), round, isLong);
         }
+    }
+
+    private void loops(RouteEngine.Task task) {
+        for (int pass = 0; pass < LOOP_PASSES && !task.over(); pass++) {
+            begins(loops());
+            if (parts.isEmpty()) return;
+            crew(task, Math.min(task.threads, parts.size()), () -> false, () -> {
+                for (Part part = next(); part != null && !task.over(); part = next()) part.loops(task);
+            });
+        }
+    }
+
+    private List<Part> loops() {
+        List<Part> out = new ArrayList<Part>();
+        List<int[]> taken = new ArrayList<int[]>();
+        TreeSet<Integer> events = events();
+        FastPlayer[] states = whole.played.states;
+        for (int[] loop : RowsLoops.longest(states, events)) {
+            Integer before = events.floor(loop[0]);
+            Integer after = events.higher(loop[0]);
+            int least = before == null ? 0 : before + 1;
+            int most = after == null ? whole.rows.size() : after;
+            int from = whole.lands(Math.max(least, loop[0] - BEFORE_LOOP), least);
+            int to = Math.min(most, loop[1] + BEHIND_LOOP);
+            while (to < most && !lands(to)) to++;
+            int end = to;
+            if (from > loop[0] || taken.stream().anyMatch(other -> from < other[1] && end > other[0])) continue;
+            if (looped.merge(web(states[loop[1]], states[loop[1]]), 1, Integer::sum) > LOOP_TRIES) continue;
+            taken.add(new int[]{from, to});
+            Part part = part(from, to);
+            part.steers = true;
+            out.add(part);
+        }
+        return out;
     }
 
     private void webs(RouteEngine.Task task) {
@@ -514,6 +559,7 @@ final class RowsParts {
 
     private void begins(RouteEngine.Task task) {
         follows(newest.get());
+        loops(task);
         if (detours == null) webs(task);
         looks();
         if (detours != null && !detours.hasWebs()) detours.webs(webs());
@@ -655,7 +701,7 @@ final class RowsParts {
                 continue;
             }
             int saved = part.size - now.way.keys.length;
-            this.saved[0] += saved;
+            this.saved[0] += part.steers ? 0 : saved;
             Whole before = whole;
             whole = joined;
             if (detours != null) detours.moves(before, joined);
