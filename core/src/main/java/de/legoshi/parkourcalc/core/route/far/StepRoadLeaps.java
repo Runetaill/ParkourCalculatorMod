@@ -71,6 +71,7 @@ final class StepRoadLeaps {
     private static final long OWN_FIRST = 3_000_000_000L;
     private static final long SOON_IN_DOUBT = 3_000_000_000L;
     private static final long LOOKS = 1_000_000_000L;
+    private static final long GLANCE = 300_000_000L;
     private static final long MOST_HASTY = 7_000_000_000L;
     private static final int HASTE = 3;
     private static final long PER_LINE = 1_500_000_000L;
@@ -355,7 +356,13 @@ final class StepRoadLeaps {
         }
         long before = StepClock.nanos();
         Parts parts = new Parts(step);
-        if (!quick && took(step) == 0L && after(step).isEmpty() && (parts.took("climbs", climbs(steps, step, reached, lands)) || parts.took("throws", throwsOnto(steps, step, reached, lands)) || parts.took("runs in", runsIn(steps, step, lands, RUNNING_IN / SHARE)) || parts.took("every spot", throwsAround(step, AROUND, 0, ROUNDS_AROUND, lands)))) {
+        boolean fresh = !quick && took(step) == 0L && after(step).isEmpty();
+        boolean rests = after(step).isEmpty() && (quick || begins(step.from, step.to));
+        StepArrival glanced = fresh && rests ? still(HopScenes.narrow(), step, GLANCE) : null;
+        if (fresh && rests) {
+            parts.took("glance", glanced != null);
+        }
+        if (fresh && glanced == null && (parts.took("climbs", climbs(steps, step, reached, lands)) || parts.took("throws", throwsOnto(steps, step, reached, lands)) || parts.took("runs in", runsIn(steps, step, lands, RUNNING_IN / SHARE)) || parts.took("every spot", throwsAround(step, AROUND, 0, ROUNDS_AROUND, lands)))) {
             ends(before);
             return true;
         }
@@ -373,7 +380,7 @@ final class StepRoadLeaps {
         try {
             HopScenes scenes = HopScenes.narrow();
             List<StepMap.Step> after = after(step);
-            StepArrival still = after.isEmpty() && (quick || begins(step.from, step.to)) ? still(scenes, step) : null;
+            StepArrival still = glanced != null || !rests ? glanced : still(scenes, step, LOOKS);
             parts.took("still", still != null);
             if (still != null) {
                 landed++;
@@ -952,11 +959,11 @@ final class StepRoadLeaps {
         return begun.add(Arrays.<Number>asList(from.part, to.part, 0));
     }
 
-    private StepArrival still(HopScenes scenes, StepMap.Step step) {
+    private StepArrival still(HopScenes scenes, StepMap.Step step, long most) {
         if (!step.from.stands() || step.from.slime || step.from.moved()) {
             return null;
         }
-        StepArrival at = stands(scenes, step);
+        StepArrival at = stands(scenes, step, most);
         double[] spot = at == null ? null : StepAsks.inside(step.edge, at.before.player.posX, at.before.player.posZ);
         FastPlayer rest = spot == null || over.getAsBoolean() ? null : StepPark.rests(world, step.edge, like, spot);
         StepArrival inside = rest == null ? null : hops(scenes, step.from, rest, step, PER_SPOT);
@@ -975,23 +982,23 @@ final class StepRoadLeaps {
         return rests;
     }
 
-    private StepArrival stands(HopScenes scenes, StepMap.Step step) {
+    private StepArrival stands(HopScenes scenes, StepMap.Step step, long most) {
         long since = StepClock.nanos();
         List<FastPlayer> rests = onFloor(step);
         for (FastPlayer rest : rests) {
-            StepArrival at = over.getAsBoolean() || StepClock.nanos() - since > LOOKS ? null : chains(scenes, rest, Collections.singletonList(step));
-            at = at != null || StepClock.nanos() - since > LOOKS || over.getAsBoolean() ? at : glides(step.from, rest, step.to);
+            StepArrival at = over.getAsBoolean() || StepClock.nanos() - since > most ? null : chains(scenes, rest, Collections.singletonList(step));
+            at = at != null || StepClock.nanos() - since > most || over.getAsBoolean() ? at : glides(step.from, rest, step.to);
             if (at != null) {
                 return at;
             }
         }
         for (FastPlayer rest : rests) {
-            StepArrival at = over.getAsBoolean() || StepClock.nanos() - since > LOOKS ? null : hops(scenes, step.from, rest, step, PER_SPOT);
+            StepArrival at = over.getAsBoolean() || StepClock.nanos() - since > most ? null : hops(scenes, step.from, rest, step, PER_SPOT);
             if (at != null) {
                 return at;
             }
         }
-        return rests.isEmpty() || over.getAsBoolean() || StepClock.nanos() - since > LOOKS ? null : own(scenes, step.from, rests.get(0), step);
+        return rests.isEmpty() || over.getAsBoolean() || StepClock.nanos() - since > most ? null : own(scenes, step.from, rests.get(0), step);
     }
 
     private StepArrival own(HopScenes scenes, StepLand.Node from, FastPlayer rest, StepMap.Step step) {
