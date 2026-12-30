@@ -386,7 +386,11 @@ public final class RouteSteps implements RouteEngine {
                 return;
             }
             if (job.proves != null) {
-                board.direct.proves(job.proves);
+                if (job.by != null) {
+                    steps.fans(job.by, job.proves, job.round);
+                } else {
+                    board.direct.proves(job.proves);
+                }
                 return;
             }
             if (job.ahead != null) {
@@ -409,6 +413,10 @@ public final class RouteSteps implements RouteEngine {
                 if (job.runs() && steps.crosses(job.from, job.step, job.level())) {
                     return;
                 }
+                if (board.direct.refuses(job.from, job.step, job.level())) {
+                    steps.search(job.from, job.step);
+                    return;
+                }
                 boolean first = job.level() == 0 && job.from.player.onGround && !board.worlds(job.from).wet(job.from);
                 if (first) {
                     steps.search(job.from, job.step);
@@ -427,8 +435,10 @@ public final class RouteSteps implements RouteEngine {
                 try (RouteTimes.Span span = RouteTimes.span("walks before a step")) {
                     walks.search(job.from);
                 }
-                try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
-                    swims.search(job.from);
+                if (!first) {
+                    try (RouteTimes.Span span = RouteTimes.span("swims before a step")) {
+                        swims.search(job.from);
+                    }
                 }
                 if (!first) {
                     steps.search(job.from, job.step);

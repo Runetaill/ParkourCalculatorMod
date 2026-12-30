@@ -44,6 +44,7 @@ final class StepSearch implements HeapFloor.Eased {
             new Level(2, 6.0), new Level(0, 12.0), new Level(1, 20.0), new Level(0, 30.0), new Level(2, 60.0)};
     static final int QUICK = 2;
     private static final long FIRST_NANOS = 8_000_000L;
+    private static final long FAN_NANOS = 30_000_000L;
     private static final long[] GLIDES = {300_000_000L, 1_500_000_000L};
     private static final long BACK_NANOS = 400_000_000L;
     private static final long FASTER_NANOS = 1_500_000_000L;
@@ -147,6 +148,20 @@ final class StepSearch implements HeapFloor.Eased {
         return next != null || level + 1 >= StepPresses.ROUNDS ? StepBoard.DONE : level + 1;
     }
 
+    void fans(StepArrival via, StepMap.Step step, int round) {
+        List<StepArrival> quick = board.leaps.lands(via, step, Double.NEGATIVE_INFINITY, FAN_NANOS);
+        if (!quick.isEmpty()) {
+            told(via, step, quick.get(0).keys.length, 0, 0);
+            takes(via, step, quick.get(0));
+            return;
+        }
+        StepArrival landing = board.direct.fans(via, step, round);
+        if (landing != null) {
+            told(via, step, landing.keys.length, 0, 0);
+            takes(via, step, landing);
+        }
+    }
+
     private boolean direct(StepArrival via, StepMap.Step step, int level, long began) {
         StepArrival landing = unreached(step) ? board.direct.lands(via, step, StepClock.nanos() - began) : null;
         if (landing != null) {
@@ -167,6 +182,10 @@ final class StepSearch implements HeapFloor.Eased {
         long began = StepClock.nanos();
         if (!closed && direct(via, step, level, began)) {
             return board.ends(step) ? level + 1 : StepBoard.FIRST_PART;
+        }
+        if (board.direct.refuses(via, step, level)) {
+            told(via, step, 0, 0, level);
+            return level + 1;
         }
         if (!closed && level < QUICK && via.before != null && StepBounces.springs(via.node) && StepGoals.tooSlow(step, via.player, board.map.pace)) {
             List<StepArrival> again = new ArrayList<StepArrival>();
@@ -400,19 +419,22 @@ final class StepSearch implements HeapFloor.Eased {
         return true;
     }
 
-    private boolean corners(StepArrival via, StepMap.Step step, int level) {
+    boolean corners(StepArrival via, StepMap.Step step, int level) {
         StepArrival landing = board.corners.lands(via, step, level);
         if (landing == null) {
             return false;
         }
+        boolean wanted = landing.node == step.to;
         for (StepArrival leg = landing; leg.before != null && !isBefore(leg, via); leg = leg.before) {
-            StepMap.Step into = leg == landing ? step : board.step(leg.before.node, leg.node);
+            StepMap.Step into = leg == landing && wanted ? step : board.step(leg.before.node, leg.node);
             leg.asks(leg.before, into == null ? step : into);
-            leg.further = leg != landing;
+            leg.further = leg != landing || !wanted;
         }
-        told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        if (wanted) {
+            told(via, step, Math.max(1, landing.tick - via.tick), 0, level);
+        }
         between(via, landing);
-        return board.takes(landing);
+        return board.takes(landing) && wanted;
     }
 
     private boolean unreached(StepMap.Step step) {
