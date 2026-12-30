@@ -333,7 +333,7 @@ final class RowsSpans {
     private List<Object> name(Played way, int from, int to) {
         FastPlayer p = way.states[from];
         FastPlayer q = way.states[to];
-        return Arrays.<Object>asList(to - from, to == way.keys.length, worlds.length == 1 ? 0 : from, round(p.posX), round(p.posY), round(p.posZ), round(p.motionX), round(p.motionZ),
+        return Arrays.<Object>asList(to - from, to == way.keys.length, ModelReplay.seen(worlds, from, to), round(p.posX), round(p.posY), round(p.posZ), round(p.motionX), round(p.motionZ),
                 round(q.posX), round(q.posY), round(q.posZ), round(q.motionX), round(q.motionZ));
     }
 

@@ -516,6 +516,24 @@ public final class PressedBlocks {
         return out;
     }
 
+    public FastWorld[] goneFrom(FastWorld[] before) {
+        FastWorld[] out = before.clone();
+        List<Object> change = new ArrayList<Object>(Collections.singletonList("gone"));
+        hatches.forEach(at -> change.add(Arrays.asList(at[0], at[1], at[2])));
+        for (int t = 0; t < out.length; t++) {
+            out[t] = t > 0 && before[t] == before[t - 1] ? out[t - 1] : before[t].changed(change, this::gone);
+        }
+        return out;
+    }
+
+    private FastWorld gone(FastWorld world) {
+        FastWorld out = world.copy();
+        for (int[] at : hatches) {
+            out.set(at[0], at[1], at[2], BlockKind.EMPTY);
+        }
+        return out;
+    }
+
     public FastWorld[] timeline(FastWorld[] before, int click) {
         FastWorld[] out = timeline(before, click + delay, click + ticks);
         for (PistonMove piston : pistons) {

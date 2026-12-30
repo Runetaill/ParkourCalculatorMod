@@ -2,12 +2,17 @@ package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
+import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 final class StepPresses {
@@ -18,6 +23,8 @@ final class StepPresses {
     private static final long FIRST_NANOS = 1_000_000_000L;
     private static final long LONGER_NANOS = 3_000_000_000L;
     private static final int QUICK = 2;
+    private static final int PATIENT = 4;
+    private static final int MOST_LONGER = 3;
 
     private final StepBoard board;
     private final StepPresser presser;
@@ -37,21 +44,82 @@ final class StepPresses {
         return board.map.doors.asks(step.from, step.to, step.doors, board.worlds(via).at(via.tick)).size();
     }
 
-    StepArrival lands(StepArrival via, StepMap.Step step, int level) {
+    StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int level) {
+        return lands(steps, via, running, step, level, level, Long.MAX_VALUE);
+    }
+
+    StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int level, int longer, long most) {
         StepWorlds worlds = board.worlds(via);
         List<List<List<PressedBlocks>>> asks = board.map.doors.asks(step.from, step.to, step.doors, worlds.at(via.tick));
         if (level >= Math.max(QUICK, asks.size())) {
             return null;
         }
-        long until = StepClock.nanos() + (level < asks.size() ? FIRST_NANOS : LONGER_NANOS);
-        StepPresser.Leg leg = presser.press(via.player, worlds.from(via.tick), asks.get(level % asks.size()), goal(step), MOST, () -> board.task.over() || StepClock.nanos() > until);
+        List<List<PressedBlocks>> doors = asks.get(level % asks.size());
+        StepArrival at = via;
+        StepPresser.Guide guide = null;
+        if (!doors.isEmpty()) {
+            Opened opened = new Opened(via, doors);
+            StepArrival through = opened.lands(steps, via, running, step, Math.min(MOST_LONGER, longer));
+            StepArrival known = through == null ? null : opened.real(through.before);
+            if (known != null) {
+                at = known;
+                guide = new StepPresser.Guide(through.keys, through.yaws);
+            }
+        }
+        StepWorlds now = board.worlds(at);
+        StepArrival from = at;
+        long until = StepClock.nanos() + Math.min(most, level < asks.size() ? FIRST_NANOS : LONGER_NANOS);
+        StepPresser.Leg leg;
+        try (RouteTimes.Span span = RouteTimes.span("presses a button")) {
+            leg = presser.press(at.player, now.from(at.tick), doors, goal(step), MOST, guide, level < asks.size() ? 1 : PATIENT, () -> board.task.over() || StepClock.nanos() > until);
+        }
         if (leg == null) {
             return null;
         }
-        StepArrival out = new StepArrival(via, step.to, leg.player, leg.keys, leg.yaws);
+        StepArrival out = new StepArrival(at, step.to, leg.player, leg.keys, leg.yaws);
         out.worlds = new StepWorlds(leg.worlds[0], leg.worlds, out.tick);
-        out.clicks = leg.clicks.stream().map(click -> new StepPresser.Click(click.blocks, via.tick + click.tick)).collect(Collectors.toList());
+        out.clicks = leg.clicks.stream().map(click -> new StepPresser.Click(click.blocks, from.tick + click.tick)).collect(Collectors.toList());
         return out;
+    }
+
+    private final class Opened {
+        private final StepWorlds worlds;
+        private final Map<StepArrival, StepArrival> real = new IdentityHashMap<StepArrival, StepArrival>();
+
+        private Opened(StepArrival via, List<List<PressedBlocks>> doors) {
+            FastWorld[] open = presser.opened(via.player, board.worlds(via).from(via.tick), doors, MOST);
+            this.worlds = new StepWorlds(open[0], open, via.tick);
+        }
+
+        private StepArrival lands(StepSearch steps, StepArrival via, StepArrival running, StepMap.Step step, int longer) {
+            StepMap.Step open = step.opened();
+            if (!StepLeaps.asks(open)) {
+                return null;
+            }
+            List<StepArrival> out = board.leaps.solves(copies(via, 0), open, Double.NEGATIVE_INFINITY, StepScout.LEAP_NANOS << longer);
+            if (out.isEmpty()) {
+                steps.bouncesQuick(copies(running, StepLeap.MOST_LEGS), open, Double.NEGATIVE_INFINITY, StepLeap.MOST_LEGS, StepScout.PAIR_NANOS << longer, out);
+            }
+            return out.isEmpty() ? null : out.get(0);
+        }
+
+        private StepArrival copies(StepArrival at, int legs) {
+            StepArrival out = at.before == null || legs == 0 ? StepArrival.guess(at.node, at.player, at.tick) : new StepArrival(copies(at.before, legs - 1), at.node, at.player, at.keys, at.yaws);
+            out.worlds = worlds;
+            real.put(out, at);
+            return out;
+        }
+
+        private StepArrival real(StepArrival at) {
+            StepArrival known = real.get(at);
+            if (known != null || at.before == null) {
+                return known;
+            }
+            StepArrival before = real(at.before);
+            FastPlayer end = before == null ? null : board.worlds(before).plays(before, at.keys, at.yaws);
+            boolean same = end != null && end.posX == at.player.posX && end.posY == at.player.posY && end.posZ == at.player.posZ && end.motionX == at.player.motionX && end.motionZ == at.player.motionZ;
+            return same ? new StepArrival(before, at.node, end, at.keys, at.yaws) : null;
+        }
     }
 
     private HopGoal goal(StepMap.Step step) {

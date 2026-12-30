@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.RowsSpans.Known;
 import de.legoshi.parkourcalc.core.route.RowsSpans.Span;
 import de.legoshi.parkourcalc.core.route.far.StepShortcuts;
 import de.legoshi.parkourcalc.core.route.far.StepWays;
+import de.legoshi.parkourcalc.core.route.far.WayShapes;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.goal.RungGoal;
@@ -38,6 +39,7 @@ import java.util.function.Supplier;
 final class RowsCut {
 
     private static final int OTHERS = 8;
+    private static final int LONG_OTHERS = 2;
     private static final long OTHERS_NANOS = 400_000_000L;
     private static final double WEAKER = 1.0e-3;
     private static final double NEAR = 0.1;
@@ -68,7 +70,10 @@ final class RowsCut {
     private final Supplier<RouteHops> engines;
     private final Object waysLock = new Object();
     private StepWays ways;
+    private RouteEngine.Task waysTask;
     private StepShortcuts shortcuts;
+    private volatile RowsStretches stretches;
+    private final WayShapes shapes = new WayShapes();
     private final AtomicInteger busy = new AtomicInteger();
     private volatile boolean settled;
     private volatile long firstWay;
@@ -101,14 +106,14 @@ final class RowsCut {
     RowsCut(List<InputRow> route, List<InputRow> behind, FastPlayer from, FastWorld[] before, FastWorld[] later, HopScenes scenes, Supplier<RouteHops> engines) {
         this.scenes = scenes;
         this.engines = engines;
-        this.before = before;
         this.later = later;
         size = route.size();
-        still = Arrays.stream(before).allMatch(world -> world == before[0]);
+        this.before = ModelReplay.until(before, size);
+        still = this.before.length == 1;
         List<InputRow> all = new ArrayList<InputRow>(route);
         all.addAll(behind);
         old = RouteRows.play(all, from, worlds(0, size, all.size()));
-        spans = new RowsSpans(before);
+        spans = new RowsSpans(this.before);
     }
 
     boolean cut(Played way, int below, BooleanSupplier over, RouteEngine.Found found) {
@@ -133,7 +138,12 @@ final class RowsCut {
     }
 
     boolean settled() {
-        return settled;
+        return settled && isStretched();
+    }
+
+    private boolean isStretched() {
+        RowsStretches all = stretches;
+        return all == null || all.isThrough();
     }
 
     boolean isThrough() {
@@ -142,7 +152,7 @@ final class RowsCut {
             looks(seen);
         }
         Through quiet = through;
-        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS;
+        return quiet != null && System.nanoTime() - quiet.at > THROUGH_QUIET_NANOS && isStretched();
     }
 
     boolean isThrough(Played way, double nanos) {
@@ -151,6 +161,10 @@ final class RowsCut {
 
     void keepsEnd() {
         spans.keepsEnd = true;
+    }
+
+    void waysUntil(RouteEngine.Task task) {
+        waysTask = task;
     }
 
     void shares(int sharers) {
@@ -184,13 +198,13 @@ final class RowsCut {
 
     void spans(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found, Runnable then) {
         goal = task.goal;
-        joined = spans.keepsEnd || JoinedCut.fits(task.goal, before) ? new JoinedCut(scenes, before[0], task.goal, spans.keepsEnd) : null;
+        joined = spans.keepsEnd || JoinedCut.fits(task.goal) ? new JoinedCut(scenes, before, task.goal, spans.keepsEnd) : null;
         double since = task.threads >= MANY ? 0.0 : task.threads > FEW ? SOON_NANOS : THROUGH_NANOS;
         BooleanSupplier begins = () -> since == 0.0 || spans.isThrough(now.get(), since);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 1; i < task.threads; i++) {
             boolean joins = task.threads >= MANY && i == 1;
-            boolean others = still && i >= task.threads - Math.max(1, task.threads / OTHERS);
+            boolean others = still && i >= task.threads - Math.max(1, task.threads / (size > RowsStretches.LONG ? LONG_OTHERS : OTHERS));
             crew.add(task.beside(() -> {
                 if (others) {
                     work(now, task, () -> isOlder(now, OTHERS_NANOS), joins, found);
@@ -225,13 +239,36 @@ final class RowsCut {
             }
             LockSupport.parkNanos(IDLE_NANOS);
         }
-        ways(task, now, found).work();
+        if (waysTask != null || now.get().keys.length <= RowsStretches.LONG) {
+            ways(task, now, found).work(task::over);
+            return;
+        }
+        synchronized (waysLock) {
+            stretches = stretches != null ? stretches : new RowsStretches((stretch, sharers) -> ways(stretch, sharers, task, now, found));
+        }
+        while (!task.over()) {
+            if (!stretches.work(now.get(), task::over)) {
+                LockSupport.parkNanos(IDLE_NANOS);
+            }
+        }
+    }
+
+    private StepWays ways(RowsStretches.Stretch stretch, int sharers, RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
+        RouteEngine.Task part = task.to(stretch.last == null ? task.goal : near(stretch.last), before, stretch.first, () -> stretch.part().ticks(), () -> false);
+        return new StepWays(part, scenes, stretch::part, (keys, yaws) -> {
+            RowsStretches.Place place = stretch.place();
+            Piece piece = new Piece(place.way, place.from, place.to);
+            piece.lets = false;
+            boolean taken = takes(piece, keys, yaws, now, found);
+            stretches.looks(now.get());
+            return taken;
+        }, sharers * spans.sharers, shapes);
     }
 
     void shortcuts(Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
         StepWays all = ways(task, now, found);
         synchronized (waysLock) {
-            shortcuts = shortcuts != null ? shortcuts : new StepShortcuts(task, all, () -> way(now));
+            shortcuts = shortcuts != null ? shortcuts : new StepShortcuts(task, all, () -> way(now), spans.sharers);
         }
         while (!task.over()) {
             shortcuts.work(turn(task));
@@ -251,7 +288,7 @@ final class RowsCut {
 
     private StepWays ways(RouteEngine.Task task, Supplier<Played> now, RouteEngine.Found found) {
         synchronized (waysLock) {
-            ways = ways != null ? ways : new StepWays(task, scenes, () -> way(now), found, spans.sharers);
+            ways = ways != null ? ways : new StepWays(waysTask == null ? task : waysTask, scenes, () -> way(now), found, spans.sharers);
             return ways;
         }
     }
@@ -308,8 +345,8 @@ final class RowsCut {
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;
-        if (still && to < way.keys.length && piece.last.onGround) {
-            known.search.follows(rest(way, to), (keys, yaws, rejoined) -> {
+        if (to < way.keys.length && piece.last.onGround && steady(piece) != null) {
+            known.search.follows(rest(piece), (keys, yaws, rejoined) -> {
                 Piece longer = new Piece(way, from, to + rejoined, piece.lead);
                 RowsJoined all = RowsJoined.after(piece.lead.keys, piece.lead.yaws, keys, yaws);
                 piece.taken |= takes(longer, all.keys, all.yaws, now, found);
@@ -321,12 +358,17 @@ final class RowsCut {
         return known.search.isSpent();
     }
 
-    private synchronized HopRest rest(Played way, int to) {
+    private FastWorld steady(Piece piece) {
+        return ModelReplay.steady(before, piece.from, Math.min(piece.way.keys.length, piece.to + HopRest.LONGEST + 1));
+    }
+
+    private synchronized HopRest rest(Piece piece) {
+        Played way = piece.way;
         if (way != restsOf) {
             restsOf = way;
             rests.clear();
         }
-        return rests.computeIfAbsent(to, from -> new HopRest(scenes, before[0], way.states, from, spans.keepsEnd ? null : goal));
+        return rests.computeIfAbsent(piece.to, from -> new HopRest(scenes, ModelReplay.at(before, piece.to), way.states, from, spans.keepsEnd ? null : goal));
     }
 
     private boolean joins(Played way, Supplier<Played> now, RouteEngine.Task task, RouteEngine.Found found) {
@@ -506,7 +548,7 @@ final class RowsCut {
                 back = q.isLevelWith(way.states[piece.to]) && !q.sprinting ? returns(way, at, q, piece.to) : back;
             }
             if (back.keys == null) {
-                return new Arrival(keys, yaws, p).joins(piece.arrivals) && !piece.lets && still && rejoins(piece, keys, yaws, found);
+                return new Arrival(keys, yaws, p).joins(piece.arrivals) && !piece.lets && steady(piece) != null && rejoins(piece, keys, yaws, found);
             }
         }
         RowsJoined all = RowsJoined.within(way.keys, way.yaws, piece.from, piece.to, some, yaws, back);
@@ -517,7 +559,7 @@ final class RowsCut {
         Played way = piece.way;
         int from = piece.from;
         int to = piece.to;
-        return rest(way, to).joins(ModelReplay.states(before, from, way.states[from], keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
+        return rest(piece).joins(ModelReplay.states(before, from, way.states[from], keys, yaws), () -> piece.gone, (allKeys, allYaws, rejoined) -> splices(new Piece(way, from, to + rejoined), allKeys, allYaws, found));
     }
 
     private FastPlayer played(Piece piece, int[] keys, float[] yaws) {

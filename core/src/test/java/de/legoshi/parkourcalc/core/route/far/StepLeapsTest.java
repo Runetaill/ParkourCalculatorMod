@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -25,12 +26,17 @@ public class StepLeapsTest {
     private static final long NANOS = 3_000_000_000L;
     private static final long SHORT_NANOS = 30_000_000L;
     private static final int ROUNDS = 100;
+    private static final double GAP = 2.0;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 20, 20);
 
     private StepBoard board(double x, double west) {
+        return board(x, west, 0.5);
+    }
+
+    private StepBoard board(double x, double west, double z) {
         FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, x, 1.0, 0.5);
+        new Movement189(world).setPosition(start, x, 1.0, z);
         start.onGround = true;
         ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, west - 0.3, west + 1.3, true, true),
                 Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true), Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0)), 1.0);
@@ -95,6 +101,52 @@ public class StepLeapsTest {
         replays(board.start, landings.get(0).before);
         replays(landings.get(0).before, landings.get(0));
         assertTrue(landings.get(0).player.inWater);
+    }
+
+    @Test
+    public void aKickAsksForTheSpeedThatReachesTheNextWaterBeforeSinkingThrough() {
+        for (int x = 0; x <= 4; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int y = 0; y <= 5; y++) {
+            world.set(7, y, -1, STONE);
+        }
+        world.set(7, 1, 0, WATER);
+        world.set(9, 0, 0, STONE);
+        StepLand.Node pool = board(0.5, 9.0).map.nodes.stream().filter(node -> node.x == 7.5 && node.boosts()).findFirst().get();
+        double pace = StepLeap.pace(GAP, pool, 1.2);
+        assertTrue(stays(pace + 0.03));
+        assertFalse(stays(pace - 0.02));
+    }
+
+    private boolean stays(double speed) {
+        FastPlayer player = new FastPlayer();
+        Movement189 movement = Movement189.on(world);
+        movement.setPosition(player, 6.7 - GAP, 1.2, 0.5);
+        player.motionX = speed;
+        player.motionY = 0.3;
+        player.yaw = -90.0F;
+        for (int i = 0; i < 25; i++) {
+            movement.tick(player, player.inWater ? FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT);
+        }
+        return player.inWater;
+    }
+
+    @Test
+    public void theCoveredPartOfTheGoalIsNoNearMiss() {
+        for (int x = -8; x <= -2; x++) {
+            world.set(x, 0, 1, STONE);
+        }
+        for (int x = -8; x <= 2; x++) {
+            for (int y = 1; y <= 5; y++) {
+                world.set(x, y, 0, STONE);
+            }
+        }
+        world.set(3, 0, 0, STONE);
+        StepBoard board = board(-6.5, 3.0, 1.5);
+        StepMap.Step over = step(board, board.start.node, 3.5, false);
+        assertTrue(board.leaps.lands(board.start, over, Double.NEGATIVE_INFINITY, NANOS / 10L).isEmpty());
+        assertTrue("closest " + board.leaps.closest(), board.leaps.closest() > 0.1);
     }
 
     @Test

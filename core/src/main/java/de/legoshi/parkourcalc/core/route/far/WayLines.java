@@ -18,7 +18,6 @@ import java.util.function.Function;
 final class WayLines {
 
     static final int LONGEST = 90;
-    private static final int MOST_LINES = 4;
     private static final int MORE_RUNS = 6;
     private static final int TRIES_PER_RUN = 6;
     private static final int[] JOINED = {1, 3};
@@ -30,14 +29,17 @@ final class WayLines {
     private static final int TIGHTENED = 4;
     private static final int TIGHTENED_TRIES = 14;
     private static final long TIGHTENED_NANOS = 60_000_000L;
-    private static final double GUESS_SECONDS = 0.04;
+    private static final double[] GUESS_SECONDS = {0.04, 0.12, 0.36};
+    private static final int[] GUESSES = {0, 4, 8, 9, 3, 7, 1, 2, 5, 6};
     private static final int MOST_GUESSES = 3;
     private static final double[] FASTER = {0.02, 0.04, 0.06, 0.09, 0.13};
     private static final double SLOWEST = 0.05;
     private static final double EDGE = 0.01;
     private static final double SLIME_EDGE = 0.31;
     private static final double BACK = 2.0;
-    private static final double[] SPEEDS = {0.25, 0.25, 0.25, 0.15};
+    private static final double[] SPEEDS = {0.25, 0.25, 0.25, 0.15, 0.31};
+    private static final int OVER = FASTER.length + 4;
+    private static final double PAST = 0.31;
 
     private final FastWorld world;
     private final HopScenes scenes;
@@ -117,7 +119,7 @@ final class WayLines {
     private HopLine joined(List<StepArrival> hops) {
         HopLine out = null;
         for (StepArrival hop : hops) {
-            HopLine line = line(hop, null);
+            HopLine line = line(hop, hop.node, null);
             if (line == null) {
                 return null;
             }
@@ -129,9 +131,9 @@ final class WayLines {
         return out;
     }
 
-    private HopLine line(StepArrival hop, HopLine like) {
+    private HopLine line(StepArrival hop, StepLand.Node to, HopLine like) {
         if (hop.line == null) {
-            hop.line = HopLine.of(world, states(hop.before, hop.keys, hop.yaws), goals.apply(hop.node), like, over);
+            hop.line = HopLine.of(world, states(hop.before, hop.keys, hop.yaws), goals.apply(to), like, over);
         }
         return hop.line;
     }
@@ -141,20 +143,21 @@ final class WayLines {
     }
 
     private List<HopLine> lines(WayEdge edge) {
+        WayShape shape = edge.shape();
         while (true) {
             StepArrival next;
             HopLine like;
-            synchronized (edge) {
-                if (edge.shown.isEmpty() || edge.lines.size() >= MOST_LINES) {
-                    return new ArrayList<HopLine>(edge.lines);
+            synchronized (shape) {
+                if (shape.shown.isEmpty() || shape.lines.size() >= WayEdge.MOST_LINES) {
+                    return new ArrayList<HopLine>(shape.lines);
                 }
-                next = edge.shown.remove(edge.shown.size() - 1);
-                like = edge.lines.isEmpty() ? null : edge.lines.get(0);
+                next = shape.shown.remove(shape.shown.size() - 1);
+                like = shape.lines.isEmpty() ? null : shape.lines.get(0);
             }
-            HopLine line = line(next, like);
-            synchronized (edge) {
-                if (line != null && edge.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
-                    edge.lines.add(line);
+            HopLine line = line(next, edge.to, like);
+            synchronized (shape) {
+                if (line != null && shape.lines.stream().noneMatch(one -> one.text().equals(line.text()))) {
+                    shape.lines.add(line);
                 }
             }
         }
@@ -194,36 +197,48 @@ final class WayLines {
         return new StepArrival(from, node, states[to], Arrays.copyOfRange(whole.keys, since, to), Arrays.copyOfRange(whole.yaws, since, to));
     }
 
-    void guesses(WayEdge edge, FastPlayer like) {
-        synchronized (edge) {
-            if (edge.isGuessed || !edge.lines.isEmpty() || !edge.shown.isEmpty() || !edge.from.stands()) {
-                return;
-            }
-            edge.isGuessed = true;
-        }
-        List<StepArrival> found = new ArrayList<StepArrival>();
-        for (int i = 0; i < FASTER.length; i++) {
-            guess(edge, faster(edge, like, FASTER[i]), found);
-        }
-        for (int i = 0; i < SPEEDS.length && found.isEmpty(); i++) {
-            guess(edge, invented(edge, like, i), found);
-        }
-        if (found.isEmpty()) {
-            edge.guess = -1;
-            return;
-        }
-        synchronized (edge) {
-            edge.guess = found.get(found.size() - 1).keys.length;
-            edge.shown.addAll(found.subList(Math.max(0, found.size() - MOST_GUESSES), found.size()));
+    void falls(WayEdge edge, FastPlayer like) {
+        if (edge.falls()) {
+            guesses(edge, like, OVER, GUESS_SECONDS[0]);
         }
     }
 
-    private void guess(WayEdge edge, FastPlayer from, List<StepArrival> found) {
+    void guesses(WayEdge edge, FastPlayer like) {
+        int turn = edge.guesses();
+        if (turn >= GUESSES.length * GUESS_SECONDS.length) {
+            return;
+        }
+        long began = System.nanoTime();
+        if (guesses(edge, like, GUESSES[turn % GUESSES.length], GUESS_SECONDS[turn / GUESSES.length])) {
+            return;
+        }
+        edge.guess(turn + 1 < GUESSES.length ? 0 : -1);
+        edge.wastes((System.nanoTime() - began) / 1.0e9);
+    }
+
+    private boolean guesses(WayEdge edge, FastPlayer like, int kind, double seconds) {
+        if (kind == OVER && !edge.drops()) {
+            return false;
+        }
+        List<StepArrival> found = new ArrayList<StepArrival>();
+        guess(edge, kind < FASTER.length ? faster(edge, like, FASTER[kind]) : invented(edge, like, kind - FASTER.length), seconds, found);
+        for (int i = kind + 1; i < FASTER.length && !found.isEmpty(); i++) {
+            guess(edge, faster(edge, like, FASTER[i]), seconds, found);
+        }
+        if (found.isEmpty()) {
+            return false;
+        }
+        edge.guess(found.get(found.size() - 1).keys.length);
+        edge.shows(found.subList(Math.max(0, found.size() - MOST_GUESSES), found.size()));
+        return true;
+    }
+
+    private void guess(WayEdge edge, FastPlayer from, double seconds, List<StepArrival> found) {
         if (over.getAsBoolean()) {
             return;
         }
         WayAsk ask = new WayAsk(world, scenes, new StepArrival(edge.from, from), edge.to, goals.apply(edge.to), found.isEmpty() ? LONGEST : found.get(found.size() - 1).keys.length - 1, over);
-        ask.run(GUESS_SECONDS);
+        ask.run(seconds);
         ask.all.stream().min(Comparator.comparingInt((StepArrival one) -> one.keys.length)).ifPresent(found::add);
     }
 
@@ -247,7 +262,7 @@ final class WayLines {
         } else if (kind == 1) {
             turn = Math.abs(dx) > Math.abs(dz) ? new double[]{Math.signum(dx), 0.0} : new double[]{0.0, Math.signum(dz)};
         }
-        double[] near = kind < 2 ? new double[]{like.posX, like.posZ} : kind == 2 ? new double[]{edge.to.x, edge.to.z} : new double[]{edge.from.x - BACK * turn[0], edge.from.z - BACK * turn[1]};
+        double[] near = kind < 2 ? new double[]{like.posX, like.posZ} : kind == 2 || kind == 4 ? new double[]{edge.to.x, edge.to.z} : new double[]{edge.from.x - BACK * turn[0], edge.from.z - BACK * turn[1]};
         double[] spot = near;
         double least = Double.POSITIVE_INFINITY;
         double in = edge.from.slime ? SLIME_EDGE : EDGE;
@@ -259,8 +274,9 @@ final class WayLines {
                 spot = new double[]{x, z};
             }
         }
+        double past = kind == 4 ? PAST : 0.0;
         FastPlayer out = like.copy();
-        Movement189.on(world).setPosition(out, spot[0], edge.from.height, spot[1]);
+        Movement189.on(world).setPosition(out, spot[0] + past * turn[0], edge.from.height, spot[1] + past * turn[1]);
         out.motionX = SPEEDS[kind] * turn[0];
         out.motionZ = SPEEDS[kind] * turn[1];
         return fresh(out);

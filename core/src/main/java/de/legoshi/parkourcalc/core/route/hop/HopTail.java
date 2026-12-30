@@ -397,6 +397,7 @@ public final class HopTail {
         }
         if (at != null && at.before != null && at.tick > node.tick + 1) {
             at.before.sides = sides(node, from, to + 1);
+            at.before.inputs = inputs(node, from, at.tick - 1);
         }
         return at;
     }
@@ -427,6 +428,20 @@ public final class HopTail {
 
     HopSides around(int free, int joint, int at) {
         return sides(sides(null, 0, free + 1, 0), joint + 1, line.length, at - joint);
+    }
+
+    private double[] inputs(HopNode node, int from, int count) {
+        HopNode end = end().inputs == null ? end().before : end();
+        if (end.inputs == null) {
+            return null;
+        }
+        double[] out = new double[2 * count];
+        for (int i = 0; i < count; i++) {
+            int at = Math.min(i < node.tick ? i : from + i - node.tick, end.tick - 1);
+            out[i] = end.inputs[at];
+            out[count + i] = end.inputs[end.tick + at];
+        }
+        return out;
     }
 
     private HopSides sides(HopNode node, int from, int to) {

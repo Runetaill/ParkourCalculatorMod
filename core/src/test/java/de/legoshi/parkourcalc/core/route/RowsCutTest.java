@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route;
 
+import de.legoshi.parkourcalc.core.route.far.RouteSteps;
 import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
@@ -170,5 +171,51 @@ public class RowsCutTest {
         });
         cut.spans(() -> null, task, (keys, yaws) -> false, () -> { });
         assertTrue(thrown.toString(), thrown.isEmpty());
+    }
+
+    private static FastWorld blocks(int[]... blocks) {
+        FastWorld world = new FastWorld(-6, -4, -8, 22, 12, 18);
+        ArrayWorldAccess.fill(world, -1, 0, 0, 2, 1, 1);
+        for (int[] block : blocks) ArrayWorldAccess.fill(world, block[0], 0, block[1], block[0] + 1, 1, block[1] + 1);
+        return world;
+    }
+
+    private static List<InputRow> rows(int[] keys, float[] yaws, FastPlayer start) {
+        List<InputRow> out = new ArrayList<InputRow>();
+        for (int i = 0; i < keys.length; i++) {
+            InputRow row = new InputRow();
+            RouteRows.press(row, keys[i]);
+            row.setYaw(yaws[i] - (i == 0 ? start.yaw : yaws[i - 1]));
+            out.add(row);
+        }
+        return out;
+    }
+
+    @Test
+    public void otherBlocksAreTriedAfterThePiecesHaveUsedTheirTime() {
+        FastWorld slow = blocks(new int[]{0, 4}, new int[]{1, 8}, new int[]{5, 10}, new int[]{9, 8}, new int[]{12, 5}, new int[]{12, 1});
+        FastWorld[] worlds = {blocks(new int[]{0, 4}, new int[]{1, 8}, new int[]{5, 10}, new int[]{9, 8}, new int[]{12, 5}, new int[]{12, 1}, new int[]{4, 1}, new int[]{8, 0})};
+        FastSimulator game = new FastSimulator(Movement189.on(slow));
+        game.setStartPosition(new Vec3dCore(0.5, 1.0, 0.5));
+        game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
+        game.resetToStart();
+        FastPlayer start = game.player().copy();
+        start.onGround = true;
+        NearGoal goal = new NearGoal(12.5, 1.0, 1.5, 0.75);
+        long until = System.nanoTime() + 3L * MOST_NANOS;
+        AtomicReference<RouteRows.Played> way = new AtomicReference<RouteRows.Played>();
+        RouteEngine.Task around = new RouteEngine.Task(slow, null, start, goal, 2, () -> 0, () -> way.get() != null || System.nanoTime() > until, Thread::new);
+        new RouteSteps().search(around, (keys, yaws) -> way.compareAndSet(null, new RouteRows.Played(keys, yaws, start, slow)));
+        RouteRows.Played first = way.get();
+        RowsCut cut = new RowsCut(rows(first.keys, first.yaws, start), Collections.<InputRow>emptyList(), start, worlds, worlds);
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, goal, 2, () -> way.get().keys.length, () -> way.get().keys.length < first.keys.length - 15 || System.nanoTime() > until, Thread::new);
+        RouteEngine.Found found = (keys, yaws) -> {
+            RouteRows.Played next = new RouteRows.Played(keys, yaws, start, worlds[0]);
+            return way.getAndUpdate(was -> keys.length < was.keys.length ? next : was).keys.length > keys.length;
+        };
+        cut.waysUntil(task);
+        cut.ways(way::get, task.until(() -> true), found);
+        cut.ways(way::get, task, found);
+        assertTrue(first.keys.length + " ticks, now " + way.get().keys.length, way.get().keys.length < first.keys.length - 15);
     }
 }

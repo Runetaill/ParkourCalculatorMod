@@ -18,6 +18,7 @@ import java.util.List;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 @RunWith(Parameterized.class)
 public class HopLineTest {
@@ -53,6 +54,13 @@ public class HopLineTest {
         assertEquals(line.parts(), runs.length);
         int[] same = {line.shifted(0, runs), line.shifted(line.ticks(), runs)};
         assertArrayEquals(new int[]{0, line.ticks()}, same);
+    }
+
+    @Test
+    public void aSingleStateIsNoLine() {
+        RouteCourseFile course = RouteCourseFile.named(name);
+        RouteEngine.Task task = course.task(() -> 0, () -> false);
+        assertNull(HopLine.missing(new HopScenes(), task.world, new FastPlayer[]{task.origin()}, goal(task), () -> false));
     }
 
     private static void lands(RouteCourseFile course, RouteEngine.Task task, HopLine line, int ticks) {

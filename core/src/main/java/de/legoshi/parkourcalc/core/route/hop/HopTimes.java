@@ -255,6 +255,14 @@ public final class HopTimes {
         }
     }
 
+    void forgives() {
+        for (AtomicIntegerArray ticks : late) {
+            for (int t = 0; t < ticks.length(); t++) {
+                ticks.updateAndGet(t, by -> by / 2);
+            }
+        }
+    }
+
     private static boolean isNarrower(State[] old, State[] now) {
         for (int i = 0; i < now.length; i++) {
             if (now[i].click != null && old[i].click != null && (now[i].click[0] > old[i].click[0] || now[i].click[1] < old[i].click[1])) {

@@ -127,12 +127,12 @@ final class StepBounces {
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
             if (ticks > 0 && ticks > bounce.step.springs.get(0).needs && bounce.gap < reaches[ticks]) {
-                adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
+                adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks), springs(bounce.step.to) ? StepFlight.rebounds(speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
         }
         int again = lands(heights, top, 0.0);
         if (again > 0) {
-            adds(open, at, at.node, again, StepFlight.falling(-speeds[again - 1]), at.first);
+            adds(open, at, at.node, again, StepFlight.rebounds(speeds[again - 1]), at.first);
         }
     }
 
@@ -172,6 +172,6 @@ final class StepBounces {
             y += speed;
             speed = StepFlight.falling(speed);
         }
-        return StepFlight.falling(-speed);
+        return StepFlight.rebounds(speed);
     }
 }

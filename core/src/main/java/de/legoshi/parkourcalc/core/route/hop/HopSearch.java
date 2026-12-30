@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 
 import java.util.ArrayList;
@@ -311,7 +312,7 @@ public final class HopSearch {
         if (doors != null && doors.bySince) {
             lanes.add(new Lanes(true));
         }
-        this.worlds = worlds;
+        this.worlds = doors == null ? ModelReplay.until(worlds, within) : worlds;
         this.known = known;
         this.start = start;
         this.goal = goal;
@@ -320,11 +321,11 @@ public final class HopSearch {
         int width = 1;
         for (int times = 1; times <= (doors == null || doors.isFar() ? known.widest : 1) && (best == null || best.aims() && best.left(tree.root(scene(0))) >= HopGuide.NEVER); times *= 2) {
             scenes.clear();
-            best = known.guide(worlds, start, goal, scenes, times, HopRunup.PAST, within, reach);
+            best = known.guide(this.worlds, start, goal, scenes, times, HopRunup.PAST, within, reach);
             width = times;
         }
         this.rough = best;
-        this.strict = known.guide(worlds, start, goal, scenes, width, 0.0, within, reach);
+        this.strict = known.guide(this.worlds, start, goal, scenes, width, 0.0, within, reach);
         this.wide = doors == null && (!whole || isEdgy());
         this.guide = wide ? rough : strict;
         this.order = strict;
@@ -774,6 +775,7 @@ public final class HopSearch {
         if (doors != null && size > this.known.room(CROWDED)) {
             List<HopNode> kept = proven.stream().filter(one -> rounds % AFRESH != AFRESH - 1 && !one.isShut()).collect(Collectors.toList());
             Map<List<Object>, Integer> known = new HashMap<List<Object>, Integer>(strikes);
+            doors.forgives();
             begin();
             rounds++;
             strikes.putAll(known);

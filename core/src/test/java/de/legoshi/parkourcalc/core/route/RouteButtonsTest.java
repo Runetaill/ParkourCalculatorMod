@@ -171,7 +171,8 @@ public class RouteButtonsTest extends RouteBench {
         assertArrayEquals(BUTTONS[0], seenAt(9));
         assertArrayEquals(BUTTONS[1], seenAt(18));
         double before = turning(2, 30);
-        TickState end = stateAt(50);
+        List<Vec3dCore> places = new ArrayList<Vec3dCore>();
+        for (int i = 0; i <= 60; i++) places.add(stateAt(i).position);
         span.setSpan(2, 30);
         span.setBudgetMs(10000);
         click(Run.SMOOTH);
@@ -183,8 +184,10 @@ public class RouteButtonsTest extends RouteBench {
         assertArrayEquals(BUTTONS[0], seenAt(9));
         assertArrayEquals(BUTTONS[1], seenAt(18));
         assertEquals(blocks, inputs.getBlockOverrides().all());
-        assertEquals(end.position.x, stateAt(50).position.x, 0.005);
-        assertEquals(end.position.z, stateAt(50).position.z, 0.005);
+        for (int i = 30 + search.shown().back; i <= 60; i++) {
+            assertEquals("tick " + i + " after " + box(), places.get(i).x, stateAt(i).position.x, 0.005);
+            assertEquals("tick " + i + " after " + box(), places.get(i).z, stateAt(i).position.z, 0.005);
+        }
     }
 
     @Test

@@ -18,11 +18,14 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.GoalArea;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.HeldViews;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.PistonMove;
 import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -49,6 +52,8 @@ final class RouteJob {
     static final double LONG_TICKS = 250.0;
     private static final double APART = 48.0;
     private static final long LATE_NANOS = 10_000_000_000L;
+    private static final long TURN_NANOS = 1_000_000_000L;
+    private static final int TURNS = 8;
     private static final long ALONE_NANOS = Runtime.getRuntime().availableProcessors() < 8 ? 2_000_000_000L : 500_000_000L;
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
@@ -132,6 +137,8 @@ final class RouteJob {
     private volatile boolean pressEnds;
     private volatile boolean roams;
     private volatile long roamsAfter = Long.MAX_VALUE;
+    private volatile boolean late;
+    private volatile boolean mapped;
     private volatile RoutePresser.Pressed walked;
     private volatile int stops;
     private volatile boolean hurries;
@@ -142,7 +149,7 @@ final class RouteJob {
         this.told = told;
         goal = ask.goal();
         presser = new PressSearch(ask.threads - 1, ask.hints);
-        worlds = RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : seen.search.timeline();
+        worlds = ModelReplay.until(RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : seen.search.timeline(), Math.min(RouteAsk.MOST_TICKS - 1, Math.max(ask.most, ask.old.size()) + 1));
         origin = ask.start.player(worlds[0], ask.template).following();
         viewer = new RouteViewer(goal.region(), origin, worlds[0]);
         if (!views()) viewer.ends();
@@ -209,6 +216,7 @@ final class RouteJob {
     }
 
     void run() {
+        RouteWhy.begins("SEARCH from row %d, %d threads, %.0f s, clicks allowed %b", ask.first, ask.threads, ask.budget / 1.0e9, ask.presses);
         tell(false);
         Thread smoother = group.thread("pkc-route-calm", this::smooth);
         smoother.start();
@@ -227,7 +235,9 @@ final class RouteJob {
         synchronized (this) {
             searchedUntil = System.nanoTime();
             progress.searched = stops == 0 && progress.failure == null;
+            RouteWhy.says("SEARCH OVER with %d ticks because %s", ticks, progress.failure != null ? progress.failure : stops > 0 ? "it was stopped" : spent() ? "its time was spent" : "nothing was left to try");
             told.progress(progress);
+            RouteTimes.says("of the whole search");
             notifyAll();
         }
         try {
@@ -243,6 +253,7 @@ final class RouteJob {
             e.printStackTrace();
         } finally {
             if (views()) sees();
+            RouteTimes.says("at the end");
             progress.over = true;
             tell(false);
             group.halt();
@@ -257,7 +268,9 @@ final class RouteJob {
             } catch (InterruptedException e) {
                 return;
             }
+            RouteWhy.looks();
         }
+        RouteWhy.says("OUT OF MEMORY");
         progress.failure = FULL;
         stops = Math.max(1, stops);
         group.halt();
@@ -349,12 +362,14 @@ final class RouteJob {
         boolean gone = doors != null && doors.left >= LONG_TICKS;
         if (gone) {
             roams = true;
+            RouteWhy.says("LONG WAY over doors, %.0f ticks left on the map, all threads", doors.left);
             doors.run();
             doors = null;
             if (walked != null && !over()) shorten(walked);
             if (ticks > 0 || over()) return;
             roams = false;
         }
+        RouteWhy.says("NEAR SEARCH, all kinds of search side by side, goal apart %b", apart);
         Thread parts = null;
         if (isKnownWithClicks()) {
             FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
@@ -396,6 +411,7 @@ final class RouteJob {
         if (ticks == 0 && doors != null && !over()) {
             doors.run();
             doors = null;
+            mapped = true;
             if (walked != null && (roams || ticks > LONG_TICKS)) {
                 roams = true;
                 if (!over()) shorten(walked);
@@ -425,8 +441,31 @@ final class RouteJob {
     }
 
     private boolean roams() {
-        roams |= ticks == 0 && System.nanoTime() - began > roamsAfter;
+        if (!roams && ticks == 0 && System.nanoTime() - began > roamsAfter) {
+            late = true;
+            roams = true;
+        }
         return roams;
+    }
+
+    private boolean stopsPressing() {
+        return roams() && !(late && walked == null);
+    }
+
+    private boolean pressesNow() {
+        return late && (mapped || ticks > 0 || presser.hasClimbed() || (System.nanoTime() - began) / TURN_NANOS % TURNS == 0);
+    }
+
+    private boolean pressIsOver() {
+        try {
+            while (late && !pressesNow() && !over()) {
+                Thread.sleep(LOOK_MILLIS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
+        return over() || stopsPressing() || !pressed && settled();
     }
 
     private boolean isLate() {
@@ -436,7 +475,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
@@ -457,7 +496,8 @@ final class RouteJob {
     }
 
     private void shorten(RoutePresser.Pressed way) {
-        shorten(way, ask.threads, found -> {
+        if (way.clicks.length == 0) shorten(laid(way.keys, way.yaws, null), this::over);
+        else shorten(way, ask.threads, found -> {
         });
     }
 
@@ -489,7 +529,17 @@ final class RouteJob {
         FastWorld[] plain = RouteWorld.stretched(worlds, way.keys.length + 1);
         RowsParts.Whole whole = whole(way, plain);
         if (whole == null) return;
-        new RowsParts(whole, goal, ask.hints, (keys, yaws, clicks) -> lands(keys, yaws) ? whole(laid(keys, yaws, null), plain) : null).shorten(task(ask.threads, over));
+        int[] size = {way.keys.length};
+        new RowsParts(whole, goal, ask.hints, (keys, yaws, clicks) -> {
+            if (!lands(keys, yaws)) return null;
+            size[0] = keys.length;
+            return whole(laid(keys, yaws, null), plain);
+        }, () -> {
+            Path best = best();
+            if (best.keys.length >= size[0]) return null;
+            size[0] = best.keys.length;
+            return whole(best, plain);
+        }).shorten(task(ask.threads, over));
     }
 
     private RowsParts.Whole whole(Path way, FastWorld[] plain) {
@@ -569,11 +619,11 @@ final class RouteJob {
     private void press(int taken) {
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
         int threads = isKnownWithClicks() ? Math.max(1, ask.threads - 1 - taken) : (ask.threads + 1) / PRESS_SHARE;
-        RouteEngine.Task task = pressing(threads, plain, () -> over() || roams() || !pressed && settled());
+        RouteEngine.Task task = pressing(threads, plain, this::pressIsOver);
         progress.nothingToPress = !presser.search(task, ask.pitch, back != null, ask.most < ask.old.size() ? known() : null, found -> found.clicks.length == 0 ? lands(found.keys, found.yaws) : lands(found, plain));
         long found = System.nanoTime();
         presser.calm(pressing(threads, plain, () -> stops > 0 || calmed(found, ticks, Math.max(LATE_CALM_NANOS, ticks * LATE_ROW_NANOS))));
-        pressEnds = pressed && !roams;
+        pressEnds = pressed && !stopsPressing();
     }
 
     private RouteEngine.Task pressing(int threads, FastWorld[] plain, BooleanSupplier over) {

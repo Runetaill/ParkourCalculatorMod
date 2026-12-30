@@ -472,6 +472,10 @@ public final class PressSearch implements RoutePresser {
         return leads || timed && (!tried || climbed) && gainedAt == 0L && others() == 0 && System.nanoTime() - began > SHARED_NANOS;
     }
 
+    public boolean hasClimbed() {
+        return climbed;
+    }
+
     private void again(int hands) {
         try {
             again.work(hands, this::over);

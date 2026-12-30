@@ -11,9 +11,21 @@ import java.util.function.BooleanSupplier;
 
 public interface StepPresser {
 
-    Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, BooleanSupplier stopped);
+    Leg press(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, HopGoal goal, int most, Guide guide, int patience, BooleanSupplier stopped);
+
+    FastWorld[] opened(FastPlayer from, FastWorld[] worlds, List<List<PressedBlocks>> doors, int most);
 
     RoutePresser.Pressed joined(FastPlayer start, FastWorld[] worlds, int[] keys, float[] yaws, List<Click> clicks, float pitch, boolean goesOn);
+
+    final class Guide {
+        public final int[] keys;
+        public final float[] yaws;
+
+        public Guide(int[] keys, float[] yaws) {
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+    }
 
     final class Click {
         public final PressedBlocks blocks;

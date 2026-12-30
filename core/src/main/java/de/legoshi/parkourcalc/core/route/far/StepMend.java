@@ -14,7 +14,8 @@ import java.util.function.BooleanSupplier;
 final class StepMend {
 
     private static final double INSIDE = 0.02;
-    private static final int[] LATER = {0, 1, 2, 3, 4, 6, 8, -1, -2};
+    static final int LATEST = 8;
+    private static final int[] LATER = {0, 1, 2, 3, 4, 6, LATEST, -1, -2};
     private static final int TRIES = 6;
     private static final int LONGEST = 90;
 

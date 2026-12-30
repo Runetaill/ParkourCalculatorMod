@@ -57,11 +57,7 @@ public class RowsPartsTest {
         FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 80)};
         ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 78);
         FastPlayer start = standing(worlds[0]);
-        List<InputRow> rows = new ArrayList<InputRow>();
-        for (int i = 0; i < 4 * LEG; i++) {
-            int at = i % LEG;
-            rows.add(row(at == 0 ? -60.0F : at == 12 ? 120.0F : at == 25 ? -60.0F : 0.0F, at % 13 == 0));
-        }
+        List<InputRow> rows = zigzag();
         Played way = RouteRows.play(rows, start, worlds);
         FastPlayer end = way.end();
         assertTrue(end.onGround);
@@ -90,6 +86,58 @@ public class RowsPartsTest {
         }).shorten(task);
         assertTrue("click still at " + now[0][1], now[0][1] < CLICK);
         assertTrue("still " + now[0][0], now[0][0] - now[0][1] < rows.size() - CLICK);
+    }
+
+    private static List<InputRow> zigzag() {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 4 * LEG; i++) {
+            int at = i % LEG;
+            rows.add(row(at == 0 ? -60.0F : at == 12 ? 120.0F : at == 25 ? -60.0F : 0.0F, at % 13 == 0));
+        }
+        return rows;
+    }
+
+    private static RowsParts.Whole whole(int[] keys, float[] yaws, FastPlayer start, FastWorld[] worlds) {
+        List<InputRow> out = new ArrayList<InputRow>();
+        for (int i = 0; i < keys.length; i++) {
+            InputRow one = new InputRow();
+            RouteRows.press(one, keys[i]);
+            one.setYaw(yaws[i] - (i == 0 ? start.yaw : yaws[i - 1]));
+            out.add(one);
+        }
+        return new RowsParts.Whole(out, start, new int[0], worlds);
+    }
+
+    @Test
+    public void aShorterWayFoundElsewhereIsShortenedFromThenOn() {
+        FastWorld[] worlds = {new FastWorld(-22, -4, -12, 22, 10, 80)};
+        ArrayWorldAccess.fill(worlds[0], -20, -1, -10, 20, 0, 78);
+        FastPlayer start = standing(worlds[0]);
+        List<InputRow> quick = zigzag();
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < IDLE; i++) rows.add(new InputRow());
+        rows.addAll(quick);
+        FastPlayer end = RouteRows.play(rows, start, worlds).end();
+        int[] best = {rows.size()};
+        int[] refused = {0};
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(end.posX, end.posY, end.posZ, 0.3), 2, () -> best[0], () -> best[0] < quick.size() || System.nanoTime() > until, Thread::new);
+        boolean[] told = {false};
+        new RowsParts(new RowsParts.Whole(rows, start, new int[0], worlds), task.goal, Collections.<ButtonHint>emptyList(), (keys, yaws, clicks) -> {
+            if (refused[0] == 0) best[0] = quick.size();
+            if (keys.length >= best[0] || refused[0] == 0) {
+                refused[0]++;
+                return null;
+            }
+            best[0] = keys.length;
+            return whole(keys, yaws, start, worlds);
+        }, () -> {
+            if (refused[0] == 0 || told[0]) return null;
+            told[0] = true;
+            return new RowsParts.Whole(quick, start, new int[0], worlds);
+        }).shorten(task);
+        assertTrue("still " + best[0], best[0] < quick.size());
+        assertTrue(refused[0] + " refused", refused[0] <= 3);
     }
 
     private static BlockKind block(String id, int meta, double... box) {

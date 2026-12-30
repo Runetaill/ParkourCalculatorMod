@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.route.model.MovementRules;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -40,6 +41,7 @@ final class StepKicks {
     private static final int TRIES = 1200;
     private static final int MOVED = 2;
     private static final double TURNED = 12.0;
+    private static final long SEARCH_NANOS = 400_000_000L;
 
     private static final class Swim {
         private final double[] headings;
@@ -116,7 +118,8 @@ final class StepKicks {
     }
 
     void searchSoaked() {
-        for (StepArrival from = board.soaked(); from != null; from = board.soaked()) {
+        StepClock clock = StepClock.after(SEARCH_NANOS);
+        for (StepArrival from = board.soaked(); from != null; from = clock.over() ? null : board.soaked()) {
             search(from);
         }
     }
@@ -152,6 +155,7 @@ final class StepKicks {
         private final Map<StepLand.Node, List<StepMap.Step>> onward = new HashMap<StepLand.Node, List<StepMap.Step>>();
         private final Map<StepMap.Step, Kick[]> kept = new LinkedHashMap<StepMap.Step, Kick[]>();
         private final Map<StepLand.Node, Flown> flown = new LinkedHashMap<StepLand.Node, Flown>();
+        private final StepClock clock = StepClock.after(SEARCH_NANOS);
         private boolean drifts;
 
         private Search(StepArrival from, FastPlayer begin, int rise) {
@@ -177,8 +181,12 @@ final class StepKicks {
             flown.forEach((to, own) -> Stream.of(own.soonest, own.roomiest).filter(Objects::nonNull).distinct().forEach(kick -> lands(kick, to)));
         }
 
+        private boolean over() {
+            return board.task.over() || clock.over();
+        }
+
         private void fans() {
-            for (int first = 0; first < StepRuns.HEADINGS && !board.task.over(); first++) {
+            for (int first = 0; first < StepRuns.HEADINGS && !over(); first++) {
                 FastPlayer p = begin.copy();
                 for (int turn = 0; turn < LONGEST && (turn == 0 || p.inWater); turn++) {
                     for (int then = 0; turn % EVERY == 0 && then < StepRuns.HEADINGS; then++) {
@@ -189,12 +197,14 @@ final class StepKicks {
                     board.worlds(from).tick(movement, p, this.tick + turn, KEYS, StepRuns.heading(first) + ASIDE);
                 }
             }
-            flown.forEach(this::closes);
+            List<Map.Entry<StepLand.Node, Flown>> open = flown.entrySet().stream().filter(own -> own.getValue().soonest == null && own.getValue().nearest != null).collect(Collectors.toList());
+            open.sort(Comparator.comparingDouble(own -> -own.getValue().nearest.spare));
+            open.forEach(own -> closes(own.getKey(), own.getValue()));
         }
 
         private void closes(StepLand.Node to, Flown own) {
             Random random = new Random(to.id);
-            for (int i = 0; i < TRIES && own.soonest == null && own.nearest != null && own.nearest.spare > -NEAR && !board.task.over(); i++) {
+            for (int i = 0; i < TRIES && own.soonest == null && own.nearest.spare > -NEAR && !over(); i++) {
                 swims(own.nearest.swim.moved(random), begin.copy(), 0, to);
             }
         }

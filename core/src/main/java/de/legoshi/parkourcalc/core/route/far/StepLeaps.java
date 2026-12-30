@@ -4,6 +4,8 @@ import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +29,7 @@ final class StepLeaps {
     private static final double EDGE = 1.0e-9;
     private static final double LIFTED = 0.2;
     private static final double EASED = 0.9;
+    private static final double WADED = 0.7;
     private static final double CORNER = 0.3;
     static final double MOMENTUM = 1.0;
     private static final int HOPS = 2;
@@ -75,6 +78,11 @@ final class StepLeaps {
 
     static double[][] pads(StepLand.Node node) {
         return node.boosts() ? rims(node, PRESS, NEAR) : node.slime ? new double[][]{node.region} : node.rects;
+    }
+
+    private static double[][] free(double[] pad, StepLand.Node to) {
+        double[][] out = Arrays.stream(to.rects).map(rect -> new double[]{Math.max(pad[0], rect[0]), Math.min(pad[1], rect[1]), Math.max(pad[2], rect[2]), Math.min(pad[3], rect[3])}).filter(rect -> rect[0] <= rect[1] && rect[2] <= rect[3]).toArray(double[][]::new);
+        return out.length == 0 ? new double[][]{pad} : out;
     }
 
     private static double[][] rims(StepLand.Node pool, double beyond, double deep) {
@@ -145,6 +153,17 @@ final class StepLeaps {
     }
 
     private List<StepArrival> together(StepArrival from, StepMap.Step[] steps, int hops, double springs, long nanos) {
+        try (RouteTimes.Span span = RouteTimes.span(steps.length > 1 ? "quick tries, several jumps" : "quick tries, one jump")) {
+            List<StepArrival> out = joined(from, steps, hops, springs, nanos);
+            if (board.why != null && steps.length == 1 && out.isEmpty()) {
+                board.why.nears(steps[0], closest());
+                RouteWhy.notes(leaps.get().stops());
+            }
+            return out;
+        }
+    }
+
+    private List<StepArrival> joined(StepArrival from, StepMap.Step[] steps, int hops, double springs, long nanos) {
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepMap.Step last = steps[steps.length - 1];
         boolean ends = board.ends(last);
@@ -155,7 +174,7 @@ final class StepLeaps {
         }
         for (int i = 0; i < steps.length; i++) {
             StepLand.Node to = steps[i].to;
-            legs[hops + i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? new double[][]{StepTrial.pad(board.task.goal, to)} : pads(to), springs) : new StepLeap.Leg(to, pads(to), StepBounces.springs(to) ? lifts(steps[i + 1].to.height - to.height) : Double.NEGATIVE_INFINITY);
+            legs[hops + i] = steps[i] == last ? new StepLeap.Leg(to, ends && to.stands() ? free(StepTrial.pad(board.task.goal, to), to) : pads(to), springs) : new StepLeap.Leg(to, pads(to), StepBounces.springs(to) ? lifts(steps[i + 1].to.height - to.height) : Double.NEGATIVE_INFINITY);
         }
         for (int i = 0; i < steps.length; i++) {
             if (i + 2 < steps.length && steps[i].to.stands() && !StepBounces.springs(steps[i].to) && steps[i + 1].to.boosts()) {
@@ -170,6 +189,10 @@ final class StepLeaps {
             }
         }
         StepLeap leap = leaps.get();
+        if (vain(from, legs)) {
+            leap.misses(Double.MAX_VALUE);
+            return out;
+        }
         StepClock until = StepClock.after(nanos);
         long since = leap.played;
         long[] looks = {0L};
@@ -190,7 +213,9 @@ final class StepLeaps {
         };
         int longest = StepLeap.MOST;
         long ticks = Long.MAX_VALUE / 2;
-        while (leap.lands(worlds, from, steps[0].edge, legs, longest, ticks, stop, landing)) {
+        StepLand.Node under = steps[0].edge.kind == StepLand.Kind.START && from.player.onGround ? board.ground.under(from.player, worlds.at(from.tick)) : null;
+        StepLand.Node edge = under == null ? steps[0].edge : under;
+        while (leap.lands(worlds, from, edge, legs, longest, ticks, stop, landing)) {
             longest = leap.landedAt - 1;
             ticks = SHORTER_TICKS;
         }
@@ -233,7 +258,15 @@ final class StepLeaps {
         kick.presses = kick.pads;
         kick.pads = rims(kick.to, -BESIDE, BESIDE + SLIDES);
         leaves(kick, x, z);
-        kick.pace = EASED * StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next.height - kick.to.height - (next.boosts() || next.dips() ? StepBlocks.WET : 0.0) - LIFTED);
+        kick.eased = EASED;
+        kick.next = next;
+        kick.pace = StepLeap.pace(HopRects.gap(kick.to.floor, next.floor), next, kick.to.height + LIFTED);
+    }
+
+    private static boolean vain(StepArrival from, StepLeap.Leg[] legs) {
+        StepLeap.Leg first = legs[0];
+        boolean wades = from.node.dips() && first.to.boosts() && first.pace > StepLeap.SWIFT;
+        return wades && from.player.motionX * first.onward[0] + from.player.motionZ * first.onward[1] < WADED * first.pace || Arrays.stream(legs).anyMatch(leg -> leg.to.boosts() && leg.pace >= StepLeap.FASTEST);
     }
 
     private static boolean hopeless(long ticks, double closest) {

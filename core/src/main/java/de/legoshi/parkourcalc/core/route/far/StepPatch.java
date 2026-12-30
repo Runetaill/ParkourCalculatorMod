@@ -13,12 +13,16 @@ final class StepPatch {
         final double north;
         final int rows;
         final int words;
+        final int columns;
+        final int rim;
 
-        Grid(double west, double east, double north, double south) {
+        Grid(double west, double east, double north, double south, double rim) {
+            this.rim = (int) Math.round(rim / SIZE);
+            this.columns = (int) Math.ceil((east - west) / SIZE - EDGE);
             this.west = west;
             this.north = north;
-            this.rows = (int) Math.ceil((south - north) / SIZE);
-            this.words = ((int) Math.ceil((east - west) / SIZE) + 63) / 64;
+            this.rows = (int) Math.ceil((south - north) / SIZE - EDGE);
+            this.words = (columns + 63) / 64;
         }
     }
 

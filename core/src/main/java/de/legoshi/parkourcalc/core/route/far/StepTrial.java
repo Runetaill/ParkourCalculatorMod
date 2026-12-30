@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.hop.HopSearch;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -57,6 +58,9 @@ final class StepTrial {
     }
 
     static double[] pad(RouteGoal goal, StepLand.Node node) {
+        if (goal == null) {
+            return node.region;
+        }
         AABB pad = goal.region();
         return new double[]{side(pad.min.x, node.region[0]), side(pad.max.x, node.region[1]), side(pad.min.z, node.region[2]), side(pad.max.z, node.region[3])};
     }
@@ -120,6 +124,12 @@ final class StepTrial {
     }
 
     void run(long budget, int most) {
+        try (RouteTimes.Span span = RouteTimes.span("exact search")) {
+            runs(budget, most);
+        }
+    }
+
+    private void runs(long budget, int most) {
         began = StepClock.nanos() - used;
         int latest = board.latest(step.to);
         int shorter = Math.min(most, Math.min(board.best() - (int) board.steps.sure(step.to), latest == Integer.MAX_VALUE ? latest : latest + 1) - from.tick);

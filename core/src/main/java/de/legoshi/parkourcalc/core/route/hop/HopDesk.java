@@ -6,7 +6,7 @@ import java.util.List;
 
 final class HopDesk {
 
-    static final int MOST = 240;
+    static final int MOST = 420;
     private static final double[] PARTS = {0.3, 0.15, 0.07, 0.03, 0.01, 0.003};
     private static final double START = 0.1;
     private static final double INSIDE = 0.97;

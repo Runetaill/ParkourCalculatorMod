@@ -91,7 +91,7 @@ final class RowsSwap {
         for (int from = Math.max(0, end - MOST_HOPPED); arrives(end) && from <= end - 2 * LEAST; from++) {
             if (over.getAsBoolean()) return -1;
             if (!arrives(from)) continue;
-            long name = ~(name(name(worlds.length == 1 ? 0L : from + 1L, states[from]), states[end]) + end - from);
+            long name = ~(name(name(worlds.length == 1 ? 0L : ModelReplay.seen(worlds, from, end).hashCode(), states[from]), states[end]) + end - from);
             if (tried.contains(name)) continue;
             work = MOST_WORK;
             hopped.clear();
@@ -107,7 +107,7 @@ final class RowsSwap {
         for (int from = Math.max(0, end - MOST); from <= end - LEAST; from++) {
             if (over.getAsBoolean()) return -1;
             if (!states[from].onGround) continue;
-            long name = name(name(worlds.length == 1 ? 0L : from + 1L, states[from]), states[end]) + end - from;
+            long name = name(name(worlds.length == 1 ? 0L : ModelReplay.seen(worlds, from, end).hashCode(), states[from]), states[end]) + end - from;
             if (tried.contains(name)) continue;
             if (!bridged(from, end, states[from], 0)) {
                 if (!over.getAsBoolean()) tried.add(name);

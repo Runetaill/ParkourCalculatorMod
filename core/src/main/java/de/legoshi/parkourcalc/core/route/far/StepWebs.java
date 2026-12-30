@@ -55,6 +55,8 @@ final class StepWebs {
     private static final int NEAR = 5;
     private static final int BELOW = 6;
     private static final int ABOVE = 2;
+    private static final long SEARCH_NANOS = 5_000_000_000L;
+    private static final int LONGER = 2;
 
     private static final class Drift {
         private final FastPlayer player;
@@ -166,12 +168,14 @@ final class StepWebs {
         private final Movement189 movement;
         private final FastPlayer p;
         private final StepLand.Node aim;
+        private final StepClock clock;
         private int aimed = Integer.MAX_VALUE;
         private double least = StepMap.NEVER;
 
         private Search(StepArrival from, int width) {
             this.from = from;
             this.width = width;
+            this.clock = StepClock.after(SEARCH_NANOS << Math.min(LONGER, from.drifts));
             this.movement = Movement189.on(board.worlds(from).at(from.tick));
             this.p = from.player.copy();
             synchronized (board) {
@@ -185,7 +189,7 @@ final class StepWebs {
                 layers.add(new HashMap<Long, Drift>());
             }
             layers.get(0).put(0L, new Drift(from.player.copy(), null, 0, 0.0F, 0, 0, from.player.onGround, false, 0.0));
-            for (int tick = 0; tick < LONGEST + STUCK && from.tick + tick < Math.min(aimed, board.best()) && !board.task.over(); tick++) {
+            for (int tick = 0; tick < LONGEST + STUCK && from.tick + tick < Math.min(aimed, board.best()) && !over(); tick++) {
                 float turn = (float) (tick * GOLDEN % (360.0 / HEADINGS));
                 Map<Boolean, List<Drift>> layer = layers.set(tick, null).values().stream().collect(Collectors.partitioningBy(drift -> drift.player.inWeb));
                 for (Drift drift : best(layer.get(false))) {
@@ -198,6 +202,10 @@ final class StepWebs {
             for (End[] some : ends.values()) {
                 Arrays.stream(some).distinct().forEach(this::plays);
             }
+        }
+
+        private boolean over() {
+            return clock.over() || board.task.over();
         }
 
         private void mark() {
@@ -239,7 +247,7 @@ final class StepWebs {
         }
 
         private void sinks(Drift drift, float turn) {
-            if (soonest(drift.player) < drift.tick || drift.tick + drift.misses > least + ROOM || board.task.over()) {
+            if (soonest(drift.player) < drift.tick || drift.tick + drift.misses > least + ROOM || over()) {
                 return;
             }
             sinks(drift, 0, drift.yaw);
