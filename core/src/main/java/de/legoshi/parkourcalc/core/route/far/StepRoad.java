@@ -33,6 +33,7 @@ final class StepRoad {
 
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
+    private static final int MOST_BACK = 2;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 2;
     private static final int MOST_BEHIND = 8;
@@ -119,7 +120,7 @@ final class StepRoad {
         Start start;
         double left;
         int fails;
-        private boolean busy;
+        boolean busy;
         private boolean rests;
         private boolean stopped;
         private int turned;
@@ -1105,7 +1106,7 @@ final class StepRoad {
         return denied.contains(key(step)) && !landed.contains(key(step));
     }
 
-    private Place leads(Isle isle) {
+    Place leads(Isle isle) {
         Place front = front(isle, false);
         if (front == null || !returns(front)) {
             return front;
@@ -1116,7 +1117,7 @@ final class StepRoad {
 
     private Place saysBack(Place front) {
         says("ROAD leads only back from %s, %d places, %.0f left, line %s", at(front.at.node), front.from.isle.places.size(), front.left, line(front, null).stream().limit(8).map(step -> at(step.to) + (front.from.isle.places.containsKey(step.to.part) ? " known" : "") + (isle(step.to.part) == front.from.isle ? " own" : isle(step.to.part) != null ? " part" : "")).collect(Collectors.joining(" > ")));
-        return front;
+        return front.from.isle != real && front.fails >= MOST_BACK ? null : front;
     }
 
     private boolean returns(Place from) {

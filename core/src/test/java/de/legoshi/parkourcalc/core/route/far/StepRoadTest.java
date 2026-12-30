@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepRoadTest {
@@ -156,6 +158,24 @@ public class StepRoadTest {
         assertTrue(inside.isle.places.containsKey(behind.part));
         assertFalse(root.isle.places.containsKey(behind.part));
         assertTrue(root.isle.places.containsKey(middle.part));
+    }
+
+    @Test
+    public void aPartWhoseWayOnlyGoesBackOverItsOwnPlacesRestsAfterTwoVainLandings() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node far = stone(board, 6);
+        StepRoad.Start root = road.recalls(stands(5 * APART + 0.5), stone(board, 5));
+        road.recalls(root, new StepArrival(far, stands(6 * APART + 0.5)), false);
+        road.renews();
+        StepRoad.Place back = root.isle.places.get(root.node.part);
+        root.isle.places.get(far.part).busy = true;
+        assertSame(back, road.leads(root.isle));
+        back.fails = 2;
+        assertNull(road.leads(root.isle));
+        root.isle.places.get(far.part).busy = false;
+        assertSame(root.isle.places.get(far.part), road.leads(root.isle));
     }
 
     @Test
