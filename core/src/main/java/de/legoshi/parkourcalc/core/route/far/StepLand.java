@@ -47,7 +47,7 @@ final class StepLand {
         double[] floor;
         final double x;
         final double z;
-        final Map<Node, Hop> hops = new LinkedHashMap<Node, Hop>();
+        final StepHops hops = new StepHops();
         final List<Hop> back = new ArrayList<Hop>();
         StepPatch cells;
         BitSet when;
@@ -73,6 +73,7 @@ final class StepLand {
         private volatile int[] beside;
         private volatile double soaked = Double.NEGATIVE_INFINITY;
         volatile int[] box;
+        volatile BitSet pressed;
 
         private Node(Kind kind, double height, double[][] rects, double[] region) {
             this.kind = kind;
@@ -278,9 +279,7 @@ final class StepLand {
         }
     }
 
-    static final class Hop {
-        final Node from;
-        final Node to;
+    static final class Leap {
         int ticks;
         boolean swims;
         double bounce;
@@ -289,22 +288,44 @@ final class StepLand {
         double soaked = Double.POSITIVE_INFINITY;
         boolean rushed = true;
         List<StepDoors.Door> doors = Collections.emptyList();
+        private boolean shared;
 
-        private Hop(Node from, Node to, Hop like) {
-            this(from, to, like.needs);
-            this.ticks = like.ticks;
-            this.swims = like.swims;
-            this.bounce = like.bounce;
-            this.weaker = like.weaker;
-            this.soaked = like.soaked;
-            this.rushed = like.rushed;
-            this.doors = like.doors;
+        private Leap(int needs) {
+            this.needs = needs;
         }
 
-        private Hop(Node from, Node to, int needs) {
+        private Leap copy() {
+            Leap out = new Leap(needs);
+            out.ticks = ticks;
+            out.swims = swims;
+            out.bounce = bounce;
+            out.weaker = weaker;
+            out.soaked = soaked;
+            out.rushed = rushed;
+            out.doors = doors;
+            return out;
+        }
+    }
+
+    static final class Hop {
+        final Node from;
+        final Node to;
+        Leap by;
+
+        private Hop(Node from, Node to, Leap by) {
             this.from = from;
             this.to = to;
-            this.needs = needs;
+            this.by = by;
+        }
+
+        private Hop like(Node from, Node to) {
+            by.shared = true;
+            return new Hop(from, to, by);
+        }
+
+        private Leap own() {
+            by = by.shared ? by.copy() : by;
+            return by;
         }
     }
 
@@ -482,8 +503,8 @@ final class StepLand {
             for (Hop hop : node.hops.values()) {
                 Node to = own[hop.to.id];
                 if (to != null) {
-                    Hop same = new Hop(out, to, hop);
-                    out.hops.put(to, same);
+                    Hop same = hop.like(out, to);
+                    out.hops.adds(same);
                     to.back.add(same);
                 }
             }
@@ -525,7 +546,7 @@ final class StepLand {
         Map<Hop, List<StepDoors.Door>> shut = new LinkedHashMap<Hop, List<StepDoors.Door>>();
         for (Hop hop : node.hops.values()) {
             if (hop.to.when != null && (hop.to.moved() || hop.to.door == node.door && node.moved())) {
-                hop.doors = Collections.singletonList(doors.all.get(hop.to.door));
+                hop.own().doors = Collections.singletonList(doors.all.get(hop.to.door));
             }
             List<StepDoors.Door> between = node.part == hop.to.part ? Collections.<StepDoors.Door>emptyList() : doors.between(node, hop.to);
             if (!between.isEmpty()) {
@@ -545,8 +566,8 @@ final class StepLand {
         shut.forEach((hop, between) -> {
             List<StepDoors.Door> needed = between.stream().filter(door -> between.size() > 1 && alone.get(door.id).contains(hop.to)).collect(Collectors.toList());
             needed = needed.isEmpty() ? new ArrayList<StepDoors.Door>(between) : needed;
-            hop.doors.stream().filter(door -> !between.contains(door)).forEach(needed::add);
-            hop.doors = needed;
+            hop.by.doors.stream().filter(door -> !between.contains(door)).forEach(needed::add);
+            hop.own().doors = needed;
         });
     }
 
@@ -849,26 +870,27 @@ final class StepLand {
             }
         }
         Hop hop = from.hops.get(to);
-        if (hop == null) {
-            hop = new Hop(from, to, from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0);
-            hop.ticks = ticks;
-            hop.swims = swims;
-            from.hops.put(to, hop);
+        boolean first = hop == null;
+        if (first) {
+            hop = new Hop(from, to, new Leap(from.slime ? StepFlight.needs(HopRects.gap(from.rects, to.rects), pace) : 0));
+            from.hops.adds(hop);
             to.back.add(hop);
-        } else if (hop.swims == swims ? ticks < hop.ticks : swims ? ticks + SWIM_GAIN < hop.ticks : ticks <= hop.ticks + SWIM_GAIN) {
-            hop.ticks = ticks;
-            hop.swims = swims;
         }
-        hop.rushed &= rushed;
-        hop.weaker = Math.min(hop.weaker, weaker);
-        hop.soaked = swims ? Math.min(hop.soaked, soaked) : hop.soaked;
+        Leap by = hop.own();
+        if (first || (by.swims == swims ? ticks < by.ticks : swims ? ticks + SWIM_GAIN < by.ticks : ticks <= by.ticks + SWIM_GAIN)) {
+            by.ticks = ticks;
+            by.swims = swims;
+        }
+        by.rushed &= rushed;
+        by.weaker = Math.min(by.weaker, weaker);
+        by.soaked = swims ? Math.min(by.soaked, soaked) : by.soaked;
         if (from.bounce > JUMP && !swims) {
-            hop.ticks = Math.min(hop.ticks, soonest(hop));
+            by.ticks = Math.min(by.ticks, soonest(hop));
         }
-        hop.bounce = Math.max(hop.bounce, bounce);
+        by.bounce = Math.max(by.bounce, bounce);
         if (bounce > to.bounce) {
             to.bounce = bounce;
-            offer(to, Math.min(to.there, from.there + hop.ticks));
+            offer(to, Math.min(to.there, from.there + by.ticks));
         }
     }
 
@@ -994,8 +1016,8 @@ final class StepLand {
 
     private void reach(Node node) {
         for (Hop hop : new ArrayList<Hop>(node.hops.values())) {
-            if (node.there + hop.ticks < hop.to.there) {
-                offer(hop.to, node.there + hop.ticks);
+            if (node.there + hop.by.ticks < hop.to.there) {
+                offer(hop.to, node.there + hop.by.ticks);
             }
         }
     }
@@ -1186,7 +1208,7 @@ final class StepLand {
                 return ticks;
             }
         }
-        return hop.ticks;
+        return hop.by.ticks;
     }
 
     static boolean carries(double bounce, Hop hop) {
@@ -1194,7 +1216,7 @@ final class StepLand {
     }
 
     static int flies(double bounce, Hop hop) {
-        if (Math.max(bounce, JUMP) <= hop.weaker) {
+        if (Math.max(bounce, JUMP) <= hop.by.weaker) {
             return 0;
         }
         double rise = hop.to.height - hop.from.height;
@@ -1206,6 +1228,6 @@ final class StepLand {
             vy = StepFlight.falling(vy);
             high = y >= rise ? tick : high;
         }
-        return high > 0 && high >= hop.needs ? high + 1 : 0;
+        return high > 0 && high >= hop.by.needs ? high + 1 : 0;
     }
 }
