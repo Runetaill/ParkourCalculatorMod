@@ -26,7 +26,6 @@ public final class HopChain {
 
     private static final int STAY = 10;
     private static final int SHORT_STAY = 4;
-    private static final int LONG_STAY = 7;
     private static final int MOST_HANGS = 3;
     private static final int FIRST_HANGS = 12;
     private static final int[] MOST_TURNS = {1, 1, 2, 3};
@@ -315,6 +314,7 @@ public final class HopChain {
         private LineDesk.Fit fit;
         private int next;
         private boolean asked;
+        private boolean settled;
 
         private Line(HopLines lines, double before) {
             this.lines = lines;
@@ -825,8 +825,17 @@ public final class HopChain {
         }
         if (best != null) {
             line.takes(best, least);
+            line.settled = false;
+            return true;
         }
-        return best != null;
+        if (!isTimed || line.settled || over.getAsBoolean()) {
+            return false;
+        }
+        line.settled = true;
+        LineDesk.Fit fit = desk.fit(line.lines.shape, line.shift, null, null, line.fit.miss, FIRST_STEPS);
+        boolean isBetter = fit != null && fit.miss < line.fit.miss - BETTER;
+        line.fit = isBetter ? fit : line.fit;
+        return isBetter;
     }
 
     private boolean lands(Line line, HopLine.Landed landed) {
@@ -887,7 +896,7 @@ public final class HopChain {
             }
             return;
         }
-        if (at.ground && part.stay != 0 && part.stay != STAY && (part.from != first || part.stay > SHORT_STAY && part.stay != LONG_STAY)) {
+        if (at.ground && part.stay != 0 && part.stay != STAY && part.from != first) {
             return;
         }
         boolean last = place + 2 == places.size();
