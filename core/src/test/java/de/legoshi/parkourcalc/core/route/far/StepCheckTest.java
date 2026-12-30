@@ -66,9 +66,9 @@ public class StepCheckTest {
         assertTrue(probe.lands(step));
         assertFalse(probe.fails(step));
         assertFalse(probe.asks(step));
-        assertSame(step.to, step.sure.node);
-        assertTrue(step.sure.player.onGround);
-        assertEquals(1.0, step.sure.player.posY, 0.0);
+        assertSame(step.to, step.sure().node);
+        assertTrue(step.sure().player.onGround);
+        assertEquals(1.0, step.sure().player.posY, 0.0);
     }
 
     @Test(timeout = 60000)
@@ -94,7 +94,7 @@ public class StepCheckTest {
         StepBoard board = row();
         StepMap.Step missed = missed(board, true);
         assertTrue(missed.landed());
-        assertSame(missed.sure, missed.look.lands.get(0));
+        assertSame(missed.sure(), missed.look.lands.get(0));
         for (int i = 0; i < 3; i++) {
             assertTrue(missed.landed());
             board.scout.misses(board.start, missed);

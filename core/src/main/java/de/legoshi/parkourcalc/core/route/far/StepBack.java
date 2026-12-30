@@ -916,7 +916,18 @@ final class StepBack implements HeapFloor.Eased {
     boolean barren(StepArrival via, StepLand.Node to) {
         Jump jump = jump(via, to);
         synchronized (jump) {
-            return jump.sprung.entrySet().stream().anyMatch(known -> known.getValue().barren && known.getKey() >= strength(via));
+            return barren(jump, via);
+        }
+    }
+
+    private static boolean barren(Jump jump, StepArrival at) {
+        return jump.sprung.entrySet().stream().anyMatch(known -> known.getValue().barren && known.getKey() >= strength(at));
+    }
+
+    int strengths(StepArrival via, StepLand.Node to) {
+        Jump jump = jump(via, to);
+        synchronized (jump) {
+            return jump.sprung.size();
         }
     }
 
@@ -942,6 +953,9 @@ final class StepBack implements HeapFloor.Eased {
                 continue;
             }
             synchronized (jump) {
+                if (barren(jump, at)) {
+                    continue;
+                }
                 Sprung had = jump.sprung.get(strength(at));
                 long spent = 0L;
                 for (Sprung other : jump.sprung.values()) {

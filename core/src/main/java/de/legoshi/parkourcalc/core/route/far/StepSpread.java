@@ -11,18 +11,31 @@ final class StepSpread {
 
     static final class Reach {
         final double[] left;
-        final double[] beyond;
+        private final double[] beyond;
+        private final int[] slots;
         private final int[] last;
         private int count;
-        private int[] step = new int[1024];
-        private int[] before = new int[1024];
-        private double[] needs = new double[1024];
-        private double[] ticks = new double[1024];
+        private int[] step;
+        private int[] before;
+        private double[] needs;
+        private double[] ticks;
 
-        private Reach(int nodes, int steps) {
+        private Reach(double[] left, double[] beyond, int[] slots) {
+            this.left = left;
+            this.beyond = beyond;
+            this.slots = slots;
+            this.last = null;
+        }
+
+        private Reach(int nodes, int[] slots, int steps) {
+            this.slots = slots;
             left = new double[nodes];
             beyond = new double[steps];
             last = new int[steps];
+            step = new int[1024];
+            before = new int[1024];
+            needs = new double[1024];
+            ticks = new double[1024];
             Arrays.fill(left, StepMap.UNKNOWN);
             Arrays.fill(beyond, StepMap.UNKNOWN);
             Arrays.fill(last, -1);
@@ -36,17 +49,26 @@ final class StepSpread {
                 ticks = Arrays.copyOf(ticks, 2 * count);
             }
             step[count] = id;
-            before[count] = last[id];
+            int slot = slots[id];
+            before[count] = last[slot];
             needs[count] = need;
             ticks[count] = after;
-            last[id] = count;
-            beyond[id] = Math.min(beyond[id], after);
+            last[slot] = count;
+            beyond[slot] = Math.min(beyond[slot], after);
             return count++;
+        }
+
+        Reach rests() {
+            return new Reach(left, beyond, slots);
+        }
+
+        double beyond(int id) {
+            return slots[id] < 0 ? StepMap.UNKNOWN : beyond[slots[id]];
         }
 
         double beyond(int id, double speed) {
             double out = StepMap.UNKNOWN;
-            for (int i = last[id]; i >= 0; i = before[i]) {
+            for (int i = slots[id] < 0 ? -1 : last[slots[id]]; i >= 0; i = before[i]) {
                 out = needs[i] <= speed ? Math.min(out, ticks[i]) : out;
             }
             return out;
@@ -107,6 +129,8 @@ final class StepSpread {
     private final int[] least;
     private final StepMap.Step[] all;
     private final boolean[] springs;
+    private final int[] slots;
+    private final int slotted;
 
     StepSpread(List<StepLand.Node> aims, List<List<StepMap.Step>> back, int count) {
         this.aims = aims;
@@ -129,14 +153,19 @@ final class StepSpread {
             }
         }
         first[back.size()] = at;
+        slots = new int[count];
+        Arrays.fill(slots, -1);
+        int slot = 0;
+        for (int node = 0; node < springs.length; node++) {
+            for (int i = first[node]; springs[node] && i < first[node + 1]; i++) {
+                slots[steps[i]] = slot++;
+            }
+        }
+        slotted = slot;
     }
 
-    Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around) {
-        return reach(still, more, wanted, around, null);
-    }
-
-    Reach reach(boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around, int[][] proven) {
-        Reach out = new Reach(springs.length, all.length);
+    Reach reach(StepPrices prices, boolean[] still, ToDoubleFunction<StepMap.Step> more, boolean[] wanted, double around, int[][] proven) {
+        Reach out = new Reach(springs.length, slots, slotted);
         Heap open = new Heap();
         for (StepLand.Node aim : aims) {
             if (still == null || still[aim.id]) {
@@ -152,7 +181,7 @@ final class StepSpread {
             if (at < 0) {
                 int way = -1 - at;
                 if (tick <= out.beyond(out.step[way], out.needs[way])) {
-                    reaches(out, open, out.step[way], tick, out.needs[way], still, more);
+                    reaches(out, open, out.step[way], tick, out.needs[way], prices, still, more);
                 }
                 continue;
             }
@@ -169,20 +198,20 @@ final class StepSpread {
                 most = Math.min(most, tick + around);
             }
             for (int i = first[at]; i < first[at + 1]; i++) {
-                reaches(out, open, steps[i], tick, 0.0, still, more);
+                reaches(out, open, steps[i], tick, 0.0, prices, still, more);
             }
         }
         return out;
     }
 
-    private void reaches(Reach out, Heap open, int id, double after, double need, boolean[] still, ToDoubleFunction<StepMap.Step> more) {
+    private void reaches(Reach out, Heap open, int id, double after, double need, StepPrices prices, boolean[] still, ToDoubleFunction<StepMap.Step> more) {
         int node = from[id];
         if (still != null && !still[node] || !springs[node] && after + least[id] >= out.left[node]) {
             return;
         }
         StepMap.Step step = all[id];
         double ticks = after + more.applyAsDouble(step);
-        double there = ticks + step.cost(step.from.bounce);
+        double there = ticks + prices.cost(step, step.from.bounce);
         if (there < out.left[node]) {
             out.left[node] = there;
             open.add(there, node);
@@ -190,24 +219,25 @@ final class StepSpread {
         if (!springs[node]) {
             return;
         }
-        double least = Math.max(need, step.weakest());
-        double unfailed = step.unfailed();
+        double least = Math.max(need, prices.weakest(step));
+        double unfailed = prices.unfailed(step);
         for (int i = first[node]; i < first[node + 1]; i++) {
             StepMap.Step into = all[steps[i]];
-            if (still != null && !still[into.from.id] || !step.carried(into.bounce) || into.bounce < need) {
+            if (still != null && !still[into.from.id] || !prices.carried(step, into.bounce) || into.bounce < need) {
                 continue;
             }
-            springs(out, open, into, least, ticks + step.cost(least), step);
+            springs(out, open, into, least, ticks + prices.cost(step, least), step, prices);
             if (unfailed > least && into.bounce >= unfailed) {
-                springs(out, open, into, unfailed, ticks + step.cost(unfailed), step);
+                springs(out, open, into, unfailed, ticks + prices.cost(step, unfailed), step, prices);
             }
         }
     }
 
-    private void springs(Reach out, Heap open, StepMap.Step into, double least, double ticks, StepMap.Step step) {
-        boolean strong = step.carried(into.springs()) && into.springs() >= least;
-        double rest = Math.max(ticks + (strong ? 0.0 : into.stronger()), into.after());
-        double speed = springs[into.from.id] ? into.bouncing(least) : 0.0;
+    private void springs(Reach out, Heap open, StepMap.Step into, double least, double ticks, StepMap.Step step, StepPrices prices) {
+        double speeds = prices.springs(into);
+        boolean strong = prices.carried(step, speeds) && speeds >= least;
+        double rest = Math.max(ticks + (strong ? 0.0 : prices.stronger(into)), prices.after(into));
+        double speed = springs[into.from.id] ? prices.bouncing(into, least) : 0.0;
         if (rest < out.beyond(into.id(), speed)) {
             open.add(rest, -1 - out.adds(into.id(), speed, rest));
         }
