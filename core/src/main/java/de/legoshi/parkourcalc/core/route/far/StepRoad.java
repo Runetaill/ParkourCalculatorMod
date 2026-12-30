@@ -91,6 +91,7 @@ final class StepRoad {
     private static final long PATIENCE = 240_000_000_000L;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
+    private static final double SHORT = 60.0;
     private static final int MARKS = 16;
 
     static final class Start {
@@ -239,6 +240,7 @@ final class StepRoad {
     private final Set<Long> needsSpeed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
     private final Map<Long, Double> weak = new ConcurrentHashMap<Long, Double>();
+    private final Map<Long, Double> falls = new ConcurrentHashMap<Long, Double>();
     private final Set<Long> denied = new HashSet<Long>();
     private final Set<Long> doubtful = new HashSet<Long>();
     private final Set<Isle> planned = new HashSet<Isle>();
@@ -722,6 +724,10 @@ final class StepRoad {
     }
 
     private void works(Job job) {
+        if (job.line.isEmpty() && job.chain.isEmpty()) {
+            LockSupport.parkNanos(WAIT_NANOS);
+            return;
+        }
         Start start = starts(job.from);
         StepRoadPiece piece = new StepRoadPiece(this, job, start);
         piece.run();
@@ -1340,13 +1346,14 @@ final class StepRoad {
             }
             ticks += step.ticks;
             out.add(step);
-            boolean known = own.places.containsKey(step.to.part);
+            Place there = own.places.get(step.to.part);
+            boolean known = there != null && !(step.to.slime && there.at.player.motionY < step.bounce - SAME_BOUNCE);
             gains = known && !step.to.aim ? gains : out.size();
             if (step.to.aim || stops(own, step.to, ticks) || ticks >= STRETCH && step.to.stands() && !step.to.slime && !known) {
                 return out;
             }
         }
-        return gains == 0 ? out : new ArrayList<StepMap.Step>(out.subList(0, gains));
+        return new ArrayList<StepMap.Step>(out.subList(0, gains));
     }
 
     private static boolean goesOn(Isle isle) {
@@ -1427,7 +1434,7 @@ final class StepRoad {
         if (!marked[mark(key)]) {
             return root;
         }
-        double price = root + dear.getOrDefault(key, 0.0);
+        double price = root + dear.getOrDefault(key, 0.0) + falls.getOrDefault(key, 0.0);
         return price + (costs == Costs.OTHERS ? TRIED * tried.getOrDefault(key, 0) : 0.0) + (costs == Costs.WARY && price >= UNKNOWN && !landed.contains(key) ? WARY : 0.0);
     }
 
@@ -1485,6 +1492,8 @@ final class StepRoad {
         Set<Integer> seen = new HashSet<Integer>();
         StepLand.Node at = from.at.node;
         double speed = StepBounces.springs(at) ? Math.max(StepLand.JUMP, from.at.player.motionY) : StepLand.JUMP;
+        StepMap.Step onto = null;
+        double promised = 0.0;
         while (!at.aim && seen.add(at.id)) {
             Isle isle = out.isEmpty() ? null : isle(at.part);
             if (isle != null) {
@@ -1512,14 +1521,32 @@ final class StepRoad {
                     best = step;
                 }
             }
+            if (onto != null && StepBounces.springs(at)) {
+                promises(onto, at, speed, promised);
+            }
             if (best == null) {
                 return out;
             }
+            onto = !StepBounces.springs(best.to) || best.id() < 0 ? null : !StepBounces.springs(at) ? best : onto;
+            promised = steps.ends(best, plan.reach, speed);
             speed = !StepBounces.springs(best.to) ? StepLand.JUMP : StepBounces.springs(at) ? StepBounces.strength(speed, best.to.height - at.height) : best.bounce;
             at = best.to;
             out.add(best);
         }
         return out;
+    }
+
+    private void promises(StepMap.Step onto, StepLand.Node slime, double speed, double promised) {
+        double least = steps.from(slime).stream().mapToDouble(step -> left(step, speed, plan)).min().orElse(StepMap.NEVER);
+        double more = Math.min(NO, least - promised);
+        if (more <= SHORT || more <= falls.getOrDefault(key(onto), 0.0) + 1.0) {
+            return;
+        }
+        falls.put(key(onto), more);
+        marks(key(onto));
+        priced++;
+        stale = true;
+        says("ROAD bounces short after %s > %s, at %s with %.2f up %.0f left, planned %.0f", at(onto.from), at(onto.to), at(slime), speed, least, promised);
     }
 
     synchronized double least(Start start) {
