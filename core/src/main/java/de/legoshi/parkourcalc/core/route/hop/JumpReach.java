@@ -13,6 +13,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.TreeSet;
@@ -979,24 +980,54 @@ public final class JumpReach {
     }
 
     private boolean leaves(Block web, double height) {
-        Deque<Block> open = new ArrayDeque<Block>();
+        Map<Block, Double> heights = new HashMap<Block, Double>();
+        PriorityQueue<Block> open = new PriorityQueue<Block>((a, b) -> Double.compare(heights.get(b), heights.get(a)));
         List<Block> rest = new ArrayList<Block>();
         for (Block block : slow) {
             if (!block.loose && block != web) {
                 rest.add(block);
             }
         }
+        heights.put(web, Math.min(height, web.high));
         open.add(web);
         while (!open.isEmpty()) {
             ReachStop.asks(over);
             Block at = open.poll();
-            double high = Math.min(height, at.high);
+            double high = heights.get(at);
             if (ends(at, high)) {
                 return true;
             }
-            rest.removeIf(block -> drifts(at, high, block.rect, block.low) && open.add(block));
+            rest.remove(at);
+            for (Block block : rest) {
+                double in = highest(at, high, block);
+                if (in > heights.getOrDefault(block, Double.NEGATIVE_INFINITY)) {
+                    open.remove(block);
+                    heights.put(block, in);
+                    open.add(block);
+                }
+            }
         }
         return false;
+    }
+
+    private static double highest(Block from, double height, Block web) {
+        double low = web.low;
+        double high = Math.min(web.high, height + SINKS);
+        if (high < low || !drifts(from, height, web.rect, low)) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        if (drifts(from, height, web.rect, high)) {
+            return high;
+        }
+        while (high - low > SINK_STEPS / 4.0) {
+            double middle = (low + high) / 2.0;
+            if (drifts(from, height, web.rect, middle)) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        return high;
     }
 
     private boolean ends(Block web, double height) {
@@ -1011,7 +1042,18 @@ public final class JumpReach {
     private static double drift(double height, double low) {
         double drop = height + SINKS - low;
         double ticks = 2.0 + Math.sqrt(2.0 * Math.max(0.0, drop) / MovementRules.GRAVITY / MovementRules.FALL_DRAG) * 1.2;
-        return drop < 0.0 ? -1.0 : LEAVES + ticks * (ticks + 1.0) * MovementRules.SPRINT_AIR_PUSH / 2.0;
+        return drop < 0.0 ? -1.0 : LEAVES + drifted((int) Math.ceil(ticks));
+    }
+
+    private static double drifted(int ticks) {
+        double out = 0.0;
+        double by = 0.0;
+        for (int k = 0; k < ticks; k++) {
+            by += MovementRules.SPRINT_AIR_PUSH * TABLE;
+            out += by;
+            by *= AIR;
+        }
+        return out;
     }
 
     private static double swims(Track track, Block lava, int k) {
