@@ -365,7 +365,7 @@ final class StepRoadLeaps {
                 tries++;
                 return true;
             }
-            if (still == null && !quick && after.isEmpty() && since == now && parts.took("runs in again", runsIn(steps, step, lands, step.from.slime ? BOUNCING_IN : RUNNING_IN))) {
+            if (still == null && !quick && after.isEmpty() && since == now && parts.took("runs in again", runsIn(steps, step, lands, step.from.slime ? BOUNCING_IN : Math.min(RUNNING_IN, before + PER_TURN - StepClock.nanos())))) {
                 landed++;
                 tries++;
                 return true;
@@ -524,10 +524,11 @@ final class StepRoadLeaps {
     }
 
     private boolean runsIn(StepMap steps, StepMap.Step step, Lands lands, long nanos) {
+        long began = StepClock.nanos();
         Set<Integer> begun = new HashSet<Integer>();
         for (List<StepMap.Step> line : lines(steps, step, new ArrayList<StepMap.Step>())) {
             StepLand.Node from = line.get(0).from;
-            if (begun.size() >= MOST_RUNS_IN || over.getAsBoolean()) {
+            if (begun.size() >= MOST_RUNS_IN || over.getAsBoolean() || nanos <= 0L || StepClock.nanos() - began > nanos) {
                 return false;
             }
             if (line.size() < 2 || line.size() > MOST_RUN_LEGS || begun.contains(from.part) || !step.from.slime && straight(from, step) < RUN_ASIDE) {
