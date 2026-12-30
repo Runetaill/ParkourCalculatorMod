@@ -34,7 +34,8 @@ final class StepProof {
     private static final double SAME = 1.0e-6;
     private static final double LANDS_BESIDE = 0.6;
     private static final int QUICK_PARTS = 4000;
-    private static final int MOST_PARTS = 5000;
+    private static final int MOST_PARTS = 20000;
+    private static final int BOUNCE_PARTS = 5000;
     private static final int ARRIVAL_PARTS = 2000;
     private static final int FINE_PARTS = 200000;
     private static final int FINE = 3;
@@ -43,10 +44,10 @@ final class StepProof {
     private static final int SHARE = 3;
     private static final int LEAVING_SHARE = 20;
     private static final long LEAVING_NANOS = 60_000_000L;
-    private static final long OPEN_NANOS = 250_000_000L;
+    private static final long OPEN_NANOS = 1_000_000_000L;
     private static final long LONGEST_NANOS = 1_000_000_000L;
     private static final long QUICK_NANOS = 200_000_000L;
-    private static final long HARD_NANOS = 300_000_000L;
+    private static final long HARD_NANOS = 1_000_000_000L;
     static final int MOST_LEAVING = 64;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
@@ -55,7 +56,7 @@ final class StepProof {
     private static final int FREE_CREW = 4;
     private static final long TURN_NANOS = 300_000_000L;
     private static final int DETOUR_TICKS = 12;
-    private static final long DETOUR_NANOS = 200_000_000L;
+    private static final long DETOUR_NANOS = 1_000_000_000L;
     private static final int MOST_CELLS = 96;
 
     private static final Map<FastWorld, SoftReference<Map<List<Object>, Shared>>> ALL = new WeakHashMap<FastWorld, SoftReference<Map<List<Object>, Shared>>>();
@@ -74,6 +75,7 @@ final class StepProof {
     private final StepBoard board;
     private final Map<List<Object>, Integer> floors = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<StepMap.Step, Integer> asked = new ConcurrentHashMap<StepMap.Step, Integer>();
+    private final Set<StepMap.Step> tried = ConcurrentHashMap.newKeySet();
     private final Map<StepMap.Step, Integer> handed = new ConcurrentHashMap<StepMap.Step, Integer>();
     private final Map<StepLand.Node, List<List<int[]>>> pools = new ConcurrentHashMap<StepLand.Node, List<List<int[]>>>();
     private final Set<Integer> stood = ConcurrentHashMap.newKeySet();
@@ -125,7 +127,7 @@ final class StepProof {
         stood.add(key);
         Stream<StepLand.Node> floor = node.stands() ? part(node).stream().filter(StepLand.Node::stands) : Stream.of(node);
         Set<Integer> places = new HashSet<Integer>();
-        floor.flatMap(from -> board.steps.known(from).stream()).filter(step -> isNew(step, MOST_PARTS) && board.steps.left(step.to) < StepMap.NEVER)
+        floor.flatMap(from -> board.steps.known(from).stream()).filter(step -> isNew(step, MOST_PARTS) && !tried.contains(step) && board.steps.left(step.to) < StepMap.NEVER)
                 .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to)))
                 .filter(step -> places.contains(step.to.id) || places.size() < MOST_LEAVING && places.add(step.to.id)).forEach(leaving::add);
     }
@@ -151,8 +153,7 @@ final class StepProof {
             if (step == null) {
                 break;
             }
-            if (isNew(step, MOST_PARTS)) {
-                asked.put(step, MOST_PARTS);
+            if (isNew(step, MOST_PARTS) && tried.add(step)) {
                 if (leaves(step)) {
                     never.add(step);
                 }
@@ -310,7 +311,7 @@ final class StepProof {
             if (board.task.over()) {
                 return false;
             }
-            if (plans || out == JumpProof.NEVER || StepClock.nanos() - began < most) {
+            if (plans || out == JumpProof.NEVER || most > LEAVING_NANOS || StepClock.nanos() - began < most) {
                 known.put(key, out);
             }
             tells(step, out == JumpProof.NEVER ? "never" : "open " + parts, began, plans);
@@ -375,7 +376,7 @@ final class StepProof {
         }
         long began = StepClock.nanos();
         double[][] slime = part(step.from).stream().filter(node -> node.slime && node.height == step.from.height).flatMap(node -> Arrays.stream(node.rects)).toArray(double[][]::new);
-        double out = Math.min(step.from.bounce, until(shared.proof, LONGEST_NANOS).leastBounce(slime, step.from.height, step.from.bounce, step.to.rects, step.to.height, step.to.hangs(), MOST_PARTS));
+        double out = Math.min(step.from.bounce, until(shared.proof, LONGEST_NANOS).leastBounce(slime, step.from.height, step.from.bounce, step.to.rects, step.to.height, step.to.hangs(), BOUNCE_PARTS));
         tells(step, "not below " + out, began);
         return out;
     }
