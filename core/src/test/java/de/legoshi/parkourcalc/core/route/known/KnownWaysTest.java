@@ -22,6 +22,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class KnownWaysTest {
@@ -78,6 +80,28 @@ public class KnownWaysTest {
         assertEquals(all.get(1), all.get(2).before);
         assertTrue(all.get(2).ends(end(start(), 4.5)));
         assertFalse(all.get(2).ends(end(start(), 4.6)));
+    }
+
+    @Test
+    public void startsThatDifferOnlyInHitboxOrFullTurnsStayApart() throws IOException {
+        FastPlayer pressed = start();
+        pressed.minZ = Math.nextUp(pressed.minZ);
+        FastPlayer turned = start();
+        turned.follows = true;
+        turned.facing = turned.yaw - 720.0F;
+        FastPlayer home = start();
+        home.follows = true;
+        home.facing = home.yaw;
+        KnownWays ways = KnownWays.open(file, world, start());
+        KnownLeg root = ways.root(start(), PLACE);
+        assertNotSame(root, ways.root(pressed, PLACE));
+        assertNotSame(ways.root(home, PLACE), ways.root(turned, PLACE));
+        assertSame(root, ways.root(start(), PLACE));
+        ways.write();
+        List<KnownLeg> all = again().all();
+        assertEquals(4, all.size());
+        assertEquals(pressed.minZ, all.get(1).start().minZ, 0.0);
+        assertEquals(turned.facing, all.get(3).start().facing, 0.0F);
     }
 
     @Test
