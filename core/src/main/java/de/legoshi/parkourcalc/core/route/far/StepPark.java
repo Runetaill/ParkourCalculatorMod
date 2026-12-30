@@ -86,6 +86,18 @@ final class StepPark {
         this.movement = Movement189.on(worlds.at(at.tick));
     }
 
+    static int[] both(int[] first, int[] then) {
+        int[] out = Arrays.copyOf(first, first.length + then.length);
+        System.arraycopy(then, 0, out, first.length, then.length);
+        return out;
+    }
+
+    static float[] both(float[] first, float[] then) {
+        float[] out = Arrays.copyOf(first, first.length + then.length);
+        System.arraycopy(then, 0, out, first.length, then.length);
+        return out;
+    }
+
     static boolean rests(FastPlayer p) {
         return p.onGround && p.motionX == 0.0 && p.motionZ == 0.0;
     }
@@ -116,7 +128,7 @@ final class StepPark {
         return null;
     }
 
-    private static FastPlayer rests(FastWorld world, StepLand.Node node, FastPlayer like, double[] spot) {
+    static FastPlayer rests(FastWorld world, StepLand.Node node, FastPlayer like, double[] spot) {
         if (!free(world, spot[0], node.height, spot[1])) {
             return null;
         }

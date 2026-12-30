@@ -22,22 +22,24 @@ public class StepBeyondTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final int BESIDE = 4;
     private static final int MOST = 12;
+    private static final int TOO_FAR = 7;
+    private static final int CORNER = 7;
 
     private static AABB goal(int x) {
         return new AABB(new Vec3dCore(x - 0.3, 1.0, -0.3), new Vec3dCore(x + 1.3, 1.0, 1.3));
     }
 
     private static StepLand land(int x) {
-        return land(x, false);
+        return land(x, -21);
     }
 
-    private static StepLand land(int x, boolean walled) {
+    private static StepLand land(int x, int walled) {
         FastWorld world = new FastWorld(-20, -10, -20, 40, 50, 20);
         world.set(0, 0, 0, STONE);
         world.set(BESIDE, 0, 0, STONE);
         world.set(0, 0, 4, STONE);
         world.set(x, 0, 0, STONE);
-        for (int z = -20; walled && z <= 20; z++) {
+        for (int z = -20; z <= walled; z++) {
             for (int y = -10; y < 6; y++) {
                 world.set(6, y, z, STONE);
             }
@@ -78,9 +80,9 @@ public class StepBeyondTest {
 
     @Test
     public void aJumpTheMapRefusedIsOfferedOnceNothingElseLeads() {
-        StepLand land = land(8, true);
+        StepLand land = land(CORNER, 2);
         StepLand.Node beside = at(land, BESIDE + 0.5, 0.5);
-        StepLand.Node far = at(land, 8.5, 0.5);
+        StepLand.Node far = at(land, CORNER + 0.5, 0.5);
         assertNull(beside.hops.get(far));
         assertTrue(land.guesses(new HashSet<StepLand.Node>(Arrays.asList(land.start, beside)), MOST, node -> 0.0));
         assertTrue(beside.hops.get(far).by.guessed);
@@ -88,12 +90,21 @@ public class StepBeyondTest {
         land.joined(() -> false);
         assertTrue(land.leads());
         assertTrue(land.isOpen());
-        assertTrue(new StepMap(land, goal(8)).left(land.start) < StepMap.NEVER);
+        assertTrue(new StepMap(land, goal(CORNER)).left(land.start) < StepMap.NEVER);
+    }
+
+    @Test
+    public void aJumpThroughAClosedWallIsNeverOffered() {
+        StepLand land = land(8, 20);
+        HashSet<StepLand.Node> reached = new HashSet<StepLand.Node>(Arrays.asList(land.start, at(land, BESIDE + 0.5, 0.5)));
+        assertFalse(land.guesses(reached, MOST, node -> 0.0));
+        assertTrue(land(8).start.hops.size() > 0);
+        assertFalse(at(land(8), BESIDE + 0.5, 0.5).hops.isEmpty());
     }
 
     @Test
     public void aWayThatKeepsFailingGetsOtherJumpsButKeepsItsGoal() {
-        StepLand land = land(8, true);
+        StepLand land = land(CORNER, 2);
         HashSet<StepLand.Node> reached = new HashSet<StepLand.Node>(Arrays.asList(land.start, at(land, BESIDE + 0.5, 0.5)));
         land.doubts();
         assertFalse(land.isOpen());
@@ -189,24 +200,18 @@ public class StepBeyondTest {
         for (int z = 0; z < 6; z += 2) {
             world.set(0, 0, z, STONE);
         }
-        world.set(6, 0, 0, STONE);
-        world.set(-6, 0, 0, STONE);
-        for (int z = -20; z <= 20; z++) {
-            for (int y = -10; y < 6; y++) {
-                world.set(3, y, z, STONE);
-                world.set(-3, y, z, STONE);
-            }
-        }
+        world.set(TOO_FAR, -1, 1, STONE);
+        world.set(-TOO_FAR, -1, 1, STONE);
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
         start.onGround = true;
         StepLand land = new StepLand(world, null, start, goal(30), () -> false);
         HashSet<StepLand.Node> reached = new HashSet<StepLand.Node>(Arrays.asList(land.start, at(land, 0.5, 2.5), at(land, 0.5, 4.5)));
         assertTrue(land.guesses(reached, 1, node -> 0.0));
-        assertFalse(at(land, 6.5, 0.5).back.isEmpty());
-        assertTrue(at(land, -5.5, 0.5).back.isEmpty());
+        assertFalse(at(land, TOO_FAR + 0.5, 1.5).back.isEmpty());
+        assertTrue(at(land, 0.5 - TOO_FAR, 1.5).back.isEmpty());
         assertTrue(land.guesses(reached, 1, node -> 0.0));
         assertTrue(land.guesses(reached, 1, node -> 0.0));
-        assertFalse(at(land, -5.5, 0.5).back.isEmpty());
+        assertFalse(at(land, 0.5 - TOO_FAR, 1.5).back.isEmpty());
     }
 }

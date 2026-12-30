@@ -18,6 +18,7 @@ import java.util.function.BooleanSupplier;
 
 final class StepLeaps {
 
+    private static final double FAST = 0.15;
     private static final long LOOKS = 64L;
     private static final long SHORTER_TICKS = 3000L;
     private static final long PAIR_TICKS = 50_000L;
@@ -128,6 +129,10 @@ final class StepLeaps {
 
     void allows(int level) {
         allowed.set(StepClock.after(REACH_NANOS << level));
+    }
+
+    void allows(int level, long parts) {
+        allowed.set(StepClock.after((REACH_NANOS << level) / parts));
     }
 
     void allowsAny() {
@@ -261,6 +266,9 @@ final class StepLeaps {
             from.ends(step, onward);
         } else if (out.isEmpty() && !reach.stopped && (springs == Double.NEGATIVE_INFINITY || reach.closest > 0.0)) {
             from.notes().vain.add(step.to.id);
+            if (onward == null && step.doors.isEmpty() && !step.swims && !StepBounces.springs(step.from)) {
+                step.fallsShort(reach.closest, towards(from.player, step.to) >= FAST);
+            }
         }
         if (board.why != null) {
             RouteWhy.notes("reach " + (out.isEmpty() ? reach.stopped ? "stopped" : "shows no way" : "lands " + out.size()) + " after " + reach.played + " ticks");
@@ -320,6 +328,13 @@ final class StepLeaps {
             leaps.get().misses(reach.closest);
             return reach;
         }
+    }
+
+    private static double towards(FastPlayer player, StepLand.Node to) {
+        double x = to.x - player.posX;
+        double z = to.z - player.posZ;
+        double far = Math.hypot(x, z);
+        return far == 0.0 ? 0.0 : (player.motionX * x + player.motionZ * z) / far;
     }
 
     private static int[] joins(int[] first, int[] then) {

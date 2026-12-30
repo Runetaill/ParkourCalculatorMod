@@ -103,6 +103,7 @@ public final class RouteSearchController {
     private RouteSight sight;
     private boolean hurried;
     private LongSupplier budget = () -> DEFAULT_BUDGET_MS;
+    private LongSupplier memory = () -> 0L;
     private IntConsumer onWritten = ticks -> { };
     private Supplier<Path> waysFile = () -> null;
 
@@ -129,6 +130,10 @@ public final class RouteSearchController {
 
     void setBudget(LongSupplier budgetMs) {
         budget = budgetMs;
+    }
+
+    void setMemory(LongSupplier megabytes) {
+        memory = megabytes;
     }
 
     public void setWaysFile(Supplier<Path> waysFile) {
@@ -593,7 +598,7 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (mc.isReady() && !solving) RouteHelper.wanted(this::rules);
+        if (mc.isReady() && !solving) RouteHelper.wanted(this::rules, memory.getAsLong());
     }
 
     private String rules() {

@@ -24,11 +24,15 @@ public class StepLeapsTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final BlockKind NORTH_LADDER = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
+    private static final BlockKind FENCE = BlockKind.of("minecraft:nether_brick_fence", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final long NANOS = 3_000_000_000L;
     private static final long SHORT_NANOS = 30_000_000L;
     private static final int ROUNDS = 100;
     private static final double GAP = 2.0;
+    private static final int ASKS = 20;
+    private static final int MOST_ASKS = 18;
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 20, 20);
 
@@ -68,6 +72,32 @@ public class StepLeapsTest {
         assertEquals(landing.player.posY, player.posY, 0.0);
         assertEquals(landing.player.posZ, player.posZ, 0.0);
         assertEquals(landing.player.motionY, player.motionY, 0.0);
+    }
+
+    @Test
+    public void aJumpAroundAFenceThatMissesAtFirstIsAskedLongerBeforeItGetsDear() {
+        world.set(3, 0, 0, NORTH_LADDER);
+        world.set(3, 0, 1, STONE);
+        world.set(2, 1, 0, FENCE);
+        world.set(2, 2, 0, FENCE);
+        world.set(2, 1, 1, STONE);
+        world.set(0, 1, 0, NORTH_LADDER);
+        world.set(0, 1, 1, STONE);
+        int landed = 0;
+        for (int i = 0; i < ASKS; i++) {
+            StepBoard board = board(3.5, 1.0, 0.0, 2.0, 0.627);
+            FastPlayer player = new FastPlayer();
+            Movement189.on(world).reset(player, 3.025, 1.0, 0.627, -0.038, -0.0784000015258789, 0.033, 90.0F);
+            player.onGround = true;
+            player.sprinting = true;
+            StepLand.Node top = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.0 && node.x > 2.9).findFirst().get();
+            StepArrival from = new StepArrival(board.start, top, player, new int[0], new float[0]);
+            StepMap.Step across = board.steps.from(top).stream().filter(step -> step.to.hangs() && step.to.x < 1.0 && !step.beside).findFirst().get();
+            across.look = new StepScout.Look();
+            new StepScout(board).search(new StepSearch(board), new StepScout.Ahead(across, from, across.look, 0, false));
+            landed += across.landed() ? 1 : 0;
+        }
+        assertTrue(landed + " landed", landed >= MOST_ASKS);
     }
 
     @Test

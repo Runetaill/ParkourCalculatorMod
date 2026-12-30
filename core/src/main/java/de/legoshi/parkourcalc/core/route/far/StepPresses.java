@@ -87,7 +87,7 @@ final class StepPresses {
 
     StepArrival landsOnward(StepArrival via, StepMap.Step step) {
         StepArrival from = via.before;
-        List<List<PressedBlocks>> doors = via.clicks.stream().map(click -> Collections.singletonList(click.blocks)).distinct().collect(Collectors.toList());
+        List<List<PressedBlocks>> doors = doors(via);
         Opened opened = new Opened(from, doors);
         StepArrival start = opened.copies(from, 0);
         List<StepArrival> flown = board.back.chained(start, Collections.singletonList(via.node), step.to, board.back.goal(step.to), HopChain.ROUNDS, FIRST_NANOS);
@@ -103,6 +103,14 @@ final class StepPresses {
             System.arraycopy(leg.yaws, 0, yaws, leg.before.tick - start.tick, leg.yaws.length);
         }
         return pressed(from, step, doors, new StepPresser.Guide(keys, yaws), PATIENT, LONGER_NANOS);
+    }
+
+    StepArrival again(StepArrival from, StepMap.Step step, StepArrival leg) {
+        return pressed(from, step, doors(leg), new StepPresser.Guide(leg.keys, leg.yaws), PATIENT, FIRST_NANOS);
+    }
+
+    private static List<List<PressedBlocks>> doors(StepArrival leg) {
+        return leg.clicks.stream().map(click -> Collections.singletonList(click.blocks)).distinct().collect(Collectors.toList());
     }
 
     private StepArrival pressed(StepArrival from, StepMap.Step step, List<List<PressedBlocks>> doors, StepPresser.Guide guide, int patience, long nanos) {

@@ -449,11 +449,11 @@ public final class ReachPace {
         return out;
     }
 
-    public synchronized double[] motion(double[][] rects, double height) {
+    public double[] motion(double[][] rects, double height) {
         return motion(rects, height, depth);
     }
 
-    public synchronized double[] motion(double[][] rects, double height, int depth) {
+    public double[] motion(double[][] rects, double height, int depth) {
         double[] out = new double[SIDES];
         for (double[] rect : rects) {
             out = most(out, motion(rect, height, depth));
@@ -503,7 +503,9 @@ public final class ReachPace {
             for (int d = 0; d < SIDES; d++) {
                 made[d] = Math.min(made[d], known[0][d]);
             }
+            known = to.pace.clone();
             known[depth] = made;
+            to.pace = known;
         }
         return known[depth];
     }
