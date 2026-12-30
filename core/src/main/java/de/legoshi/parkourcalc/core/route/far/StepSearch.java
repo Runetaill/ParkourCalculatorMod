@@ -721,7 +721,7 @@ final class StepSearch implements HeapFloor.Eased {
         StepArrival[] out = {null};
         BooleanSupplier ends = () -> out[0] != null || clock.over() || board.task.over();
         HopSearch search = new HopSearch(board.scenes, true, worlds, via.player.copy(), board.back.goal(rung.to).inside(GRABBED), ends, (keys, yaws, end) -> held(via, rung, worlds, keys, yaws, out));
-        search.shorterThan(MOST_RUNG_TICKS);
+        search.within(MOST_RUNG_TICKS);
         search.run(ends);
         return out[0];
     }
