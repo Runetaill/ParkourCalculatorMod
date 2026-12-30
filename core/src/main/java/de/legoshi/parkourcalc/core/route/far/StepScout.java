@@ -1081,6 +1081,7 @@ final class StepScout {
             landings.stream().filter(landing -> !landing.guessed).forEach(board::takes);
             ahead.step.lands(look.least());
             springs(ahead.step, look);
+            board.owes(ahead.step);
             return;
         }
         if (!look.lands.isEmpty()) {
