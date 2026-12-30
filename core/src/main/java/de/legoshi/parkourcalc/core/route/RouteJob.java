@@ -55,6 +55,7 @@ final class RouteJob {
     static final String FULL = "Route search failed: Ran out of memory";
     private static final int FAR_TICKS = 90;
     private static final int WHOLE_TICKS = 60;
+    private static final int EXPLORE_SHARE = 4;
     static final double LONG_TICKS = 250.0;
     private static final long WIDEST_NANOS = 60_000_000_000L;
     private static final double APART = 48.0;
@@ -596,7 +597,7 @@ final class RouteJob {
     private RouteSteps.Doors doors() {
         if (!ask.presses || ask.shortens || ask.known != null || isKnownWithClicks()) return null;
         FastWorld[] plain = RouteWorld.stretched(worlds, RouteAsk.MOST_TICKS);
-        RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads / 2) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
+        RouteEngine.Task task = task(ask.threads, this::over).with(() -> nowhere ? Math.max(1, ask.threads - Math.max(1, ask.threads / EXPLORE_SHARE)) : waitsForMap() || roams() && !pressesNow() ? ask.threads : presser.needsAll() && !isLate() ? 1 : (ask.threads + 1) / PRESS_SHARE).until(() -> ticks > 0);
         return RouteSteps.doors(task, new PressLeg(new HopScenes()), ask.hints, ask.pitch, back != null, ways, () -> lostAt = System.nanoTime(), found -> {
             boolean taken = takes(found, plain);
             if (taken && (found.clicks.length > 0 || found.keys.length > LONG_TICKS)) walks(found);
@@ -697,7 +698,7 @@ final class RouteJob {
     private void steps(BooleanSupplier ends, BooleanSupplier alone) {
         RouteSteps blocks = new RouteSteps(alone, ends, ways).leavesWidest(() -> nowhere);
         lost = blocks::isLost;
-        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : ask.threads).until(() -> ticks > 0), this::lands);
+        blocks.search(task(ask.threads, ends).with(() -> presser.needsAll() && !blocks.leads() && !isLate() ? 1 : nowhere && maps ? Math.min(ask.threads, Math.max(2, ask.threads / EXPLORE_SHARE)) : ask.threads).until(() -> ticks > 0), this::lands);
     }
 
     private int hands() {
