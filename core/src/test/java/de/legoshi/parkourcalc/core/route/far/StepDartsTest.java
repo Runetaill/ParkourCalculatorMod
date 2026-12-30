@@ -101,6 +101,31 @@ public class StepDartsTest {
     }
 
     @Test(timeout = 60000)
+    public void aRouteThroughAPlaceNothingIsThrownFromCanBeShortened() {
+        Course other = new Course();
+        long until = System.nanoTime() + MOST_NANOS;
+        other.darts.run(1L, () -> !other.sizes.isEmpty() || System.nanoTime() > until);
+        Course course = new Course();
+        StepArrival told = course.copies(other.last);
+        course.map.known(told.before.node).clear();
+        StepDarts darts = new StepDarts(new FastWorld[]{course.world}, course.start, course.goal, course.land, course.map, new StepDarts.Taker() {
+            @Override
+            public void takes(StepArrival arrival) {
+            }
+
+            @Override
+            public void ends(StepArrival from, int[] keys, float[] yaws) {
+            }
+        });
+        StepDarts.Held held = darts.hears(told);
+        darts.ends(held, held.by, new int[1], new float[1]);
+        for (long seed = 1L; seed < 200L; seed++) {
+            int[] rounds = {0};
+            darts.run(seed, () -> rounds[0]++ > 2);
+        }
+    }
+
+    @Test(timeout = 60000)
     public void nearMissesAfterAClickAreRepairedInTheWorldTheClickLeft() {
         long until = System.nanoTime() + MOST_NANOS;
         Course open = new Course(-1, 0, false);
