@@ -667,7 +667,7 @@ final class StepRoad {
             long began = System.nanoTime();
             long busy = StepClock.nanos();
             if (leap != null) {
-                if (!landed.contains(key(leap)) && asks.isNever(leap)) {
+                if (isRuledOut(leap)) {
                     leaps.drops();
                     closes(leap, NO);
                 } else {
@@ -920,6 +920,10 @@ final class StepRoad {
 
     static boolean isBeside(StepLand.Node one, StepLand.Node other) {
         return !one.hangs() && !one.slime && Math.abs(one.height - other.height) <= NEAR_BY && Math.hypot(one.x - other.x, one.z - other.z) <= NEAR_BY;
+    }
+
+    boolean isRuledOut(StepMap.Step leap) {
+        return !landed.contains(key(leap)) && (asks.isNever(leap) || first.proof.open(leap) == null);
     }
 
     private boolean neverLands(StepMap.Step step) {

@@ -12,6 +12,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -128,6 +129,25 @@ public class StepProofTest {
         return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
     }
 
+    @Test(timeout = 60000)
+    public void aHardJumpOffALadderIsNotFlownWhenOnlyTheFullProofRulesItOut() {
+        StepBoard board = board(world -> {
+            for (int y = 9; y < 13; y++) {
+                world.set(4, y, 0, BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
+                world.set(3, y, 0, STONE);
+            }
+        }, () -> false, 0, 6, 11);
+        StepLand.Node ladder = board.map.nodes.stream().filter(node -> node.hangs() && node.height == 10.0).findFirst().get();
+        board.map.joins(ladder, top(board, 11), 14);
+        board.map.joined(() -> false);
+        board.steps = new StepMap(board.map, board.task.goal.region(), board.steps);
+        StepMap.Step far = board.step(ladder, top(board, 11));
+        StepRoad road = new StepRoad(board, null, true);
+        assertFalse(board.map.soaks.never(far.from, far.to, board.map.nodes, () -> false));
+        assertTrue(road.isRuledOut(far));
+        assertFalse(road.isRuledOut(board.step(ladder, top(board, 6))));
+    }
+
     private static StepMap.Step step(StepBoard board, int from, int to) {
         return board.step(top(board, from), top(board, to));
     }
@@ -145,7 +165,12 @@ public class StepProofTest {
     }
 
     private static StepBoard board(BooleanSupplier over, int... floors) {
+        return board(world -> { }, over, floors);
+    }
+
+    private static StepBoard board(Consumer<FastWorld> blocks, BooleanSupplier over, int... floors) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        blocks.accept(world);
         for (int x : floors) {
             world.set(x, 9, 0, STONE);
         }
@@ -154,7 +179,7 @@ public class StepProofTest {
         start.onGround = true;
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 10.7, 12.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 10.0);
         StepBoard board = RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, over, Thread::new), (keys, yaws) -> false);
-        board.map.joins(top(board, 3), top(board, Math.min(14, floors[floors.length - 1])), 14);
+        board.map.joins(top(board, floors[1]), top(board, Math.min(14, floors[floors.length - 1])), 14);
         board.map.joined(() -> false);
         board.steps = new StepMap(board.map, goal.region(), board.steps);
         return board;
