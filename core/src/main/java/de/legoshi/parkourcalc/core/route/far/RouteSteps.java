@@ -149,6 +149,13 @@ public final class RouteSteps implements RouteEngine {
         }
     }
 
+    public static void practises(Task task) {
+        StepLand map = landed(task, StepScope.FIRST.wider(), StepDoors.in(task.world, new ArrayList<ButtonHint>()));
+        if (!task.over()) {
+            new StepMap(map, task.goal.region());
+        }
+    }
+
     private static StepLand landed(Task task, StepScope scope, StepDoors doors) {
         return new StepLand(task.world, task.worlds, task.origin(), task.goal.region(), scope, doors, new StepCrew(task), task::over);
     }
