@@ -32,6 +32,7 @@ final class StepToss {
     private static final double MOST_TURN = 14.0;
     private static final int LINES = 8;
     private static final int LONGEST_RUN = 16;
+    private static final int LONGEST_CRAWL = 60;
     private static final int MOST_BACK = 6;
     private static final double LEAVES = 0.4;
     private static final int FRESH = 20;
@@ -57,6 +58,8 @@ final class StepToss {
     private static final double BELOW = 0.7;
     private static final double NEARBY = 0.4;
     private static final double BESIDE = 0.4;
+    private static final double RIM = 0.2;
+    private static final int WEBBED = 5;
     private static final double NEVER = 1.0e9;
     private static final double[] CARRY = new double[LONGEST_FALL + 1];
     private static final double[] PUSH = new double[LONGEST_FALL + 1];
@@ -99,6 +102,7 @@ final class StepToss {
         private double after;
         private double[] spot;
         private double[] past;
+        private boolean wades;
 
         private Line copy() {
             Line out = new Line();
@@ -123,6 +127,7 @@ final class StepToss {
             out.after = after;
             out.spot = spot;
             out.past = past;
+            out.wades = wades;
             out.runs = runs;
             out.jumps = jumps;
             out.bends = bends;
@@ -152,6 +157,7 @@ final class StepToss {
     private int ticks;
     private double miss;
     private boolean strays;
+    private int webbed;
 
     StepToss(FastWorld world, FastPlayer like, StepLand.Node from, StepLand.Node to) {
         this.world = world;
@@ -322,12 +328,14 @@ final class StepToss {
         line.back = random.nextInt(360);
         line.run += line.backs;
         line.clings = hangs && random.nextBoolean();
+        line.wades = given != null && random.nextInt(webbed > WEBBED ? 2 : 8) == 0;
         if (line.clings && given != null && random.nextBoolean()) {
             brakes(line, given.get(line.start));
         }
         line.late = line.clings && random.nextInt(3) == 0 ? random.nextInt(line.run + 1) : 0;
         line.tops = hangs && to.height > from.height && random.nextBoolean() ? to.height - LEAVES * random.nextDouble() : NEVER;
         line.run = given != null && !hangs && random.nextInt(6) == 0 ? random.nextInt(LONGEST_RUN) : line.run;
+        line.run = given != null && !hangs && given.get(line.start).inWeb && random.nextInt(3) > 0 ? random.nextInt(LONGEST_CRAWL) : line.run;
         return line;
     }
 
@@ -488,7 +496,9 @@ final class StepToss {
             ticks++;
             air += flew ? 1 : 0;
             miss = beside >= 0.0 && player.posY < to.height + EDGE ? Math.min(miss, beside) : miss;
-            boolean soaks = (player.medium & (Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) != 0 || !start.inWeb && (player.medium & Movement189.MEDIUM_WEB) != 0;
+            boolean webs = !start.inWeb && !line.wades && (player.medium & Movement189.MEDIUM_WEB) != 0;
+            webbed += webs ? 1 : 0;
+            boolean soaks = webs || (player.medium & (Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA)) != 0;
             if (soaks || hops > 0 && player.posY < from.height - BELOW || hops == 0 && flies && !player.onGround && !(hangs && StepWorlds.climbs(player, world)) && player.motionY < 0.0 && player.posY < to.height - BELOW) {
                 return false;
             }
@@ -521,7 +531,7 @@ final class StepToss {
     }
 
     private boolean stands() {
-        return Math.abs(player.posY - to.height) < EDGE && off() < BESIDE && (!StepBounces.springs(to) || player.motionY > 0.0);
+        return Math.abs(player.posY - to.height) < EDGE && off() < RIM && (!StepBounces.springs(to) || player.motionY > 0.0);
     }
 
     private double off() {
