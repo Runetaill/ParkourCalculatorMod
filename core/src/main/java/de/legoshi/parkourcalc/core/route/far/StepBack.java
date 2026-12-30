@@ -88,6 +88,7 @@ final class StepBack implements HeapFloor.Eased {
     private static final double SOFTER = 0.0125;
     private static final double CELL = 0.25;
     private static final int MOST_CELLS = 6;
+    private static final double SPOT_EDGE = 0.02;
     private static final double[] SPRUNG_TURNS = {0.0, 15.0, -15.0, 30.0, -30.0};
     private static final double[] SPRUNG_WIDE = {45.0, -45.0, 60.0, -60.0, 75.0, -75.0};
     private static final double[] WEIGHED_TURNS = {0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0};
@@ -1129,15 +1130,7 @@ final class StepBack implements HeapFloor.Eased {
     }
 
     private List<FastPlayer> bounces(StepArrival via, StepLand.Node slime, StepLand.Node to, double speed, double[] turns, int most) {
-        double[] r = slime.region;
-        int wide = Math.max(1, Math.min(MOST_CELLS, (int) Math.round((r[1] - r[0]) / CELL)));
-        int deep = Math.max(1, Math.min(MOST_CELLS, (int) Math.round((r[3] - r[2]) / CELL)));
-        List<double[]> spots = new ArrayList<double[]>();
-        for (int x = 0; x < wide; x++) {
-            for (int z = 0; z < deep; z++) {
-                spots.add(new double[]{r[0] + (r[1] - r[0]) * (x + 0.5) / wide, r[2] + (r[3] - r[2]) * (z + 0.5) / deep});
-            }
-        }
+        List<double[]> spots = spots(slime, to);
         spots.sort((a, b) -> Double.compare(Math.hypot(a[0] - to.x, a[1] - to.z), Math.hypot(b[0] - to.x, b[1] - to.z)));
         while (spots.size() > most) {
             spots.remove(spots.size() - 1);
@@ -1154,6 +1147,27 @@ final class StepBack implements HeapFloor.Eased {
                 if (model.free(p)) {
                     out.add(p);
                 }
+            }
+        }
+        return out;
+    }
+
+    static List<double[]> spots(StepLand.Node slime, StepLand.Node to) {
+        double[] r = slime.region;
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : slime.rects) {
+            double west = Math.max(r[0], rect[0]);
+            double north = Math.max(r[2], rect[2]);
+            double wide = Math.min(r[1], rect[1]) - west;
+            double deep = Math.min(r[3], rect[3]) - north;
+            int across = wide <= 0.0 || deep <= 0.0 ? 0 : Math.max(1, Math.min(MOST_CELLS, (int) Math.round(wide / CELL)));
+            int along = Math.max(1, Math.min(MOST_CELLS, (int) Math.round(deep / CELL)));
+            for (int i = 0; i < across * along; i++) {
+                out.add(new double[]{west + wide * (i / along + 0.5) / across, north + deep * (i % along + 0.5) / along});
+            }
+            if (across > 0) {
+                double edge = Math.min(SPOT_EDGE, Math.min(wide, deep) / 2.0);
+                out.add(new double[]{Math.max(west + edge, Math.min(west + wide - edge, to.x)), Math.max(north + edge, Math.min(north + deep - edge, to.z))});
             }
         }
         return out;

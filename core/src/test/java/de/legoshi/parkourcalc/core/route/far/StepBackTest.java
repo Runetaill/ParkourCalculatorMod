@@ -304,6 +304,27 @@ public class StepBackTest {
     }
 
     @Test(timeout = 60000)
+    public void aBounceBesideAFencePostOnTheSlimeIsLandedFromTheRimAroundThePost() {
+        world.set(0, 5, 0, STONE);
+        world.set(3, 0, 0, SLIME);
+        world.set(3, 1, 0, POST);
+        world.set(6, 3, 0, STONE);
+        StepBoard board = board(0.5, 6.0, 0.5, 6, 4.0);
+        StepLand.Node slime = top(board, 3, 0);
+        StepLand.Node far = top(board, 6, 0);
+        StepArrival via = stopsOn(board, slime);
+        HopGoal goal = HopGoal.stand(5.7, 7.3, -0.3, 1.3, 4.0);
+        StepBack.Answer got = board.back.sprung(via, far, goal);
+        for (int i = 1; i < 8 && !got.lands(); i++) {
+            got = board.back.sprung(via, far, goal);
+        }
+        assertFalse(board.back.barren(via, far));
+        assertTrue(got.lands());
+        assertSame(slime, got.landings.get(0).node);
+        replays(board, got.landings.get(1), 4.0);
+    }
+
+    @Test(timeout = 60000)
     public void aSearchTakesTheLandingsOfABounceThatFallsShortOnlyWhileItsBlockIsUnreached() {
         world.set(0, 3, 0, STONE);
         world.set(3, 0, 0, SLIME);
