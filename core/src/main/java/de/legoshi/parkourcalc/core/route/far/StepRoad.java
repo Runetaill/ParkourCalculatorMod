@@ -54,6 +54,9 @@ final class StepRoad {
     private static final int MOST_OTHERS = 6;
     private static final int MOST_REFUSED = 3;
     private static final int FROM_REST = 3;
+    private static final int VAIN = 8;
+    private static final double LEAST_GAP = 20.0;
+    private static final long LEAST_SPENT = 1_000_000_000L;
     private static final long WAIT_NANOS = 30_000_000L;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
@@ -180,6 +183,7 @@ final class StepRoad {
     private final Map<Integer, Integer> targets = new HashMap<Integer, Integer>();
     private final Map<Long, Integer> tried = new ConcurrentHashMap<Long, Integer>();
     private final boolean[] marked = new boolean[1 << MARKS];
+    private final Set<Integer> shut = new HashSet<Integer>();
     private final Map<Long, int[]> missed = new ConcurrentHashMap<Long, int[]>();
     private final Set<Long> landed = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Long> stood = new HashMap<Integer, Long>();
@@ -544,13 +548,14 @@ final class StepRoad {
             if (wary != null) {
                 asides(wary);
             }
+            drops(on);
         }
         Place front = leads(real);
         if (front != null && real.busy == 0 && (hands > FEW || turns++ % 2 == 0)) {
             return job(front, beside);
         }
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
-                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> effort(isle, on.contains(isle) ? on : aside))).collect(Collectors.toList());
         boolean whole = on.stream().anyMatch(isle -> isle.end != null);
         if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
             return job(front, beside);
@@ -562,6 +567,21 @@ final class StepRoad {
             }
         }
         return front == null ? null : job(front, beside);
+    }
+
+    private double effort(Isle isle, List<Isle> on) {
+        int at = on.indexOf(isle);
+        double next = at < 0 || at + 1 >= on.size() ? 0.0 : left(on.get(at + 1).starts.get(0).node, null);
+        return (isle.spent + LEAST_SPENT) * Math.max(LEAST_GAP, isle.least() - next);
+    }
+
+    private void drops(List<Isle> on) {
+        int before = isles.size();
+        isles.removeIf(isle -> isle != real && isle.busy == 0 && isle.end == null && isle.places.size() == 1 && !on.contains(isle) && !aside.contains(isle) && joins.stream().noneMatch(join -> join.isle == isle));
+        if (isles.size() < before) {
+            stale = true;
+            says("ROAD drops %d parts off the plan, %d parts", before - isles.size(), isles.size());
+        }
     }
 
     private void asides(Plan wary) {
@@ -759,7 +779,7 @@ final class StepRoad {
                 ticks = 0.0;
                 continue;
             }
-            if (isles.size() - recalled > MOST_ISLES || ticks < STRETCH || !step.to.stands() || step.to.slime || step.to.moved() || left(step.to, null) < STRETCH / 2.0 || real.places.containsKey(step.to.part)) {
+            if (isles.size() - recalled > MOST_ISLES || ticks < STRETCH || !step.to.stands() || step.to.slime || step.to.moved() || left(step.to, null) < STRETCH / 2.0 || real.places.containsKey(step.to.part) || shut.contains(step.to.part)) {
                 continue;
             }
             FastPlayer rest = StepPark.rests(task.world, ground, step.to, task.origin());
@@ -1072,6 +1092,16 @@ final class StepRoad {
             says("ROAD has no way on a piece's map from %s", at(from.at.node));
             return;
         }
+        Isle isle = from.from.isle;
+        if (piece.isVain() && isle != real && isle.places.size() == 1 && isles.contains(isle)) {
+            shut.add(from.at.node.part);
+            isles.remove(isle);
+            isle.starts.forEach(start -> start.lost = true);
+            stale = true;
+            says("ROAD gives up the place %s, no jump leaves it from standstill, %d parts", at(from.at.node), isles.size());
+            return;
+        }
+        from.fails += piece.isVain() ? VAIN : 0;
         StepMap.Step stuck = null;
         for (StepMap.Step step : line(from, null)) {
             boolean begun = step.from.part == from.at.node.part || piece.reached.contains(step.from.part);
@@ -1088,6 +1118,10 @@ final class StepRoad {
         boolean rested = old < UNKNOWN && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
+            asksAgain(from, stuck);
+            return;
+        }
+        if (piece.isVain()) {
             asksAgain(from, stuck);
             return;
         }

@@ -25,7 +25,7 @@ public final class RouteSteps implements RouteEngine {
     private static final double NEARER = 5.0;
     private static final long LOOK_NANOS = 500_000_000L;
     private static final long STANDS_NANOS = 10_000_000_000L;
-    private static final long ALL_NANOS = 40_000_000_000L;
+    private static final long ALL_NANOS = 25_000_000_000L;
 
     private final BooleanSupplier onlyAhead;
     private final BooleanSupplier over;
@@ -67,7 +67,7 @@ public final class RouteSteps implements RouteEngine {
                 if (!pieced && isLong(wider.now())) {
                     pieced = true;
                     StepBoard widest = wider.widest();
-                    boolean whole = widest.steps.left(widest.map.start) >= WHOLE_WAY;
+                    boolean whole = widest.steps.plain(widest.map.start) >= WHOLE_WAY;
                     widest.road = !whole && widest.workers < 2 ? null : new StepRoad(widest, ways, whole);
                 }
                 StepBoard board = wider.now();
@@ -109,7 +109,7 @@ public final class RouteSteps implements RouteEngine {
     }
 
     private static boolean isLong(StepBoard board) {
-        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.left(board.map.start) >= LONG_WAY;
+        return board != null && !WayOut.caught(board.task.origin()) && isStill(board.task) && board.map.leads() && board.steps.plain(board.map.start) >= LONG_WAY;
     }
 
     private static boolean isStill(Task task) {

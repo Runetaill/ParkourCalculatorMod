@@ -52,6 +52,7 @@ final class StepRoadPiece {
     private StepBoard board;
     private int[] parts;
     private volatile boolean ends;
+    private boolean vain;
     StepArrival end;
 
     StepRoadPiece(StepRoad road, StepRoad.Job job, StepRoad.Start start) {
@@ -93,6 +94,7 @@ final class StepRoadPiece {
         flown = System.nanoTime() - gained;
         gained = Math.max(gained, System.nanoTime());
         RouteSteps.run(next);
+        vain = !ends && !road.over() && System.nanoTime() - gained < patience;
         harvests();
         end = next.last() == null ? null : whole(next.last(), job.to);
         if (end != null && !job.to.aim) {
@@ -215,7 +217,11 @@ final class StepRoadPiece {
     }
 
     String ending() {
-        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : System.nanoTime() - gained > patience ? "out of patience" : road.over() ? "over" : "nothing left to try";
+        return board == null ? "no map" : end != null ? "landed" : ends ? "let go" : System.nanoTime() - gained > patience ? "out of patience" : road.over() ? "over" : reached.isEmpty() ? "no way off this place" : "nothing left to try";
+    }
+
+    boolean isVain() {
+        return vain && reached.isEmpty();
     }
 
     boolean searched() {
