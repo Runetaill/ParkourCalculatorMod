@@ -23,6 +23,7 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 public final class RouteSearchController {
 
@@ -102,6 +104,7 @@ public final class RouteSearchController {
     private boolean hurried;
     private LongSupplier budget = () -> DEFAULT_BUDGET_MS;
     private IntConsumer onWritten = ticks -> { };
+    private Supplier<Path> waysFile = () -> null;
 
     public RouteSearchController(InputData inputs, AngleSolverState state, Simulator simulator, MinecraftAccess mc,
                                  IntFunction<Checkpoint> checkpointAt, Runnable ensureSimulated, IntConsumer onUserChange) {
@@ -126,6 +129,10 @@ public final class RouteSearchController {
 
     void setBudget(LongSupplier budgetMs) {
         budget = budgetMs;
+    }
+
+    public void setWaysFile(Supplier<Path> waysFile) {
+        this.waysFile = waysFile;
     }
 
     public void setWaits(BooleanSupplier waits) {
@@ -267,6 +274,8 @@ public final class RouteSearchController {
 
     private void begin(RouteHelper helper) {
         Sines.follow(mc::sineAndCosine);
+        Path ways = waysFile.get();
+        ask.ways = ways == null ? null : ways.toString();
         run = RouteRun.begin(ask, mc, Sines.kind() == Sines.Kind.ASKED ? null : helper);
     }
 
