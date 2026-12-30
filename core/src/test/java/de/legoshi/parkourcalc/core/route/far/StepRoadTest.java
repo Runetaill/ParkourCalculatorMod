@@ -183,6 +183,24 @@ public class StepRoadTest {
     }
 
     @Test
+    public void aPartWhoseWayOnlyGoesBackOverItsOwnPlacesRestsAfterTwoVainLandings() {
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node far = stone(board, 6);
+        StepRoad.Start root = road.recalls(stands(5 * APART + 0.5), stone(board, 5));
+        road.recalls(root, new StepArrival(far, stands(6 * APART + 0.5)), false);
+        road.renews();
+        StepRoad.Place back = root.isle.places.get(root.node.part);
+        root.isle.places.get(far.part).busy = true;
+        assertSame(back, road.leads(root.isle));
+        back.fails = 2;
+        assertNull(road.leads(root.isle));
+        root.isle.places.get(far.part).busy = false;
+        assertSame(root.isle.places.get(far.part), road.leads(root.isle));
+    }
+
+    @Test
     public void aBounceThatFailedWithLittleHeightIsStillTriedAfterAStrongerFall() {
         slime = 2;
         StepBoard board = board(1);
@@ -257,21 +275,49 @@ public class StepRoadTest {
     }
 
     @Test
-    public void aPartWhoseEntryIsNeverReachedIsEnteredFurtherAlong() {
+    public void aRefusedJumpIsForgivenOnlyOnce() {
+        StepRoad road = new StepRoad(board(1), null, true);
+        road.renews();
+        road.knows(7L, 3000.0);
+        road.forgets();
+        assertFalse(road.prices().containsKey(7L));
+        road.knows(7L, 3000.0);
+        road.knows(8L, 600.0);
+        road.forgets();
+        assertEquals(3000.0, road.prices().get(7L), 0.0);
+        assertFalse(road.prices().containsKey(8L));
+    }
+
+    @Test
+    public void aPartWhoseEntryIsNeverReachedIsEnteredWhereverItRestsFurtherAlong() {
         StepBoard board = board(1);
-        StepRoad.Isle isle = new StepRoad.Isle();
-        StepRoad.Place before = null;
-        for (int stone = 10; stone < 16; stone++) {
-            double x = APART * stone + 0.5;
-            StepLand.Node node = board.map.nodes.stream().filter(one -> one != board.map.start && one.stands() && Math.abs(one.x - x) < 0.6).findFirst().get();
-            StepRoad.Start start = new StepRoad.Start(stands(x), node, false);
-            start.before = before;
-            isle.starts.add(start);
-            before = new StepRoad.Place(start, new StepArrival(node, start.player), 0.0);
-            isle.places.put(node.part, before);
-        }
-        assertSame(isle.starts.get(1), StepRoad.next(isle, false));
-        assertSame(isle.starts.get(3), StepRoad.next(isle, true));
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepRoad.Start root = road.recalls(stands(3 * APART + 0.5), stone(board, 3));
+        StepRoad.Isle isle = root.isle;
+        StepRoad.Start one = behind(board, road, root, 8);
+        StepRoad.Start two = behind(board, road, root, 11);
+        StepRoad.Start far = behind(board, road, one, 9);
+        road.recalls(far, new StepArrival(stone(board, 10), stands(10 * APART + 0.5)), false);
+        road.recalls(two, new StepArrival(stone(board, 12), stands(12 * APART + 0.5)), false);
+        assertEquals(2, road.scatters(isle));
+        assertSame(one.isle, far.isle);
+        assertEquals(3, one.isle.places.size());
+        assertEquals(2, two.isle.places.size());
+        assertTrue(one.isle != isle && two.isle != isle && one.isle != two.isle);
+        assertSame(one, one.isle.starts.get(0));
+        assertSame(two, two.isle.starts.get(0));
+    }
+
+    private StepRoad.Start behind(StepBoard board, StepRoad road, StepRoad.Start from, int stone) {
+        StepLand.Node node = stone(board, stone);
+        road.recalls(from, new StepArrival(node, stands(stone * APART + 0.5)), false);
+        StepRoad.Start out = new StepRoad.Start(stands(stone * APART + 0.5), node, false);
+        out.isle = from.isle;
+        out.before = from.isle.places.get(node.part);
+        out.before.start = out;
+        from.isle.starts.add(out);
+        return out;
     }
 
     private StepArrival bounces(StepLand.Node slime, double up) {

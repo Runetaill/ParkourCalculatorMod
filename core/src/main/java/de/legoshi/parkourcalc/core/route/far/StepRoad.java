@@ -36,6 +36,7 @@ final class StepRoad {
 
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
+    private static final int MOST_BACK = 2;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 1;
     private static final int MOST_IN_LINE = 2;
@@ -133,7 +134,7 @@ final class StepRoad {
         Start start;
         double left;
         int fails;
-        private boolean busy;
+        boolean busy;
         private boolean rests;
         private boolean stopped;
         private int turned;
@@ -311,6 +312,7 @@ final class StepRoad {
     private double closest = StepMap.NEVER;
     private long worked;
     private long forgives = FORGIVES;
+    private final Set<Long> forgiven = new HashSet<Long>();
     private final Map<Integer, Set<Long>> doubted = new HashMap<Integer, Set<Long>>();
     private final Set<Long> shadowed = new HashSet<Long>();
     private final Set<Long> easy = new HashSet<Long>();
@@ -838,11 +840,22 @@ final class StepRoad {
         if (worked < forgives || over()) {
             return;
         }
-        says("ROAD forgives %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
+        says("ROAD forgives at most %d prices after %.0f s without headway, %.0f ticks left, %d parts", dear.size() - said.size(), worked / 1.0e9, closest, isles.size());
         worked = 0L;
         forgives += FORGIVES / 2;
+        forgets();
+    }
+
+    void forgets() {
+        Map<Long, Double> worn = new HashMap<Long, Double>();
+        dear.forEach((key, price) -> {
+            if (!forgiven.add(key) && price >= NO) {
+                worn.put(key, price);
+            }
+        });
         dear.clear();
         dear.putAll(said);
+        worn.forEach((key, price) -> dear.merge(key, price, Math::max));
         spent.clear();
         vain.clear();
         rooted.clear();
@@ -1254,7 +1267,7 @@ final class StepRoad {
         return denied.contains(key(step)) && !landed.contains(key(step));
     }
 
-    private Place leads(Isle isle) {
+    Place leads(Isle isle) {
         Place front = front(isle, false);
         if (front == null || !returns(front)) {
             return front;
@@ -1265,7 +1278,7 @@ final class StepRoad {
 
     private Place saysBack(Place front) {
         says("ROAD leads only back from %s, %d places, %.0f left, line %s", at(front.at.node), front.from.isle.places.size(), front.left, line(front, null).stream().limit(8).map(step -> at(step.to) + (front.from.isle.places.containsKey(step.to.part) ? " known" : "") + (isle(step.to.part) == front.from.isle ? " own" : isle(step.to.part) != null ? " part" : "")).collect(Collectors.joining(" > ")));
-        return front;
+        return front.from.isle != real && front.fails >= MOST_BACK ? null : front;
     }
 
     private boolean returns(Place from) {
@@ -2035,11 +2048,31 @@ final class StepRoad {
             return;
         }
         isle.unreached = 0;
-        Start next = next(isle, true);
-        if (next != null) {
-            advances(isle, next);
-            says("ROAD enters the part at %s later, at %s, %d of its places are left", at(node), at(next.node), isle.places.size());
+        int parts = scatters(isle);
+        if (parts > 0) {
+            says("ROAD never reaches %s, %d places behind it are entered as %d parts of their own", at(node), isle.places.size(), parts);
         }
+    }
+
+    int scatters(Isle isle) {
+        Start root = isle.starts.get(0);
+        List<Start> later = isle.starts.stream().filter(start -> !start.moves && apart(start.node, root.node) > SAME_ENTRY && start.running.stream().allMatch(click -> click.blocks.stays() || click.blocks.staysOpen())).collect(Collectors.toList());
+        if (later.isEmpty()) {
+            return 0;
+        }
+        int before = isles.size();
+        List<Start> starts = new ArrayList<Start>(isle.starts);
+        List<Place> places = new ArrayList<Place>(isle.places.values());
+        starts.forEach(start -> start.lost = true);
+        isles.remove(isle);
+        for (Start start : later) {
+            if (start.lost) {
+                splits(start, starts, places, isle.end);
+            }
+        }
+        starts.stream().filter(start -> start.lost && start.before != null && start.before.start == start).forEach(start -> start.before.start = null);
+        stale = true;
+        return isles.size() - before + 1;
     }
 
     private void finishes() {
@@ -2413,12 +2446,12 @@ final class StepRoad {
                 && Math.abs(a.motionX - b.motionX) < most && Math.abs(a.motionY - b.motionY) < most && Math.abs(a.motionZ - b.motionZ) < most;
     }
 
-    static Start next(Isle isle, boolean further) {
+    private static Start next(Isle isle) {
         Start old = isle.starts.get(0);
         Start best = null;
         long most = 0L;
         for (Start start : isle.starts) {
-            boolean fits = start != old && !start.moves && (further ? apart(start.node, old.node) > SAME_ENTRY : start.running.isEmpty());
+            boolean fits = start != old && !start.moves && start.running.isEmpty();
             long behind = fits ? isle.places.values().stream().filter(place -> after(place.from, start)).count() : 0L;
             if (behind > most) {
                 most = behind;
@@ -2433,7 +2466,7 @@ final class StepRoad {
     }
 
     private void advances(Isle isle) {
-        Start next = next(isle, false);
+        Start next = next(isle);
         if (next != null) {
             advances(isle, next);
             return;
