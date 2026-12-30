@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.route.goal.NearGoal;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
-import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -21,16 +20,12 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class RowsParts {
@@ -61,13 +56,6 @@ final class RowsParts {
     private static final long LOOK_MILLIS = 100L;
     private static final int[] AROUND = {15, 30, 60};
     private static final int BEHIND = 60;
-    private static final double CRAWLS = 0.02;
-    private static final int CRAWL_TICKS = 12;
-    private static final int CRAWL_GAP = 6;
-    private static final int CRAWL_BEFORE = 40;
-    private static final int CRAWL_BEHIND = 20;
-    private static final int CRAWL_TRIES = 2;
-    private static final double CRAWL_NANOS = 8.0 * FIRST_NANOS;
     private static final long PRESS_MILLIS = 6000L;
 
     interface Taker {
@@ -360,12 +348,8 @@ final class RowsParts {
             }
         }
 
-        private void webs(RouteEngine.Task task) {
+        void webs(RouteEngine.Task task) {
             new RowsWeb(worlds, () -> task.over() || refused >= REFUSALS, this::takes).enters(now.way);
-        }
-
-        void crawls(RouteEngine.Task task, int sharers) {
-            shorten(task, 1, sharers, CRAWL_NANOS);
         }
 
         private void shorten(RouteEngine.Task task, int hands, int sharers, double nanos) {
@@ -413,7 +397,6 @@ final class RowsParts {
     private volatile int working;
     private long shared;
     private final Set<List<Object>> webbed = new HashSet<List<Object>>();
-    private final Map<List<Object>, Integer> crawled = new HashMap<List<Object>, Integer>();
     private final double[] saved = new double[2];
     private final double[] spent = new double[2];
 
@@ -453,7 +436,7 @@ final class RowsParts {
     }
 
     private int aside() {
-        return Math.max(lane, detours != null && detours.crawls() ? least : 0);
+        return Math.max(lane, detours != null && detours.hasWebs() ? least : 0);
     }
 
     private void shares() {
@@ -516,49 +499,12 @@ final class RowsParts {
         return out;
     }
 
-    List<Part> crawls() {
-        Map<Part, Integer> out = new HashMap<Part, Integer>();
-        FastPlayer[] states = whole.played.states;
-        int n = whole.rows.size();
-        TreeSet<Integer> events = events();
-        int at = 0;
-        for (int first = 1; first < n; first++) {
-            int last = first;
-            for (int t = first; t < n && t - last <= CRAWL_GAP; t++) if (crawls(states, t)) last = t + 1;
-            if (!crawls(states, first) || last - first < CRAWL_TICKS) continue;
-            Integer before = events.floor(first);
-            Integer after = events.higher(first);
-            int least = Math.max(at, before == null ? 0 : before + 1);
-            int most = after == null ? n : after;
-            int from = whole.lands(Math.max(least, Math.min(whole.lands(first, least) - 1, first - CRAWL_BEFORE)), least);
-            int to = Math.min(most, last + CRAWL_BEHIND);
-            while (to < most && !lands(to)) to++;
-            boolean isFree = least <= first && last <= most && to - from >= LEAST && to - from <= SIZE + SIZE / 2;
-            if (isFree && crawled.merge(crawl(states[from], states[to]), 1, Integer::sum) <= CRAWL_TRIES) {
-                out.put(part(from, to), first - last);
-                at = to;
-            }
-            first = last;
-        }
-        return out.keySet().stream().sorted(Comparator.comparingInt(out::get)).collect(Collectors.toList());
-    }
-
-    private static boolean crawls(FastPlayer[] states, int t) {
-        FastPlayer a = states[t];
-        FastPlayer b = states[t + 1];
-        return Math.abs(b.posY - a.posY) < CRAWLS && Far.of(b.posX - a.posX, b.posZ - a.posZ) < CRAWLS;
-    }
-
-    private static List<Object> crawl(FastPlayer from, FastPlayer to) {
-        return Arrays.<Object>asList(Math.round(from.posX), Math.round(from.posY), Math.round(from.posZ), Math.round(to.posX), Math.round(to.posY), Math.round(to.posZ));
-    }
-
     private void round(RouteEngine.Task task, int round, boolean isLong) {
         Whole other = newest.get();
         follows(other);
-        webs(task);
+        if (detours == null) webs(task);
         looks();
-        if (detours != null && round > 0 && !detours.crawls()) detours.crawls(crawls());
+        if (detours != null) detours.webs(webs());
         double nanos = FIRST_NANOS * Math.pow(LONGER, round);
         long millis = PRESS_MILLIS << round / 2;
         begins(cuts(round, isLong));

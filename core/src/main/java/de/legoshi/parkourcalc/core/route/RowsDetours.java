@@ -55,8 +55,8 @@ final class RowsDetours implements HeapFloor.Eased {
     }
 
     private final WayShapes shapes = new WayShapes();
-    private final List<RowsParts.Part> crawls = new ArrayList<RowsParts.Part>();
-    private final Set<RowsParts.Part> crawling = new HashSet<RowsParts.Part>();
+    private final List<RowsParts.Part> webs = new ArrayList<RowsParts.Part>();
+    private final Set<RowsParts.Part> crossing = new HashSet<RowsParts.Part>();
     private List<Window> windows = new ArrayList<Window>();
 
     RowsDetours() {
@@ -69,43 +69,43 @@ final class RowsDetours implements HeapFloor.Eased {
     }
 
     synchronized List<RowsParts.Part> parts() {
-        List<RowsParts.Part> out = new ArrayList<RowsParts.Part>(crawling);
+        List<RowsParts.Part> out = new ArrayList<RowsParts.Part>(crossing);
         windows.forEach(window -> out.add(window.part));
         return out;
     }
 
-    synchronized boolean crawls() {
-        return !crawls.isEmpty() || !crawling.isEmpty();
+    synchronized boolean hasWebs() {
+        return !webs.isEmpty() || !crossing.isEmpty();
     }
 
-    synchronized void crawls(List<RowsParts.Part> found) {
-        crawls.addAll(found);
+    synchronized void webs(List<RowsParts.Part> found) {
+        webs.addAll(found);
     }
 
-    private synchronized RowsParts.Part crawl() {
-        while (!crawls.isEmpty()) {
-            RowsParts.Part next = crawls.remove(0);
+    private synchronized RowsParts.Part web() {
+        while (!webs.isEmpty()) {
+            RowsParts.Part next = webs.remove(0);
             if (next.isLost()) continue;
-            crawling.add(next);
+            crossing.add(next);
             return next;
         }
         return null;
     }
 
-    private void crawls(RowsParts.Part part, RouteEngine.Task task) {
+    private void webs(RowsParts.Part part, RouteEngine.Task task) {
         try {
-            part.crawls(task, 1);
+            part.webs(task);
             while (part.isAhead() && !part.isLost() && !task.over()) pauses();
         } finally {
             synchronized (this) {
-                crawling.remove(part);
+                crossing.remove(part);
             }
         }
     }
 
     synchronized void moves(RowsParts.Whole before, RowsParts.Whole after) {
-        crawls.forEach(part -> part.moves(before, after));
-        crawling.stream().filter(part -> !part.isLost()).forEach(part -> part.moves(before, after));
+        webs.forEach(part -> part.moves(before, after));
+        crossing.stream().filter(part -> !part.isLost()).forEach(part -> part.moves(before, after));
         for (Window window : windows) {
             RowsParts.Part part = window.part;
             if (part.isLost()) {
@@ -139,9 +139,9 @@ final class RowsDetours implements HeapFloor.Eased {
 
     void work(RouteEngine.Task task, BooleanSupplier mine, BooleanSupplier over) {
         while (!over.getAsBoolean()) {
-            RowsParts.Part crawl = mine.getAsBoolean() ? crawl() : null;
-            if (crawl != null) {
-                crawls(crawl, task);
+            RowsParts.Part web = mine.getAsBoolean() ? web() : null;
+            if (web != null) {
+                webs(web, task);
                 continue;
             }
             Window window = mine.getAsBoolean() ? next() : null;

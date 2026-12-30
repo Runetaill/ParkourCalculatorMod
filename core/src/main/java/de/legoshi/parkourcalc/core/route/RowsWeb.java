@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route;
 
 import de.legoshi.parkourcalc.core.route.RouteRows.Played;
+import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
@@ -22,7 +23,7 @@ final class RowsWeb {
     private static final int LANDINGS = 2;
     private static final int MISSES = 3;
     private static final int LONGEST = 60;
-    private static final int LATER = 12;
+    private static final int LATER = 24;
     private static final int TRIES = 40_000;
     private static final int CLIMBS = 3;
     private static final double SLOWS = 0.25;
@@ -38,6 +39,13 @@ final class RowsWeb {
     private static final double CARRY = 2.0;
     private static final double LOWER = 0.02;
     private static final double SAVES = 1.0;
+    private static final double CLOSES = 0.1;
+    private static final double BESIDE = 1.0;
+    private static final double MISSED = 1000.0;
+    private static final double CAUGHT = 100.0;
+    private static final double DEEP = 0.01;
+    private static final double HALF = 0.3;
+    private static final double TALL = 1.8;
     private static final double[] TURNS = {40.0, 8.0, 1.0};
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int[] RUNS = {RUN, RUN | FastMovement.A, RUN | FastMovement.D};
@@ -52,6 +60,7 @@ final class RowsWeb {
     private Played way;
     private FastPlayer out;
     private int start;
+    private FastPlayer land;
     private double creep;
     private double sink;
 
@@ -108,13 +117,20 @@ final class RowsWeb {
         FastPlayer next = way.states[(in + last) / 2 + 1];
         creep = Math.max(CREEPS, Far.of(next.posX - middle.posX, next.posZ - middle.posZ));
         sink = (way.states[in].posY - out.posY) / (last - in);
+        int joint = last;
+        while (joint < way.keys.length && joint - last < FALLS && !way.states[joint].onGround) joint++;
+        return sooner(in, last, joint, false) || way.states[joint].onGround && sooner(in, last, joint, true);
+    }
+
+    private boolean sooner(int in, int last, int joint, boolean passes) {
+        land = passes ? way.states[joint] : null;
         int from = in;
         for (int landings = 0; landings < LANDINGS && from > 0; landings++) {
             do from--; while (from > 0 && !(way.states[from].onGround && !way.states[from - 1].onGround));
             if (in - from > LONGEST) return false;
             start = from;
             Entry best = climbs(in);
-            if (best.ticks < last - from - SAVES && creeps(best, in, last)) return true;
+            if (best.ticks < (passes ? joint : last) - from - SAVES && (passes ? passes(best, joint) : creeps(best, in, last))) return true;
         }
         return false;
     }
@@ -191,14 +207,60 @@ final class RowsWeb {
         player.follows = false;
         entry.ticks = Double.POSITIVE_INFINITY;
         entry.caught = entry.size;
+        double caught = 0.0;
         for (int i = 0; i < entry.size; i++) {
             step(player, entry.keys[i], entry.yaws[i], start + i);
+            if (land != null) {
+                if (lands(entry, i + 1, caught)) return;
+                caught += player.inWeb ? CAUGHT + depth(ModelReplay.at(worlds, start + i)) / DEEP : 0.0;
+                player.inWeb = false;
+            }
             if (!player.inWeb) continue;
             double creeps = Far.of(out.posX - player.posX - SLOWS * player.motionX, out.posZ - player.posZ - SLOWS * player.motionZ) / creep;
             entry.caught = i + 1;
             if (player.posY - creeps * sink >= out.posY - LOWER) entry.ticks = i + 1 + creeps;
             return;
         }
+    }
+
+    private boolean lands(Entry entry, int ticks, double caught) {
+        double off = Far.of(player.posX - land.posX, player.posZ - land.posZ);
+        if (!player.onGround || Math.abs(player.posY - land.posY) > LEVEL || off > BESIDE) {
+            entry.ticks = Math.min(entry.ticks, MISSED + caught + (off + Math.abs(player.posY - land.posY)) / CLOSES);
+            return false;
+        }
+        entry.caught = ticks;
+        entry.ticks = ticks + caught + (off + CARRY * Far.of(player.motionX - land.motionX, player.motionZ - land.motionZ)) / CLOSES;
+        return true;
+    }
+
+    private double depth(FastWorld world) {
+        double most = 0.0;
+        for (int x = (int) Math.floor(player.posX - HALF); x <= (int) Math.floor(player.posX + HALF); x++) {
+            for (int z = (int) Math.floor(player.posZ - HALF); z <= (int) Math.floor(player.posZ + HALF); z++) {
+                for (int y = (int) Math.floor(player.posY); y <= (int) Math.floor(player.posY + TALL); y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind == null || !kind.has(BlockKind.WEB)) continue;
+                    double wide = Math.min(Math.min(player.posX + HALF - x, x + 1 - player.posX + HALF), Math.min(player.posZ + HALF - z, z + 1 - player.posZ + HALF));
+                    most = Math.max(most, Math.min(wide, Math.min(player.posY + TALL - y, y + 1 - player.posY)));
+                }
+            }
+        }
+        return most;
+    }
+
+    private boolean passes(Entry best, int joint) {
+        int most = joint - start;
+        int[] keys = new int[most + LATE];
+        float[] yaws = new float[most + LATE];
+        FastPlayer p = way.states[start].copy();
+        p.follows = false;
+        for (int at = 0; at < best.caught; at++) {
+            step(p, best.keys[at], best.yaws[at], start + at);
+            keys[at] = best.keys[at];
+            yaws[at] = p.yaw;
+        }
+        return best.caught < most && joins(p, keys, yaws, best.caught, joint);
     }
 
     private void step(FastPlayer p, int key, float yaw, int at) {
@@ -242,6 +304,11 @@ final class RowsWeb {
             p = player.copy();
             p.follows = false;
         }
+        return joins(p, keys, yaws, at, joint);
+    }
+
+    private boolean joins(FastPlayer p, int[] keys, float[] yaws, int at, int joint) {
+        int n = way.keys.length;
         int[] oldKeys = Arrays.copyOfRange(way.keys, joint, n);
         float[] oldYaws = Arrays.copyOfRange(way.yaws, joint, n);
         FastPlayer[] states = Arrays.copyOfRange(way.states, joint, n + 1);
