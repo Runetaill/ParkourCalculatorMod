@@ -135,6 +135,17 @@ public class StepRoadTest {
         stopsAt(from, stands(0.5));
     }
 
+    @Test
+    public void aStopOneMillimetreFromTheEdgeDoesNotFall() {
+        for (int i = 0; i < 24; i++) {
+            FastPlayer from = stands(0.3 + 0.03 * i);
+            from.motionX = 0.1 * Math.cos(i);
+            from.motionZ = 0.1 * Math.sin(i);
+            stopsAt(from, stands(1.299));
+            stopsAt(from, stands(-0.299));
+        }
+    }
+
     private void stopsAt(FastPlayer from, FastPlayer spot) {
         StepBoard board = board(1);
         StepArrival at = new StepArrival(board.map.start, from);

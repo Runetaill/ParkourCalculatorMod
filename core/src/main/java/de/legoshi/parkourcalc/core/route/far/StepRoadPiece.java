@@ -27,6 +27,7 @@ final class StepRoadPiece {
     private static final long CLICKING = 12_000_000_000L;
     private static final long FIRST_CHAIN = 1_500_000_000L;
     private static final long MOST_CHAINS = 6_000_000_000L;
+    private static final long WET_CHAINS = 12_000_000_000L;
     private static final long TRIED = 50_000_000L;
     private static final int MOST_WIDER = 3;
     private static final int MOST_DOUBLED = 4;
@@ -109,9 +110,11 @@ final class StepRoadPiece {
         }
         StepFlyer flyer = new StepFlyer(next, this::over);
         if (!job.chain.isEmpty()) {
+            StepLand.Node takeoff = job.chain.get(job.chain.size() - 2);
+            long most = takeoff.swims() || takeoff.dips() ? WET_CHAINS : MOST_CHAINS;
             long asked = FIRST_CHAIN << job.chained;
-            rest = StepClock.after(Math.min(MOST_CHAINS, StepFlyer.MOST_BESIDE * asked));
-            if (!flyer.chains(job.chain, Math.min(MOST_CHAINS, asked))) {
+            rest = StepClock.after(Math.min(most, StepFlyer.MOST_BESIDE * asked));
+            if (!flyer.chains(job.chain, Math.min(most, asked))) {
                 return;
             }
             rest = StepClock.after(flight);

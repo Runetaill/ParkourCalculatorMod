@@ -34,6 +34,8 @@ final class StepProof {
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
+    private static final int LEAVING_SHARE = 20;
+    private static final long LEAVING_NANOS = 60_000_000L;
     private static final long LONGEST_NANOS = 1_000_000_000L;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
@@ -155,12 +157,26 @@ final class StepProof {
         return out;
     }
 
-    boolean rests() {
-        return rests(SHARE);
+    StepMap.Step open(StepMap.Step step) {
+        return neverLands(step) ? besides(step).filter(other -> !neverLands(other)).findFirst().orElse(null) : step;
     }
 
-    boolean rests(int share) {
-        return left.get() > free() + (board.worked() + beside.get()) / share;
+    List<StepMap.Step> others(StepMap.Step step, int most) {
+        return besides(step).filter(other -> other.edge != step.edge || other.to != step.to).filter(other -> !neverLands(other)).limit(most).collect(Collectors.toList());
+    }
+
+    boolean leavesAll(StepMap.Step step) {
+        return leaves(step) && besides(step).allMatch(this::leaves);
+    }
+
+    private Stream<StepMap.Step> besides(StepMap.Step step) {
+        return part(step.from).stream().flatMap(from -> board.steps.known(from).stream())
+                .filter(other -> other != step && other.to.part == step.to.part && !other.beside)
+                .sorted(Comparator.comparingDouble(StepMap.Step::untriedCost));
+    }
+
+    boolean rests() {
+        return left.get() > free() + (board.worked() + beside.get()) / LEAVING_SHARE;
     }
 
     void works(long nanos) {
@@ -208,7 +224,7 @@ final class StepProof {
     }
 
     private static boolean asks(StepLand.Node from, StepMap.Step step) {
-        return (from.stands() && !from.slime || from.hangs()) && step.springs.isEmpty() && !step.swims && !step.beside && (step.to.stands() || step.to.hangs());
+        return from.stands() && !from.slime && step.springs.isEmpty() && !step.swims && !step.beside && step.to.stands();
     }
 
     boolean isKnown(StepMap.Step step) {
@@ -251,11 +267,13 @@ final class StepProof {
                 return false;
             }
             long began = StepClock.nanos();
-            out = neverLands(until(shared, parts < DEEP_PARTS ? LONGEST_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
+            out = neverLands(until(shared, !plans ? LEAVING_NANOS : parts < DEEP_PARTS ? LONGEST_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
             if (board.task.over()) {
                 return false;
             }
-            known.put(key, out);
+            if (plans || out == JumpProof.NEVER || StepClock.nanos() - began < LEAVING_NANOS) {
+                known.put(key, out);
+            }
             tells(step, out == JumpProof.NEVER ? "never" : "open " + parts, began, plans);
         }
         return out == JumpProof.NEVER;

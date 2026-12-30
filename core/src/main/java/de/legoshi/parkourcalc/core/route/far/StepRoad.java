@@ -37,7 +37,6 @@ final class StepRoad {
     private static final long TELLS = 5_000_000_000L;
     private static final int MOST_LEADS = 24;
     private static final int MOST_LEAVING = 12;
-    private static final int RULED_OUT = 20;
     private static final int MOST_BACK = 2;
     private static final int MOST_AGAINS = 3;
     private static final int CHAINED = 1;
@@ -48,7 +47,6 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
-    private static final double NEVER = 20000.0;
     private static final double NO = 3000.0;
     private static final double MOST = 20000.0;
     private static final double UNKNOWN = 600.0;
@@ -99,6 +97,7 @@ final class StepRoad {
     private static final int ALL = 4;
     private static final long STANDS = 60_000_000_000L;
     private static final long PATIENCE = 240_000_000_000L;
+    private static final int OTHER_PARTS = 4;
     static final double SAME = 1.0e-3;
     private static final double SAME_BOUNCE = 0.02;
     private static final double WET = 300.0;
@@ -280,6 +279,9 @@ final class StepRoad {
     private final Deque<Join> joins = new ArrayDeque<Join>();
     private final Set<Long> vainParks = ConcurrentHashMap.newKeySet();
     private volatile Plan known;
+    private volatile Plan lineKnown;
+    private Place lineFrom;
+    private List<StepMap.Step> nextLine;
     private Plan plan;
     private boolean stale = true;
     private int plans;
@@ -301,9 +303,6 @@ final class StepRoad {
     private int turns;
     private int warned = -1;
     private volatile boolean begun;
-    private long judging;
-    private int judgedJumps;
-    private int ruledOut;
     private final AtomicBoolean hearing = new AtomicBoolean();
     private long listened;
     private int heard;
@@ -587,12 +586,20 @@ final class StepRoad {
             List<StepMap.Step> asked = asked();
             if (asked != null) {
                 long since = System.nanoTime();
-                StepMap.Step never = asked.stream().filter(first.proof::neverLands).findFirst().orElse(null);
-                StepAsks.Answer answer = never == null ? checks(asked) : StepAsks.Answer.NEVER;
-                answers(never == null ? asked : Collections.singletonList(never), answer, since);
+                List<StepMap.Step> open = asked.stream().map(first.proof::open).collect(Collectors.toList());
+                int never = open.indexOf(null);
+                List<StepMap.Step> judged = never < 0 ? open : Collections.singletonList(asked.get(never));
+                StepAsks.Answer answer = never < 0 ? checks(open) : StepAsks.Answer.NEVER;
+                for (StepMap.Step other : answer == StepAsks.Answer.NO && open.size() == 1 ? first.proof.others(open.get(0), OTHER_PARTS) : new ArrayList<StepMap.Step>()) {
+                    if (answer == StepAsks.Answer.NO) {
+                        judged = Collections.singletonList(other);
+                        answer = checks(judged);
+                    }
+                }
+                answers(judged, answer, since);
                 spends(0, since);
-                if (answer == StepAsks.Answer.YES && asked.size() > 1) {
-                    chains(asked);
+                if (answer == StepAsks.Answer.YES && judged.size() > 1) {
+                    chains(judged);
                 }
                 continue;
             }
@@ -660,6 +667,15 @@ final class StepRoad {
             kept.checks(asked, out);
         }
         return out;
+    }
+
+    private List<StepMap.Step> nextLine(Place front) {
+        if (lineFrom != front || lineKnown != known) {
+            nextLine = line(front, null);
+            lineFrom = front;
+            lineKnown = known;
+        }
+        return nextLine;
     }
 
     private synchronized void runsUp(StepMap.Step step) {
@@ -854,7 +870,6 @@ final class StepRoad {
         if (System.nanoTime() - timed > TIMES) {
             timed = System.nanoTime();
             says("ROAD time %.0f s checks, %.0f s leaps, %.0f s plans, %.0f s idle, %.0f s pieces", times[0] / 1.0e9, times[1] / 1.0e9, times[2] / 1.0e9, times[3] / 1.0e9, times[4] / 1.0e9);
-            says("ROAD rules out %d of %d jumps in %.0f s", ruledOut, judgedJumps, judging / 1.0e9);
             says("ROAD parts %s", isles.stream().map(isle -> at(isle.starts.get(0).node) + " " + isle.places.size() + "/" + isle.starts.size() + String.format(Locale.ROOT, " %.0f", isle.least())).collect(Collectors.joining(" | ")));
         }
     }
@@ -877,8 +892,8 @@ final class StepRoad {
         worked = 0L;
         forgives += FORGIVES / 2;
         shortest = StepMap.NEVER;
-        dear.values().removeIf(price -> price < NEVER);
-        said.forEach((key, price) -> dear.merge(key, price, Math::max));
+        dear.clear();
+        dear.putAll(said);
         doubted.clear();
         shadowed.clear();
         spent.clear();
@@ -994,7 +1009,7 @@ final class StepRoad {
     }
 
     private StepMap.Step leaving() {
-        if (first.proof.rests(RULED_OUT)) {
+        if (first.proof.rests()) {
             return null;
         }
         StepMap.Step next = leaving.poll();
@@ -1014,16 +1029,12 @@ final class StepRoad {
     }
 
     private void rulesOut(StepMap.Step step) {
-        long since = System.nanoTime();
-        boolean never = !isLanded(key(step)) && first.proof.leaves(step);
+        if (isLanded(key(step)) || !first.proof.leavesAll(step)) {
+            return;
+        }
         synchronized (this) {
-            judging += System.nanoTime() - since;
-            judgedJumps++;
-            if (!never) {
-                return;
-            }
-            ruledOut++;
-            costs(key(step), NEVER, Math::max);
+            said.merge(key(step), NO, Math::max);
+            costs(key(step), NO, Math::max);
             denied.add(key(step));
             stale = true;
         }
@@ -1031,12 +1042,13 @@ final class StepRoad {
 
     private synchronized List<StepMap.Step> asked() {
         opened = opened == 0L ? System.nanoTime() : opened;
-        if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2) || checked > ASKS + (System.nanoTime() - opened) / ASKED * hands) {
+        if (known == null || hands > FEW && real.busy == 0 || asking >= Math.max(1, hands / 2)) {
             return null;
         }
         Place front = front(real, true);
-        List<StepMap.Step> out = front == null ? null : asks.next(line(front, null));
-        out = out == null ? exit() : out;
+        boolean spent = checked > ASKS + (System.nanoTime() - opened) / ASKED * hands;
+        List<StepMap.Step> out = front == null ? null : spent ? asks.soon(nextLine(front)) : asks.next(nextLine(front));
+        out = out == null && !spent ? exit() : out;
         asking += out == null ? 0 : 1;
         return out;
     }
@@ -1074,7 +1086,7 @@ final class StepRoad {
             StepMap.Step last = asked.get(asked.size() - 1);
             long key = key(landed.contains(key(last)) ? asked.get(0) : last);
             answer = answer != StepAsks.Answer.NEVER && first.presses != null && !first.map.doors.runUps(last.from, task.world).isEmpty() ? StepAsks.Answer.MAYBE : answer;
-            double price = answer == StepAsks.Answer.NEVER ? NEVER : answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
+            double price = answer == StepAsks.Answer.NEVER || answer == StepAsks.Answer.NO ? NO : answer == StepAsks.Answer.MAYBE ? MAYBE : UNKNOWN;
             said.merge(key, price, Math::max);
             costs(key, price, Math::max);
             if (answer != StepAsks.Answer.MAYBE && asked.size() == 1) {
@@ -1084,7 +1096,7 @@ final class StepRoad {
                 denied.add(key);
             }
             if (answer == StepAsks.Answer.NEVER && !landed.contains(twin(key))) {
-                costs(twin(key), NEVER, Math::max);
+                costs(twin(key), NO, Math::max);
             }
             if ((answer == StepAsks.Answer.MAYBE || answer == StepAsks.Answer.UNKNOWN) && asked.size() == 1) {
                 doubtful.add(key);
@@ -1901,6 +1913,9 @@ final class StepRoad {
     synchronized boolean passes(Job job) {
         Isle isle = job.from.from.isle.now();
         Place there = isle.places.get(job.to.part);
+        if (!job.chain.isEmpty() && there != null && there.from != job.from.start) {
+            return true;
+        }
         return job.to.aim ? isle.end != null : there != null && there.from != job.from.start && there.left < job.from.left;
     }
 
