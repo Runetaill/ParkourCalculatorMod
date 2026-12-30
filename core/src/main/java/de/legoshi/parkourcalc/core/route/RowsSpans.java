@@ -100,6 +100,7 @@ final class RowsSpans {
         final RowsCut.Arrival lead;
         private final double ease;
         private final double whole;
+        private final boolean water;
         private final boolean wet;
         private final int ticks;
         private int at;
@@ -113,6 +114,7 @@ final class RowsSpans {
             this.lead = lead;
             this.ease = ease;
             this.ticks = ticks;
+            water = wet;
             this.wet = wet && isWild();
             whole = whole(ticks) * (this.wet ? WET_LONGER : 1.0);
         }
@@ -134,9 +136,10 @@ final class RowsSpans {
             if (isWild() && !wet) return rest * ease * WILD_EASE * Math.pow(2.0, level);
             double room = known.proven > 0 ? ticks - known.proven : Math.max(ROOM, ticks - known.guess);
             double share = ROOM / Math.max(LEAST_ROOM, room);
-            share = share < 1.0 && ease <= 1.0 && known.guess < ticks ? share * share : share;
-            if (wet) return rest / WET_LONGER * ease * share;
-            return rest * ease * (asked.isNew(level) ? FIRST_EASE : 1.0) * (1.0 + REFUSED * known.arrivals.size()) * share;
+            share = share < 1.0 && ease <= 1.0 && known.guess < ticks && wet == water ? share * share : share;
+            double first = asked.isNew(level) && wet == water ? FIRST_EASE : 1.0;
+            if (wet) return rest / WET_LONGER * ease * first * share;
+            return rest * ease * first * (1.0 + REFUSED * known.arrivals.size()) * share;
         }
     }
 
