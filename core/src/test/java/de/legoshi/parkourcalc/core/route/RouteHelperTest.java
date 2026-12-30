@@ -34,6 +34,17 @@ public class RouteHelperTest {
     }
 
     @Test
+    public void deadMemoryIsLookedForWithNearlyAllCleaningThreads() {
+        assertEquals(12, RouteHelper.cleaners(32));
+        assertEquals(10, RouteHelper.lookers(32));
+        assertEquals(4, RouteHelper.cleaners(8));
+        assertEquals(3, RouteHelper.lookers(8));
+        for (int cores = 1; cores <= 64; cores++) {
+            assertTrue(RouteHelper.lookers(cores) >= 1 && RouteHelper.lookers(cores) <= RouteHelper.cleaners(cores));
+        }
+    }
+
+    @Test
     public void staysUnderTheLimitFromThePreferences() {
         assertEquals(4_000L, RouteHelper.memory(32, 32_600L, 22_000L, 4_000L));
         assertEquals(2_500L, RouteHelper.memory(32, 32_600L, 22_000L, 2_500L));
