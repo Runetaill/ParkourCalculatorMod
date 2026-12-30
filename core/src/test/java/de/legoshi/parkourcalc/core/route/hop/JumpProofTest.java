@@ -21,6 +21,7 @@ public class JumpProofTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind ICE = BlockKind.of("minecraft:ice", 0, 0.98F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
 
@@ -83,6 +84,62 @@ public class JumpProofTest {
         double least = proof().leastBounce(slime, 1.0, 1.5, top(2, 3, 0), 4.0, false, NODES);
         assertTrue("least " + least, least > 0.65 && least < 0.75);
         assertEquals(JumpProof.NO_BOUNCE, proof().leastBounce(slime, 1.0, 0.6, top(2, 3, 0), 4.0, false, NODES), 0.0);
+    }
+
+    @Test
+    public void aJumpOffALadderReachesLessFarThanOneFromTheFloor() {
+        for (int y = 5; y <= 7; y++) {
+            world.set(1, y, 0, STONE);
+            world.set(0, y, 0, LADDER);
+        }
+        world.set(-2, 3, 0, STONE);
+        world.set(-7, 3, 0, STONE);
+        int near = proof().leastTicks(0, 6, 0, top(-2, 3, 0), 4.0, false, NODES);
+        assertTrue("ticks " + near, near > 1 && near < JumpProof.NEVER);
+        assertEquals(JumpProof.NEVER, proof().leastTicks(0, 6, 0, top(-7, 3, 0), 4.0, false, NODES));
+    }
+
+    @Test
+    public void nothingIsKnownWhenTheFloorIsRightBesideTheLadder() {
+        world.set(1, 5, 0, STONE);
+        world.set(0, 5, 0, LADDER);
+        world.set(-1, 4, 0, STONE);
+        assertEquals(1, proof().leastTicks(0, 5, 0, top(-1, 4, 0), 5.0, false, NODES));
+    }
+
+    @Test
+    public void aStrongBounceGoesPastALadder() {
+        world.set(0, 0, 0, SLIME);
+        for (int y = 1; y <= 6; y++) {
+            world.set(1, y, 0, STONE);
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, 1, STONE);
+            world.set(0, y, -1, STONE);
+        }
+        for (int y = 2; y <= 4; y++) {
+            world.set(0, y, 0, LADDER);
+        }
+        assertTrue(proof().leastBounce(top(0, 0, 0), 1.0, 1.6, top(1, 6, 0), 7.0, false, 3000) <= 1.6);
+        assertEquals(JumpProof.NO_BOUNCE, proof().leastBounce(top(0, 0, 0), 1.0, 0.8, top(1, 6, 0), 7.0, false, 3000), 0.0);
+    }
+
+    @Test
+    public void aBounceInTheWrongDirectionDoesNotReachWhatOneTowardsItDoes() {
+        world.set(0, 0, 0, SLIME);
+        world.set(5, 3, 0, STONE);
+        int towards = proof().leastTicksFrom(bounced(0.3), top(5, 3, 0), 4.0, false, NODES);
+        assertTrue("ticks " + towards, towards > 1 && towards < JumpProof.NEVER);
+        assertEquals(JumpProof.NEVER, proof().leastTicksFrom(bounced(-0.3), top(5, 3, 0), 4.0, false, NODES));
+    }
+
+    private static FastPlayer bounced(double x) {
+        FastPlayer out = new FastPlayer();
+        out.posX = 0.5;
+        out.posY = 1.0;
+        out.posZ = 0.5;
+        out.motionX = x;
+        out.motionY = 0.9;
+        return out;
     }
 
     @Test

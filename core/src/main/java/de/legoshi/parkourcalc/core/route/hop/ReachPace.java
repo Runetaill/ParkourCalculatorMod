@@ -515,7 +515,7 @@ public final class ReachPace {
             to.flies = flies(to.rect, to.high);
         }
         double[] out = to.flies.clone();
-        if (begin != null && Math.abs(begin[0] - (to.rect[0] + to.rect[1]) / 2.0) < WIDE && Math.abs(begin[2] - (to.rect[2] + to.rect[3]) / 2.0) < WIDE) {
+        if (begin != null && Math.abs(begin[0] - (to.rect[0] + to.rect[1]) / 2.0) < WIDE + 1 && Math.abs(begin[2] - (to.rect[2] + to.rect[3]) / 2.0) < WIDE + 1) {
             out = most(out, all(begin[3]));
         }
         for (Top from : around(to.rect, WIDE)) {

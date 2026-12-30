@@ -46,6 +46,7 @@ final class StepMap {
     private static final double DOUBLES = 1.5;
     private static final double SHARE = 0.04;
     private static final double DEAREST = 10000.0;
+    private static final double RULED_OUT = 40000.0;
     private static final int COUNTED = 8;
     private static final double SHORT = 1.0;
     private static final int SHORT_TRIES = 2;
@@ -155,6 +156,7 @@ final class StepMap {
         private final Step soaks;
         StepScout.Look look;
         private volatile Tried tried = Tried.NOTHING;
+        private volatile boolean never;
         private boolean judged;
         private volatile Step later;
         private int id = -1;
@@ -204,8 +206,9 @@ final class StepMap {
             return new Step(from, to, new Way(this), new Alike(), beside);
         }
 
-        private void recalls(Step was) {
-            double doubts = was.doubts();
+        private void recalls(Step was, boolean same) {
+            double doubts = was.never && !same ? guess() : was.doubts();
+            never = was.never && same;
             double soaked = tried.refused;
             tried = was.tried == Tried.NOTHING ? Tried.NOTHING : new Tried(was.tried);
             if (tried != Tried.NOTHING || soaked > 0.0 || doubts != guess()) {
@@ -551,6 +554,23 @@ final class StepMap {
 
         void refutes(double speed) {
             doubts(DEAREST, speed);
+        }
+
+        void rulesOut() {
+            if (later != null) {
+                later.rulesOut();
+                return;
+            }
+            never = true;
+            doubts(RULED_OUT, unfailed());
+        }
+
+        boolean never() {
+            return never && !landed();
+        }
+
+        boolean guessed() {
+            return guessed;
         }
 
         void doubts(double ticks, double speed) {
@@ -955,7 +975,7 @@ final class StepMap {
                 StepLand.Node to = places.get(place(was.to));
                 for (Step now : known(from)) {
                     if (now.to == to && !now.beside && !now.landed() && now.doors.equals(was.doors)) {
-                        now.recalls(was);
+                        now.recalls(was, false);
                         now.look = null;
                     }
                 }
@@ -972,7 +992,7 @@ final class StepMap {
             for (Step was : old.steps.getOrDefault(all.getKey(), Collections.<Step>emptyList())) {
                 for (Step now : all.getValue()) {
                     if (now.to == was.to && now.ticks == was.ticks && now.beside == was.beside && now.doors.equals(was.doors)) {
-                        now.recalls(was);
+                        now.recalls(was, old.map == map);
                     }
                 }
             }
