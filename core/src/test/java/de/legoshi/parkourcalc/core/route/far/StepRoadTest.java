@@ -28,6 +28,7 @@ public class StepRoadTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final int STONES = 36;
     private static final int APART = 4;
     private static final long LONGEST = 40_000_000_000L;
@@ -243,6 +244,44 @@ public class StepRoadTest {
         road.lands(start, bounces(on, 0.9));
         assertEquals(0.9, road.real.places.get(on.part).at.player.motionY, 0.0);
         assertTrue(road.prices().isEmpty());
+    }
+
+    @Test
+    public void aMissedJumpMakesTheHarderOnesOntoItsPlaceDearAndLeavesTheEasierOneCheap() {
+        world.set(5 * APART + 2, 0, 2, STONE);
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node onto = stone(board, 5);
+        StepLand.Node near = board.map.nodes.stream().filter(node -> node.z > 2.0).findFirst().get();
+        StepMap.Step missed = jump(board, stone(board, 4), onto);
+        road.costs(StepRoad.key(missed), 200.0, Math::max);
+        road.pricesOnto(missed);
+        assertEquals(200.0, road.priced(jump(board, stone(board, 6), onto)), 0.0);
+        assertEquals(0.0, road.priced(jump(board, near, onto)), 0.0);
+        assertTrue(StepRoad.isHarder(missed, jump(board, near, onto)));
+        assertFalse(StepRoad.isHarder(jump(board, near, onto), missed));
+    }
+
+    @Test
+    public void aMissOutOfWaterMakesEveryJumpOutOfWaterOntoThatPlaceDear() {
+        world.set(5 * APART - 1, 0, 0, WATER);
+        world.set(5 * APART + 1, 0, 0, WATER);
+        StepBoard board = board(1);
+        StepRoad road = new StepRoad(board, null, true);
+        road.renews();
+        StepLand.Node onto = stone(board, 5);
+        List<StepMap.Step> wet = board.steps.into(onto).stream().filter(step -> step.from.swims()).collect(Collectors.toList());
+        assertTrue(wet.stream().map(step -> step.from.part).distinct().count() > 1);
+        road.pricesWet(wet.get(0));
+        wet.forEach(step -> assertEquals(300.0, road.priced(step), 0.0));
+        road.pricesWet(wet.get(0));
+        wet.forEach(step -> assertEquals(600.0, road.priced(step), 0.0));
+        assertEquals(0.0, road.priced(jump(board, stone(board, 4), onto)), 0.0);
+    }
+
+    private static StepMap.Step jump(StepBoard board, StepLand.Node from, StepLand.Node to) {
+        return board.steps.into(to).stream().filter(step -> step.from.part == from.part).findFirst().get();
     }
 
     @Test

@@ -104,6 +104,7 @@ final class StepRoad {
     private static final double SAME_BOUNCE = 0.02;
     private static final double WET = 300.0;
     private static final double EVEN = 0.05;
+    private static final long NOTED_NANOS = 500_000_000L;
     private static final double SHORT = 60.0;
     private static final int MOST_IDLE = 4;
     private static final int MARKS = 16;
@@ -319,6 +320,7 @@ final class StepRoad {
     private double shortest = StepMap.NEVER;
     private long worked;
     private long forgives = FORGIVES;
+    private final Set<Long> forgiven = new HashSet<Long>();
 
     StepRoad(StepBoard first, KnownWays ways, boolean whole) {
         this.first = first;
@@ -458,7 +460,7 @@ final class StepRoad {
         costs(key, price, Math::max);
     }
 
-    private void costs(long key, double price, BinaryOperator<Double> both) {
+    void costs(long key, double price, BinaryOperator<Double> both) {
         marks(key);
         dear.merge(key, price, both);
     }
@@ -694,6 +696,7 @@ final class StepRoad {
 
     private void leaps(StepMap.Step leap) {
         Set<Integer> from = new HashSet<Integer>();
+        long since = StepClock.nanos();
         boolean lands = leaps.leaps(steps, leap, this::reaches, (node, rest, at) -> {
             from.add(node.part);
             if (node.part != leap.from.part && leaps.passes(rest, at, leap.from.part)) {
@@ -701,6 +704,9 @@ final class StepRoad {
             }
             leapt(node, rest, at);
         });
+        if (from.isEmpty() && StepClock.nanos() - since > NOTED_NANOS) {
+            says("ROAD tries %s > %s for %.1f s, no landing yet", at(leap.from), at(leap.to), (StepClock.nanos() - since) / 1.0e9);
+        }
         if (from.contains(leap.from.part)) {
             learns(Collections.singleton(key(leap)));
             leavesToSolved(leap);
@@ -897,8 +903,8 @@ final class StepRoad {
         worked = 0L;
         forgives += FORGIVES / 2;
         shortest = StepMap.NEVER;
-        dear.clear();
-        dear.putAll(said);
+        dear.entrySet().removeIf(entry -> entry.getValue() < NO || forgiven.add(entry.getKey()));
+        said.forEach((key, price) -> dear.merge(key, price, Math::max));
         doubted.clear();
         shadowed.clear();
         spent.clear();
@@ -2163,7 +2169,7 @@ final class StepRoad {
             asksAgain(from, stuck);
             return;
         }
-        double old = dear.getOrDefault(key(stuck), 0.0);
+        double old = priced(stuck);
         boolean rested = old < NO && !root.moves && root.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
@@ -2191,6 +2197,10 @@ final class StepRoad {
         stale = true;
     }
 
+    double priced(StepMap.Step step) {
+        return dear.getOrDefault(key(step), 0.0);
+    }
+
     private void pricesColumn(StepMap.Step stuck, double more) {
         for (StepMap.Step step : stuck.to.hangs() && !landed.contains(key(stuck)) ? steps.from(stuck.from) : new ArrayList<StepMap.Step>()) {
             if (sharesColumn(step.to, stuck.to) && !landed.contains(key(step))) {
@@ -2199,7 +2209,7 @@ final class StepRoad {
         }
     }
 
-    private void pricesWet(StepMap.Step stuck) {
+    void pricesWet(StepMap.Step stuck) {
         if (!isWet(stuck) || landed.contains(key(stuck))) {
             return;
         }
@@ -2214,7 +2224,7 @@ final class StepRoad {
         says("ROAD prices %d jumps out of water onto %s, %.0f ticks", count, at(stuck.to), price);
     }
 
-    private void pricesOnto(StepMap.Step stuck) {
+    void pricesOnto(StepMap.Step stuck) {
         if (landed.contains(key(stuck)) || !takesOff(stuck)) {
             return;
         }

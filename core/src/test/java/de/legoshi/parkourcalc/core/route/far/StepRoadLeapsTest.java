@@ -8,11 +8,13 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -78,6 +80,20 @@ public class StepRoadLeapsTest {
         leaps.lands(jumps.get(1), new StepAsks.Flight(player, new int[1], new float[1]));
         assertSame(jumps.get(1), leaps.next(HANDS, step -> false, NO_PLAN));
         assertNull(leaps.next(HANDS, step -> false, NO_PLAN));
+    }
+
+    @Test
+    public void twoCheckedJumpsAreSolvedTogetherFromStandstill() {
+        world.set(2, 0, 0, STONE);
+        List<StepMap.Step> jumps = jumps();
+        StepMap.Step first = jumps.stream().filter(step -> step.from.x > 1.5 && step.from.x < 3.5 && step.to.x > 3.5 && step.to.x < 5.5).findFirst().get();
+        StepMap.Step second = steps.from(first.to).stream().filter(step -> !step.beside && step.to.x > 6.5).findFirst().get();
+        List<StepMap.Step> line = Arrays.asList(first, second);
+        StepArrival at = leaps(() -> false).chains(line, line);
+        assertNotNull(at);
+        assertEquals(second.to.part, at.node.part);
+        assertTrue(at.player.onGround);
+        assertNull(leaps(() -> true).chains(line, line));
     }
 
     private static StepMap.Step to(List<StepMap.Step> jumps, double height) {
