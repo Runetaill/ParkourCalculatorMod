@@ -57,7 +57,7 @@ final class StepToss {
     private static final double MOST_CURVE = 1.1;
     private static final double RESTS = 0.8;
     private static final double SLANTED = 45.0;
-    private static final int ANEW = Integer.getInteger("anew", 5000);
+    private static final int ANEW = 5000;
     private static final double GRIP = 0.3;
     private static final int MOST_SINK = 8;
     private static final double SLOW = 0.1;
