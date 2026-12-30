@@ -475,9 +475,13 @@ public class StepRoadTest {
         road.renews();
         StepMap.Step jump = jump(board, stone(board, 4), stone(board, 5));
         road.strikes(jump, 4_100_000_000L);
-        assertEquals(0.0, road.priced(jump), 0.0);
+        assertEquals(0.0, road.prices().getOrDefault(StepRoad.key(jump), 0.0), 0.0);
         road.strikes(jump, 4_100_000_000L);
-        assertEquals(StepOdds.missed(jump, 1), road.priced(jump), 1.0e-9);
+        assertEquals(StepOdds.missed(jump, 1), road.prices().getOrDefault(StepRoad.key(jump), 0.0), 1.0e-9);
+    }
+
+    private static StepMap.Step jump(StepBoard board, StepLand.Node from, StepLand.Node to) {
+        return board.steps.from(from).stream().filter(step -> step.to.part == to.part).findFirst().get();
     }
 
     private StepBoard board(int threads) {

@@ -43,7 +43,6 @@ final class StepAsks {
     private static final int OWN_HOPS = 2;
     private static final int SOON = 8;
     private static final int SEARCHED_SPOTS = 4;
-    private static final double STANDING = 0.05;
     private static final double SLOW = 0.2;
     private static final double FAST = 0.32;
     private static final long GLIDE_NANOS = 1_000_000_000L;
