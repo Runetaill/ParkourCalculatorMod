@@ -23,8 +23,28 @@ public class StepSoaksTest {
 
     @Test
     public void waterThatOnlyAPlayerWithSpeedReachesIsDearOnASmallFloor() {
-        assertEquals(StepSoaks.NEEDS_SPEED, price(5, 5, 1, false, false), 0.0);
-        assertEquals(0.0, price(5, 5, 12, false, false), 0.0);
+        assertEquals(StepSoaks.NEEDS_SPEED, overAFloor(1), 0.0);
+        assertEquals(0.0, overAFloor(12), 0.0);
+    }
+
+    private static double overAFloor(int length) {
+        FastWorld world = pool(5, 5, length, false, false);
+        world.set(5, 1, 0, STONE);
+        StepLand map = map(world, 5, 3.0);
+        return price(map, water(map, 5));
+    }
+
+    @Test
+    public void hangingWaterThePlayerOnlyFallsThroughIsDearFromAnyFloor() {
+        assertEquals(StepSoaks.NEEDS_SPEED, price(5, 5, 12, false, false), 0.0);
+        assertEquals(0.0, price(5, 5, 12, false, false, true), 0.0);
+    }
+
+    @Test
+    public void aPlayerFloatsInHangingWaterOnlyWhenNotFallingTooFast() {
+        assertTrue(StepFlight.floats(0.0, -0.2, -0.6));
+        assertFalse(StepFlight.floats(0.0, -0.45, -0.6));
+        assertTrue(StepFlight.floats(0.0, -0.45, -1.6));
     }
 
     @Test
@@ -106,6 +126,10 @@ public class StepSoaksTest {
     }
 
     private static FastWorld pool(int x, int to, int length, boolean hasRunIn, boolean onAWall) {
+        return pool(x, to, length, hasRunIn, onAWall, false);
+    }
+
+    private static FastWorld pool(int x, int to, int length, boolean hasRunIn, boolean onAWall, boolean isDeep) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
         for (int i = 0; i <= length; i++) {
             world.set(-i, 0, 0, STONE);
@@ -114,14 +138,18 @@ public class StepSoaksTest {
             world.set(-i, 0, 0, STONE);
         }
         for (int i = x; i <= to; i++) {
-            world.set(i, 2, 0, onAWall ? STONE : BlockKind.EMPTY);
             world.set(i, 3, 0, WATER);
+            world.set(i, 2, 0, isDeep ? WATER : onAWall ? STONE : BlockKind.EMPTY);
         }
         return world;
     }
 
     private static double price(int x, int to, int length, boolean hasRunIn, boolean onAWall) {
-        StepLand map = map(pool(x, to, length, hasRunIn, onAWall), to, 3.0);
+        return price(x, to, length, hasRunIn, onAWall, false);
+    }
+
+    private static double price(int x, int to, int length, boolean hasRunIn, boolean onAWall, boolean isDeep) {
+        StepLand map = map(pool(x, to, length, hasRunIn, onAWall, isDeep), to, 3.0);
         StepLand.Node pool = map.nodes.stream().filter(node -> (node.swims() || node.dips()) && (int) Math.floor(node.x) == to).findFirst().orElse(null);
         assertNotNull(pool);
         return map.soaks.price(at(map, 0.5, 1.0, 0.5), pool, map.nodes);

@@ -51,6 +51,8 @@ final class StepPatch {
         }
     }
 
+    private enum Way { CORNERS, SIDES, EAST, SOUTH }
+
     private final Grid grid;
     private long[] bits = NOTHING;
     private int firstRow;
@@ -386,6 +388,14 @@ final class StepPatch {
     }
 
     void widen(boolean corners, StepWalls walls) {
+        widen(corners ? Way.CORNERS : Way.SIDES, walls);
+    }
+
+    void slides(boolean east, StepWalls walls) {
+        widen(east ? Way.EAST : Way.SOUTH, walls);
+    }
+
+    private void widen(Way way, StepWalls walls) {
         if (top > bottom) {
             return;
         }
@@ -403,7 +413,7 @@ final class StepPatch {
         Shelf shelf = SHELF.get();
         long[] out = shelf.take((south - north + 1) * span);
         for (int word = low; word <= high; word++) {
-            column(out, word - low, span, north, south, word, corners, walls);
+            column(out, word - low, span, north, south, word, way, walls);
         }
         shelf.gives(bits);
         bits = out;
@@ -411,7 +421,8 @@ final class StepPatch {
         bounds(north, south, low, high);
     }
 
-    private void column(long[] out, int to, int span, int north, int south, int word, boolean corners, StepWalls walls) {
+    private void column(long[] out, int to, int span, int north, int south, int word, Way way, StepWalls walls) {
+        boolean corners = way == Way.CORNERS;
         long[] from = bits;
         int step = wide;
         int next = at(top, word);
@@ -434,7 +445,7 @@ final class StepPatch {
                 if (walls != null && (row == north || (row & 63) == 0)) {
                     tile = walls.tile(word, row);
                 }
-                long all = last | now | (corners ? grown : coming);
+                long all = way == Way.EAST ? now : way == Way.SOUTH ? last | beside | coming : last | now | (corners ? grown : coming);
                 out[to] = tile.length == 0 ? all : all & ~tile[row & 63];
                 to += span;
             }

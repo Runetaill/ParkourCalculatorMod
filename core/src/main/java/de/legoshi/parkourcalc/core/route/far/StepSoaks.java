@@ -18,6 +18,7 @@ final class StepSoaks {
     static final double OUT_OF_REACH = 5000.0;
     static final double NEEDS_SPEED = 1500.0;
     private static final double NEAR = 2.5;
+    private static final double SAME = 1.0e-3;
     private static final double SLOW = 0.2;
     private static final double SMALL = 3.1;
     private static final double FAST = 0.28;
@@ -148,11 +149,30 @@ final class StepSoaks {
     }
 
     private double enters(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
-        double low = pool.height - StepBlocks.SOAKED;
-        if (from.height + apex >= low + 1.0 || HopRects.gap(from.rects, pool.rects) < NEAR) {
+        if (from.height + apex >= pool.height + 2.0 || HopRects.gap(from.rects, pool.rects) < NEAR) {
             return 0.0;
         }
         return known.computeIfAbsent(Arrays.<Object>asList(Arrays.deepHashCode(from.rects), from.height, Arrays.deepHashCode(pool.rects), pool.height), k -> judges(from, pool, nodes));
+    }
+
+    private static double floats(double height, StepLand.Node pool, List<StepLand.Node> nodes) {
+        double low = pool.height - StepBlocks.SOAKED;
+        double bottom = low - (pool.dip == null ? pool.deep : pool.dip.deep);
+        if (nodes.stream().anyMatch(node -> node.stands() && node.height > bottom && node.height < pool.height && Arrays.stream(node.rects).anyMatch(rect -> HopRects.touch(rect, pool.region)))) {
+            return low;
+        }
+        double y = height;
+        boolean floated = false;
+        for (double vy = StepLand.JUMP; vy > 0.0 || y > low; vy = StepFlight.falling(vy)) {
+            y += vy;
+            if (vy <= 0.0 && y <= pool.height + 1.0 - StepBlocks.WET) {
+                if (!StepFlight.floats(y, StepFlight.falling(vy), bottom)) {
+                    return floated ? Math.max(low, y + SAME) : low;
+                }
+                floated = true;
+            }
+        }
+        return low;
     }
 
     private static boolean isWet(StepLand.Node node) {
@@ -160,11 +180,20 @@ final class StepSoaks {
     }
 
     private double judges(StepLand.Node from, StepLand.Node pool, List<StepLand.Node> nodes) {
+        double floats = floats(from.height, pool, nodes);
+        if (from.height + apex >= floats + 1.0) {
+            return 0.0;
+        }
         double[][] cells = cells(Stream.of(pool));
-        if (asks(() -> false, WATER_NANOS).missesWater(from.rects, from.height, 0.0, cells, pool.height - pool.deep, pool.height, MOST_NODES)) {
+        double low = pool.height - pool.deep;
+        JumpProof proof = asks(() -> false, WATER_NANOS);
+        if (proof.missesWater(from.rects, from.height, 0.0, cells, low, pool.height, MOST_NODES)) {
             return OUT_OF_REACH;
         }
-        return isSmall(from, nodes) && asks(() -> false, WATER_NANOS).missesWater(from.rects, from.height, SLOW * pace, cells, pool.height - pool.deep, pool.height, MOST_NODES) ? NEEDS_SPEED : 0.0;
+        boolean sinks = floats > pool.height - StepBlocks.SOAKED;
+        double shallow = sinks ? floats + StepBlocks.SOAKED : low;
+        return sinks && proof.missesWater(from.rects, from.height, 0.0, cells, shallow, pool.height, MOST_NODES)
+                || isSmall(from, nodes) && proof.missesWater(from.rects, from.height, SLOW * pace, cells, shallow, pool.height, MOST_NODES) ? NEEDS_SPEED : 0.0;
     }
 
     private static boolean isSmall(StepLand.Node from, List<StepLand.Node> nodes) {

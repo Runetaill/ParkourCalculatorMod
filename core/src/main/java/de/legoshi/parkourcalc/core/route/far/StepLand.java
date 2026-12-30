@@ -69,7 +69,6 @@ final class StepLand {
         private int seen;
         private int offered;
         int[] sides = new int[0];
-        boolean kicks;
         StepSoak soak;
         int deep;
         Node dip;
@@ -104,7 +103,6 @@ final class StepLand {
             this.wet = like.wet;
             this.bounce = like.bounce;
             this.sides = like.sides;
-            this.kicks = like.kicks;
             this.soak = like.soak;
             this.deep = like.deep;
             this.launched = like.launched;
@@ -927,7 +925,6 @@ final class StepLand {
             double[] cell = {at[0], at[0] + 1.0, at[2], at[2] + 1.0};
             Node node = new Node(Kind.SWIM, at[1], new double[][]{cell}, cell);
             node.floor = StepBlocks.around(at[0], at[2]);
-            node.kicks = blocks.kicks(at[0], at[1], at[2]);
             node.soak = blocks.soak(at[0], at[1], at[2]);
             node.sides = blocks.boosts(at[0], at[1], at[2]);
             node.dip = dip(at);
@@ -1231,7 +1228,8 @@ final class StepLand {
                 out.hop(pool(new int[]{x + side[0], y + side[1], z + side[2]}), STROKE, true, 0.0);
             }
         }
-        leaves(flight, out, new double[]{y + 1.0 - StepBlocks.WET, y}, node.kicks ? OUT : BOBS);
+        leaves(flight, out, new double[]{y + 1.0 - StepBlocks.WET, y}, BOBS);
+        kicks(flight, out, y + 1.0 - StepBlocks.WET);
         if (!blocks.wets(x, y - 1, z)) {
             sinks(flight, out);
         }
@@ -1286,6 +1284,21 @@ final class StepLand {
                         return;
                     }
                 }
+            }
+        }
+    }
+
+    private void kicks(StepFlight flight, Launch launch, double y) {
+        double[] wet = launch.node.floor;
+        double[] wider = {wet[0] - 2.0 * StepPatch.SIZE, wet[1] + 2.0 * StepPatch.SIZE, wet[2] - 2.0 * StepPatch.SIZE, wet[3] + 2.0 * StepPatch.SIZE};
+        StepWalls high = blocks.walls(y, y + StepBlocks.TALL, launch.shut);
+        StepWalls beside = blocks.walls(launch.node.height - 1.0, y + StepBlocks.TALL, launch.shut);
+        for (boolean east : new boolean[]{true, false}) {
+            StepPatch pressed = new StepPatch(blocks.grid).add(wider, false).keep(beside);
+            pressed.slides(east, null);
+            pressed.drop(beside).drop(high).keep(new StepPatch(blocks.grid).add(wet, false));
+            if (!pressed.empty()) {
+                flight.kicks(pressed, y, OUT, CARRIED, east);
             }
         }
     }
