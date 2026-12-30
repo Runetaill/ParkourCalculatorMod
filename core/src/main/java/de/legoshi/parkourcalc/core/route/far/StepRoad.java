@@ -567,6 +567,7 @@ final class StepRoad {
         });
         if (from.contains(leap.from.part)) {
             learns(Collections.singleton(key(leap)));
+            leavesToSolved(leap);
         }
         if (!lands) {
             closes(leap, NO);
@@ -578,6 +579,20 @@ final class StepRoad {
             }
             closes(leap, UNKNOWN);
             closesBeside(leap, from);
+        }
+    }
+
+    private synchronized void leavesToSolved(StepMap.Step leap) {
+        int count = 0;
+        for (StepMap.Step other : steps.into(leap.to)) {
+            boolean near = Math.hypot(other.from.x - leap.from.x, other.from.z - leap.from.z) <= NEAR_BY && Math.abs(other.from.height - leap.from.height) <= LOWEST_RUNG;
+            if (near && other.from.part != leap.from.part && !landed.contains(key(other)) && steps.from(other.from).stream().anyMatch(step -> step.to.part == leap.from.part)) {
+                costs(key(other), MAYBE, Math::max);
+                count++;
+            }
+        }
+        if (count > 0) {
+            says("ROAD leaves %d jumps onto %s to %s, solved from there", count, at(leap.to), at(leap.from));
         }
     }
 
