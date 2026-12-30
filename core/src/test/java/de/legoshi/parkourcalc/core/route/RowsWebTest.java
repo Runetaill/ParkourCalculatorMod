@@ -21,7 +21,7 @@ public class RowsWebTest {
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int ROOM = 1000;
-    private static final int BEHIND = 25;
+    private static final int BEHIND = 60;
     private static final int LEAST = 100;
     private static final double SAME = 1.0e-3;
 
@@ -29,9 +29,21 @@ public class RowsWebTest {
     public void aCobwebIsEnteredWhereTheWayThroughItIsShort() {
         FastWorld world = ArrayWorldAccess.floor(60);
         for (int z = -2; z <= 6; z++) world.set(6, 0, z, WEB);
+        shortens(world, 0.0, 7.4);
+    }
+
+    @Test
+    public void aCobwebThatIsLeftBySinkingIsCaughtLower() {
+        FastWorld world = ArrayWorldAccess.floor(60);
+        ArrayWorldAccess.fill(world, -10, 0, -10, 4, 4, 10);
+        for (int z = -2; z <= 6; z++) for (int x = 6; x < 8; x++) for (int y = 3; y < 6; y++) world.set(x, y, z, WEB);
+        shortens(world, 4.0, 8.15);
+    }
+
+    private static void shortens(FastWorld world, double height, double outX) {
         FastWorld[] worlds = {world};
-        FastPlayer start = standing(world);
-        Played way = slanted(world, start);
+        FastPlayer start = standing(world, height);
+        Played way = slanted(world, start, outX);
         int[] size = {way.keys.length};
         new RowsWeb(worlds, () -> false, (keys, yaws) -> {
             assertTrue(keys.length < size[0]);
@@ -42,10 +54,10 @@ public class RowsWebTest {
             size[0] = keys.length;
             return true;
         }).enters(way);
-        assertTrue(way.keys.length + " ticks are now " + size[0], size[0] <= way.keys.length - LEAST);
+        assertTrue(way.keys.length + " ticks are now " + size[0], way.keys.length < ROOM && size[0] <= way.keys.length - LEAST);
     }
 
-    private static Played slanted(FastWorld world, FastPlayer start) {
+    private static Played slanted(FastWorld world, FastPlayer start, double outX) {
         int[] keys = new int[ROOM];
         float[] yaws = new float[ROOM];
         FastPlayer p = start.copy();
@@ -56,7 +68,7 @@ public class RowsWebTest {
         while (behind < BEHIND && n < ROOM) {
             caught |= p.inWeb;
             behind += caught && !p.inWeb ? 1 : 0;
-            float yaw = p.inWeb ? (float) Math.toDegrees(Math.atan2(4.5 - p.posZ, 7.4 - p.posX)) - 90.0F : -90.0F;
+            float yaw = p.inWeb ? (float) Math.toDegrees(Math.atan2(4.5 - p.posZ, outX - p.posX)) - 90.0F : -90.0F;
             keys[n] = RUN;
             yaws[n] = FacingTurn.follow(p.yaw, yaw);
             p.yaw = yaws[n];
@@ -65,9 +77,9 @@ public class RowsWebTest {
         return new Played(Arrays.copyOf(keys, n), Arrays.copyOf(yaws, n), start, world);
     }
 
-    private static FastPlayer standing(FastWorld world) {
+    private static FastPlayer standing(FastWorld world, double height) {
         FastSimulator game = new FastSimulator(Movement189.on(world));
-        game.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
+        game.setStartPosition(new Vec3dCore(0.5, height, 0.5));
         game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
         game.resetToStart();
         return game.player().copy();
