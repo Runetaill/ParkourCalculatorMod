@@ -30,7 +30,8 @@ final class StepRoad {
     private static final double STRETCH = 150.0;
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
-    private static final double NO = 3000.0;
+    private static final double NO = 600.0;
+    private static final double WARY = 3000.0;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -112,6 +113,7 @@ final class StepRoad {
         private Isle isle;
         StepLand.Node to;
         long free;
+        boolean refused;
 
         private Job(Place from) {
             this.from = from;
@@ -164,6 +166,11 @@ final class StepRoad {
     private final StepRoadKept kept;
     private int recalled;
     private boolean taken;
+    private final List<Isle> aside = new ArrayList<Isle>();
+    private boolean wary;
+    private int warned = -1;
+    private int helpers;
+    private int left;
     private int unbroken;
 
     StepRoad(StepBoard first) {
@@ -171,9 +178,13 @@ final class StepRoad {
     }
 
     StepRoad(StepBoard first, KnownWays ways) {
+        this(first, ways, first.workers);
+    }
+
+    StepRoad(StepBoard first, KnownWays ways, int hands) {
         this.first = first;
         this.task = first.task;
-        this.hands = first.workers;
+        this.hands = hands;
         this.ground = new StepGround(first.map, true);
         this.asks = new StepAsks(task.world, task.origin(), this::over);
         Start start = new Start(task.origin(), first.map.start, false);
@@ -187,7 +198,7 @@ final class StepRoad {
     }
 
     boolean over() {
-        return done || task.over() || System.nanoTime() - gained > PATIENCE / hands;
+        return done || first.best() < Integer.MAX_VALUE || task.over() || System.nanoTime() - gained > PATIENCE / hands;
     }
 
     static long key(StepMap.Step step) {
@@ -199,22 +210,7 @@ final class StepRoad {
     }
 
     boolean run() {
-        says("ROAD begins, %d places on the map, %.0f ticks left", first.map.nodes.size(), first.steps.left(first.map.start));
-        if (kept != null) {
-            recalls();
-        }
-        boolean ends = goesOn();
-        if (kept != null) {
-            keeps();
-        }
-        if (ends && !taken) {
-            new StepRoadEnd(first).tells(real.places.values());
-        }
-        says("ROAD ends, taken %b", taken);
-        return ends && taken;
-    }
-
-    private boolean goesOn() {
+        begins();
         List<Thread> beside = new ArrayList<Thread>();
         for (int i = 1; i < hands; i++) {
             beside.add(task.beside(this::works));
@@ -224,11 +220,47 @@ final class StepRoad {
             try {
                 thread.join();
             } catch (InterruptedException e) {
+                if (kept != null) {
+                    keeps();
+                }
                 Thread.currentThread().interrupt();
                 return false;
             }
         }
-        return true;
+        ends();
+        return taken;
+    }
+
+    void helps() {
+        synchronized (this) {
+            if (helpers++ == 0) {
+                begins();
+            }
+        }
+        works();
+        synchronized (this) {
+            if (++left == hands) {
+                ends();
+            }
+        }
+    }
+
+    private void begins() {
+        says("ROAD begins, %d threads, %d places on the map, %.0f ticks left", hands, first.map.nodes.size(), first.steps.left(first.map.start));
+        if (kept != null) {
+            recalls();
+        }
+        gained = System.nanoTime();
+    }
+
+    private void ends() {
+        if (kept != null) {
+            keeps();
+        }
+        if (!taken) {
+            new StepRoadEnd(first).tells(real.places.values());
+        }
+        says("ROAD ends, taken %b", taken);
     }
 
     private synchronized void recalls() {
@@ -389,9 +421,10 @@ final class StepRoad {
 
     private synchronized void answers(List<StepMap.Step> asked, boolean lands) {
         asking--;
+        says("ROAD says %s to %s > %s", lands ? "yes" : "no", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
         if (!lands) {
-            says("ROAD says no to %s > %s", at(asked.get(0).from), at(asked.get(asked.size() - 1).to));
-            dear.merge(key(asked.get(asked.size() - 1)), NO, Math::max);
+            StepMap.Step last = asked.get(asked.size() - 1);
+            dear.merge(key(landed.contains(key(last)) ? asked.get(0) : last), NO, Math::max);
             priced++;
             stale = true;
         }
@@ -413,11 +446,13 @@ final class StepRoad {
         Place lead = front(real, true);
         List<Isle> on = new ArrayList<Isle>();
         if (lead != null) {
-            places(line(lead, null));
+            List<StepMap.Step> plan = line(lead, null);
+            places(plan);
             line(lead, on);
+            asides(plan);
         }
         List<Isle> open = isles.stream().filter(isle -> isle != real && isle.end == null && isle.busy == 0 && !handsOver(isle))
-                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
+                .sorted(Comparator.comparing((Isle isle) -> !on.contains(isle)).thenComparing(isle -> !aside.contains(isle)).thenComparing(isle -> isle.spent)).collect(Collectors.toList());
         boolean whole = on.stream().anyMatch(isle -> isle.end != null);
         if (front != null && open.stream().noneMatch(on::contains) && (whole || real.busy < 2)) {
             return job(front);
@@ -429,6 +464,29 @@ final class StepRoad {
             }
         }
         return front == null ? null : job(front);
+    }
+
+    private void asides(List<StepMap.Step> plan) {
+        if (warned == priced) {
+            return;
+        }
+        warned = priced;
+        aside.clear();
+        if (plan.stream().noneMatch(this::refuses)) {
+            return;
+        }
+        StepSpread.Reach known = reach;
+        wary = true;
+        reach = first.steps.reach(this::price, proven());
+        Place lead = real.places.values().stream().min(Comparator.comparingDouble(place -> left(place.at.node, place.at.player))).get();
+        places(line(lead, null));
+        line(lead, aside);
+        wary = false;
+        reach = known;
+    }
+
+    private boolean refuses(StepMap.Step step) {
+        return dear.getOrDefault(key(step), 0.0) >= NO && !landed.contains(key(step));
     }
 
     private Place leads(Isle isle) {
@@ -560,6 +618,7 @@ final class StepRoad {
             out.line.add(step.to);
             if (step.from.part != step.to.part && !landed.contains(key(step))) {
                 out.tries.add(key(step));
+                out.refused |= refuses(step);
             }
             out.to = step.to;
             Isle isle = isle(step.to.part);
@@ -630,7 +689,7 @@ final class StepRoad {
     }
 
     private double price(StepMap.Step step) {
-        return dear.getOrDefault(key(step), 0.0) + (others ? TRIED * tried.getOrDefault(key(step), 0) : 0.0);
+        return dear.getOrDefault(key(step), 0.0) + (others ? TRIED * tried.getOrDefault(key(step), 0) : 0.0) + (wary && refuses(step) ? WARY : 0.0);
     }
 
     private int[][] proven() {
@@ -773,6 +832,9 @@ final class StepRoad {
         });
         landed.addAll(lands);
         lands.forEach(key -> {
+            if (dear.getOrDefault(key, 0.0) > 100.0) {
+                says("ROAD hop %d > %d landed, was %.0f", key >> 32, key & 0xFFFFFFFFL, dear.get(key));
+            }
             spent.remove(key);
             stale |= dear.remove(key) != null;
         });
@@ -832,15 +894,16 @@ final class StepRoad {
         if (stuck == null) {
             return;
         }
-        boolean rested = !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
+        double old = dear.getOrDefault(key(stuck), 0.0);
+        boolean rested = old < NO && !from.start.moves && from.start.node != first.map.start && stuck.from.part == from.at.node.part;
         if (rested && from.fails < FROM_REST) {
             from.fails++;
             return;
         }
         double more = Math.max(DEAR, PER_SECOND * piece.took() / 1.0e9);
-        says("ROAD stuck at %s > %s, %.0f ticks dearer", at(stuck.from), at(stuck.to), more);
+        says("ROAD stuck at %s > %s, %.0f ticks dearer, was %.0f", at(stuck.from), at(stuck.to), more, old);
         asksAgain(from, stuck);
-        dear.merge(key(stuck), more, (old, added) -> 2.0 * old + added);
+        dear.put(key(stuck), 2.0 * old + more);
         priced++;
         stale = true;
     }

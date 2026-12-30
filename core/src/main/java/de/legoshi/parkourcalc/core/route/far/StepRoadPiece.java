@@ -58,7 +58,7 @@ final class StepRoadPiece {
         this.start = start;
         this.least = road.least(start);
         this.nearest = job.from.left;
-        this.patience = (long) Math.min(LONGEST, PATIENCE * Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses()));
+        this.patience = (long) Math.min(LONGEST, PATIENCE * (job.refused ? 1.0 : Math.max(1 << Math.min(MOST_DOUBLED, job.from.fails), 1.0 + 0.5 * start.isle.misses())));
     }
 
     void run() {

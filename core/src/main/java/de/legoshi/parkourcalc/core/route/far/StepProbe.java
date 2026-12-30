@@ -80,7 +80,7 @@ final class StepProbe {
     }
 
     boolean asks(StepMap.Step step) {
-        return step.doors.isEmpty() && !step.swims && (step.edge.stands() || step.edge.hangs()) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && !known.containsKey(key(step));
+        return step.doors.isEmpty() && !step.swims && !step.edge.slime && (step.edge.stands() || step.edge.hangs()) && (step.to.stands() || step.to.hangs() || step.to.aim) && step.edge.part != step.to.part && !known.containsKey(key(step));
     }
 
     boolean fails(StepMap.Step step) {
