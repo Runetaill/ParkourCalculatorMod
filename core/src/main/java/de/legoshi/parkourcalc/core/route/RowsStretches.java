@@ -17,6 +17,7 @@ final class RowsStretches {
     static final int LONG = 350;
     private static final int SIZE = 160;
     private static final int EVERY = 80;
+    private static final double HAIR = 5.0e-4;
     private static final long TURN_NANOS = 200_000_000L;
     private static final int MOST_OPEN = (int) Math.max(6L, Runtime.getRuntime().maxMemory() / 80_000_000L);
     private static final long THROUGH_NANOS = 8_000_000_000L;
@@ -58,8 +59,8 @@ final class RowsStretches {
         }
 
         private boolean moves(Played now) {
-            int from = RowsSpans.place(now, first, 0);
-            int to = from < 0 ? -1 : last == null ? now.keys.length : RowsSpans.place(now, last, from + 1);
+            int from = RowsSpans.place(now, first, 0, HAIR);
+            int to = from < 0 ? -1 : last == null ? now.keys.length : RowsSpans.place(now, last, from + 1, HAIR);
             if (to < 0) {
                 return false;
             }

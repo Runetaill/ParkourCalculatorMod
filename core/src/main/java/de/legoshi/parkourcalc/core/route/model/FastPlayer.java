@@ -60,8 +60,12 @@ public final class FastPlayer {
     }
 
     public boolean isAt(FastPlayer o) {
-        return Math.abs(posX - o.posX) < SAME && Math.abs(posZ - o.posZ) < SAME && Math.abs(posY - o.posY) < SAME && onGround == o.onGround
-                && Math.abs(motionX - o.motionX) < SAME && Math.abs(motionZ - o.motionZ) < SAME && Math.abs(motionY - o.motionY) < SAME;
+        return isAt(o, SAME);
+    }
+
+    public boolean isAt(FastPlayer o, double within) {
+        return Math.abs(posX - o.posX) < within && Math.abs(posZ - o.posZ) < within && Math.abs(posY - o.posY) < within && onGround == o.onGround
+                && Math.abs(motionX - o.motionX) < within && Math.abs(motionZ - o.motionZ) < within && Math.abs(motionY - o.motionY) < within;
     }
 
     public FastPlayer following() {

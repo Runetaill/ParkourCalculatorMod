@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 final class RowsSpans {
 
@@ -372,8 +373,16 @@ final class RowsSpans {
     }
 
     static int place(Played way, FastPlayer p, int since) {
+        return place(way, since, state -> state.isAt(p));
+    }
+
+    static int place(Played way, FastPlayer p, int since, double within) {
+        return place(way, since, state -> state.isAt(p, within));
+    }
+
+    private static int place(Played way, int since, Predicate<FastPlayer> isThere) {
         for (int i = since; i < way.states.length; i++) {
-            if (way.states[i].isAt(p)) {
+            if (isThere.test(way.states[i])) {
                 return i;
             }
         }

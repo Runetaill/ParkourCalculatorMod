@@ -55,9 +55,24 @@ public class RowsStretchesTest {
         assertNotNull(after.get(after.size() - 1).part());
     }
 
+    @Test
+    public void aStretchStaysWhenTheRouteOnlyMovesByAHair() {
+        List<Stretch> before = stretches.looks(jumps(TICKS, 0));
+        Played moved = jumps(TICKS, 0, 1.0e-4);
+        assertEquals(before, stretches.looks(moved));
+        assertSame(moved, before.get(3).place().way);
+        for (Stretch stretch : stretches.looks(jumps(TICKS, 0, 0.01))) {
+            assertTrue(!before.contains(stretch));
+        }
+    }
+
     private Played jumps(int ticks, int turnsFrom) {
+        return jumps(ticks, turnsFrom, 0.0);
+    }
+
+    private Played jumps(int ticks, int turnsFrom, double aside) {
         FastSimulator game = new FastSimulator(Movement189.on(world));
-        game.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
+        game.setStartPosition(new Vec3dCore(0.5 + aside, 0.0, 0.5));
         game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
         game.resetToStart();
         FastPlayer start = game.player().copy();
