@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
+import de.legoshi.parkourcalc.core.route.model.FastMovement;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
@@ -475,6 +476,33 @@ public class HopChainTest {
         }
         FastPlayer[] states = flown(-0.1554, 1.1041, 0.8971, new double[]{0.212, -0.4475, 0.1584}, -43.4F, -43.6F);
         assertTrue("not over the fence", states[2].posX > 0.375 - OVER && states[1].posZ < 1.0 + OVER && states[2].posZ > 1.0 + OVER && states[2].posY == 1.0 && !states[2].collidedHorizontally);
+        rebuilt(states);
+    }
+
+    @Test
+    public void aJumpAlongALadderWallIsSlowedThere() {
+        for (int x = 0; x < 8; x++) {
+            block(x, 0, 0, STONE);
+            for (int y = 0; y < 3; y++) {
+                block(x, y, 1, STONE);
+            }
+        }
+        for (int y = 1; y < 3; y++) {
+            block(2, y, 0, NORTH_LADDER);
+            block(3, y, 0, NORTH_LADDER);
+        }
+        FastPlayer from = on(0, 0, 0);
+        Movement189.on(world).setPosition(from, 0.5, 1.0, 0.446);
+        from.motionX = 0.179;
+        from.sprinting = true;
+        from.follows = false;
+        from.speed = 4;
+        float[] yaws = {-79.0F, -79.0F, -79.0F, -78.0F, -56.0F, 10.0F, 6.0F, 6.0F, 6.0F, 6.0F, -88.0F, -88.0F, -88.0F, -88.0F, -88.0F, -88.0F, 40.0F, 40.0F, 30.0F, 5.0F};
+        int[] keys = new int[yaws.length];
+        Arrays.fill(keys, RUN);
+        keys[2] = RUN | FastMovement.JUMP;
+        FastPlayer[] states = ModelReplay.states(new FastWorld[]{world}, 0, from, keys, yaws);
+        assertTrue("not on the wall", states[yaws.length].onGround && states[yaws.length].posY == 3.0);
         rebuilt(states);
     }
 
