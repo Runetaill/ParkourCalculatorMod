@@ -34,6 +34,8 @@ final class StepProof {
     private static final int DEEP_PARTS = 20000;
     private static final long DEEP_NANOS = 1_500_000_000L;
     private static final int SHARE = 3;
+    private static final int LEAVING_SHARE = 20;
+    private static final long LEAVING_NANOS = 60_000_000L;
     private static final long LONGEST_NANOS = 1_000_000_000L;
     private static final long TELLS_NANOS = 200_000_000L;
     private static final long MISSED_NANOS = 100_000_000L;
@@ -156,7 +158,7 @@ final class StepProof {
     }
 
     boolean rests() {
-        return left.get() > free() + (board.worked() + beside.get()) / SHARE;
+        return left.get() > free() + (board.worked() + beside.get()) / LEAVING_SHARE;
     }
 
     void works(long nanos) {
@@ -247,11 +249,13 @@ final class StepProof {
                 return false;
             }
             long began = StepClock.nanos();
-            out = neverLands(until(shared, parts < DEEP_PARTS ? LONGEST_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
+            out = neverLands(until(shared, !plans ? LEAVING_NANOS : parts < DEEP_PARTS ? LONGEST_NANOS : DEEP_NANOS), from, step.to, parts) ? JumpProof.NEVER : parts;
             if (board.task.over()) {
                 return false;
             }
-            known.put(key, out);
+            if (plans || out == JumpProof.NEVER || StepClock.nanos() - began < LEAVING_NANOS) {
+                known.put(key, out);
+            }
             tells(step, out == JumpProof.NEVER ? "never" : "open " + parts, began, plans);
         }
         return out == JumpProof.NEVER;
