@@ -63,6 +63,7 @@ final class StepScout {
     private static final double RUSHED = 100.0;
     static final long LEAP_NANOS = 15_000_000L;
     static final long PAIR_NANOS = 50_000_000L;
+    static final long SECOND_NANOS = 100_000_000L;
     static final int LEAP_LEVELS = 3;
     private static final int SPRUNG = 2;
     private static final double DETOUR = 20.0;
@@ -1070,6 +1071,11 @@ final class StepScout {
         double closest = 0.0;
         if (!hopeless && !slow && StepLeaps.asks(step)) {
             List<StepArrival> quick = board.leaps.solves(from, step, springs, (StepBounces.springs(step.from) ? PAIR_NANOS : LEAP_NANOS) << level(ahead));
+            if (quick.isEmpty() && ahead.level == 0 && !StepBounces.springs(step.from) && !from.notes().vain.contains(step.to.id)) {
+                double first = board.leaps.closest();
+                quick = board.leaps.solves(from, step, springs, SECOND_NANOS);
+                ahead.look.closest = Math.min(ahead.look.closest, first);
+            }
             if (!quick.isEmpty()) {
                 List<StepArrival> all = StepBounces.springs(step.from) ? quick : quick.subList(0, 1);
                 all.forEach(landing -> landing.asks(from, step));
