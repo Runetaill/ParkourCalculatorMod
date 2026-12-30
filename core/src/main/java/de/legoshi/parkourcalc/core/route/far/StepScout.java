@@ -1032,6 +1032,9 @@ final class StepScout {
         if (onward != null && StepLeaps.asks(step) && goesOn(steps, ahead, from, onward, landings)) {
             return;
         }
+        if (onward != null && steps.strongly(from, step, onward, landings)) {
+            return;
+        }
         if (onward != null && ahead.level < STRONGER && from.fails(step, onward)) {
             if (from.notes().vain.contains(step.to.id)) {
                 steps.landsAnew(from, step, landings);
