@@ -30,6 +30,7 @@ final class StepRoad {
     private static final double AHEAD = 25.0;
     private static final double FAILED = 60.0;
     private static final double NO = 300.0;
+    private static final double NEVER_LANDS = 3000.0;
     private static final double DEAR = 40.0;
     private static final double TRIED = 40.0;
     private static final double PER_SECOND = 8.0;
@@ -388,8 +389,9 @@ final class StepRoad {
 
     private synchronized void answers(List<StepMap.Step> asked, boolean lands) {
         asking--;
+        says("ROAD quick %b for %s > %s, %d hops", lands, at(asked.get(0).from), at(asked.get(asked.size() - 1).to), asked.size());
         if (!lands) {
-            dear.merge(key(asked.get(asked.size() - 1)), NO, Math::max);
+            dear.merge(key(asked.get(asked.size() - 1)), asked.size() == 1 ? NEVER_LANDS : NO, Math::max);
             priced++;
             stale = true;
         }
