@@ -43,6 +43,10 @@ public final class FastPlayer {
                 + " med " + medium + " w " + inWater + "/" + inWeb + (lowBox ? " low" : "");
     }
 
+    public String exactly() {
+        return describe() + " box " + minX + " " + minY + " " + minZ + " " + maxX + " " + maxY + " " + maxZ + (follows ? " facing " + facing : "");
+    }
+
     public double place(int axis) {
         return axis == 0 ? posX : posZ;
     }

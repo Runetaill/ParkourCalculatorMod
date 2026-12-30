@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
@@ -37,6 +38,7 @@ final class StepAsks {
     private static final long SHORT_NANOS = 120_000_000L;
     private static final long LONGER_NANOS = 500_000_000L;
     private static final int FIRST_SPOTS = 1;
+    private static final int FROM_REST = 20_000;
     private static final int OWN_HOPS = 2;
     private static final int SOON = 8;
     private static final int SEARCHED_SPOTS = 4;
@@ -93,6 +95,11 @@ final class StepAsks {
     }
 
     List<StepMap.Step> next(List<StepMap.Step> plan) {
+        List<StepMap.Step> soon = soon(plan);
+        return soon != null ? soon : first(plan);
+    }
+
+    List<StepMap.Step> soon(List<StepMap.Step> plan) {
         for (int to = 1; to <= Math.min(SOON, plan.size()); to++) {
             List<StepMap.Step> first = first(plan.subList(0, to));
             if (first != null) {
@@ -100,7 +107,7 @@ final class StepAsks {
                 return first;
             }
         }
-        return first(plan);
+        return null;
     }
 
     private List<StepMap.Step> first(List<StepMap.Step> plan) {
@@ -208,15 +215,21 @@ final class StepAsks {
         if (glances && out == Answer.MAYBE && run.size() == 1 && never.test(run.get(0))) {
             return Answer.NO;
         }
-        if (glances && out == Answer.MAYBE) {
+        boolean leaps = run.size() == 1 && !run.get(0).from.slime && !run.get(0).to.slime && !run.get(0).to.aim && StepRoadLeaps.isPlain(run.get(0));
+        if (glances && out == Answer.MAYBE && !leaps) {
             open.add(keys(run));
         }
-        out = glances && out == Answer.MAYBE && near.contains(keys(run)) ? lands(run, false) : out;
+        out = glances && out == Answer.MAYBE && !leaps && near.contains(keys(run)) ? lands(run, false) : out;
         return out != Answer.YES && run.stream().anyMatch(step -> climbs(step.to)) ? Answer.MAYBE : out;
     }
 
     private Answer lands(List<StepMap.Step> run, boolean glances) {
-        StepClock until = StepClock.after((glances ? GLANCE : LONGEST) * (run.size() == 1 ? 1 : run.size() + 1));
+        StepMap.Step only = run.get(0);
+        if (run.size() == 1 && StepToss.asks(only.edge, only.to)) {
+            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
+            return lands ? Answer.YES : over.getAsBoolean() || !glances ? Answer.UNKNOWN : Answer.MAYBE;
+        }
+        StepClock until = StepClock.after(glances ? GLANCE + (run.size() - 1) * GLANCE / 2 : LONGEST);
         StepLand.Node edge = run.get(0).edge;
         List<HopGoal> places = new ArrayList<HopGoal>();
         places.add(goal(edge));
@@ -270,6 +283,18 @@ final class StepAsks {
         return out;
     }
 
+    static List<FastPlayer> rests(FastWorld world, FastPlayer like, StepMap.Step step) {
+        return spots(world, step.edge, step.to).stream().map(spot -> StepPark.rests(world, step.edge, like, spot)).filter(Objects::nonNull).collect(Collectors.toList());
+    }
+
+    boolean needsRunUp(StepMap.Step step) {
+        if (!StepBeam.asks(step.edge, step.to) || step.from.slime || step.edge.hangs()) {
+            return false;
+        }
+        List<FastPlayer> rests = rests(world, like, step);
+        return !rests.isEmpty() && !new StepToss(world, like, step.edge, step.to).from(rests, StepRoad.key(step)).lands(FROM_REST, over) && !over.getAsBoolean();
+    }
+
     boolean isNever(StepMap.Step step) {
         return never.test(step);
     }
@@ -285,13 +310,7 @@ final class StepAsks {
     private Answer searches(List<StepMap.Step> run, List<double[]> spots, boolean[] carried, boolean whole) {
         double[] spot = spots.get(0);
         StepLand.Node edge = run.get(0).edge;
-        if (run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null) {
-            return Answer.YES;
-        }
-        if (run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot)) {
-            return Answer.YES;
-        }
-        if (corners.lands(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run, CORNER_NANOS)) {
+        if (isSpecial(run, spot)) {
             return Answer.YES;
         }
         if (arrives(run)) {
@@ -347,6 +366,12 @@ final class StepAsks {
         }
         double towards = Math.atan2(step.to.z - edge.z, step.to.x - edge.x);
         return out.values().stream().sorted(Comparator.comparingDouble(in -> -Math.cos(in - towards))).limit(MOST_WAYS_IN).collect(Collectors.toList());
+    }
+
+    private boolean isSpecial(List<StepMap.Step> run, double[] spot) {
+        StepLand.Node edge = run.get(0).edge;
+        boolean glides = run.size() == 1 && glides(world, new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run.get(0).to) != null;
+        return glides || run.size() == 1 && edge.stands() && !StepBounces.springs(edge) && hops(run, spot) || corners.lands(new StepArrival(edge, begins(edge, spot, heading(run, spot), 0.0)), run, CORNER_NANOS);
     }
 
     private boolean hops(List<StepMap.Step> run, double[] spot) {

@@ -33,7 +33,7 @@ final class StepRoadKept {
         private Way(StepRoad.Start from, StepArrival at) {
             this.from = from;
             this.at = at;
-            this.since = from.player.describe();
+            this.since = from.player.exactly();
         }
     }
 
@@ -78,7 +78,7 @@ final class StepRoadKept {
             StepArrival at = root.start;
             boolean own = same(at.player, road.realStart().player);
             if (!own && rests(at) && alike(at) < MOST_ALIKE) {
-                starts.put(at.player.describe(), road.recalls(at.player, at.node));
+                starts.put(at.player.exactly(), road.recalls(at.player, at.node));
             }
         }
         roots.forEach(this::begins);
@@ -86,7 +86,7 @@ final class StepRoadKept {
 
     StepRoad.Place onto(StepRoad.Start start, StepRoad.Isle into) {
         for (Way way : ontos.getOrDefault(start, Collections.<Way>emptyList())) {
-            boolean stands = (into == null ? way.from.isle != start.isle : way.from.isle == into) && way.from.running.isEmpty() && way.from.player.describe().equals(way.since) && start.player.describe().equals(way.at.player.describe());
+            boolean stands = (into == null ? way.from.isle != start.isle : way.from.isle == into) && way.from.running.isEmpty() && way.from.player.exactly().equals(way.since) && start.player.exactly().equals(way.at.player.exactly());
             if (stands) {
                 return new StepRoad.Place(way.from, way.at, 0.0);
             }
@@ -104,7 +104,7 @@ final class StepRoadKept {
 
     private void begins(StepKnown.Root root) {
         FastPlayer player = root.start.player;
-        StepRoad.Start start = same(player, road.realStart().player) ? road.realStart() : starts.get(player.describe());
+        StepRoad.Start start = same(player, road.realStart().player) ? road.realStart() : starts.get(player.exactly());
         Map<StepArrival, Way> known = new IdentityHashMap<StepArrival, Way>();
         if (start != null) {
             known.put(root.start, new Way(start, new StepArrival(start.node, start.player)));
@@ -130,12 +130,12 @@ final class StepRoadKept {
     }
 
     private StepRoad.Start isle(StepArrival at) {
-        StepRoad.Start known = starts.get(at.player.describe());
+        StepRoad.Start known = starts.get(at.player.exactly());
         if (known != null || !rests(at) || road.hasIsle(at.node)) {
             return known;
         }
         StepRoad.Start out = road.recalls(at.player, at.node);
-        starts.put(at.player.describe(), out);
+        starts.put(at.player.exactly(), out);
         return out;
     }
 
@@ -148,7 +148,7 @@ final class StepRoadKept {
     }
 
     private static boolean same(FastPlayer one, FastPlayer other) {
-        return one.describe().equals(other.describe());
+        return one.exactly().equals(other.exactly());
     }
 
     private static List<StepPresser.Click> clicks(StepArrival last) {
