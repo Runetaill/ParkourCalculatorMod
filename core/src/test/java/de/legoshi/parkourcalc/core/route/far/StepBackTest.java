@@ -27,6 +27,8 @@ public class StepBackTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
+    private static final BlockKind POST = BlockKind.of("minecraft:fence", 0, 0.6F, new double[]{0.375, 0, 0.375, 0.625, 1.5, 0.625});
     private static final long SLICE_NANOS = 200_000_000L;
     private static final int SLICES = 100;
 
@@ -196,6 +198,27 @@ public class StepBackTest {
         assertSame(far, last.node);
         replays(board, last, 2.0);
         assertTrue(last.keys.length + " ticks", got.landings.get(0).tick + last.keys.length > 12);
+    }
+
+    @Test(timeout = 60000)
+    public void aJumpOffASingleBlockTakesItsRunUpOverThePostBesideIt() {
+        world.set(0, 1, 0, STONE);
+        world.set(0, 0, 1, POST);
+        world.set(5, 2, 0, SLAB);
+        StepBoard board = board(0.648, 2.0, 1.1, 5, 2.5);
+        StepLand.Node takeoff = top(board, 0, 0);
+        StepLand.Node post = board.map.nodes.stream().filter(node -> node.stands() && node.height == 1.5).findFirst().get();
+        StepLand.Node far = top(board, 5);
+        StepMap.Step step = board.step(takeoff, far);
+        assertNotNull(step);
+        assertTrue(StepBack.ways(board, takeoff, takeoff, far, board.start).stream().anyMatch(way -> way.from == board.start && way.over.equals(Arrays.asList(post, takeoff))));
+        StepBack.Answer got = board.back.lands(board, board.start, step, SLICE_NANOS);
+        got = got.lands() ? got : board.back.lands(board, board.start, step, SLICE_NANOS);
+        got = got.lands() ? got : board.back.lands(board, board.start, step, SLICE_NANOS);
+        assertTrue(got.lands());
+        assertSame(post, got.landings.get(0).node);
+        assertSame(takeoff, got.landings.get(1).node);
+        replays(board, got.landings.get(2), 2.5);
     }
 
     @Test(timeout = 60000)
