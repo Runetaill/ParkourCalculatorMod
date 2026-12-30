@@ -929,7 +929,10 @@ final class StepBoard {
             return Double.NEGATIVE_INFINITY;
         }
         double least = Math.max(LEAST_BOUNCE, BOUNCES * step.bounce);
-        return StepBounces.springs(step.from) ? least : bounces.least(step.to, least, step.bounce);
+        if (StepBounces.springs(step.from)) {
+            return least;
+        }
+        return scout != null && scout.leads() ? scout.least(step.to, least, step.bounce) : bounces.least(step.to, least, step.bounce);
     }
 
     boolean ends(StepMap.Step step) {
@@ -1242,7 +1245,12 @@ final class StepBoard {
     }
 
     boolean bouncesFurther(StepArrival next, StepArrival known) {
-        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && (bounces.way(next.node, next.player.motionY).left < bounces.way(known.node, known.player.motionY).left || passesFailed(next, known) || reachesMore(next, known));
+        return Math.abs(next.player.motionY - known.player.motionY) > ALIKE && (springsOn(next) < springsOn(known) || passesFailed(next, known) || reachesMore(next, known));
+    }
+
+    private double springsOn(StepArrival from) {
+        double left = bounces.way(from.node, from.player.motionY).left;
+        return scout != null && scout.leads() ? Math.max(left, scout.left(from.node, from.player.motionY)) : left;
     }
 
     private boolean reachesMore(StepArrival next, StepArrival known) {
