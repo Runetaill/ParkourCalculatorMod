@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -34,6 +35,23 @@ final class StepArrival {
         }
     }
 
+    static final class Notes {
+        final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
+        final Map<Integer, Integer> possible = new ConcurrentHashMap<Integer, Integer>();
+        final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
+        final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
+        final Set<Integer> busy = new HashSet<Integer>();
+        final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
+        final Set<Integer> vain = ConcurrentHashMap.newKeySet();
+        final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
+        final Set<List<Integer>> vainBefore = ConcurrentHashMap.newKeySet();
+        final Set<Long> dead = ConcurrentHashMap.newKeySet();
+        final Set<Integer> given = ConcurrentHashMap.newKeySet();
+        final Map<StepLand.Node, Missed> missed = new ConcurrentHashMap<StepLand.Node, Missed>();
+        final Map<Integer, Integer> aimed = new HashMap<Integer, Integer>();
+        final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();
+    }
+
     final StepArrival before;
     final StepLand.Node node;
     final FastPlayer player;
@@ -41,37 +59,29 @@ final class StepArrival {
     final boolean guessed;
     final int[] keys;
     final float[] yaws;
-    final Map<Integer, Integer> levels = new HashMap<Integer, Integer>();
-    final Map<Integer, Integer> possible = new ConcurrentHashMap<Integer, Integer>();
-    final Map<Integer, Integer> expected = new ConcurrentHashMap<Integer, Integer>();
-    final Map<Integer, Integer> caught = new HashMap<Integer, Integer>();
-    final Set<Integer> busy = new HashSet<Integer>();
-    final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
-    final Set<Integer> vain = ConcurrentHashMap.newKeySet();
+    private volatile Notes notes;
     double crowd;
     int tried;
     int drifts;
     double sure;
     boolean drifting;
     boolean further;
+    boolean slips;
     boolean runsUp;
     volatile boolean moved;
     volatile boolean laid;
     volatile HopLine line;
     volatile StepDarts.Held held;
-    Boolean webs;
+    Double webs;
     Boolean wet;
     List<StepLand.Node> around;
     List<StepArrival> pieces;
     WildArrival wild;
     StepArrival askedFrom;
     StepMap.Step asked;
-    final Map<StepLand.Node, Missed> missed = new ConcurrentHashMap<StepLand.Node, Missed>();
-    final Map<Integer, Integer> aimed = new HashMap<Integer, Integer>();
     boolean goesOn;
     StepWorlds worlds;
     List<StepPresser.Click> clicks = Collections.emptyList();
-    final Set<StepMap.Step> wanted = new HashSet<StepMap.Step>();
     Set<StepMap.Step> toward;
 
     StepArrival(StepLand.Node node, FastPlayer player) {
@@ -103,14 +113,29 @@ final class StepArrival {
         return new StepArrival(node, player, tick);
     }
 
+    Notes notes() {
+        Notes known = notes;
+        if (known == null) {
+            synchronized (this) {
+                known = notes;
+                if (known == null) {
+                    known = new Notes();
+                    notes = known;
+                }
+            }
+        }
+        return known;
+    }
+
     void asks(StepArrival via, StepMap.Step step) {
         askedFrom = via;
         asked = step;
     }
 
     StepMap.Step missed(StepLand.Node node) {
-        Missed known = missed.get(node);
-        return known == null ? null : known.step;
+        Notes known = notes;
+        Missed miss = known == null ? null : known.missed.get(node);
+        return miss == null ? null : miss.step;
     }
 
     int[] allKeys() {
@@ -127,6 +152,28 @@ final class StepArrival {
             System.arraycopy(at.yaws, 0, out, at.tick - at.yaws.length, at.yaws.length);
         }
         return out;
+    }
+
+    void ends(StepMap.Step step, StepMap.Step onward) {
+        notes().dead.add(both(step, onward));
+    }
+
+    boolean gives(StepArrival landing) {
+        return notes().given.add(Objects.hash(landing.player.posX, landing.player.posZ, landing.player.motionX, landing.player.motionY, landing.player.motionZ));
+    }
+
+    boolean isDead() {
+        Notes known = notes;
+        return known != null && !known.dead.isEmpty();
+    }
+
+    boolean fails(StepMap.Step step, StepMap.Step onward) {
+        Notes known = notes;
+        return known != null && (known.vain.contains(step.to.id) || onward != null && known.dead.contains(both(step, onward)));
+    }
+
+    private static long both(StepMap.Step step, StepMap.Step onward) {
+        return (long) step.to.id << 32 | onward.to.id;
     }
 
     boolean springs() {

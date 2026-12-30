@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
 final class StepBounces {
@@ -59,13 +60,23 @@ final class StepBounces {
 
     private final StepMap steps;
     private final double pace;
+    private final ToDoubleFunction<StepMap.Step> risks;
+    private final ToDoubleFunction<StepLand.Node> rest;
+    private final boolean once;
     private final double[] reaches = new double[LONGEST + 1];
     private final Map<StepLand.Node, List<Bounce>> near = new HashMap<StepLand.Node, List<Bounce>>();
     private final Map<StepLand.Node, Map<Long, Way>> known = new HashMap<StepLand.Node, Map<Long, Way>>();
 
     StepBounces(StepMap steps, double pace) {
+        this(steps, pace, step -> 0.0, node -> steps.left(node), false);
+    }
+
+    StepBounces(StepMap steps, double pace, ToDoubleFunction<StepMap.Step> risks, ToDoubleFunction<StepLand.Node> rest, boolean once) {
         this.steps = steps;
         this.pace = pace;
+        this.risks = risks;
+        this.rest = rest;
+        this.once = once;
         for (int ticks = 0; ticks <= LONGEST; ticks++) {
             reaches[ticks] = StepGoals.reach(ticks, pace);
         }
@@ -98,7 +109,7 @@ final class StepBounces {
     private Way looks(StepLand.Node node, double vy) {
         PriorityQueue<At> open = new PriorityQueue<At>(Comparator.comparingDouble((At at) -> at.worth));
         Set<Long> seen = new HashSet<Long>();
-        open.add(new At(node, vy, 0.0, steps.left(node), null));
+        open.add(new At(node, vy, 0.0, rest.applyAsDouble(node), null));
         for (int looks = 0; !open.isEmpty(); looks++) {
             At at = open.poll();
             if (!springs(at.node) || looks >= MOST_LOOKS) {
@@ -106,7 +117,7 @@ final class StepBounces {
             }
             if (seen.add((long) at.node.id << 32 | Math.round(Math.max(at.vy, StepLand.JUMP) * ALIKE))) {
                 goesOn(open, at, Math.max(at.vy, StepLand.JUMP));
-                if (at.vy > StepLand.JUMP) {
+                if (at.vy > StepLand.JUMP && !once) {
                     goesOn(open, at, StepLand.JUMP);
                 }
             }
@@ -121,18 +132,18 @@ final class StepBounces {
         int top = 0;
         for (int tick = 1; tick <= LONGEST; tick++) {
             heights[tick] = heights[tick - 1] + speeds[tick - 1];
-            speeds[tick] = StepFlight.falling(speeds[tick - 1]);
+            speeds[tick] = StepFlight.rests(StepFlight.falling(speeds[tick - 1]));
             top = heights[tick] > heights[top] ? tick : top;
         }
         for (Bounce bounce : bounces(at.node)) {
             int ticks = lands(heights, top, bounce.rise);
-            if (ticks > 0 && ticks > bounce.step.springs.get(0).needs && bounce.gap < reaches[ticks]) {
-                adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks), springs(bounce.step.to) ? StepFlight.rebounds(speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
+            if (ticks > 0 && vy > bounce.step.springs.get(0).weaker && ticks > bounce.step.springs.get(0).needs && bounce.gap < reaches[ticks]) {
+                adds(open, at, bounce.step.to, bounce.step.bounceCost(vy, ticks) + risks.applyAsDouble(bounce.step), springs(bounce.step.to) ? StepFlight.falling(-speeds[ticks - 1]) : 0.0, at.first == null ? bounce.step : at.first);
             }
         }
-        int again = lands(heights, top, 0.0);
+        int again = once ? 0 : lands(heights, top, 0.0);
         if (again > 0) {
-            adds(open, at, at.node, again, StepFlight.rebounds(speeds[again - 1]), at.first);
+            adds(open, at, at.node, again, StepFlight.falling(-speeds[again - 1]), at.first);
         }
     }
 
@@ -158,7 +169,7 @@ final class StepBounces {
     }
 
     private void adds(PriorityQueue<At> open, At at, StepLand.Node node, double ticks, double vy, StepMap.Step first) {
-        open.add(new At(node, vy, at.ticks + ticks, at.ticks + ticks + steps.left(node), first));
+        open.add(new At(node, vy, at.ticks + ticks, at.ticks + ticks + rest.applyAsDouble(node), first));
     }
 
     static boolean springs(StepLand.Node node) {
@@ -170,8 +181,8 @@ final class StepBounces {
         double speed = vy;
         while (speed > 0.0 || y + speed >= rise) {
             y += speed;
-            speed = StepFlight.falling(speed);
+            speed = StepFlight.rests(StepFlight.falling(speed));
         }
-        return StepFlight.rebounds(speed);
+        return StepFlight.falling(-speed);
     }
 }

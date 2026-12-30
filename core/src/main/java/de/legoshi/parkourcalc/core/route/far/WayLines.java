@@ -30,7 +30,7 @@ final class WayLines {
     private static final int TIGHTENED_TRIES = 14;
     private static final long TIGHTENED_NANOS = 60_000_000L;
     private static final double[] GUESS_SECONDS = {0.04, 0.12, 0.36};
-    private static final int[] GUESSES = {0, 4, 8, 9, 3, 7, 1, 2, 5, 6};
+    private static final int[] GUESSES = {9, 0, 8, 4, 7, 3, 1, 2, 5, 6};
     private static final int MOST_GUESSES = 3;
     private static final double[] FASTER = {0.02, 0.04, 0.06, 0.09, 0.13};
     private static final double SLOWEST = 0.05;
@@ -39,6 +39,8 @@ final class WayLines {
     private static final double BACK = 2.0;
     private static final double[] SPEEDS = {0.25, 0.25, 0.25, 0.15, 0.31};
     private static final int OVER = FASTER.length + 4;
+    private static final int BEHIND = FASTER.length + 3;
+    private static final double BEHIND_SHARE = 2.0;
     private static final double PAST = 0.31;
 
     private final FastWorld world;
@@ -168,8 +170,8 @@ final class WayLines {
         HopGoal goal = goals.apply(next == null ? hops.get(hops.size() - 1).node : next);
         List<StepArrival> out = new ArrayList<StepArrival>();
         StepArrival[] whole = {null};
-        long began = System.nanoTime();
-        int[] runs = line.lands(from.player.copy(), goal, ticks, tries, () -> System.nanoTime() - began > nanos || over.getAsBoolean(), (keys, yaws, end) -> {
+        StepClock clock = StepClock.after(nanos);
+        int[] runs = line.lands(from.player.copy(), goal, ticks, tries, () -> clock.over() || over.getAsBoolean(), (keys, yaws, end) -> {
             whole[0] = new StepArrival(from, null, end, keys, yaws);
             return keys.length == ticks;
         });
@@ -208,12 +210,13 @@ final class WayLines {
         if (turn >= GUESSES.length * GUESS_SECONDS.length) {
             return;
         }
-        long began = System.nanoTime();
-        if (guesses(edge, like, GUESSES[turn % GUESSES.length], GUESS_SECONDS[turn / GUESSES.length])) {
+        long began = StepClock.nanos();
+        int kind = GUESSES[turn % GUESSES.length];
+        if (guesses(edge, like, kind, GUESS_SECONDS[turn / GUESSES.length] * (kind == BEHIND ? BEHIND_SHARE : 1.0))) {
             return;
         }
         edge.guess(turn + 1 < GUESSES.length ? 0 : -1);
-        edge.wastes((System.nanoTime() - began) / 1.0e9);
+        edge.wastes((StepClock.nanos() - began) / 1.0e9);
     }
 
     private boolean guesses(WayEdge edge, FastPlayer like, int kind, double seconds) {

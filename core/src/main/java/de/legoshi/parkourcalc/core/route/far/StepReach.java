@@ -14,8 +14,10 @@ import java.util.function.BooleanSupplier;
 
 final class StepReach {
 
+    static final double REFUSED = Double.POSITIVE_INFINITY;
+
     interface Landing {
-        boolean takes(FastPlayer p, int ticks);
+        double lacks(FastPlayer p, int ticks);
     }
 
     private static final int FORWARD = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
@@ -25,7 +27,9 @@ final class StepReach {
     private static final double LAYER = 0.1;
     private static final double SPEED_WEIGHT = 6.0;
     private static final double APART = 0.15;
-    private static final double ALIKE = 0.004;
+    private static final double ONWARD = 0.001;
+    private static final double BESIDE = 45.0;
+    private static final double[] AIMS = {0.0, 0.5, 1.0};
 
     static final class Grid {
         final int yaws;
@@ -62,9 +66,11 @@ final class StepReach {
         final FastPlayer end;
         final int[] keys;
         final float[] yaws;
+        private final double lacks;
 
-        private Path(FastPlayer end, State last, int ticks, int key, float yaw) {
+        private Path(FastPlayer end, State last, int ticks, int key, float yaw, double lacks) {
             this.end = end;
+            this.lacks = lacks;
             this.keys = new int[ticks];
             this.yaws = new float[ticks];
             keys[ticks - 1] = key;
@@ -87,18 +93,71 @@ final class StepReach {
     private final double[][] pads;
     private final double middleX;
     private final double middleZ;
+    private final boolean hangs;
+    private double onwardX;
+    private double onwardZ;
     private final SplittableRandom random = new SplittableRandom(1L);
     double closest = Double.MAX_VALUE;
     boolean stopped;
     long played;
 
-    StepReach(StepWorlds worlds, int tick, double height, double[][] pads) {
+    StepReach(StepWorlds worlds, int tick, StepLand.Node to, double[][] pads) {
+        this(worlds, tick, to.height, to.hangs(), pads);
+    }
+
+    StepReach(StepWorlds worlds, int tick, double height, boolean hangs, double[][] pads) {
         this.worlds = worlds;
         this.tick = tick;
         this.height = height;
         this.pads = pads;
+        this.hangs = hangs;
         this.middleX = (pads[0][0] + pads[0][1]) / 2.0;
         this.middleZ = (pads[0][2] + pads[0][3]) / 2.0;
+    }
+
+    StepReach onward(double[] way) {
+        onwardX = way[0];
+        onwardZ = way[1];
+        return this;
+    }
+
+    boolean glides(FastPlayer from, Landing landing) {
+        Movement189 movement = Movement189.on(worlds.at(tick));
+        FastPlayer p = new FastPlayer();
+        for (double[] pad : pads) {
+            for (double aim : AIMS) {
+                p.copyFrom(from);
+                double x = middle(pad[0], pad[1], from.posX, aim);
+                double z = middle(pad[2], pad[3], from.posZ, aim);
+                for (int t = 0; t < LONGEST; t++) {
+                    double rests = coasts(falls(p.posY, p.motionY));
+                    double dx = x - p.posX - rests * p.motionX;
+                    double dz = z - p.posZ - rests * p.motionZ;
+                    worlds.tick(movement, p, tick + t, Math.hypot(dx, dz) < SLACK ? 0 : FORWARD, heads(dx, dz));
+                    played++;
+                    boolean there = hangs ? grabs(p) : p.onGround;
+                    if (there || p.onGround || p.posY < height || p.inWeb || p.inWater) {
+                        if (there && landing.lacks(p, t + 1) < REFUSED) {
+                            return true;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean grabs(FastPlayer p) {
+        return p.posY >= height && p.posY < height + 1.0 && off(p.posX, p.posZ) == 0.0;
+    }
+
+    private static float heads(double x, double z) {
+        return (float) (Math.toDegrees(Math.atan2(-x, z)) + BESIDE);
+    }
+
+    private static double middle(double low, double high, double from, double aim) {
+        return Math.max(low, Math.min(high, from)) * (1.0 - aim) + (low + high) / 2.0 * aim;
     }
 
     List<Path> lands(FastPlayer from, Grid grid, int most, BooleanSupplier stop, Landing landing) {
@@ -121,17 +180,18 @@ final class StepReach {
                     stopped = true;
                     return out;
                 }
-                for (int k = 0; k <= grid.yaws; k++) {
+                for (int k = -1; k <= grid.yaws; k++) {
                     p.copyFrom(state.player);
                     int key = k == grid.yaws ? 0 : FORWARD;
-                    float yaw = (float) ((k + random.nextDouble()) * 360.0 / grid.yaws);
+                    float yaw = k < 0 ? heads(alongX, alongZ) : (float) ((k + random.nextDouble()) * 360.0 / grid.yaws);
                     worlds.tick(movement, p, tick + t, key, yaw);
                     played++;
-                    if (p.onGround) {
-                        if (Math.abs(p.posY - height) < SLACK) {
+                    if (p.onGround || hangs && grabs(p)) {
+                        if (hangs ? grabs(p) : Math.abs(p.posY - height) < SLACK) {
                             closest = Math.min(closest, off(p.posX, p.posZ));
-                            if (landing.takes(p, t + 1)) {
-                                adds(out, new Path(p.copy(), state, t + 1, key, yaw), most);
+                            double lacks = landing.lacks(p, t + 1);
+                            if (lacks < REFUSED && (out.size() < most || lacks < out.get(most - 1).lacks)) {
+                                adds(out, new Path(p.copy(), state, t + 1, key, yaw, lacks), most);
                             }
                         }
                         continue;
@@ -155,9 +215,12 @@ final class StepReach {
         cell = cell << 16 | (long) Math.floor(asideSpeed / grid.speed) & 0xffffL;
         cell = cell << 16 | (long) Math.floor(p.posY / LAYER) & 0xffffL;
         double rests = coasts(left);
-        double far = p.posX * alongX + p.posZ * alongZ + AHEAD * (p.motionX * alongX + p.motionZ * alongZ);
+        double ahead = rests + AHEAD * Math.pow(MovementRules.AIR_DRAG, left);
+        double far = p.posX * alongX + p.posZ * alongZ + ahead * (p.motionX * alongX + p.motionZ * alongZ);
         keeps(next, cell << 1, before, p, key, yaw, far);
-        keeps(next, cell << 1 | 1L, before, p, key, yaw, -off(p.posX + rests * p.motionX, p.posZ + rests * p.motionZ));
+        double off = off(p.posX + rests * p.motionX, p.posZ + rests * p.motionZ);
+        double goesOn = (p.posX - middleX) * onwardX + (p.posZ - middleZ) * onwardZ + ahead * (p.motionX * onwardX + p.motionZ * onwardZ);
+        keeps(next, cell << 1 | 1L, before, p, key, yaw, -off + ONWARD * goesOn);
     }
 
     private static void keeps(Map<Long, State> next, long cell, State before, FastPlayer p, int key, float yaw, double rank) {
@@ -172,15 +235,17 @@ final class StepReach {
     }
 
     private static void adds(List<Path> out, Path path, int most) {
-        double bounce = path.end.motionY;
-        if (!out.isEmpty() && bounce < out.get(0).end.motionY - ALIKE) {
+        if (out.stream().anyMatch(known -> known.lacks <= path.lacks && known.apart(path) < APART)) {
             return;
         }
-        if (!out.isEmpty() && bounce > out.get(0).end.motionY + ALIKE) {
-            out.clear();
+        out.removeIf(known -> known.apart(path) < APART);
+        int at = 0;
+        while (at < out.size() && out.get(at).lacks <= path.lacks) {
+            at++;
         }
-        if (out.size() < most && out.stream().noneMatch(known -> known.apart(path) < APART)) {
-            out.add(path);
+        out.add(at, path);
+        if (out.size() > most) {
+            out.remove(most);
         }
     }
 

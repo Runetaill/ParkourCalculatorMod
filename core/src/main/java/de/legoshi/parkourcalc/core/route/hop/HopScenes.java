@@ -117,6 +117,12 @@ public final class HopScenes {
         };
     }
 
+    public synchronized void forgets() {
+        scenes.clear();
+        guides.clear();
+        leaps.clear();
+    }
+
     public void until(BooleanSupplier over) {
         this.over = over;
     }
@@ -175,7 +181,11 @@ public final class HopScenes {
     HopScene around(FastWorld world, int[] low, int[] high, FastPlayer start) {
         Cover around = cover;
         HopScene shared = around == null ? null : around.region(new FastWorld[]{world}, low, high, start);
-        return shared != null ? shared : new HopScene(this, made.getAndIncrement(), world, low, high, start);
+        return shared != null ? shared : apart(world, low, high, start);
+    }
+
+    HopScene apart(FastWorld world, int[] low, int[] high, FastPlayer start) {
+        return new HopScene(this, made.getAndIncrement(), world, low, high, start);
     }
 
     int id(Object place) {

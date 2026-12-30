@@ -492,6 +492,10 @@ public class Movement189 implements FastMovement {
         return false;
     }
 
+    public boolean fits(FastPlayer p) {
+        return clear(p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ);
+    }
+
     private boolean isOffsetPositionFree(FastPlayer p, double x, double y, double z) {
         double minX = p.minX + x, minY = p.minY + y, minZ = p.minZ + z;
         double maxX = p.maxX + x, maxY = p.maxY + y, maxZ = p.maxZ + z;
@@ -625,6 +629,10 @@ public class Movement189 implements FastMovement {
         }
         outX = x;
         outZ = z;
+    }
+
+    public boolean free(FastPlayer p) {
+        return drops(p, 0.0, 0.0, 0.0);
     }
 
     boolean drops(FastPlayer p, double x, double y, double z) {

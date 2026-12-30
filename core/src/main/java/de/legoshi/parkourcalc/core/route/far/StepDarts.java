@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -23,6 +24,7 @@ import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.ToDoubleFunction;
 import java.util.function.BooleanSupplier;
 
 final class StepDarts {
@@ -56,7 +58,9 @@ final class StepDarts {
         private final StepMap.Step step;
         private final Place place;
         private volatile double weight;
-        private boolean lost;
+        private volatile int lost;
+        private double value = Double.POSITIVE_INFINITY;
+        private final BitSet onward = new BitSet();
         private final int[] crossed = new int[SEEN];
         private int crossings;
         private long thrown;
@@ -76,12 +80,16 @@ final class StepDarts {
             return !landed && thrown > STUCK && least < WIDE_MISS;
         }
 
-        private boolean isLost() {
-            return !landed && thrown > STUCK && least >= WIDE_MISS;
+        private double left() {
+            return step.ticks + place.left + PER_LOST * lost;
+        }
+
+        private int lost() {
+            return landed ? 0 : Long.SIZE - Long.numberOfLeadingZeros(thrown / (least < WIDE_MISS ? NEAR_LOST : STUCK));
         }
 
         private double after() {
-            return step == null ? Double.POSITIVE_INFINITY : step.ticks + place.now + (lost ? PER_LOST : 0.0);
+            return step == null ? Double.POSITIVE_INFINITY : step.ticks + (onward.isEmpty() ? place.now : place.least(onward, aim -> aim.value)) + PER_LOST * lost;
         }
 
         private Source source(Held from) {
@@ -115,7 +123,7 @@ final class StepDarts {
             if (step == null || !StepBounces.springs(step.from)) {
                 return weight;
             }
-            return carried(from.at.player) ? weight(from.left, step.ticks + place.left, from.place.aims.length) : 0.0;
+            return carried(from.at.player) ? weight(from.left, left() + place.extra, from.place.aims.length) : 0.0;
         }
 
         private static double weight(double left, double after, int all) {
@@ -324,6 +332,7 @@ final class StepDarts {
         private double now;
         private double first;
         volatile double extra;
+        private final BitSet onward = new BitSet();
         private final long[] cells = new long[KEPT + 1];
         private final Held[] held = new Held[KEPT + 1];
         private final Held[] far = new Held[2 * DIRECTIONS];
@@ -356,6 +365,25 @@ final class StepDarts {
                 return left;
             }
             return Arrays.stream(aims).filter(aim -> aim.step != null && aim.carried(p)).mapToDouble(aim -> aim.step.ticks + aim.place.left).min().orElse(LOST);
+        }
+
+        private boolean carries(FastPlayer p, BitSet onward) {
+            boolean out = false;
+            for (int i = 0; i < aims.length; i++) {
+                if (!onward.get(i) && aims[i].step != null && aims[i].carried(p)) {
+                    onward.set(i);
+                    out = true;
+                }
+            }
+            return out;
+        }
+
+        private double least(BitSet onward, ToDoubleFunction<Aim> value) {
+            return onward.stream().mapToDouble(i -> value.applyAsDouble(aims[i])).min().orElse(LOST);
+        }
+
+        private double extra() {
+            return onward.isEmpty() || now >= LOST ? extra : least(onward, aim -> aim.left() + aim.place.extra) - least(onward, aim -> aim.step.ticks + aim.place.left);
         }
 
         private void weighs() {
@@ -468,6 +496,8 @@ final class StepDarts {
     private static final int STUCK = 4000;
     private static final double ASKED = 1.0;
     private static final double PER_LOST = 40.0;
+    private static final int SPRUNG = 4;
+    private static final int NEAR_LOST = 64 * STUCK;
     static final int QUIET = 20000;
     private static final int MENDS = 150;
     private static final int MENDS_LATER = 50;
@@ -697,14 +727,13 @@ final class StepDarts {
         return out;
     }
 
-    private boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
+    boolean joins(Held from, List<Held> legs, Aim aim, int[] keys, float[] yaws, int[] cuts) {
         FastPlayer[] states = from.states(this, keys, yaws);
         Held at = from;
         int since = 0;
         for (int i = 0; i <= legs.size(); i++) {
             int to = i < legs.size() ? cuts[i] : keys.length;
             Aim by = i < legs.size() ? legs.get(i).by : aim;
-            Place place = i < legs.size() ? legs.get(i).place : aim.place;
             if (to <= since || to >= states.length) {
                 return false;
             }
@@ -715,12 +744,13 @@ final class StepDarts {
                 ends(at, aim, pressed, turned);
                 return true;
             }
-            if (i == legs.size()) {
-                StepLand.Node under = ground.under(states[to], at.world(this, to - since));
-                place = under == null ? null : places[under.id];
-                if (place == null || place.aims.length == 0) {
+            StepLand.Node under = ground.under(states[to], at.world(this, to - since));
+            Place place = under == null ? null : places[under.id];
+            if (place == null || place.aims.length == 0 || i < legs.size() && place == at.place) {
+                if (i == legs.size()) {
                     return false;
                 }
+                continue;
             }
             Held next = new Held(new StepArrival(at.at, place.node, states[to].copy(), pressed, turned), at, by, place, null);
             place.landings++;
@@ -764,7 +794,7 @@ final class StepDarts {
                         if (mends) {
                             mends(aims[i][n], desk, slice, over);
                         }
-                        if (aims[i][n].isLost() != aims[i][n].lost) {
+                        if (aims[i][n].lost() != aims[i][n].lost) {
                             loses(aims[i][n]);
                         }
                     }
@@ -775,20 +805,41 @@ final class StepDarts {
 
     private void loses(Aim aim) {
         synchronized (beside) {
-            aim.lost = aim.isLost();
-            spreads();
-            for (Place place : places) {
-                if (place != null && place.now < LOST) {
-                    place.extra = place.now - place.first;
-                    for (Aim one : place.aims) {
-                        one.weight = Aim.weight(place.now, one.after(), place.aims.length);
-                    }
+            aim.lost = aim.lost();
+            ranks();
+        }
+    }
+
+    private void bounces(Held next) {
+        synchronized (beside) {
+            boolean more = next.place.carries(next.at.player, next.place.onward);
+            if (next.by != null && next.by.place == next.place) {
+                more |= next.place.carries(next.at.player, next.by.onward);
+            }
+            if (more) {
+                ranks();
+            }
+        }
+    }
+
+    private void ranks() {
+        spreads();
+        for (Place place : places) {
+            if (place != null && place.now < LOST) {
+                place.extra = place.now - place.first;
+                for (Aim one : place.aims) {
+                    one.weight = Aim.weight(place.now, one.value, place.aims.length);
                 }
             }
+        }
+        for (int i = 0; i < SPRUNG; i++) {
             for (Place place : begun) {
-                synchronized (place) {
-                    place.weighs();
-                }
+                place.extra = place.extra();
+            }
+        }
+        for (Place place : begun) {
+            synchronized (place) {
+                place.weighs();
             }
         }
     }
@@ -797,14 +848,19 @@ final class StepDarts {
         for (Place place : places) {
             if (place != null) {
                 place.now = place.node.aim || place.aims.length == 0 ? place.left : Double.POSITIVE_INFINITY;
+                for (Aim aim : place.aims) {
+                    aim.value = Double.POSITIVE_INFINITY;
+                }
             }
         }
         for (boolean changed = true; changed; ) {
             changed = false;
             for (Place place : places) {
                 for (int i = 0; place != null && i < place.aims.length; i++) {
-                    double after = place.aims[i].after();
-                    changed |= after < place.now;
+                    Aim aim = place.aims[i];
+                    double after = aim.after();
+                    changed |= after < aim.value;
+                    aim.value = Math.min(aim.value, after);
                     place.now = Math.min(place.now, after);
                 }
             }
@@ -922,7 +978,7 @@ final class StepDarts {
         double sum = 0.0;
         for (int i = 0; i < aims.length; i++) {
             Aim aim = aims[i];
-            boolean asked = aim.place != one.place && aim.place.stuck() != null;
+            boolean asked = aim.place != one.place && aim.carried(one.at.player) && aim.place.stuck() != null;
             double weight = asked ? Math.max(aim.weight(one), ASKED) : aim.weight(one);
             sum += weight / (Math.sqrt(1 + (asked ? aim.arrived : aim.place.landings)) * (1.0 + aim.thrown / TIRES));
             upTo[i] = sum;
@@ -1047,6 +1103,9 @@ final class StepDarts {
         }
         if (first) {
             begun.add(place);
+        }
+        if (StepBounces.springs(place.node) && place == place.base) {
+            bounces(next);
         }
         return true;
     }

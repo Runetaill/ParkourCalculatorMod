@@ -271,6 +271,16 @@ final class StepWhy {
         return board.scout != null && board.scout.leads() ? board.scout.left(at.node, at.player.motionY) : board.steps.left(at.node);
     }
 
+    static String state(StepArrival at) {
+        return String.format(Locale.ROOT, "%.2f up at %.3f %.3f %.3f moving %.3f %.3f", at.player.motionY, at.player.posX, at.player.posY, at.player.posZ, at.player.motionX, at.player.motionZ);
+    }
+
+    void worked(StepBoard.Job job, long nanos) {
+        StepMap.Step step = job.ahead != null ? job.ahead.step : job.step;
+        String at = step != null ? " " + name(step.from) + " to " + name(step.to) : job.from != null ? " " + name(job.from.node) : "";
+        RouteWhy.says("JOB %d ms (%d ms thread time) %s%s", nanos / 1000000L, (StepClock.nanos() - job.began) / 1000000L, job.name(), at);
+    }
+
     private static String name(StepArrival at) {
         return String.format(Locale.ROOT, "%.3f %.3f moving %.3f %.3f tick %d%s", at.player.posX, at.player.posZ, at.player.motionX, at.player.motionZ, at.tick, at.guessed ? " guessed" : "");
     }

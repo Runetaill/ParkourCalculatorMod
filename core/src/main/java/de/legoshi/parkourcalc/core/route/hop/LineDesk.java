@@ -44,7 +44,8 @@ final class LineDesk {
     private static final int STEPS = 15;
     private static final int CHOICES = 256;
     private static final int LONGEST = 32;
-    private static final int SLOTS = 6;
+    private static final int SLOTS = 8;
+    private static final int SHORE = 6;
     private static final int GAINS = 10;
 
     static final class Fit {
@@ -52,12 +53,25 @@ final class LineDesk {
         final double[] limits;
         final double[] inputs;
         final byte[] modes;
+        private final double[] spots;
+        private final double[] steps;
+        private final double[] moves;
+        private final double[] stops;
 
         private Fit(double miss, double[] limits, double[] inputs, byte[] modes) {
             this.miss = miss;
             this.limits = limits;
             this.inputs = inputs;
             this.modes = modes;
+            spots = new double[inputs.length];
+            steps = new double[inputs.length];
+            moves = new double[inputs.length];
+            stops = new double[inputs.length];
+        }
+
+        double saves(int i, int side, double wall) {
+            int at = 2 * i + side / 2;
+            return side % 2 == 0 == steps[at] < 0.0 && steps[at] != 0.0 ? moves[at] * (wall - spots[at]) + stops[at] : 0.0;
         }
     }
 
@@ -112,6 +126,7 @@ final class LineDesk {
     private final double[] turnX = new double[MOST];
     private final double[] turnZ = new double[MOST];
     private final double[] worth = new double[2 * MOST + 2];
+    private final double[] rest = new double[2 * MOST + 2];
     private final double[] atX = new double[MOST + 1];
     private final double[] atZ = new double[MOST + 1];
     private final int[] hit = new int[MOST + 1];
@@ -129,6 +144,7 @@ final class LineDesk {
     private double share;
     private double rise;
     private double longest;
+    private double weights;
     private double shrinks;
     private int taken;
     private boolean refused;
@@ -198,11 +214,11 @@ final class LineDesk {
                         v = 0.0;
                         continue;
                     }
-                    double by = v + shape.push[k] * (axis == 0 ? ux[i] : uz[i]);
+                    double by = v + shape.flow[axis][k] + shape.push[k] * (axis == 0 ? ux[i] : uz[i]);
                     v = (Math.abs(mode[2 * i + axis]) == CAPPED ? Math.signum(mode[2 * i + axis]) * LADDER : by) * drag(i, axis);
                     double way = -Math.signum(worth[2 * i + axis]);
                     double gain = Math.abs(worth[2 * i + axis]) * (1.0 - Math.abs(v - way * LineShape.STILL) / (STILLER * LineShape.STILL));
-                    if (mode[2 * i + axis] == 0 && !shape.climbs[k] && i + 1 < ticks && gain > most && gain < below) {
+                    if (mode[2 * i + axis] == 0 && !shape.climbs[k] && shape.drag[k] > 0.0 && i + 1 < ticks && gain > most && gain < below) {
                         most = gain;
                         at = way > 0.0 ? 2 * i + axis : -2 * i - axis - 1;
                     }
@@ -492,7 +508,27 @@ final class LineDesk {
                 }
             }
         }
-        return new Fit(-margin, limits, inputs, modes);
+        Fit out = new Fit(-margin, limits, inputs, modes);
+        prices(out);
+        return out;
+    }
+
+    private void prices(Fit out) {
+        walks();
+        bound();
+        for (int i = 0; i <= ticks; i++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double[] at = axis == 0 ? atX : atZ;
+                int k = 2 * node[i] + axis;
+                out.spots[k] = at[i];
+                if (i > 0 && weights > 0.0) {
+                    int before = 2 * i - 2 + axis;
+                    out.steps[k] = at[i] - at[i - 1];
+                    out.moves[k] = rest[before] / weights;
+                    out.stops[k] = -worth[before] * out.steps[k] * drag(i - 1, axis) / weights;
+                }
+            }
+        }
     }
 
     private boolean isPinned(int axis, int i) {
@@ -573,6 +609,9 @@ final class LineDesk {
         if (slot < 4) {
             return isSet(limit[4 * i + slot]);
         }
+        if (slot >= SHORE) {
+            return i > 0 && isSet(shape.shore[2 * node[i] + slot - SHORE]);
+        }
         return i < ticks && (mode[2 * i + slot - 4] != 0 || isPinned(slot - 4, i + 1));
     }
 
@@ -592,12 +631,19 @@ final class LineDesk {
                     least = Math.min(least, room[at + side]);
                 }
             }
+            for (int slot = SHORE; slot < SLOTS; slot++) {
+                if (isUsed(i, slot)) {
+                    double left = (shape.along[node[i]] == 0 ? x + vx : z + vz) - shape.shore[2 * node[i] + slot - SHORE];
+                    room[at + slot] = slot == SHORE ? left : -left;
+                    least = Math.min(least, room[at + slot]);
+                }
+            }
             if (i == ticks) {
                 break;
             }
             int k = node[i + 1];
-            double bx = vx + shape.push[k] * ux[i];
-            double bz = vz + shape.push[k] * uz[i];
+            double bx = vx + shape.flow[0][k] + shape.push[k] * ux[i];
+            double bz = vz + shape.flow[1][k] + shape.push[k] * uz[i];
             double px = shape.pin[0][k];
             double pz = shape.pin[1][k];
             if (px == px) {
@@ -654,7 +700,7 @@ final class LineDesk {
                     v = 0.0;
                     continue;
                 }
-                double by = v + shape.push[k] * (axis == 0 ? ux[i] : uz[i]);
+                double by = v + shape.flow[axis][k] + shape.push[k] * (axis == 0 ? ux[i] : uz[i]);
                 int how = mode[2 * i + axis];
                 if (shape.climbs[k] && Math.abs(how) != CAPPED && Math.abs(by) > LADDER + TINY) {
                     boolean capped = how != 0 || Math.abs(v) - shape.push[k] > LADDER;
@@ -824,6 +870,34 @@ final class LineDesk {
                     qz -= g * sign;
                 }
             }
+            for (int slot = SHORE; slot < SLOTS; slot++) {
+                if (!isUsed(i, slot)) {
+                    continue;
+                }
+                double sign = slot == SHORE ? 1.0 : -1.0;
+                double r = 1.0 / (room[at + slot] - margin);
+                double g = mu * r;
+                double h = force[at + slot] * r;
+                mm += h;
+                qm += g;
+                if (shape.along[node[i]] == 0) {
+                    xx += h;
+                    xa += h;
+                    aa += h;
+                    xm -= h * sign;
+                    am -= h * sign;
+                    qx -= g * sign;
+                    qa -= g * sign;
+                } else {
+                    zz += h;
+                    zb += h;
+                    bb += h;
+                    zm -= h * sign;
+                    bm -= h * sign;
+                    qz -= g * sign;
+                    qb -= g * sign;
+                }
+            }
             if (i == ticks) {
                 continue;
             }
@@ -904,6 +978,12 @@ final class LineDesk {
                 if (isSet(limit[4 * i + side])) {
                     double along = side < 2 ? x : z;
                     pulls(mu, at + side, side % 2 == 0 ? along : -along);
+                }
+            }
+            for (int slot = SHORE; slot < SLOTS; slot++) {
+                if (isUsed(i, slot)) {
+                    double along = shape.along[node[i]] == 0 ? x + vx : z + vz;
+                    pulls(mu, at + slot, slot == SHORE ? along : -along);
                 }
             }
             if (i == ticks) {
@@ -1002,6 +1082,8 @@ final class LineDesk {
                 double pz = shape.pin[1][k];
                 worth[2 * i] = sx;
                 worth[2 * i + 1] = sz;
+                rest[2 * i] = ax;
+                rest[2 * i + 1] = az;
                 sx = ax + drag(i, 0) * sx;
                 sz = az + drag(i, 1) * sz;
                 if (px == px) {
@@ -1032,7 +1114,7 @@ final class LineDesk {
                     sz = capped ? force[at + 5] * way : sz - force[at + 5] * way;
                     all += force[at + 5];
                 }
-                sum += c * Math.sqrt(sx * sx + sz * sz);
+                sum += c * Math.sqrt(sx * sx + sz * sz) + sx * shape.flow[0][k] + sz * shape.flow[1][k];
             }
             for (int side = 0; side < 4; side++) {
                 double by = limit[4 * i + side];
@@ -1048,8 +1130,24 @@ final class LineDesk {
                     }
                 }
             }
+            for (int slot = SHORE; slot < SLOTS; slot++) {
+                if (isUsed(i, slot)) {
+                    double f = force[at + slot];
+                    double sign = slot == SHORE ? 1.0 : -1.0;
+                    all += f;
+                    sum -= f * sign * shape.shore[2 * node[i] + slot - SHORE];
+                    if (shape.along[node[i]] == 0) {
+                        ax += f * sign;
+                        sx += f * sign;
+                    } else {
+                        az += f * sign;
+                        sz += f * sign;
+                    }
+                }
+            }
         }
         sum += sx * shape.speed[0] + sz * shape.speed[1];
+        weights = all;
         return all > 0.0 ? sum / all : NONE;
     }
 
@@ -1065,8 +1163,8 @@ final class LineDesk {
                 break;
             }
             int k = node[i + 1];
-            double bx = vx + shape.push[k] * ux[i];
-            double bz = vz + shape.push[k] * uz[i];
+            double bx = vx + shape.flow[0][k] + shape.push[k] * ux[i];
+            double bz = vz + shape.flow[1][k] + shape.push[k] * uz[i];
             double px = shape.pin[0][k];
             double pz = shape.pin[1][k];
             bx = Math.abs(mode[2 * i + 0]) == CAPPED ? Math.signum(mode[2 * i + 0]) * LADDER : bx;

@@ -60,6 +60,10 @@ final class WayEdge {
         return shape.real;
     }
 
+    double least() {
+        return Math.min(ticks, shape.real);
+    }
+
     boolean isKnown() {
         return shape.real < Double.POSITIVE_INFINITY;
     }

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -43,7 +44,9 @@ final class StepAhead implements StepDarts.Taker {
         for (long slice = begins(alone.getAsBoolean()); slice > 0L; slice = begins(alone.getAsBoolean())) {
             long began = StepClock.nanos();
             StepClock clock = StepClock.after(SLICE_NANOS);
-            darts.run(slice, clock::over, this::isOver);
+            try (RouteTimes.Span span = RouteTimes.span("aimed jumps over the whole map")) {
+                darts.run(slice, clock::over, this::isOver);
+            }
             spent = !isOver() && !clock.over();
             ends(StepClock.nanos() - began);
         }

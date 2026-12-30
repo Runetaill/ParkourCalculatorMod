@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
@@ -14,9 +15,11 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.assertEquals;
@@ -30,6 +33,7 @@ public class StepBounceTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind PLATE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.4, 1});
+    private static final BlockKind HALF = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final AABB STAIR_TOP = new AABB(new Vec3dCore(34.7, 18.4, -0.3), new Vec3dCore(36.3, 18.4, 1.3));
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
@@ -54,6 +58,46 @@ public class StepBounceTest {
         assertTrue(slime.bounce > down.bounce + 0.3);
         assertTrue(up.carried(down.bounce));
         assertTrue(map.left(ledge) < StepMap.NEVER);
+    }
+
+    @Test
+    public void aBounceThatIsTooWeakForTheWallInBetweenDoesNotReachALowerBlockBehindIt() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(5, -4, 0, STONE);
+        for (int y = -10; y <= 5; y++) {
+            for (int z = -20; z <= 20; z++) {
+                world.set(3, y, z, STONE);
+            }
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(4.7, -3.0, -0.3), new Vec3dCore(6.3, -3.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepLand.Node slime = at(land, 1.0);
+        StepMap.Step over = step(new StepMap(land, goal), slime, at(land, -3.0));
+        assertTrue(StepFlight.apex(slime.bounce) > 6.0);
+        assertTrue(over.carried(slime.bounce));
+        assertFalse(over.carried(StepLand.JUMP));
+        assertFalse(over.carried(0.7));
+    }
+
+    @Test
+    public void aBounceAfterALongFallCarriesNoFurtherThanTheSpeedThatIsLeft() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(10, 8, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(9.7, 9.0, -0.3), new Vec3dCore(11.3, 9.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap.Step up = step(new StepMap(land, goal), at(land, 1.0), at(land, 9.0));
+        assertTrue(up.carried(1.6));
+        assertFalse(up.carried(1.4));
     }
 
     @Test
@@ -90,6 +134,24 @@ public class StepBounceTest {
     }
 
     @Test
+    public void theStrengthOfABounceIsTheOneTheGameGives() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(0, 0, 0, SLIME);
+        Movement189 movement = new Movement189(world);
+        for (int drop = 0; drop <= 18; drop += 6) {
+            for (double speed = StepLand.JUMP; speed < 1.6; speed += 0.0037) {
+                FastPlayer p = new FastPlayer();
+                movement.setPosition(p, 0.5, 1.0 + drop, 0.5);
+                p.motionY = speed;
+                for (boolean falls = false; !falls || p.motionY < 0.0; falls |= p.motionY < 0.0) {
+                    movement.tick(p, 0);
+                }
+                assertEquals(p.motionY, StepBounces.strength(speed, -drop), 1.0e-9);
+            }
+        }
+    }
+
+    @Test
     public void aWeakArrivalStaysWeakThroughAChainOfSlimes() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(-1, 29, 0, STONE);
@@ -105,6 +167,34 @@ public class StepBounceTest {
         StepMap map = new StepMap(land, goal);
         assertTrue(map.left(at(land, 30.0)) < StepMap.NEVER);
         assertTrue(map.left(at(land, 11.0)) >= StepMap.NEVER);
+    }
+
+    @Test
+    public void aJumpMissedWithAWeakBounceIsNotCountedOnBehindTheSlimeBefore() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
+        world.set(-1, 29, 0, STONE);
+        world.set(1, 0, 0, SLIME);
+        world.set(4, 0, 0, SLIME);
+        world.set(7, 1, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -0.5, 30.0, 0.5);
+        start.onGround = true;
+        AABB goal = new AABB(new Vec3dCore(6.7, 2.0, -0.3), new Vec3dCore(8.3, 2.0, 1.3));
+        StepLand land = new StepLand(world, null, start, goal, () -> false);
+        StepMap map = new StepMap(land, goal);
+        StepLand.Node second = land.nodes.stream().filter(node -> node.x > 4.0 && node.x < 5.0).findFirst().get();
+        StepMap.Step over = map.known(second).stream().filter(step -> step.to.height == 2.0).findFirst().get();
+        StepMap.Step into = map.known(at(land, 1.0)).stream().filter(step -> step.to == second).findFirst().get();
+        double weak = 1.0;
+        double weaker = StepBounces.strength(weak, 0.0);
+        assertTrue(over.carried(weaker));
+        double before = map.ends(into, map.reach(step -> 0.0, null, 0.0), weak);
+        over.misses(0, 0, weaker);
+        over.doubts(1000.0, weaker);
+        map.respread();
+        StepSpread.Reach after = map.reach(step -> 0.0, null, 0.0);
+        assertTrue(map.ends(into, after, weak) > before + 10.0);
+        assertEquals(before, map.ends(into, after, into.from.bounce), 1.0);
     }
 
     @Test
@@ -340,6 +430,59 @@ public class StepBounceTest {
         assertSame(high, StepGoals.easiest(board.steps, high, 0.809, 1.0));
     }
 
+    @Test(timeout = 60000)
+    public void aSlimeIsLandedOnAgainWhenNothingGoesOnFromTheFirstSpot() {
+        StepBoard board = aroundAPillar();
+        StepLand.Node slime = at(board.map, 1.0);
+        StepLand.Node pane = board.map.nodes.stream().filter(node -> node.stands() && node.height == 3.0 && node.x > 2.0).findFirst().get();
+        StepMap.Step on = step(board.steps, slime, pane);
+        FastPlayer landed = board.start.player.copy();
+        new Movement189(board.task.world).setPosition(landed, 0.004, 1.0, 0.988);
+        landed.motionX = 0.135;
+        landed.motionY = 0.6897;
+        landed.motionZ = -0.185;
+        landed.onGround = true;
+        StepArrival first = new StepArrival(board.start, slime, landed, new int[20], new float[20]);
+        assertTrue(board.leaps.solves(first, on, Double.NEGATIVE_INFINITY, 400_000_000L).isEmpty());
+        List<StepArrival> landings = new ArrayList<StepArrival>();
+        for (int i = 0; i < 20 && !new StepSearch(board).landsAnew(first, on, landings); i++) {
+            board.start.notes().vainBefore.clear();
+        }
+        assertFalse(landings.isEmpty());
+        StepArrival last = landings.get(0);
+        assertSame(pane, last.node);
+        assertSame(slime, last.before.node);
+        FastPlayer at = board.start.player.copy();
+        for (StepArrival leg : Arrays.asList(last.before, last)) {
+            at = ModelReplay.states(new FastWorld[]{board.task.world}, 0, at, leg.keys, leg.yaws)[leg.keys.length];
+            assertEquals(leg.player.posX, at.posX, 0.0);
+            assertEquals(leg.player.posZ, at.posZ, 0.0);
+        }
+        assertEquals(3.0, at.posY, 0.0);
+    }
+
+    private static StepBoard aroundAPillar() {
+        FastWorld world = new FastWorld(-20, -10, -20, 20, 40, 20);
+        world.set(0, 0, 0, SLIME);
+        world.set(0, 4, 5, HALF);
+        for (int y = 2; y <= 5; y++) {
+            world.set(0, y, 3, STONE);
+            world.set(-1, y, 3, BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.5, 0, 0.4375, 1, 1, 0.5625}));
+            world.set(1, y, 3, BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625}));
+        }
+        for (int y = 1; y <= 5; y++) {
+            world.set(-1, y, -2, STONE);
+            world.set(1, y, -2, STONE);
+        }
+        world.set(2, 2, -2, BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 0.5, 1, 0.5625}));
+        FastPlayer start = new FastPlayer();
+        Movement189.on(world).reset(start, -0.258, 4.5, 5.983, 0.007, -0.0784000015258789, -0.283, 180.0F);
+        start.onGround = true;
+        start.sprinting = true;
+        RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 2.0, 2.8, true, true), Constraint.range(Constraint.Field.Z, -1.85, -1.15, true, true)), 3.0);
+        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+    }
+
     private static StepLand.Node rung(StepLand land, double height) {
         return land.nodes.stream().filter(node -> node.hangs() && node.height == height).findFirst().get();
     }
@@ -404,11 +547,34 @@ public class StepBounceTest {
         assertEquals(41 * 3, sight.way.length);
     }
 
+    @Test
+    public void aLateLandingThatBouncesFurtherStaysBesideAnEarlyWeakOne() {
+        FastWorld world = aboveSlime();
+        world.set(3, 1, 3, STONE);
+        world.set(6, 2, 4, STONE);
+        world.set(9, 3, 3, STONE);
+        StepBoard board = aboveASlime(world);
+        StepArrival weak = falls(board, 20, 0.6);
+        StepArrival late = falls(board, 300, 1.0);
+        assertTrue(board.takes(weak));
+        assertTrue(board.takes(late));
+        assertFalse(board.takes(falls(board, 301, 0.6)));
+        assertEquals(Arrays.asList(weak, late), board.there(weak.node));
+    }
+
     private static StepBoard aboveASlime() {
+        return aboveASlime(aboveSlime());
+    }
+
+    private static FastWorld aboveSlime() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(0, 10, 0, STONE);
         world.set(3, 0, 0, SLIME);
         world.set(6, 4, 0, STONE);
+        return world;
+    }
+
+    private static StepBoard aboveASlime(FastWorld world) {
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 11.0, 0.5);
         start.onGround = true;

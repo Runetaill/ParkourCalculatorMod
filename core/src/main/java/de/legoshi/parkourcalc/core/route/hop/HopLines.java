@@ -71,12 +71,12 @@ final class HopLines {
         }
     }
 
-    private final HopTail root;
+    final HopTail root;
     private final int change;
     private final int width;
     private final double[][] spots;
-    private final List<Integer> landings;
-    private final LineShape shape;
+    final List<Integer> landings;
+    final LineShape shape;
     private final ConcurrentLinkedQueue<LineDesk> desks = new ConcurrentLinkedQueue<LineDesk>();
     private final ArrayDeque<Ask> asks = new ArrayDeque<Ask>();
     private final List<Shifted> best = new ArrayList<Shifted>();
@@ -86,12 +86,20 @@ final class HopLines {
     private int deep;
 
     HopLines(HopTail loose, double[][] spots, int change, int width) {
+        this(loose, spots, change, width, false);
+    }
+
+    HopLines(HopTail loose, double[][] spots, int change, int width, boolean hangs) {
         root = loose;
         this.change = change;
         this.width = width;
         this.spots = spots;
-        landings = landings(loose);
-        shape = LineShape.of(loose, landings);
+        landings = landings(loose, hangs);
+        shape = LineShape.of(loose, landings, Math.max(MOST_SHIFT - 1, change));
+    }
+
+    static LineShape still(HopTail loose, boolean hangs) {
+        return LineShape.of(loose, landings(loose, hangs), 0);
     }
 
     boolean isQuick() {
@@ -175,14 +183,23 @@ final class HopLines {
         return desk == null ? new LineDesk() : desk;
     }
 
-    private Line exact(Shifted line, BooleanSupplier over) {
+    Line exact(int[] shift, LineDesk.Fit fit, BooleanSupplier over) {
+        return exact(new Shifted(fit, shift), over);
+    }
+
+    HopTail shifted(int[] shift) {
         HopTail tail = root;
         for (int at = landings.size() - 1; at >= 0 && tail != null; at--) {
-            for (int i = 0; i < Math.abs(line.shift[at]) && tail != null; i++) {
-                HopNode next = line.shift[at] < 0 ? less(tail, landings.get(at)) : HopNear.more(new HopTree(tail.goal, tail.start), tail, landings.get(at));
+            for (int i = 0; i < Math.abs(shift[at]) && tail != null; i++) {
+                HopNode next = shift[at] < 0 ? less(tail, landings.get(at)) : more(new HopTree(tail.goal, tail.start), tail, landings.get(at));
                 tail = next == null ? null : tail.like(next);
             }
         }
+        return tail;
+    }
+
+    private Line exact(Shifted line, BooleanSupplier over) {
+        HopTail tail = shifted(line.shift);
         if (tail == null) {
             return null;
         }
@@ -244,14 +261,34 @@ final class HopLines {
 
     static HopNode less(HopTail tail, int at) {
         HopNode[] line = tail.end().line();
-        return at + 1 >= line.length - 1 || !line[at + 1].ground || line[at + 1].kind != HopNode.Kind.LAND || line[at + 1].y != line[at].y ? null : tail.after(line[at], at + 1);
+        boolean stays = at + 1 < line.length - 1 && (hangs(line, at) ? line[at].repeats(line[at + 1]) : line[at + 1].ground && line[at + 1].kind == HopNode.Kind.LAND && line[at + 1].y == line[at].y);
+        return stays ? tail.after(line[at], at + 1) : null;
     }
 
-    private static List<Integer> landings(HopTail tail) {
+    static HopNode more(HopTree tree, HopTail tail, int at) {
+        HopNode[] line = tail.end().line();
+        if (at >= line.length - 1 || !hangs(line, at)) {
+            return HopNear.more(tree, tail, at);
+        }
+        HopNode[] out = {null};
+        tree.grow(line[at], line[at].scene, child -> {
+            if (line[at].repeats(child)) {
+                child.home = child.home();
+                out[0] = child;
+            }
+        });
+        return out[0] == null ? null : tail.after(out[0], at);
+    }
+
+    private static boolean hangs(HopNode[] line, int at) {
+        return line[at].kind == HopNode.Kind.HANG && (at == 0 || line[at - 1].kind != HopNode.Kind.HANG);
+    }
+
+    private static List<Integer> landings(HopTail tail, boolean hangs) {
         HopNode[] line = tail.end().line();
         List<Integer> out = new ArrayList<Integer>();
         for (int i = 0; i < line.length - 1; i++) {
-            if (line[i].ground && (i == 0 || !line[i - 1].ground)) {
+            if (line[i].ground && (i == 0 || !line[i - 1].ground) || hangs && hangs(line, i)) {
                 out.add(i);
             }
         }

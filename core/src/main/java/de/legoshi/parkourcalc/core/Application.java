@@ -861,11 +861,6 @@ public final class Application {
     }
 
     private TickFocus tickFocus() {
-        int[] hidden = routeGlow.hidden();
-        return markedTicks().hiding(hidden[0], hidden[1]);
-    }
-
-    private TickFocus markedTicks() {
         if (settings.viewRoute && !solverEngine.isSolving()) {
             return routeSpan.isMarked() ? TickFocus.of(routeSpan.start(), routeSpan.end(), settings.dimOutsideRange) : TickFocus.NONE;
         }

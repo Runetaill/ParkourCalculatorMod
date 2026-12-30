@@ -23,8 +23,6 @@ import static org.junit.Assert.assertTrue;
 @Category(SlowSolverTests.class)
 public class RouteGlowTest extends RouteBench {
 
-    private static final int[] NOTHING = {-1, -1};
-
     private RouteGlow glow;
 
     @Before
@@ -64,16 +62,14 @@ public class RouteGlowTest extends RouteBench {
     }
 
     @Test
-    public void aLightRunsTheFoundRouteOnceThenTheTickBoxesAreBack() {
+    public void aLightRunsTheFoundRouteOnce() {
         assertFalse(glow.shown());
-        int ticks = route(9.0);
+        route(9.0);
         assertTrue(glow.shown());
         now += SECOND / 2;
         assertTrue(draws(settings.routeFound));
-        assertArrayEquals(new int[]{search.insertedAt() + 1, search.insertedAt() + ticks}, glow.hidden());
-        now += 6 * SECOND;
+        now += 2 * SECOND;
         assertFalse(glow.shown());
-        assertArrayEquals(NOTHING, glow.hidden());
     }
 
     @Test
@@ -84,7 +80,7 @@ public class RouteGlowTest extends RouteBench {
         now += 10 * SECOND;
         keys.click(Run.SMOOTH);
         assertTrue(box(), search.isRunning());
-        assertArrayEquals(new int[]{3, 20}, glow.hidden());
+        assertTrue(glow.shown());
         assertTrue(draws(settings.routeTurn));
         assertEquals(0xFF000000 | BoxStyle.rgb(settings.routeSmooth), glow.accentArgb());
         search.cancel();
@@ -99,7 +95,6 @@ public class RouteGlowTest extends RouteBench {
         now += 2 * SECOND;
         assertTrue(glow.shown());
         assertTrue(draws(settings.routeSearch));
-        assertArrayEquals(NOTHING, glow.hidden());
         int full = strongest();
         now += 13 * SECOND / 10;
         assertTrue(glow.shown());

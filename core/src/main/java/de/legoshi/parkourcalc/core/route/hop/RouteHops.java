@@ -123,6 +123,10 @@ public class RouteHops implements RouteEngine {
         return goal instanceof NearGoal && ((NearGoal) goal).rises > 0.0 ? out.rising(((NearGoal) goal).rises) : out;
     }
 
+    public void forgets() {
+        paused = null;
+    }
+
     @Override
     public int firstPossibleTick() {
         HopSearch hops = search;

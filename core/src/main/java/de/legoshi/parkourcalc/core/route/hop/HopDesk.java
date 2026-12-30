@@ -178,7 +178,7 @@ final class HopDesk {
             }
             for (int side = 0; carry[i] != null && side < carry[i].sides.length; side++) {
                 double[] rim = carry[i].sides[side];
-                row(count, 0, 1.0, carry[i].far, 0.0, -1.0, rim[2]);
+                row(count, 0, 1.0, rim[3], 0.0, -1.0, rim[2]);
                 slantX[count] = rim[0];
                 slantZ[count] = rim[1];
                 slants[count++] = true;

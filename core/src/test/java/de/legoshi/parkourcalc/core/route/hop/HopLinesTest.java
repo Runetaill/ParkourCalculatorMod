@@ -70,6 +70,28 @@ public class HopLinesTest {
     }
 
     @Test
+    public void aLineThatMayGetLongerKnowsTheWallsItReachesThen() {
+        floor(-1, 12, 0);
+        world.set(6, 1, 0, STONE);
+        world.set(6, 2, 0, STONE);
+        HopTail tail = tail(run(0.5, 16, 0, FastMovement.W, -90.0F, 3), 0.3);
+        assertEquals(0, walls(tail, 0));
+        assertTrue(walls(tail, 6) > 0);
+    }
+
+    @Test
+    public void aLineWhoseFirstJumpIsAtTheStartKnowsItsWalls() {
+        floor(-1, 12, 0);
+        FastPlayer[] states = run(0.5, 18, 0, FastMovement.W, -90.0F, 2);
+        assertEquals(0, walls(tail(Arrays.copyOfRange(states, 2, states.length), 0.3), 0));
+    }
+
+    private static int walls(HopTail tail, int extra) {
+        LineShape shape = LineShape.of(tail, landings(tail), extra);
+        return Arrays.stream(shape.walls).mapToInt(walls -> walls == null ? 0 : walls.length).sum();
+    }
+
+    @Test
     public void theSolverFindsKnownWaysWithoutBeingShownThem() {
         findsKnownWays(false);
     }
@@ -86,7 +108,7 @@ public class HopLinesTest {
             FastPlayer[] states = played(name);
             HopTail whole = known(name, states);
             HopTail tail = whole != null && whole.works() && held ? whole.pinned(states) : whole;
-            LineShape shape = tail == null || !tail.works() ? null : LineShape.of(tail, landings(tail));
+            LineShape shape = tail == null || !tail.works() ? null : LineShape.of(tail, landings(tail), 0);
             if (shape != null) {
                 LineDesk.Fit fit = new LineDesk().fit(shape, new int[landings(tail).size()], null, null, 1.0, COLD_STEPS);
                 solved++;

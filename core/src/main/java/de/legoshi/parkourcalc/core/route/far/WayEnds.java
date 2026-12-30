@@ -17,7 +17,7 @@ import java.util.function.BooleanSupplier;
 
 final class WayEnds {
 
-    private static final int MOST_TURNS = 6;
+    private static final int MOST_TURNS = 20;
     private static final long REST_NANOS = 100_000_000L;
 
     private final HopScenes scenes;
@@ -48,9 +48,9 @@ final class WayEnds {
             return false;
         }
         FastPlayer from = landing.before.player;
-        long until = System.nanoTime() + REST_NANOS;
+        StepClock clock = StepClock.after(REST_NANOS);
         boolean[] taken = {false};
-        rest.joins(states(from, landing.keys, landing.yaws), () -> System.nanoTime() > until || over.getAsBoolean(), (keys, yaws, rejoined) -> {
+        rest.joins(states(from, landing.keys, landing.yaws), () -> clock.over() || over.getAsBoolean(), (keys, yaws, rejoined) -> {
             int then = at + rejoined;
             RowsReturn.Result on = null;
             if (then < way.keys.length) {

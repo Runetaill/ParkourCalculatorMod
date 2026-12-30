@@ -178,7 +178,7 @@ final class StepKicks {
                 fans();
             }
             kept.forEach((step, kicks) -> board.steps.from(from.node).stream().filter(own -> own.to == step.to && !own.beside)
-                    .forEach(own -> from.expected.merge(board.slot(own), rise + kicks[0].total(), Math::max)));
+                    .forEach(own -> from.notes().expected.merge(board.slot(own), rise + kicks[0].total(), Math::max)));
             Map<Kick, Set<StepMap.Step>> leads = new LinkedHashMap<Kick, Set<StepMap.Step>>();
             kept.forEach((step, kicks) -> Arrays.stream(kicks).forEach(kick -> leads.computeIfAbsent(kick, k -> Collections.newSetFromMap(new IdentityHashMap<StepMap.Step, Boolean>())).add(step)));
             leads.forEach(this::plays);

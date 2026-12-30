@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.PressedBlocks;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -180,7 +181,19 @@ final class StepMap {
             }
         }
 
+        long spent() {
+            return spent;
+        }
+
+        double doubted() {
+            return asked && cost < NEVER ? 0.0 : price() - price(0.0);
+        }
+
         private double price() {
+            return price(doubts);
+        }
+
+        private double price(double doubts) {
             double seconds = Math.max(spent, SPENT_ALIKE * alike.spent) / 1.0e9;
             double failed = FAILED * Math.min(COUNTED, Math.max(failures, FAILED_ALIKE * alike.failures));
             for (Step leg : legs) {
@@ -208,6 +221,10 @@ final class StepMap {
 
         double cost(double speed) {
             return from.bounce > 0.0 && failures > 0 && speed > weak + STRONGER ? ticks : cost();
+        }
+
+        double unfailed() {
+            return from.bounce > 0.0 && failures > 0 ? Math.nextUp(weak + STRONGER) : 0.0;
         }
 
         double cost(double speed, int expected) {
@@ -749,6 +766,21 @@ final class StepMap {
             }
         }
         return out;
+    }
+
+    List<Step> others(Step step) {
+        List<Step> out = new ArrayList<Step>();
+        for (Step other : from(step.from)) {
+            boolean clicks = other.to == step.to && !other.doors.isEmpty() && other.legs.isEmpty();
+            if (!other.beside && (clicks || other.doors.isEmpty() && rung(other.to, step.to))) {
+                out.add(other);
+            }
+        }
+        return out;
+    }
+
+    private static boolean rung(StepLand.Node rung, StepLand.Node top) {
+        return rung.hangs() && top.stands() && rung.height + 1.0 == top.height && HopRects.gap(rung.region, new double[]{top.x, top.x, top.z, top.z}) <= 0.0;
     }
 
     private static long pair(StepLand.Node from, StepLand.Node to) {
