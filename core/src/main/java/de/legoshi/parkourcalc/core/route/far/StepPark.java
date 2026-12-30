@@ -20,7 +20,7 @@ import java.util.function.BooleanSupplier;
 final class StepPark {
 
     static final int AFTER = 5;
-    private static final double EXACT = 1.0e-3;
+    private static final double EXACT = 1.1e-3;
     private static final int MOST = 700;
     private static final int STEERS = 200;
     private static final int TAPS = 460;

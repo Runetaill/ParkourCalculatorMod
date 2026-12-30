@@ -32,6 +32,7 @@ final class StepAsks {
 
     private static final long GLANCE = 200_000_000L;
     private static final long LONGEST = 800_000_000L;
+    private static final long BESIDE_NANOS = 100_000_000L;
     private static final double[] SPEEDS = {0.26, 0.1, 0.34, 0.2, 0.3};
     private static final int[] TURNS = {0, 35, -35, 70, -70};
     private static final int SPOTS = 7;
@@ -223,10 +224,19 @@ final class StepAsks {
         return out != Answer.YES && run.stream().anyMatch(step -> climbs(step.to)) ? Answer.MAYBE : out;
     }
 
+    boolean landsBeside(StepMap.Step step) {
+        if (!StepToss.asks(step.edge, step.to) || !known(Collections.singletonList(step))) {
+            return false;
+        }
+        StepClock ends = StepClock.after(BESIDE_NANOS);
+        return new StepToss(world, like, step.edge, step.to).lands(StepToss.THROWS[1], () -> over.getAsBoolean() || ends.over());
+    }
+
     private Answer lands(List<StepMap.Step> run, boolean glances) {
         StepMap.Step only = run.get(0);
         if (run.size() == 1 && StepToss.asks(only.edge, only.to)) {
-            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], over) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
+            StepClock ends = StepClock.after(LONGEST);
+            boolean lands = new StepToss(world, like, only.edge, only.to).lands(StepToss.THROWS[glances ? 0 : 2], () -> over.getAsBoolean() || ends.over()) || !glances && isSpecial(run, spots(world, only.edge, only.to).get(0));
             return lands ? Answer.YES : over.getAsBoolean() || !glances ? Answer.UNKNOWN : Answer.MAYBE;
         }
         StepClock until = StepClock.after(glances ? GLANCE + (run.size() - 1) * GLANCE / 2 : LONGEST);
