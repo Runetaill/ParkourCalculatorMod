@@ -58,6 +58,7 @@ final class StepDirect implements HeapFloor.Eased {
     }
 
     void takesOver(StepDirect old) {
+        board.proof.takesOver(old.board.proof);
         old.jumps.forEach((key, jump) -> {
             if (jump.proven) {
                 jumps.put(key, jump);
@@ -89,11 +90,15 @@ final class StepDirect implements HeapFloor.Eased {
     }
 
     boolean isShut(StepMap.Step step) {
-        return step.never() || !step.landed() && board.there(step.to).isEmpty() && shut(step) > 0.0;
+        return step.never() || !step.landed() && board.there(step.to).isEmpty() && (shut(step) > 0.0 || board.proof.isKnown(step));
     }
 
     void closes(StepMap.Step step) {
-        step.doubts(shut(step), step.unfailed());
+        if (board.proof.isKnown(step)) {
+            step.rulesOut();
+        } else {
+            step.doubts(shut(step), step.unfailed());
+        }
     }
 
     private double shut(StepMap.Step step) {

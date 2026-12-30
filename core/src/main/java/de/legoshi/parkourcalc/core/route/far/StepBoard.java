@@ -359,7 +359,6 @@ final class StepBoard {
         steps.takesOver(old.steps);
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
-        proof.takesOver(old.proof);
         old.probed.forEach((jump, missed) -> {
             if (missed < StepProbe.LANDED) {
                 probed.put(jump, missed);

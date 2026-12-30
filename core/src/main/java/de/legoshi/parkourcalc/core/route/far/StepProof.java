@@ -24,6 +24,7 @@ final class StepProof {
 
     private final StepBoard board;
     private final Map<List<Object>, Boolean> known = new ConcurrentHashMap<List<Object>, Boolean>();
+    private final Map<Integer, Integer> floors = new ConcurrentHashMap<Integer, Integer>();
     private final AtomicLong spent = new AtomicLong();
     private volatile StepProof like;
     private volatile Optional<JumpProof> proof;
@@ -38,7 +39,10 @@ final class StepProof {
     }
 
     void takesOver(StepProof old) {
-        proof = old.board.task.world == board.task.world ? old.proof : null;
+        if (old.board.task.world == board.task.world) {
+            proof = old.proof;
+            known.putAll(old.known);
+        }
     }
 
     void rules(StepMap.Step step) {
@@ -53,12 +57,22 @@ final class StepProof {
         }
     }
 
+    boolean isKnown(StepMap.Step step) {
+        StepLand.Node from = known.isEmpty() ? null : board.direct.from(board.start, step);
+        return from != null && StepDirect.asks(from, step) && known.getOrDefault(key(from, step.to), false);
+    }
+
+    private List<Object> key(StepLand.Node from, StepLand.Node to) {
+        int all = floors.computeIfAbsent(from.part, part -> part(from).stream().filter(StepLand.Node::stands).mapToInt(node -> 31 * Arrays.deepHashCode(node.rects) + Double.hashCode(node.height)).sum());
+        return Arrays.<Object>asList(all, Arrays.hashCode(from.region), from.height, Arrays.hashCode(to.region), to.height, to.kind);
+    }
+
     boolean neverLands(StepMap.Step step) {
         StepLand.Node from = board.direct.from(board.start, step);
         if (from == null || !StepDirect.asks(from, step)) {
             return false;
         }
-        List<Object> key = Arrays.<Object>asList(Arrays.hashCode(from.region), from.height, Arrays.hashCode(step.to.region), step.to.height, step.to.kind);
+        List<Object> key = key(from, step.to);
         Boolean out = known.get(key);
         if (out == null) {
             if (waits()) {
