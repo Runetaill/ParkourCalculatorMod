@@ -413,7 +413,6 @@ final class StepBlocks {
             top.door = over.door;
             top.when = new BitSet();
             top.when.set(1);
-            out = free(top, out, moved, door -> doors.together(door, top.door));
         }
         return out.toArray(new double[0][]);
     }
