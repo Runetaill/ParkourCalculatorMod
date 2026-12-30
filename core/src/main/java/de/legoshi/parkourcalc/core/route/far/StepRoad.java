@@ -84,6 +84,7 @@ final class StepRoad {
     private static final int MOST_REFUSED = 3;
     private static final int MOST_UNREACHED = 3;
     private static final double SAME_ENTRY = 8.0;
+    private static final double FARTHEST_BEHIND = 24.0;
     private static final int MOST_JOINS = 3;
     private static final int FROM_REST = 3;
     private static final int VAIN = 8;
@@ -1471,7 +1472,7 @@ final class StepRoad {
 
     private static Place runsUp(Place from, StepMap.Step stuck) {
         Place next = before(from);
-        for (int i = 0; i < MOST_BEHIND && next != null; i++) {
+        for (int i = 0; i < MOST_BEHIND && next != null && apart(next.at.node, stuck.from) <= FARTHEST_BEHIND; i++) {
             if (away(next, stuck) >= RUN_UP) {
                 return next;
             }
@@ -1485,6 +1486,9 @@ final class StepRoad {
         Place next = from;
         for (int i = 0; i < MOST_BEHIND && back > 0 && next != null; i++) {
             next = before(next);
+            if (next != null && apart(next.at.node, stuck.from) > FARTHEST_BEHIND) {
+                return out;
+            }
             if (next != null && next.at.node.part != stuck.from.part) {
                 out = next;
                 back--;
