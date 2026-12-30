@@ -18,7 +18,9 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.PrintStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -75,6 +77,33 @@ public class RouteSearchTest {
         assertEquals(found.size(), rig.inputs.size());
         for (int i = 0; i < found.size(); i++) assertTrue("row " + i, RouteRows.same(found.get(i), rig.inputs.get(i)));
         assertEquals(Phase.FOUND, rig.search.phase());
+    }
+
+    @Test
+    public void aRememberedRouteThatNoLongerFitsIsNamedInTheLogAndSearchedAnew() throws Exception {
+        Rig rig = new Rig(2);
+        rig.search.setBudget(() -> 2_000L);
+        int end = rig.goal(PLATFORM);
+        rig.press();
+        rig.finish();
+        int found = rig.inputs.size() - 1 - end;
+        rig.inputs.getRows().subList(end, rig.inputs.size() - 1).clear();
+        rig.state.onRowsRemoved(rows(end, found));
+        ArrayWorldAccess.fill(rig.world, 2, 0, -8, 3, 6, 8);
+        PrintStream out = System.out;
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(log, true, "UTF-8"));
+        try {
+            rig.press();
+            rig.finish();
+        } finally {
+            System.setOut(out);
+        }
+        assertTrue(log.toString("UTF-8"), log.toString("UTF-8").contains("the game refuses the remembered route of " + found + " ticks"));
+        assertFalse(rig.search.isRemembered());
+        assertFalse(rig.search.isOutdated());
+        assertEquals(Phase.FOUND, rig.search.phase());
+        assertTrue("goes around the new blocks", rig.search.foundTicks() > found);
     }
 
     @Test

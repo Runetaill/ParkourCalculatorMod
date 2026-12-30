@@ -558,8 +558,9 @@ public final class RouteSearchController {
     private void refuses(Route route, String ended) {
         String changed = run.changedBlocks(ask, mc);
         outdated |= changed != null;
-        System.out.println("[PKC-ROUTE] the game refuses a route of " + route.ticks() + " ticks from tick " + (ask.first + 1) + ", in the game it ended " + ended
-                + ", blocks since the search began: " + (changed == null ? "none changed" : changed));
+        String blocks = "blocks since the search began: " + (changed == null ? "none changed" : changed);
+        System.out.println("[PKC-ROUTE] the game refuses " + (run.known ? "the remembered route of " : "a route of ") + route.ticks() + " ticks from tick " + (ask.first + 1)
+                + ", in the game it ended " + ended + ", " + (run.known ? "a new search starts" : blocks));
     }
 
     boolean isOutdated() {
