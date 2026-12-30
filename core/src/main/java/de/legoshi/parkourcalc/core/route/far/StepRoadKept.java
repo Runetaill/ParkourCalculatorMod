@@ -63,8 +63,11 @@ final class StepRoadKept {
                     continue;
                 }
                 KnownHop hop = known.asked(step);
+                if (hop != null && hop.never) {
+                    board.direct.knows(step);
+                }
                 if (hop != null) {
-                    road.knows(StepRoad.key(step), hop.never ? StepMap.NEVER : price(FADES * hop.asked));
+                    road.knows(StepRoad.key(step), hop.never ? StepDirect.CLOSED : price(FADES * hop.asked));
                 }
             }
         }
@@ -188,6 +191,7 @@ final class StepRoadKept {
             isle.starts.stream().filter(start -> start.stop != null).forEach(this::stops);
         }
         prices(dear);
+        board.direct.keeps(ways, board.worlds.at(0));
     }
 
     private void prices(Map<Long, Double> dear) {
@@ -200,6 +204,7 @@ final class StepRoadKept {
                 }
             }
         }
+        steps.values().removeIf(step -> step.doors.isEmpty() && ways.shut(board.worlds.at(0), StepKnown.at(step.from), StepKnown.at(step.to)));
         steps.forEach((key, step) -> ways.says(board.worlds.at(0), StepKnown.at(step.from), StepKnown.at(step.to), StepKnown.doors(step), false, seconds(dear.get(key))));
     }
 

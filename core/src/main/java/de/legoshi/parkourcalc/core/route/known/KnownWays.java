@@ -115,6 +115,10 @@ public final class KnownWays {
         }
     }
 
+    public static long blocks(FastWorld world, int[] box) {
+        return KnownHop.blocks(world, box);
+    }
+
     public KnownHop hop(FastWorld world, double[] from, double[] to, int doors) {
         KnownHop hop;
         synchronized (file) {
@@ -125,6 +129,11 @@ public final class KnownWays {
         }
         hop.used = press;
         return hop;
+    }
+
+    public boolean shut(FastWorld world, double[] from, double[] to) {
+        KnownHop hop = hop(world, from, to, 0);
+        return hop != null && hop.never;
     }
 
     public void write() throws IOException {
