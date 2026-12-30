@@ -63,6 +63,7 @@ final class StepFlyer {
     private static final int MOST_ELSE = 4;
     private static final int MOST_THROWN = 14;
     private static final int KEPT = 4;
+    private static final int HARD_LEVEL = 2;
 
     private final StepBoard board;
     private final BooleanSupplier over;
@@ -240,7 +241,7 @@ final class StepFlyer {
             if (options.isEmpty() || !lined.add(Arrays.asList((long) System.identityHashCode(one), StepRoad.key(options.get(0))))) {
                 continue;
             }
-            if (lines(one.at, options.get(0))) {
+            if (corners(one.at, options.get(0)) || lines(one.at, options.get(0))) {
                 return true;
             }
             misses.merge(StepRoad.key(options.get(0)), 1, Integer::sum);
@@ -248,6 +249,24 @@ final class StepFlyer {
             return false;
         }
         return false;
+    }
+
+    private boolean corners(StepArrival front, StepMap.Step missed) {
+        if (!StepCorners.asks(front, missed) || StepBounces.springs(missed.to)) {
+            return false;
+        }
+        long began = StepClock.nanos();
+        StepArrival hard = board.corners.lands(front, missed, HARD_LEVEL);
+        boolean lands = hard != null && hard.node == missed.to;
+        StepRoad.says("FLYER hard landing %s > %s %s, %.3f s", StepRoad.at(front.node), StepRoad.at(missed.to), lands ? "lands" : "misses", (StepClock.nanos() - began) / 1.0e9);
+        if (lands) {
+            Deque<StepArrival> all = new ArrayDeque<StepArrival>();
+            for (StepArrival one = hard; one != null && landings.stream().map(landing -> landing.at).noneMatch(one::equals); one = one.before) {
+                all.push(one);
+            }
+            all.forEach(this::lands);
+        }
+        return lands;
     }
 
     private boolean lines(StepArrival front, StepMap.Step missed) {
