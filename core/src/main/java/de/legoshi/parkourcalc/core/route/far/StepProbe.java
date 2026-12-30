@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class StepProbe {
 
     static final double FAILS = 3000.0;
+    private static final int REPLANS = 40;
     private static final long QUICK_NANOS = 60_000_000L;
     private static final long LONG_NANOS = 150_000_000L;
     private static final long FIRST_NANOS = 250_000_000L;
@@ -35,16 +36,19 @@ final class StepProbe {
     private static final double RESTING = -0.0784000015258789;
 
     private final StepBoard board;
-    private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
+    private final Map<Object, Boolean> known;
+    private final Set<StepMap.Step> closed = new HashSet<StepMap.Step>();
     private final Set<StepMap.Step> checking = new HashSet<StepMap.Step>();
 
     StepProbe(StepBoard board) {
         this.board = board;
+        this.known = board.probed;
     }
 
     boolean checks() {
         StepMap.Step step;
         synchronized (board) {
+            closes();
             step = board.scout == null ? null : board.scout.plan().stream().filter(next -> !next.landed() && next.legs.isEmpty() && asks(next) && !checking.contains(next)).findFirst().orElse(null);
             if (step == null) {
                 return false;
@@ -59,6 +63,7 @@ final class StepProbe {
             synchronized (board) {
                 checking.remove(step);
                 if (!lands && !step.landed()) {
+                    closed.add(step);
                     step.doubts(FAILS, step.from.bounce);
                     board.scout.learns();
                 }
@@ -70,13 +75,32 @@ final class StepProbe {
         return true;
     }
 
+    private void closes() {
+        for (int round = 0; board.scout != null && round < REPLANS; round++) {
+            boolean shuts = false;
+            for (StepMap.Step step : board.scout.plan()) {
+                if (!step.landed() && fails(step) && closed.add(step)) {
+                    step.doubts(FAILS, step.from.bounce);
+                    shuts = true;
+                }
+            }
+            if (shuts) {
+                board.scout.learns();
+            }
+            board.scout.replans();
+            if (!shuts) {
+                return;
+            }
+        }
+    }
+
     HopGoal goal(StepLand.Node to) {
         RouteGoal goal = to.aim ? board.task.goal : board.ground.goal(to);
         return to.hangs() ? StepTrial.holding(to) : StepTrial.on(goal, to);
     }
 
-    private static long key(StepMap.Step step) {
-        return (long) step.edge.id << 32 | step.to.id & 0xFFFFFFFFL;
+    static Object key(StepMap.Step step) {
+        return Arrays.<Object>asList(step.edge.kind, step.edge.height, Arrays.hashCode(step.edge.region), step.to.kind, step.to.height, Arrays.hashCode(step.to.region), step.weakest() > StepLand.JUMP);
     }
 
     boolean asks(StepMap.Step step) {

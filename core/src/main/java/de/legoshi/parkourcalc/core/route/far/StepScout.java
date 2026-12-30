@@ -158,6 +158,12 @@ final class StepScout {
         idle = false;
     }
 
+    void replans() {
+        if (changed) {
+            plansAgain();
+        }
+    }
+
     boolean leads() {
         return reach != null;
     }
