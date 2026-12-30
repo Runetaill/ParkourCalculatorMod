@@ -73,6 +73,10 @@ public final class StepWays {
         public int ticks() {
             return keys.length;
         }
+
+        public FastPlayer[] states() {
+            return states;
+        }
     }
 
     private static final class Job {
@@ -166,6 +170,15 @@ public final class StepWays {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    public StepWays withChainsSoon() {
+        wide.soon();
+        return this;
+    }
+
+    public synchronized double hope() {
+        return waiting.isEmpty() ? 0.0 : waiting.peek().worth;
     }
 
     public void work() {

@@ -56,6 +56,8 @@ final class StepFlight {
         private boolean swims;
         private double soaked = Double.NEGATIVE_INFINITY;
         private double least = Double.NEGATIVE_INFINITY;
+        private boolean blipped;
+        private boolean blipsAgain;
         private double stop = Double.NEGATIVE_INFINITY;
         private double clear = Double.NaN;
         private StepWalls walls;
@@ -81,6 +83,7 @@ final class StepFlight {
             out.swims = swims;
             out.soaked = soaked;
             out.least = least;
+            out.blipped = blipped;
             out.clear = clear;
             out.walls = walls;
             return out;
@@ -359,12 +362,14 @@ final class StepFlight {
     }
 
     private void blips(Leg leg, StepLand.Node to) {
-        if (leg.least > Double.NEGATIVE_INFINITY || leg.wet || leg.y < to.height + EDGE) {
+        if (leg.blipped && !leg.blipsAgain || leg.wet || leg.y < to.height + EDGE) {
             return;
         }
         double low = to.height + land.apex;
         double high = leg.y + land.apex;
-        if (!land.within(to, low, high)) {
+        boolean once = land.within(to, low, high);
+        boolean again = !leg.blipped && land.within(to, low, to.height + fallsBack(leg.y - to.height) + land.apex);
+        if (!once && !again) {
             return;
         }
         double over = leg.y + MovementRules.STEP_HEIGHT;
@@ -378,9 +383,21 @@ final class StepFlight {
             up.speed = Math.max(leg.speed, run) + MovementRules.SPRINT_JUMP_PUSH;
             up.drag = GRIP;
             up.runs = false;
-            up.least = low;
+            up.least = again ? to.height : low;
+            up.blipped = true;
+            up.blipsAgain = again;
             due.add(up);
         }
+    }
+
+    private double fallsBack(double above) {
+        double y = above;
+        double vy = land.jump;
+        for (double next = y + vy; next > 0.0; next = y + (Math.abs(vy) < land.cut ? 0.0 : vy)) {
+            y = next;
+            vy = falling(vy);
+        }
+        return y;
     }
 
     private int runup(Leg leg, StepLand.Node to) {

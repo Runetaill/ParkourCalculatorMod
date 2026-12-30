@@ -57,6 +57,13 @@ final class StepBoard {
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
     private static final long PROVING = 4L;
+    private static final long CHECKING = 9L;
+    private static final long UNASKED_AFTER = 4_000_000_000L;
+    private static final double NEARER = 5.0;
+    private static final long STOOD_NANOS = 1_000_000_000L;
+    private static final double STOOD_TICKS = 40.0;
+    private static final long LOOKING = 3L;
+    private static final long LOOKS_AFTER = 1_000_000_000L;
     private static final long PROVES_AFTER = 1_000_000_000L;
     private static final long WEB_NANOS = 1_000_000_000L;
     private static final double WAITS = 1000.0;
@@ -223,6 +230,10 @@ final class StepBoard {
     private int picks;
     private long worked;
     private long scouted;
+    private long checked;
+    private double before = Double.POSITIVE_INFINITY;
+    private long nearedAt;
+    private long stoodAt;
     private long proved;
     private long waded;
     private long webbed;
@@ -250,6 +261,7 @@ final class StepBoard {
     private long triedNew;
     private long nothingNew;
     private long fresh;
+    private double nearest = Double.POSITIVE_INFINITY;
     private long newest;
     private long looked;
     private StepBounces bounces;
@@ -315,7 +327,7 @@ final class StepBoard {
     }
 
     synchronized boolean stuck() {
-        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (presses == null && map.scope.tight() || scout.lost()));
+        return best == Integer.MAX_VALUE && (map.isOpen() || worked - newest > (scout == null ? STUCK_AFTER : STUCK_FAR) || scout != null && (map.scope.tight() || scout.lost()));
     }
 
     synchronized void takesOver(StepBoard old) {
@@ -343,6 +355,7 @@ final class StepBoard {
                 remembers(old, from, next);
             }
         }
+        steps.takesOver(old.steps);
         drifted.addAll(old.drifted);
         direct.takesOver(old.direct);
         old.probed.forEach((jump, missed) -> {
@@ -493,7 +506,7 @@ final class StepBoard {
     }
 
     private boolean looksAhead() {
-        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4;
+        return hands == 1 ? scouted <= worked : scouting < hands * 3 / 4 && scouted <= LOOKING * worked + LOOKS_AFTER;
     }
 
     private void explores() {
@@ -567,7 +580,39 @@ final class StepBoard {
             waded += nanos;
             wading--;
         }
+        neared();
         notifyAll();
+    }
+
+    private void neared() {
+        if (nearest < before - NEARER) {
+            before = nearest;
+            nearedAt = worked + scouted;
+        }
+        long now = worked + scouted;
+        if (standsLong() && now - stoodAt > STOOD_NANOS * hands && scout != null && spreads && scout.leads()) {
+            stoodAt = now;
+            scout.stands(STOOD_TICKS);
+        }
+    }
+
+    private boolean standsLong() {
+        return best == Integer.MAX_VALUE && worked + scouted - nearedAt > UNASKED_AFTER * hands;
+    }
+
+    private Job unasked() {
+        if (!standsLong() || trying > 0 || triedNew > UNTRIED_SHARE * worked) {
+            return null;
+        }
+        StepArrival front = scout.front();
+        Job out = null;
+        for (StepMap.Step step : front == null || !at.containsKey(front.node) ? Collections.<StepMap.Step>emptyList() : steps.untried(front.node)) {
+            out = untried(out, there(front.node), step, ahead(front, step));
+        }
+        if (out != null) {
+            out.untried = true;
+        }
+        return out;
     }
 
     private Job chosen() {
@@ -585,9 +630,17 @@ final class StepBoard {
             proof.proves = doubt;
             return proof;
         }
+        Job real = scout == null || !spreads || best < Integer.MAX_VALUE || running > 0 || !scout.leads() || !scout.waits() ? null : runs();
+        if (real != null) {
+            return real;
+        }
         StepScout.Ahead ahead = scout == null || !spreads || best < Integer.MAX_VALUE || !looksAhead() ? null : scout.next();
         if (ahead != null) {
             return new Job(ahead);
+        }
+        Job anew = scout == null || !spreads || best < Integer.MAX_VALUE || !scout.leads() ? null : unasked();
+        if (anew != null) {
+            return anew;
         }
         Job run = scout == null || !spreads || best < Integer.MAX_VALUE || running * 2 >= Math.max(2, workers - scouting) || !scout.leads() ? null : runs();
         if (run != null) {
@@ -1049,8 +1102,12 @@ final class StepBoard {
         return scout != null && scout.opensNext();
     }
 
-    synchronized double nearest() {
-        return at.keySet().stream().mapToDouble(steps::plain).min().orElse(StepMap.NEVER);
+    synchronized boolean checks() {
+        return scout != null && !scout.opensNext() && checked * CHECKING <= worked + scouted;
+    }
+
+    synchronized void checked(long nanos) {
+        checked += nanos;
     }
 
     private StepArrival front(boolean slips) {
@@ -1271,7 +1328,19 @@ final class StepBoard {
         }
         next.slips = next.node.hangs() && !worlds(next).holds(next.player, next.tick);
         boolean ends = next.node.aim && (next.clicks.isEmpty() ? worlds(next.before).lands(next.before, next.keys, next.yaws, task.goal) != null : StepWorlds.on(next.player, task.goal));
+        strikes(next);
         return (ends || wants(next)) && takes(next, ends);
+    }
+
+    private void strikes(StepArrival next) {
+        if (next.guessed || next.before == null || !StepBounces.springs(next.node)) {
+            return;
+        }
+        for (StepMap.Step step : steps.known(next.before.node)) {
+            if (step.to == next.node && !step.beside) {
+                step.strikes(next);
+            }
+        }
     }
 
     private boolean turns(StepArrival next) {
@@ -1381,6 +1450,7 @@ final class StepBoard {
             }
         }
         fresh = there.isEmpty() ? worked : fresh;
+        nearest = there.isEmpty() ? Math.min(nearest, steps.plain(next.node)) : nearest;
         newest = there.isEmpty() || bouncesAnew(there, next) ? worked : newest;
         if (next.node.dips() && there.stream().noneMatch(known -> known.alike(next.player) && Math.abs(known.player.posY - next.player.posY) < SOAKS)) {
             soaked.add(next);
@@ -1424,6 +1494,10 @@ final class StepBoard {
 
     synchronized List<StepArrival> arrivals() {
         return new ArrayList<StepArrival>(arrivals);
+    }
+
+    synchronized double nearest() {
+        return nearest;
     }
 
     synchronized int places() {
