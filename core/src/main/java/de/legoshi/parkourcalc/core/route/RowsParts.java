@@ -469,21 +469,24 @@ final class RowsParts {
         });
     }
 
-    private List<Part> webs() {
+    List<Part> webs() {
         List<Part> out = new ArrayList<Part>();
         FastPlayer[] states = whole.played.states;
         int n = whole.rows.size();
         int at = 0;
+        TreeSet<Integer> events = events();
         for (int in = 1; in < n; in++) {
             if (!states[in].inWeb) continue;
             int last = in;
             while (last < n && states[last].inWeb) last++;
-            int from = whole.lands(Math.max(at, whole.lands(in, at) - 1), at);
-            int to = Math.min(n, last + BEHIND);
-            while (to < n && !lands(to)) to++;
-            int first = from;
-            int end = to;
-            boolean isFree = last - in >= RowsWeb.LEAST && ModelReplay.steady(whole.worlds, from, to) != null && Arrays.stream(whole.clicks).noneMatch(click -> click >= first && click <= end);
+            Integer before = events.floor(in);
+            Integer after = events.higher(in);
+            int least = Math.max(at, before == null ? 0 : before + 1);
+            int most = after == null ? n : after;
+            int from = whole.lands(Math.max(least, whole.lands(in, least) - 1), least);
+            int to = Math.min(most, last + BEHIND);
+            while (to < most && !lands(to)) to++;
+            boolean isFree = last - in >= RowsWeb.LEAST && least <= in && (after == null || after > last);
             in = isFree ? to : last;
             if (!isFree || !webbed.add(Arrays.<Object>asList(states[from].posX, states[from].posZ, states[to].posX, states[to].posZ, to - from))) continue;
             out.add(part(from, to));
