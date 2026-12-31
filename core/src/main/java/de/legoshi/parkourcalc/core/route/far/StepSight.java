@@ -79,7 +79,7 @@ final class StepSight implements Consumer<RouteSight> {
         for (Reached one : reached.subList(0, Math.min(MOST_PADS, reached.size()))) {
             StepLand.Node node = one.first.node;
             if (one.quirk) {
-                sight.quirks.add(way(one.first));
+                sight.quirks.add(RouteSight.sparse(way(one.first)));
                 sight.quirkPads.add(pad(node));
                 continue;
             }
@@ -87,7 +87,7 @@ final class StepSight implements Consumer<RouteSight> {
                 sight.pads.add(pad(node));
             }
             if (one.first.before != null && !bright.contains(node)) {
-                sight.hops.add(way(one.first));
+                sight.hops.add(RouteSight.sparse(way(one.first)));
             }
         }
         sight.tried.addAll(tried);
