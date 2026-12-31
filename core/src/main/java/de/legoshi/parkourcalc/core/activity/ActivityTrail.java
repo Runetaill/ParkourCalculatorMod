@@ -23,7 +23,6 @@ public final class ActivityTrail {
     private ActivityHeader.Changes settings;
     private FileSystemSaveStore copies;
     private boolean replaying;
-    private int replayStop;
     private int marks;
 
     public void start(FileSystemSaveStore store, String modVersion, Settings now) {
@@ -81,9 +80,9 @@ public final class ActivityTrail {
         if (!ActivityLog.isOn()) return;
         boolean runs = playback.isRunning();
         if (runs && !replaying) {
-            replay.begin();
-            replayStop = playback.stopTick();
-            ActivityLog.add("replay", "started, T" + (playback.startTick() + 1) + " to T" + replayStop);
+            int stop = playback.stopTick();
+            replay.begin(stop);
+            ActivityLog.add("replay", "started, T" + (playback.startTick() + 1) + " to T" + stop);
         }
         int row = runs ? playback.currentTick() : -1;
         if (row >= 0 && mc.isReady()) {
@@ -91,7 +90,7 @@ public final class ActivityTrail {
             boolean seen = mc.isSinglePlayer() && planned != null;
             replay.at(row + 1, seen ? mc.getPlayerPosition() : null, seen ? planned.position : null);
         }
-        if (!runs && replaying) ActivityLog.add("replay", replay.result(replayStop));
+        if (!runs && replaying) ActivityLog.add("replay", replay.result());
         replaying = runs;
     }
 

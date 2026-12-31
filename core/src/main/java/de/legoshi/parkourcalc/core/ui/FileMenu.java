@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.ui;
 
 import de.legoshi.parkourcalc.core.SaveController;
+import de.legoshi.parkourcalc.core.activity.ActivityLog;
 import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.ports.FilePickerPort;
 import de.legoshi.parkourcalc.core.save.Result;
@@ -508,6 +509,7 @@ public final class FileMenu {
     }
 
     private void setStatus(String message, boolean error) {
+        if (error) ActivityLog.add("message", "error in the main window: " + message);
         this.statusMessage = message;
         this.statusIsError = error;
         long now = System.currentTimeMillis();

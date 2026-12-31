@@ -756,7 +756,8 @@ public class ForgeParkourCalculator {
 
     private boolean pressed(KeyBinding key) {
         boolean pressed = clicked(key);
-        if (pressed && Minecraft.getMinecraft().currentScreen == null) application.onHotkey(I18n.format(key.getKeyDescription()));
+        boolean heard = !isCtrlHeld() || key == landingConstraintsKeyBinding || key == markMomentKeyBinding;
+        if (pressed && heard && Minecraft.getMinecraft().currentScreen == null) application.onHotkey(I18n.format(key.getKeyDescription()));
         return pressed;
     }
 

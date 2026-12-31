@@ -669,7 +669,8 @@ public class FabricParkourCalculator implements ClientModInitializer {
 
     private static boolean pressed(KeyMapping key) {
         boolean pressed = clicked(key);
-        if (pressed && currentScreen(Minecraft.getInstance()) == null) application.onHotkey(I18n.get(key.getName()));
+        boolean heard = !FabricInput.isCtrlDown() || key == landingConstraintsKeyBinding || key == markMomentKeyBinding;
+        if (pressed && heard && currentScreen(Minecraft.getInstance()) == null) application.onHotkey(I18n.get(key.getName()));
         return pressed;
     }
 
