@@ -52,6 +52,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 //? if <1.21.2
 //import java.util.Set;
 import java.util.UUID;
@@ -608,6 +609,10 @@ public final class PairedServerSim {
         c.velZ = vel.z;
         c.fallDistance = sp.fallDistance;
         c.onGround = sp.onGround();
+        c.mainSupportingBlockPos = sp.mainSupportingBlockPos == null
+                ? Optional.empty()
+                : sp.mainSupportingBlockPos.map(BlockPos::immutable);
+        c.onGroundNoBlocks = sp.onGroundNoBlocks;
         c.verticalCollisionBelow = sp.verticalCollisionBelow;
         //? if >=26.1 {
         c.damageCooldownTime = sp.damageCooldownTime;
@@ -668,7 +673,9 @@ public final class PairedServerSim {
         snapServerPlayer(c.posX, c.posY, c.posZ, c.yRot, c.xRot);
         sp.setDeltaMovement(c.velX, c.velY, c.velZ);
         sp.fallDistance = c.fallDistance;
-        sp.setOnGround(c.onGround);
+        sp.onGround = c.onGround;
+        sp.mainSupportingBlockPos = c.mainSupportingBlockPos == null ? Optional.empty() : c.mainSupportingBlockPos;
+        sp.onGroundNoBlocks = c.onGroundNoBlocks;
         sp.verticalCollisionBelow = c.verticalCollisionBelow;
         //? if >=26.1 {
         sp.damageCooldownTime = c.damageCooldownTime;
@@ -736,6 +743,8 @@ public final class PairedServerSim {
         /*float fallDistance;
         *///?}
         boolean onGround;
+        Optional<BlockPos> mainSupportingBlockPos;
+        boolean onGroundNoBlocks;
         boolean verticalCollisionBelow;
         int damageCooldownTime;
         int hurtTime;

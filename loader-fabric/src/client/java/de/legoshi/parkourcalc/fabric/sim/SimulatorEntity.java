@@ -44,6 +44,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public class SimulatorEntity extends Player {
 
@@ -130,12 +131,26 @@ public class SimulatorEntity extends Player {
         this.removeAllEffects();
         this.clearFire();
         this.setHealth(this.getMaxHealth());
+        this.setSprinting(false);
+        this.setSwimming(false);
+        this.crouching = false;
+        this.setPose(Pose.STANDING);
+        this.refreshDimensions();
+        this.noJumpDelay = 0;
+        this.stuckSpeedMultiplier = Vec3.ZERO;
+        this.fallDistance = 0;
+        this.isInPowderSnow = false;
+        this.wasInPowderSnow = false;
+        this.onGround = false;
+        this.mainSupportingBlockPos = Optional.empty();
+        this.onGroundNoBlocks = false;
         this.setPos(startPosition);
         this.setDeltaMovement(Vec3.ZERO);
         this.setYRot(startYaw);
         this.setXRot(0);
 
         this.input.setData(new InputRow());
+        this.input.seedKeyPresses(new Input(false, false, false, false, false, false, false));
         this.sprintTriggerTime = 0;
         this.tick();
         this.tick();
@@ -713,17 +728,27 @@ public class SimulatorEntity extends Player {
         c.yaw = this.getYRot();
         c.pitch = this.getXRot();
         c.onGround = this.onGround();
+        c.mainSupportingBlockPos = this.mainSupportingBlockPos == null
+                ? Optional.empty()
+                : this.mainSupportingBlockPos.map(BlockPos::immutable);
+        c.onGroundNoBlocks = this.onGroundNoBlocks;
         c.horizontalCollision = this.horizontalCollision;
         c.collidedSoftly = this.minorHorizontalCollision;
         c.sprinting = this.isSprinting();
         c.swimming = this.isSwimming();
         c.ticksLeftToDoubleTapSprint = this.sprintTriggerTime;
         c.playerInput = this.input.keyPresses;
+        //? if <26.1 {
+        /*c.forwardImpulse = this.input.forwardImpulse;
+        c.leftImpulse = this.input.leftImpulse;
+        *///?}
         c.jumpingCooldown = this.noJumpDelay;
         c.movementMultiplier = this.stuckSpeedMultiplier;
         c.pose = this.getPose();
         c.crouching = this.crouching;
         c.fallDistance = this.fallDistance;
+        c.isInPowderSnow = this.isInPowderSnow;
+        c.wasInPowderSnow = this.wasInPowderSnow;
         c.bpkMoveInput = this.bpkMoveInput;
         c.bpkMovedX = this.bpkMovedX;
         c.bpkMovedZ = this.bpkMovedZ;
@@ -742,16 +767,24 @@ public class SimulatorEntity extends Player {
         this.setDeltaMovement(c.velocity);
         this.setYRot(c.yaw);
         this.setXRot(c.pitch);
-        this.setOnGround(c.onGround);
+        this.onGround = c.onGround;
+        this.mainSupportingBlockPos = c.mainSupportingBlockPos == null ? Optional.empty() : c.mainSupportingBlockPos;
+        this.onGroundNoBlocks = c.onGroundNoBlocks;
         this.horizontalCollision = c.horizontalCollision;
         this.minorHorizontalCollision = c.collidedSoftly;
         this.setSprinting(c.sprinting);
         this.setSwimming(c.swimming);
         this.sprintTriggerTime = c.ticksLeftToDoubleTapSprint;
         this.input.seedKeyPresses(c.playerInput);
+        //? if <26.1 {
+        /*this.input.forwardImpulse = c.forwardImpulse;
+        this.input.leftImpulse = c.leftImpulse;
+        *///?}
         this.noJumpDelay = c.jumpingCooldown;
         this.stuckSpeedMultiplier = c.movementMultiplier;
         this.fallDistance = c.fallDistance;
+        this.isInPowderSnow = c.isInPowderSnow;
+        this.wasInPowderSnow = c.wasInPowderSnow;
         this.bpkMoveInput = c.bpkMoveInput == null ? Vec3.ZERO : c.bpkMoveInput;
         this.bpkMovedX = c.bpkMovedX;
         this.bpkMovedZ = c.bpkMovedZ;
@@ -765,8 +798,6 @@ public class SimulatorEntity extends Player {
         *///?}
         this.wasEyeInWater = this.isEyeInFluid(FluidTags.WATER);
         this.updateIsUnderwater();
-        this.updateSwimming();
-        this.updatePlayerPose();
     }
 
     public void teleportRest(double x, double y, double z, double vx, double vy, double vz) {
@@ -774,6 +805,8 @@ public class SimulatorEntity extends Player {
         this.setPos(x, y, z);
         this.setDeltaMovement(vx, vy, vz);
         this.setYRot(keepYaw);
+        this.mainSupportingBlockPos = Optional.empty();
+        this.onGroundNoBlocks = false;
         this.setOnGround(true);
         this.horizontalCollision = false;
         this.minorHorizontalCollision = false;
@@ -783,6 +816,8 @@ public class SimulatorEntity extends Player {
         this.noJumpDelay = 0;
         this.stuckSpeedMultiplier = Vec3.ZERO;
         this.fallDistance = 0;
+        this.isInPowderSnow = false;
+        this.wasInPowderSnow = false;
         this.crouching = false;
         this.setPose(Pose.STANDING);
         this.refreshDimensions();
@@ -792,13 +827,17 @@ public class SimulatorEntity extends Player {
     public static void applyCheckpoint(net.minecraft.client.player.LocalPlayer p, de.legoshi.parkourcalc.core.sim.Checkpoint state) {
         Checkpoint c = de.legoshi.parkourcalc.fabric.sim.paired.PairedCheckpoint.clientPart(state);
         if (c == null) return;
-        p.setOnGround(c.onGround);
+        p.onGround = c.onGround;
+        p.mainSupportingBlockPos = c.mainSupportingBlockPos == null ? Optional.empty() : c.mainSupportingBlockPos;
+        p.onGroundNoBlocks = c.onGroundNoBlocks;
         p.horizontalCollision = c.horizontalCollision;
         p.minorHorizontalCollision = c.collidedSoftly;
         p.setSprinting(c.sprinting);
         p.noJumpDelay = c.jumpingCooldown;
         p.stuckSpeedMultiplier = c.movementMultiplier;
         p.fallDistance = c.fallDistance;
+        p.isInPowderSnow = c.isInPowderSnow;
+        p.wasInPowderSnow = c.wasInPowderSnow;
         BpkModBridge.applyMoveState(p, c.bpkMoveInput, c.bpkMovedX, c.bpkMovedZ);
     }
 
@@ -808,12 +847,18 @@ public class SimulatorEntity extends Player {
         float yaw;
         float pitch;
         boolean onGround;
+        Optional<BlockPos> mainSupportingBlockPos;
+        boolean onGroundNoBlocks;
         boolean horizontalCollision;
         boolean collidedSoftly;
         boolean sprinting;
         boolean swimming;
         int ticksLeftToDoubleTapSprint;
         Input playerInput;
+        //? if <26.1 {
+        /*float forwardImpulse;
+        float leftImpulse;
+        *///?}
         int jumpingCooldown;
         Vec3 movementMultiplier;
         Pose pose;
@@ -823,6 +868,8 @@ public class SimulatorEntity extends Player {
         //?} else {
         /*float fallDistance;
         *///?}
+        boolean isInPowderSnow;
+        boolean wasInPowderSnow;
         Vec3 bpkMoveInput;
         float bpkMovedX;
         float bpkMovedZ;

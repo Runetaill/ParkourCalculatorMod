@@ -33,6 +33,7 @@ import java.util.Collection;
 //? if >=1.21.2
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @SuppressWarnings("DuplicatedCode")
@@ -87,15 +88,23 @@ public class GhostPlayerEntity extends AbstractClientPlayer {
     public void applyCarry(de.legoshi.parkourcalc.core.sim.Checkpoint state) {
         SimulatorEntity.Checkpoint c = de.legoshi.parkourcalc.fabric.sim.paired.PairedCheckpoint.clientPart(state);
         if (c == null) return;
-        this.setOnGround(c.onGround);
+        this.onGround = c.onGround;
+        this.mainSupportingBlockPos = c.mainSupportingBlockPos == null ? Optional.empty() : c.mainSupportingBlockPos;
+        this.onGroundNoBlocks = c.onGroundNoBlocks;
         this.horizontalCollision = c.horizontalCollision;
         this.minorHorizontalCollision = c.collidedSoftly;
         this.setSprinting(c.sprinting);
         this.sprintTriggerTime = c.ticksLeftToDoubleTapSprint;
-        this.input.keyPresses = c.playerInput;
+        this.input.seedKeyPresses(c.playerInput);
+        //? if <26.1 {
+        /*this.input.forwardImpulse = c.forwardImpulse;
+        this.input.leftImpulse = c.leftImpulse;
+        *///?}
         this.noJumpDelay = c.jumpingCooldown;
         this.stuckSpeedMultiplier = c.movementMultiplier;
         this.fallDistance = c.fallDistance;
+        this.isInPowderSnow = c.isInPowderSnow;
+        this.wasInPowderSnow = c.wasInPowderSnow;
         this.bpkMoveInput = c.bpkMoveInput == null ? Vec3.ZERO : c.bpkMoveInput;
         this.bpkMovedX = c.bpkMovedX;
         this.bpkMovedZ = c.bpkMovedZ;
