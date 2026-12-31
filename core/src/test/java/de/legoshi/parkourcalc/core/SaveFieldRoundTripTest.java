@@ -49,28 +49,41 @@ public class SaveFieldRoundTripTest {
                 0f, PlaybackController.DEFAULT_PITCH, null, state));
     }
 
-    private static SaveFile.Start start(double[] vel) {
+    private static SaveFile startingWith(double[] vel, String modVersion) {
+        SaveFile f = new SaveFile();
+        f.modVersion = modVersion;
         SaveFile.Start s = new SaveFile.Start();
         s.pos = new double[]{0.0, 0.0, 0.0};
         s.vel = vel;
         s.yaw = 0.0f;
-        return s;
+        f.start = s;
+        return f;
     }
 
     @Test
     public void missingVelocityDefaultsToGroundRest() {
-        assertEquals(Vec3dCore.GROUND_REST_VELOCITY, SaveIO.velOf(start(null)));
+        assertEquals(Vec3dCore.GROUND_REST_VELOCITY, SaveIO.velOf(startingWith(null, "1.20.0")));
     }
 
     @Test
-    public void legacyExplicitZeroVelocityLoadsAsGroundRest() {
-        assertEquals(Vec3dCore.GROUND_REST_VELOCITY, SaveIO.velOf(start(new double[]{0.0, 0.0, 0.0})));
+    public void zeroVelocityOfAnOldVersionLoadsAsGroundRest() {
+        double[] zero = {0.0, 0.0, 0.0};
+        assertEquals(Vec3dCore.GROUND_REST_VELOCITY, SaveIO.velOf(startingWith(zero, "0.9.1")));
+        assertEquals(Vec3dCore.GROUND_REST_VELOCITY, SaveIO.velOf(startingWith(zero, "1.5.0")));
+    }
+
+    @Test
+    public void zeroVelocitySetByHandIsPreserved() {
+        double[] zero = {0.0, 0.0, 0.0};
+        assertEquals(Vec3dCore.ZERO, SaveIO.velOf(startingWith(zero, "1.6.0")));
+        assertEquals(Vec3dCore.ZERO, SaveIO.velOf(startingWith(zero, "1.20.0+build.632.81251f8")));
+        assertEquals(Vec3dCore.ZERO, SaveIO.velOf(startingWith(zero, null)));
     }
 
     @Test
     public void editedVelocityIsPreserved() {
         Vec3dCore v = new Vec3dCore(0.1, -0.2, 0.3);
-        assertEquals(v, SaveIO.velOf(start(new double[]{0.1, -0.2, 0.3})));
+        assertEquals(v, SaveIO.velOf(startingWith(new double[]{0.1, -0.2, 0.3}, "1.20.0")));
     }
 
     @Test

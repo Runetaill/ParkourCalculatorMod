@@ -345,11 +345,16 @@ public final class SaveIO {
         return new Vec3dCore(s.pos[0], s.pos[1], s.pos[2]);
     }
 
-    public static Vec3dCore velOf(SaveFile.Start s) {
+    public static Vec3dCore velOf(SaveFile f) {
+        SaveFile.Start s = f.start;
         if (s.vel == null || s.vel.length < 3) return Vec3dCore.GROUND_REST_VELOCITY;
         Vec3dCore v = new Vec3dCore(s.vel[0], s.vel[1], s.vel[2]);
-        if (s.resume != null) return v;
-        return v.equals(Vec3dCore.ZERO) ? Vec3dCore.GROUND_REST_VELOCITY : v;
+        boolean unsetZero = s.resume == null && v.equals(Vec3dCore.ZERO) && zeroMeantUnset(f.modVersion);
+        return unsetZero ? Vec3dCore.GROUND_REST_VELOCITY : v;
+    }
+
+    private static boolean zeroMeantUnset(String modVersion) {
+        return modVersion != null && modVersion.matches("(0|1\\.[0-5])\\..*");
     }
 
     public static StartResumeState resumeOf(SaveFile.Start s) {
