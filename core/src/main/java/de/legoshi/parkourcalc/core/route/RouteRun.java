@@ -22,7 +22,7 @@ final class RouteRun implements RouteJob.Told {
     private volatile RouteSight sight;
     private volatile RouteJob job;
     private volatile FastWorld around;
-    private int stops;
+    private volatile long stoppedAt;
     private boolean hurries;
     private boolean sent;
     private boolean forgotten;
@@ -59,15 +59,14 @@ final class RouteRun implements RouteJob.Told {
                     helper.press(this, ask, worlds);
                     sent = true;
                     if (hurries) helper.tell(RouteWire.HURRY, this);
-                    if (stops > 0) helper.tell(stops > 1 ? RouteWire.FORGET : RouteWire.STOP, this);
                 }
                 return;
             }
             RouteJob own = new RouteJob(ask, worlds, this);
             synchronized (this) {
+                if (forgotten) return;
                 job = own;
                 if (hurries) own.hurry();
-                for (int i = 0; i < stops; i++) own.stop();
             }
             own.run();
         } catch (Throwable t) {
@@ -105,6 +104,7 @@ final class RouteRun implements RouteJob.Told {
 
     @Override
     public synchronized void route(Route route) {
+        if (forgotten) return;
         routes.removeIf(r -> r.lead == 0 || route.lead > 0);
         routes.add(route);
     }
@@ -140,8 +140,12 @@ final class RouteRun implements RouteJob.Told {
         return helper == null;
     }
 
-    synchronized boolean isStopped() {
-        return stops > 0 && !forgotten;
+    boolean lingers() {
+        return stoppedAt != 0L && !progress.over;
+    }
+
+    boolean lingers(long nanos) {
+        return lingers() && System.nanoTime() - stoppedAt > nanos;
     }
 
     boolean broken() {
@@ -164,15 +168,31 @@ final class RouteRun implements RouteJob.Told {
     }
 
     synchronized void stop() {
-        stops++;
         RouteJob own = job;
+        if (own == null && !sent) {
+            forget();
+            ends();
+            return;
+        }
+        marks();
         if (own != null) own.stop();
         if (sent) helper.tell(RouteWire.STOP, this);
     }
 
+    private void ends() {
+        Progress ended = new Progress();
+        ended.over = true;
+        progress = ended;
+    }
+
+    private void marks() {
+        if (stoppedAt == 0L) stoppedAt = System.nanoTime();
+    }
+
     synchronized void forget() {
-        stops = 2;
+        marks();
         forgotten = true;
+        routes.clear();
         RouteJob own = job;
         if (own != null) own.forget();
         if (sent) helper.tell(RouteWire.FORGET, this);

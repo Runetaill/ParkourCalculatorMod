@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -298,6 +300,7 @@ public final class HopRects {
         while (again) {
             again = false;
             for (int i = 0; i < count; i++) {
+                RunGroup.check();
                 long since = checked[i];
                 checked[i] = now;
                 double[] a = all[i];

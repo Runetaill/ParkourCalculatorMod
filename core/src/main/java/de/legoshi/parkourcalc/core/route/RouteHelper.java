@@ -40,7 +40,7 @@ final class RouteHelper {
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
     private static final long WATCH_MILLIS = 1000L;
     private static final int MOST_SILENT = 30;
-    private static final int MOST_SILENT_STOPPED = 5;
+    private static final long MOST_LINGER_NANOS = 2_000_000_000L;
     private static final int MOST_STARTS = 3;
     private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final File NICE = new File("/usr/bin/nice");
@@ -75,7 +75,7 @@ final class RouteHelper {
 
     static synchronized RouteHelper ready() {
         wantedAt = System.nanoTime();
-        return current != null && current.ready && !current.over ? current : null;
+        return current != null && current.ready && !current.over && !current.lingers() ? current : null;
     }
 
     static synchronized boolean isLost() {
@@ -198,6 +198,11 @@ final class RouteHelper {
         return now == null || now.progress().over;
     }
 
+    private boolean lingers() {
+        RouteRun now = run;
+        return now != null && now.lingers();
+    }
+
     boolean isOver() {
         return over;
     }
@@ -295,7 +300,10 @@ final class RouteHelper {
             silent = ready && rests ? 0 : silent + 1;
             if (rests && System.nanoTime() - wantedAt > REST_NANOS) {
                 close();
-            } else if (silent > (now != null && now.isStopped() ? MOST_SILENT_STOPPED : MOST_SILENT)) {
+            } else if (now != null && now.lingers(MOST_LINGER_NANOS)) {
+                System.out.println("[PKC-ROUTE] own process: still busy after Stop, it is closed. " + state);
+                close();
+            } else if (silent > MOST_SILENT) {
                 System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed. " + megabytes("getFreePhysicalMemorySize") + " MB of memory free, before that: " + state);
                 close();
             }
