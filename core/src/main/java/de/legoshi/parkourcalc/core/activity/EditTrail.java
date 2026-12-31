@@ -22,7 +22,9 @@ public final class EditTrail implements UndoController.Watcher<SaveFile> {
         if (now == null) return Collections.emptyList();
         known = now;
         if (change == UndoController.Change.REPLACED || before == null) return Collections.singletonList(summary(now));
-        return TasDiff.of(before, now);
+        List<String> lines = TasDiff.of(before, now);
+        if (!lines.isEmpty() || change != UndoController.Change.UNDONE) return lines;
+        return Collections.singletonList("no input or constraint changed, only " + TasDiff.quietChanges(before, now));
     }
 
     private static String summary(SaveFile now) {

@@ -1,11 +1,14 @@
 package de.legoshi.parkourcalc.core.activity;
 
+import com.google.gson.Gson;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -32,13 +35,48 @@ final class TasDiff {
     static List<String> of(SaveFile before, SaveFile after) {
         List<String> lines = new ArrayList<>();
         fields("start", before.start, after.start, Collections.singleton("resume"), lines);
-        rows(orEmpty(before.rows), orEmpty(after.rows), lines);
-        overrides(orEmpty(before.blockOverrides), orEmpty(after.blockOverrides), lines);
+        Shift shift = rows(orEmpty(before.rows), orEmpty(after.rows), lines);
+        overrides(orEmpty(before.blockOverrides), orEmpty(after.blockOverrides), shift, lines);
         SaveFile.AngleSolver a = before.angleSolver == null ? new SaveFile.AngleSolver() : before.angleSolver;
         SaveFile.AngleSolver b = after.angleSolver == null ? new SaveFile.AngleSolver() : after.angleSolver;
-        constraints(orEmpty(a.ticks), orEmpty(b.ticks), lines);
+        constraints(orEmpty(a.ticks), orEmpty(b.ticks), shift, lines);
         fields("solver", a, b, TOLD_ELSEWHERE, lines);
         return capped(lines);
+    }
+
+    static String quietChanges(SaveFile before, SaveFile after) {
+        Gson gson = new Gson();
+        List<String> names = new ArrayList<>();
+        if (before.angleSolver != null && after.angleSolver != null) {
+            for (Field field : SaveFile.AngleSolver.class.getFields()) {
+                if (Modifier.isStatic(field.getModifiers())) continue;
+                if (!gson.toJson(get(field, before.angleSolver)).equals(gson.toJson(get(field, after.angleSolver)))) names.add("solver " + field.getName());
+            }
+        }
+        return names.isEmpty() ? "something this log does not follow" : String.join(", ", names);
+    }
+
+    private static final class Shift {
+
+        static final Shift NONE = new Shift(0, 0, 0);
+
+        final int from;
+        final int gone;
+        final int by;
+
+        Shift(int from, int gone, int by) {
+            this.from = from;
+            this.gone = gone;
+            this.by = by;
+        }
+
+        int of(int tick) {
+            return tick >= from + gone ? tick + by : tick;
+        }
+
+        boolean removes(int tick) {
+            return tick >= from && tick < from + gone;
+        }
     }
 
     private static List<String> capped(List<String> lines) {
@@ -52,7 +90,7 @@ final class TasDiff {
         return list == null ? Collections.<T>emptyList() : list;
     }
 
-    private static void rows(List<SaveFile.Row> a, List<SaveFile.Row> b, List<String> lines) {
+    private static Shift rows(List<SaveFile.Row> a, List<SaveFile.Row> b, List<String> lines) {
         int least = Math.min(a.size(), b.size());
         int head = 0;
         while (head < least && change(a.get(head), b.get(head)) == null) head++;
@@ -60,15 +98,16 @@ final class TasDiff {
         while (tail < least - head && change(a.get(a.size() - 1 - tail), b.get(b.size() - 1 - tail)) == null) tail++;
         int gone = a.size() - head - tail;
         int come = b.size() - head - tail;
-        if (gone == 0 && come == 0) return;
+        if (gone == 0 && come == 0) return Shift.NONE;
         if (gone == come) {
             sameLength(a, b, head, head + gone, lines);
-            return;
+            return Shift.NONE;
         }
         String total = ", now " + ticks(b.size());
         if (gone == 0) lines.add("added " + range(head, head + come) + " (" + ticks(come) + "): " + inputs(b, head, head + come) + total);
         else if (come == 0) lines.add("removed " + range(head, head + gone) + " (" + ticks(gone) + ")" + total);
         else lines.add("replaced " + range(head, head + gone) + " (" + ticks(gone) + ") by " + ticks(come) + total);
+        return new Shift(head, gone, come - gone);
     }
 
     private static void sameLength(List<SaveFile.Row> a, List<SaveFile.Row> b, int from, int to, List<String> lines) {
@@ -131,25 +170,25 @@ final class TasDiff {
         return text.toString();
     }
 
-    private static void overrides(List<SaveFile.BlockOverride> a, List<SaveFile.BlockOverride> b, List<String> lines) {
+    private static void overrides(List<SaveFile.BlockOverride> a, List<SaveFile.BlockOverride> b, Shift shift, List<String> lines) {
         Map<String, Integer> counts = new TreeMap<>();
-        for (SaveFile.BlockOverride row : a) counts.merge(override(row), -1, Integer::sum);
-        for (SaveFile.BlockOverride row : b) counts.merge(override(row), 1, Integer::sum);
+        for (SaveFile.BlockOverride row : a) counts.merge(override(row, shift), -1, Integer::sum);
+        for (SaveFile.BlockOverride row : b) counts.merge(override(row, Shift.NONE), 1, Integer::sum);
         for (Map.Entry<String, Integer> entry : counts.entrySet()) {
             if (entry.getValue() != 0) lines.add("block override " + (entry.getValue() > 0 ? "added: " : "gone: ") + entry.getKey());
         }
     }
 
-    private static String override(SaveFile.BlockOverride row) {
-        String end = row.endTick == BlockOverride.NO_END ? "stays" : "to T" + row.endTick;
-        String when = row.startTick >= BlockOverride.WAITS ? "waits for Route" : "from T" + row.startTick + " " + end;
+    private static String override(SaveFile.BlockOverride row, Shift shift) {
+        String end = row.endTick == BlockOverride.NO_END ? "stays" : "to T" + (shift.of(row.endTick - 1) + 1);
+        String when = row.startTick >= BlockOverride.WAITS ? "waits for Route" : "from T" + (shift.of(row.startTick - 1) + 1) + " " + end;
         return row.block + " at " + row.x + " " + row.y + " " + row.z + ", " + when
                 + (row.placedBy == null ? "" : ", by " + row.placedBy) + (row.button == null ? "" : " " + Arrays.toString(row.button));
     }
 
-    private static void constraints(List<SaveFile.Tick> a, List<SaveFile.Tick> b, List<String> lines) {
-        Map<Integer, String> before = constraintTexts(a);
-        Map<Integer, String> after = constraintTexts(b);
+    private static void constraints(List<SaveFile.Tick> a, List<SaveFile.Tick> b, Shift shift, List<String> lines) {
+        Map<Integer, String> before = constraintTexts(a, shift);
+        Map<Integer, String> after = constraintTexts(b, Shift.NONE);
         Set<Integer> ticks = new TreeSet<>(before.keySet());
         ticks.addAll(after.keySet());
         for (int tick : ticks) {
@@ -160,25 +199,47 @@ final class TasDiff {
         }
     }
 
-    private static Map<Integer, String> constraintTexts(List<SaveFile.Tick> ticks) {
+    private static Map<Integer, String> constraintTexts(List<SaveFile.Tick> ticks, Shift shift) {
         Map<Integer, String> texts = new HashMap<>();
         for (SaveFile.Tick tick : ticks) {
+            if (shift.removes(tick.tick)) continue;
             List<String> parts = new ArrayList<>();
-            for (SaveFile.Constraint c : orEmpty(tick.constraints)) parts.add(constraint(c));
+            for (SaveFile.Constraint c : orEmpty(tick.constraints)) parts.add(constraint(c, shift));
             if (tick.override != null) {
                 List<String> states = new ArrayList<>();
                 values(tick.override, states);
                 if (!states.isEmpty()) parts.add("state " + String.join(" ", states));
             }
-            if (!parts.isEmpty()) texts.put(tick.tick, String.join(" & ", parts));
+            if (!parts.isEmpty()) texts.put(shift.of(tick.tick), String.join(" & ", parts));
         }
         return texts;
     }
 
-    private static String constraint(SaveFile.Constraint c) {
-        String text = c.range ? c.field + " in " + (c.loInclusive ? "[" : "(") + c.lo + ", " + c.hi + (c.hiInclusive ? "]" : ")")
-                : c.field + " " + c.op + " " + c.value;
-        return text + (c.refTick == null ? "" : " against T" + (c.refTick + 1)) + (c.vsDz ? " against dZ" : "") + (c.disabled ? " (off)" : "");
+    private static String constraint(SaveFile.Constraint c, Shift shift) {
+        String text = c.range ? field(c) + " in " + (c.loInclusive ? "[" : "(") + number(c.lo) + ", " + number(c.hi) + (c.hiInclusive ? "]" : ")")
+                : field(c) + " " + sign(String.valueOf(c.op)) + " " + number(c.value);
+        return text + (c.refTick == null ? "" : " against T" + (shift.of(c.refTick) + 1)) + (c.vsDz ? " against dZ" : "") + (c.disabled ? " (off)" : "");
+    }
+
+    private static String field(SaveFile.Constraint c) {
+        String name = String.valueOf(c.field);
+        return name.startsWith("D") ? "d" + name.substring(1) : name;
+    }
+
+    private static String sign(String op) {
+        switch (op) {
+            case "EQ": return "=";
+            case "LE": return "<=";
+            case "GE": return ">=";
+            case "LT": return "<";
+            case "GT": return ">";
+            default: return op;
+        }
+    }
+
+    private static String number(double value) {
+        return Double.isNaN(value) || Double.isInfinite(value) ? String.valueOf(value)
+                : BigDecimal.valueOf(value).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     private static void values(Object holder, List<String> out) {
@@ -213,8 +274,12 @@ final class TasDiff {
         }
         if (!value.getClass().isArray()) return String.valueOf(value);
         List<String> parts = new ArrayList<>();
-        for (int i = 0; i < Array.getLength(value); i++) parts.add(String.valueOf(Array.get(value, i)));
+        for (int i = 0; i < Array.getLength(value); i++) parts.add(element(Array.get(value, i)));
         return String.join(" ", parts);
+    }
+
+    private static String element(Object value) {
+        return value instanceof Double ? number((Double) value) : String.valueOf(value);
     }
 
     private static Object get(Field field, Object from) {

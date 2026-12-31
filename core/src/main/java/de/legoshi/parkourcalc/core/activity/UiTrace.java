@@ -19,6 +19,7 @@ final class UiTrace {
     private static final int WINDOW_FLAGS = ImGuiHoveredFlags.ChildWindows
             | ImGuiHoveredFlags.AllowWhenBlockedByPopup | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem;
     private static final float DRAG_PIXELS = 12f;
+    private static final float TITLE_PIXELS = 40f;
     private static final long SCROLL_REST_NANOS = 700_000_000L;
     private static final long TIP_NANOS = 1_200_000_000L;
     private static final int MOST_TIP_CHARS = 90;
@@ -52,6 +53,16 @@ final class UiTrace {
     private boolean hitDisabled;
     private String hitText;
     private String under;
+    private float underX;
+    private float underY;
+    private float underW;
+    private float underH;
+    private String pressWindow;
+    private float windowX;
+    private float windowY;
+    private float windowW;
+    private float windowH;
+    private String held = "";
     private float scrolled;
     private int scrollSteps;
     private String scrollWindow;
@@ -87,6 +98,7 @@ final class UiTrace {
         float x = io.getMousePosX();
         float y = io.getMousePosY();
         if (button >= 0) {
+            held = (io.getKeyCtrl() ? "Ctrl+" : "") + (io.getKeyShift() ? "Shift+" : "") + (io.getKeyAlt() ? "Alt+" : "");
             pressX = x;
             pressY = y;
             pressedAt = System.nanoTime();
@@ -120,21 +132,37 @@ final class UiTrace {
         String text;
         pressId = hitId;
         if (hitName != null) {
-            text = CLICKS[button] + quoted(hitName) + at(hitRow) + in(hitWindow) + (hitDisabled ? ", greyed out" : "");
+            text = held + CLICKS[button] + quoted(hitName) + at(hitRow) + in(hitWindow) + (hitDisabled ? ", greyed out" : "");
             pressLabel = hitName;
         } else if (hitText != null) {
-            text = CLICKS[button] + "on the text " + quoted(hitText) + in(hitWindow);
+            text = held + CLICKS[button] + "on the text " + quoted(hitText) + in(hitWindow);
             pressLabel = hitText;
         } else {
             pressLabel = null;
             if (under == null && windows.isEmpty() && open.isEmpty()) return;
-            text = CLICKS[button] + (under == null ? "outside of every window" : "on no button" + in(under))
-                    + String.format(Locale.ROOT, " (%.0f, %.0f)", pressX, pressY);
+            Set<String> opened = new LinkedHashSet<>(openNow);
+            opened.removeAll(open);
+            String place = under == null ? "outside of every window" : pressY - underY < TITLE_PIXELS ? "the title bar of " + under : "on no button" + in(under);
+            text = held + CLICKS[button] + (opened.isEmpty() ? place + String.format(Locale.ROOT, " (%.0f, %.0f)", pressX, pressY)
+                    : "menu " + quoted(String.join(", ", opened)) + in(under));
         }
+        pressWindow = under;
+        windowX = underX;
+        windowY = underY;
+        windowW = underW;
+        windowH = underH;
         ActivityLog.add("click", text);
     }
 
     private void sayDrag(long now) {
+        if (under != null && under.equals(pressWindow)) {
+            boolean resized = underW != windowW || underH != windowH;
+            if (resized || underX != windowX || underY != windowY) {
+                ActivityLog.add("window", String.format(Locale.ROOT, "%s %s to %.0f, %.0f, size %.0f x %.0f",
+                        resized ? "resized" : "moved", under, underX, underY, underW, underH));
+                return;
+            }
+        }
         String target = hitName == null ? under == null ? "outside of every window" : in(under).substring(1)
                 : "at " + quoted(hitName) + at(hitRow) + in(hitWindow);
         ActivityLog.add("drag", String.format(Locale.ROOT, "%sended %s after %.1f s",
@@ -187,7 +215,13 @@ final class UiTrace {
     }
 
     void window() {
-        if (probing && !windows.isEmpty() && imgui.ImGui.isWindowHovered(WINDOW_FLAGS)) under = windows.get(windows.size() - 1);
+        if (probing && !windows.isEmpty() && imgui.ImGui.isWindowHovered(WINDOW_FLAGS)) {
+            under = windows.get(windows.size() - 1);
+            underX = imgui.ImGui.getWindowPosX();
+            underY = imgui.ImGui.getWindowPosY();
+            underW = imgui.ImGui.getWindowWidth();
+            underH = imgui.ImGui.getWindowHeight();
+        }
     }
 
     void closedByX(String id) {
@@ -220,7 +254,7 @@ final class UiTrace {
     }
 
     void value(String label, String value) {
-        ActivityLog.add("value", quoted(readable(label)) + at(row) + " = " + value);
+        ActivityLog.add("value", quoted(readable(label)) + at(row) + " = " + (value == null ? "" : value.trim()));
     }
 
     void key(int key) {

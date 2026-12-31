@@ -23,6 +23,7 @@ public final class ActivityHeader {
                 + System.getProperty("os.name") + ", " + Runtime.getRuntime().availableProcessors() + " threads, "
                 + (Runtime.getRuntime().maxMemory() >> 20) + " MB, started " + java.time.LocalDateTime.now().withNano(0));
         lines.add("Ticks count from 1 as in the input table. An edit is written up to half a second after the click that made it.");
+        lines.add("When one of several equal ticks in a row is added or removed, the log names the last one of them.");
         lines.add("Settings that are not the default: " + differences(texts(defaults), texts(settings), " = ", false));
         String last = CrashNote.lastSession(folder);
         if (last != null) lines.add("Before this: " + last);

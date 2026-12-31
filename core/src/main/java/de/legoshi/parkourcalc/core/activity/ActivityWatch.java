@@ -22,6 +22,7 @@ public final class ActivityWatch {
     private static final long PART_NANOS = 15_000_000L;
     private static final long REST_NANOS = 400_000_000L;
     private static final long PROGRESS_NANOS = SECOND;
+    private static final long SLOW_REST_NANOS = 5 * SECOND;
     private static final int MOST_PARTS = 4;
     private static final int MOST_SPANS = 6;
 
@@ -39,6 +40,10 @@ public final class ActivityWatch {
     private int minuteFrames;
     private int secondFrames;
     private int worstSecond;
+    private long slowAt;
+    private long slowest;
+    private long worstMore;
+    private int moreSlow;
 
     private static final class Job {
         final String kind;
@@ -163,8 +168,9 @@ public final class ActivityWatch {
             return;
         }
         if (took > SLOW_NANOS) {
-            ActivityLog.add("SLOW", String.format(Locale.ROOT, "one frame took %d ms%s%s", took / 1_000_000L, slowParts(), cleaned()));
+            slowFrame(took, now);
         }
+        if (moreSlow > 0 && now - slowAt > SLOW_REST_NANOS) saySlow();
         if (minuteAt == 0L) restart(now);
         minuteFrames++;
         secondFrames++;
@@ -181,6 +187,24 @@ public final class ActivityWatch {
                     (memory.totalMemory() - memory.freeMemory()) >> 20, memory.maxMemory() >> 20));
             restart(now);
         }
+    }
+
+    private void slowFrame(long took, long now) {
+        if (slowAt != 0L && now - slowAt < SLOW_REST_NANOS && took < 2 * slowest) {
+            moreSlow++;
+            worstMore = Math.max(worstMore, took);
+            return;
+        }
+        if (moreSlow > 0) saySlow();
+        slowAt = now;
+        slowest = took;
+        ActivityLog.add("SLOW", String.format(Locale.ROOT, "one frame took %d ms%s%s", took / 1_000_000L, slowParts(), cleaned()));
+    }
+
+    private void saySlow() {
+        ActivityLog.add("SLOW", String.format(Locale.ROOT, "%d more within 5 s, the slowest %d ms", moreSlow, worstMore / 1_000_000L));
+        moreSlow = 0;
+        worstMore = 0L;
     }
 
     private void restart(long now) {
