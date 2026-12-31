@@ -93,6 +93,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
     private static final AtomicLong builds = new AtomicLong();
     private static final AtomicLong buildNanos = new AtomicLong();
 
+    private static final float FAR = 1.0e30f;
     private static final float RAD_TO_DEG = (float) (180.0 / Math.PI);
 
     private final PoolScreenTables t;
@@ -391,7 +392,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             long t2 = System.nanoTime();
             for (int gid = 0; gid < items; gid++) {
                 int o = gid * FLOATS_PER_VARIANT;
-                out[o] = diskViol[gid];
+                out[o] = farToInfinity(diskViol[gid]);
                 out[o + 1] = diskTheta[gid] * RAD_TO_DEG;
                 out[o + 2] = Float.POSITIVE_INFINITY;
                 out[o + 3] = 0.0f;
@@ -399,7 +400,7 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             }
             for (int i = 0; i < m; i++) {
                 int o = idx[i] * FLOATS_PER_VARIANT;
-                out[o + 2] = sViol[i];
+                out[o + 2] = farToInfinity(sViol[i]);
                 out[o + 3] = sTheta[i] * RAD_TO_DEG;
                 out[o + 4] = sObj[i];
             }
@@ -412,6 +413,10 @@ public final class OpenClPoolScreen implements SchedulePoolScreen {
             hostNanos.addAndGet(t3 - t2);
         }
         return out;
+    }
+
+    private static float farToInfinity(float violation) {
+        return violation >= FAR ? Float.POSITIVE_INFINITY : violation;
     }
 
     private boolean enqueueChunked(cl_kernel kernel, int items, int chunk, BooleanSupplier stop) {

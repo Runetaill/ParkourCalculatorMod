@@ -5,7 +5,10 @@ import de.legoshi.parkourcalc.core.anglesolver.noturn.SchedulePoolScreen;
 import org.junit.Assume;
 import org.junit.Test;
 
+import java.util.regex.Pattern;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class OpenClPoolScreenTest {
@@ -41,6 +44,14 @@ public class OpenClPoolScreenTest {
         for (int s = 0; s < n; s++) objCoef[s] = 1.0f;
         return new PoolScreenTables(n, walls, 3, 0, new int[]{1, 2}, groupOf, tab, coefW, shift0, axisX, kind, objCoef,
                 0.0f, true, true, -0.3f, 0.3f, -0.3f, 0.3f, 480, 24, 6, 1.0f, 0.10f);
+    }
+
+    @Test
+    public void everyHelperOfTheKernelLinksOnAmd() {
+        String source = OpenClPoolScreen.source(OpenClPoolScreen.MAX_W, OpenClPoolScreen.MAX_G);
+        assertFalse("a plain inline function has no body to link when the compiler does not inline it",
+                Pattern.compile("(?m)^\\s*inline\\b").matcher(source).find());
+        assertFalse("infinity is undefined under -cl-fast-relaxed-math", source.contains("INFINITY"));
     }
 
     @Test
