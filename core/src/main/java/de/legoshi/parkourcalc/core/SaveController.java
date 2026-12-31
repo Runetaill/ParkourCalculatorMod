@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.activity.ActivityLog;
 import de.legoshi.parkourcalc.core.io.WriterThread;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
@@ -277,8 +278,22 @@ public final class SaveController {
         sessionActive = true;
         if (undo != null) undo.bindJournal(journalFor(currentName));
         writeLastOpen(currentName);
+        ActivityLog.add("file", "saved " + sanitized + " (" + inputData.size() + " ticks)");
         if (documentListener != null) documentListener.saved(sanitized);
         return Result.success(sanitized);
+    }
+
+    public void writeCopy(FileSystemSaveStore target, String name) {
+        if (store == null || !sessionActive) return;
+        SaveFile file = SaveIO.buildSaveFile(store, inputData, runner.getStartPosition(), runner.getStartVelocity(),
+                runner.getStartYaw(), runner.getStartPitch(), runner.getStartResumeState(), angleSolver, null, false);
+        writeExecutor().execute(() -> {
+            try {
+                SaveIO.writeSaveFile(target, name, file);
+            } catch (IOException | RuntimeException e) {
+                ActivityLog.add("file", "could not write the copy " + name + ": " + e);
+            }
+        });
     }
 
     private static ExecutorService writeExecutor() {
@@ -293,6 +308,7 @@ public final class SaveController {
     public String drainWriteError() {
         String error = pendingWriteError;
         if (error != null) {
+            ActivityLog.add("file", error);
             pendingWriteError = null;
             dirty = true;
         }
@@ -303,11 +319,15 @@ public final class SaveController {
         if (store == null) return Result.failure("Save store not initialized.");
         flushPendingWrites();
         Result<SaveFile> result = SaveIO.load(store, name);
-        if (!result.ok) return result;
+        if (!result.ok) {
+            ActivityLog.add("file", "could not load " + name + ": " + result.error);
+            return result;
+        }
         return applyLoaded(name, result.value);
     }
 
     private Result<SaveFile> applyLoaded(String name, SaveFile file) {
+        ActivityLog.add("file", "loaded " + name + " (" + (file.rows == null ? 0 : file.rows.size()) + " ticks)");
         SaveFile.Start s = file.start;
         sessionActive = true;
         if (solverEngine != null) solverEngine.onProblemReplaced();
@@ -405,6 +425,7 @@ public final class SaveController {
         if (store == null) return false;
         flushPendingWrites();
         boolean ok = store.moveToRecycleBin(name);
+        ActivityLog.add("file", (ok ? "deleted " : "could not delete ") + name);
         if (ok) {
             UndoJournal journal = journalFor(name);
             if (journal != null) {
@@ -419,6 +440,7 @@ public final class SaveController {
     }
 
     public void newSession() {
+        ActivityLog.add("file", "new TAS" + (dirty ? ", unsaved changes in " + (currentName == null ? "an unnamed TAS" : currentName) : ""));
         sessionActive = true;
         inputData.clear();
         inputData.getBlockOverrides().clear();

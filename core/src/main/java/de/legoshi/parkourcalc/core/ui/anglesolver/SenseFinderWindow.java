@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.anglesolver.noturn.SenseFinder;
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
@@ -8,7 +9,6 @@ import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
-import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.ImGuiListClipper;
 import imgui.ImGuiStyle;

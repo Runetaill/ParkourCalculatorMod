@@ -49,6 +49,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /*import net.minecraft.client.gui.GuiGraphics;
 *///?}
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
 //? if >=26.1 {
 import net.minecraft.resources.Identifier;
 //?} else {
@@ -94,6 +95,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
     private static KeyMapping routeGoalKeyBinding;
     private static KeyMapping routeStartKeyBinding;
     private static KeyMapping routeEndKeyBinding;
+    private static KeyMapping markMomentKeyBinding;
     private static boolean routeSearchHeld;
     private static boolean routeStartHeld;
     private static boolean routeEndHeld;
@@ -153,6 +155,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         placeBlockKeyBinding = key("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue());
         routeSearchKeyBinding = key("key.parkourcalculator.route_search", InputConstants.KEY_R);
         routeGoalKeyBinding = key("key.parkourcalculator.route_goal", InputConstants.KEY_COMMA);
+        markMomentKeyBinding = key("key.parkourcalculator.mark_moment", InputConstants.KEY_F9);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = key("key.parkourcalculator.capture_momentum_block", InputConstants.KEY_M);
             captureCollisionBlockKeyBinding = key("key.parkourcalculator.capture_collision_block", InputConstants.KEY_N);
@@ -192,6 +195,7 @@ public class FabricParkourCalculator implements ClientModInitializer {
         placeBlockKeyBinding = register("key.parkourcalculator.place_block", InputConstants.UNKNOWN.getValue(), category);
         routeSearchKeyBinding = register("key.parkourcalculator.route_search", InputConstants.KEY_R, category);
         routeGoalKeyBinding = register("key.parkourcalculator.route_goal", InputConstants.KEY_COMMA, category);
+        markMomentKeyBinding = register("key.parkourcalculator.mark_moment", InputConstants.KEY_F9, category);
         //?}
 
         ImGuiNativeCache.prepareAsync(
@@ -531,44 +535,48 @@ public class FabricParkourCalculator implements ClientModInitializer {
 
         // Drain queued presses; only act when no MC screen owns input. Prevents
         // typing the bound key in chat from toggling the UI.
-        boolean toggled = clicked(toggleKeyBinding);
-        boolean deselectPressed = clicked(deselectKeyBinding);
-        boolean playbackPressed = clicked(playbackKeyBinding);
-        boolean landingConstraintsPressed = clicked(landingConstraintsKeyBinding);
-        boolean removeConstraintsPressed = clicked(removeConstraintsKeyBinding);
-        boolean extendPathAndSolvePressed = clicked(extendPathAndSolveKeyBinding);
-        boolean applySurfaceStatePressed = clicked(applySurfaceStateKeyBinding);
-        boolean solvePressed = clicked(solveKeyBinding);
-        boolean solverStartPressed = clicked(solverStartTickKeyBinding);
-        boolean solverEndPressed = clicked(solverEndTickKeyBinding);
-        boolean solverGoalFromLookPressed = clicked(solverGoalFromLookKeyBinding);
-        boolean routeSearchPressed = clicked(routeSearchKeyBinding) && !routeSearchHeld;
+        boolean toggled = pressed(toggleKeyBinding);
+        boolean deselectPressed = pressed(deselectKeyBinding);
+        boolean playbackPressed = pressed(playbackKeyBinding);
+        boolean landingConstraintsPressed = pressed(landingConstraintsKeyBinding);
+        boolean removeConstraintsPressed = pressed(removeConstraintsKeyBinding);
+        boolean extendPathAndSolvePressed = pressed(extendPathAndSolveKeyBinding);
+        boolean applySurfaceStatePressed = pressed(applySurfaceStateKeyBinding);
+        boolean solvePressed = pressed(solveKeyBinding);
+        boolean solverStartPressed = pressed(solverStartTickKeyBinding);
+        boolean solverEndPressed = pressed(solverEndTickKeyBinding);
+        boolean solverGoalFromLookPressed = pressed(solverGoalFromLookKeyBinding);
+        boolean routeSearchPressed = pressed(routeSearchKeyBinding) && !routeSearchHeld;
         routeSearchHeld = isHeld(routeSearchKeyBinding);
-        boolean routeGoalPressed = clicked(routeGoalKeyBinding) && !routeGoalHeld;
+        boolean routeGoalPressed = pressed(routeGoalKeyBinding) && !routeGoalHeld;
         routeGoalHeld = isHeld(routeGoalKeyBinding);
-        boolean routeStartPressed = clicked(routeStartKeyBinding) && !routeStartHeld;
+        boolean routeStartPressed = pressed(routeStartKeyBinding) && !routeStartHeld;
         routeStartHeld = isHeld(routeStartKeyBinding);
-        boolean routeEndPressed = clicked(routeEndKeyBinding) && !routeEndHeld;
+        boolean routeEndPressed = pressed(routeEndKeyBinding) && !routeEndHeld;
         routeEndHeld = isHeld(routeEndKeyBinding);
-        boolean rerunSimulationPressed = clicked(rerunSimulationKeyBinding);
-        boolean togglePathPressed = clicked(togglePathKeyBinding);
-        boolean copyTeleportPressed = clicked(copyTeleportKeyBinding);
-        boolean placeBlockPressed = clicked(placeBlockKeyBinding);
+        boolean rerunSimulationPressed = pressed(rerunSimulationKeyBinding);
+        boolean togglePathPressed = pressed(togglePathKeyBinding);
+        boolean copyTeleportPressed = pressed(copyTeleportKeyBinding);
+        boolean placeBlockPressed = pressed(placeBlockKeyBinding);
+        boolean markMomentPressed = pressed(markMomentKeyBinding);
         boolean captureMomentum = false;
         boolean captureCollision = false;
         boolean captureLand = false;
         boolean clearBlocks = false;
         if (blockCaptureEnabled) {
-            captureMomentum = clicked(captureMomentumBlockKeyBinding);
-            captureCollision = clicked(captureCollisionBlockKeyBinding);
-            captureLand = clicked(captureLandBlockKeyBinding);
-            clearBlocks = clicked(clearBlocksKeyBinding);
+            captureMomentum = pressed(captureMomentumBlockKeyBinding);
+            captureCollision = pressed(captureCollisionBlockKeyBinding);
+            captureLand = pressed(captureLandBlockKeyBinding);
+            clearBlocks = pressed(clearBlocksKeyBinding);
         }
 
         boolean imguiWantsKeys = application.isControlPanelOpen() && ImGui.getIO().getWantTextInput();
         boolean canDispatch = currentScreen(client) == null && !imguiWantsKeys;
         boolean chordFree = canDispatch && !FabricInput.isCtrlDown();
 
+        if (markMomentPressed && canDispatch) {
+            application.markMoment();
+        }
         if (toggled && chordFree) {
             setOverlayOpen(!application.isControlPanelOpen());
         }
@@ -659,6 +667,31 @@ public class FabricParkourCalculator implements ClientModInitializer {
         return key == null || key.isUnbound() ? null : key.getTranslatedKeyMessage().getString();
     }
 
+    private static boolean pressed(KeyMapping key) {
+        boolean pressed = clicked(key);
+        if (pressed && currentScreen(Minecraft.getInstance()) == null) application.onHotkey(I18n.get(key.getName()));
+        return pressed;
+    }
+
+    private static void logOverlayKey(int code) {
+        InputConstants.Key pressed = keyboardType().getOrCreate(code);
+        for (KeyMapping key : Minecraft.getInstance().options.keyMappings) {
+            if (key.getName().startsWith("key.parkourcalculator.") && isKeyBound(key, code)) {
+                application.onHotkey(I18n.get(key.getName()));
+                return;
+            }
+        }
+        if (!isEditingKey(code)) {
+            application.onUnusedKey(pressed.getDisplayName().getString());
+        }
+    }
+
+    private static boolean isEditingKey(int code) {
+        return code == InputConstants.KEY_LSHIFT || code == InputConstants.KEY_RSHIFT || code == InputConstants.KEY_LCONTROL
+                || code == InputConstants.KEY_RCONTROL || code == InputConstants.KEY_LALT || code == InputConstants.KEY_RALT
+                || code == InputConstants.KEY_DELETE || code == InputConstants.KEY_INSERT || code == InputConstants.KEY_RETURN;
+    }
+
     private static boolean clicked(KeyMapping key) {
         boolean clicked = false;
         while (key != null && key.consumeClick()) {
@@ -684,6 +717,11 @@ public class FabricParkourCalculator implements ClientModInitializer {
         Minecraft client = Minecraft.getInstance();
         if (client.getWindow() == null) return false;
         if (FabricInput.isCtrlDown() && !isKeyBound(landingConstraintsKeyBinding, key)) return false;
+        logOverlayKey(key);
+        if (isKeyBound(markMomentKeyBinding, key)) {
+            application.markMoment();
+            return true;
+        }
         if (isKeyBound(deselectKeyBinding, key)) {
             application.getSelection().clear();
             return true;

@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.ui;
 
+import de.legoshi.parkourcalc.core.activity.ActivityLog;
+
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -87,6 +89,7 @@ public final class HudMessages {
 
     public void push(String text, int colorArgb, long nowNanos) {
         if (text == null || text.isEmpty()) return;
+        ActivityLog.add("message", text);
         if (!entries.isEmpty()) {
             Entry newest = entries.get(0);
             if (newest.text.equals(text) && newest.colorArgb == colorArgb) {
@@ -99,6 +102,7 @@ public final class HudMessages {
     }
 
     public void replace(String slot, String text, int colorArgb, long nowNanos) {
+        ActivityLog.add("message", text);
         Entry entry = new Entry(text, colorArgb, nowNanos);
         entry.slot = slot;
         if (!entries.isEmpty() && slot.equals(entries.get(0).slot)) entries.set(0, entry);

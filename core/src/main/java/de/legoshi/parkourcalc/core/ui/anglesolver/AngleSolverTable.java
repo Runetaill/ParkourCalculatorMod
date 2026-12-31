@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
@@ -19,7 +20,6 @@ import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
-import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiInputTextFlags;
@@ -508,6 +508,7 @@ public final class AngleSolverTable {
 
         boolean sel = selection.isSelected(rowIndex + 1);
         int flags = ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap;
+        ImGui.name("the row");
         boolean clicked = ThemeManager.rightAlignedSelectable("row" + rowIndex, "", sel, flags, 0f, gutterItemH);
         ImVec2 selMin = ImGui.getItemRectMin();
         ImVec2 selMax = ImGui.getItemRectMax();
@@ -530,6 +531,7 @@ public final class AngleSolverTable {
         float chevW = 12f * s;
         float cy = origin.y + centerH * 0.5f;
         ImGui.setCursorScreenPos(origin.x, origin.y);
+        ImGui.name("the arrow that opens the row");
         boolean chevClicked = ImGui.invisibleButton("chev" + rowIndex, chevW, gutterItemH);
         boolean open = isExpanded(rowIndex);
         int chevCol = open ? ThemeManager.accentColor() : ThemeManager.textDimColor();
@@ -745,6 +747,7 @@ public final class AngleSolverTable {
         float valW = m.valW;
         float w = m.totalW;
 
+        ImGui.name("constraint " + field + " " + op + " " + val);
         ImGui.invisibleButton("chip" + tick + "_" + index, w, h);
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();
@@ -911,6 +914,7 @@ public final class AngleSolverTable {
         float w = sp.totalW;
 
         String id = "schip" + tick + "_" + kind.name() + (potion == null ? "" : potion.name());
+        ImGui.name("state " + key + " " + value);
         ImGui.invisibleButton(id, w, h);
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();

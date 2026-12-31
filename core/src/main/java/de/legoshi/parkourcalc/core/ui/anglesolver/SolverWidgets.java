@@ -1,11 +1,11 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
-import imgui.ImGui;
 import imgui.ImVec2;
 import imgui.flag.ImDrawFlags;
 
@@ -59,6 +59,7 @@ public final class SolverWidgets {
     public static boolean deleteX(String id) {
         float scale = s();
         float h = ImGui.getFrameHeight();
+        ImGui.name("the x that deletes");
         boolean clicked = ImGui.invisibleButton(id, deleteXWidth(), h);
         boolean hover = ImGui.isItemHovered();
         ImVec2 mn = ImGui.getItemRectMin();
@@ -170,12 +171,14 @@ public final class SolverWidgets {
         float arrowW = h;
         ImDrawList dl = ImGui.getWindowDrawList();
         ImGui.pushID(id);
+        ImGui.name(label, enabled);
         boolean mainClicked = ImGui.invisibleButton("main", mainW, h) && enabled;
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();
         splitMainHovered = ImGui.isItemHovered();
         boolean mainActive = ImGui.isItemActive();
         ImGui.sameLine(0, 0);
+        ImGui.name(label + ", its menu arrow");
         boolean arrowClicked = ImGui.invisibleButton("arrow", arrowW, h);
         ImVec2 amn = ImGui.getItemRectMin();
         ImVec2 amx = ImGui.getItemRectMax();
@@ -234,6 +237,7 @@ public final class SolverWidgets {
             float arrowW = dropdown ? dropdownArrowWidth() : 0f;
             if (segW <= 0f) w += arrowW;
             if (i > 0) ImGui.sameLine(0, 0);
+            ImGui.name(labels[i], !locked);
             if (ImGui.invisibleButton("seg" + i, w - arrowW, h)) clicked = i;
             ImVec2 mn = ImGui.getItemRectMin();
             ImVec2 mx = ImGui.getItemRectMax();
@@ -241,6 +245,7 @@ public final class SolverWidgets {
             boolean hover = ImGui.isItemHovered();
             if (dropdown) {
                 ImGui.sameLine(0, 0);
+                ImGui.name(labels[i] + ", its menu arrow");
                 if (ImGui.invisibleButton("seg" + i + "arrow", arrowW, h)) clicked = DROPDOWN_CLICKED;
                 ImVec2 amn = ImGui.getItemRectMin();
                 ImVec2 amx = ImGui.getItemRectMax();

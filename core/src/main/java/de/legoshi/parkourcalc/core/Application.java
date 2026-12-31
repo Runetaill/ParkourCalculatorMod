@@ -54,6 +54,9 @@ import de.legoshi.parkourcalc.core.ui.TickInfoPanel;
 import de.legoshi.parkourcalc.core.ui.YawGizmoController;
 import de.legoshi.parkourcalc.core.ui.theme.HudMessageStyle;
 import de.legoshi.parkourcalc.core.ui.util.TeleportCommand;
+import de.legoshi.parkourcalc.core.activity.ActivityTexts;
+import de.legoshi.parkourcalc.core.activity.ActivityTrail;
+import de.legoshi.parkourcalc.core.activity.EditTrail;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverEngine;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
@@ -139,6 +142,7 @@ public final class Application {
     private UndoController<de.legoshi.parkourcalc.core.save.SaveFile> undoController;
     private RunTicksController runTicks;
     private final HudMessages hudMessages = new HudMessages();
+    private final ActivityTrail activity = new ActivityTrail();
     private final OsSystemBridge systemBridge = new OsSystemBridge();
 
     private de.legoshi.parkourcalc.core.anglesolver.solver.ExactJumpModel forwardModel;
@@ -344,6 +348,7 @@ public final class Application {
                 saveController::applySnapshotJson);
         undoController.readsAhead(SaveIO::parseSafe, saveController::applySnapshot);
         saveController.setUndoController(undoController);
+        undoController.setWatcher(new EditTrail());
         VelocityMapController velocityMapController = new VelocityMapController(
                 angleSolverState, boxController, runner, saveController, inputData, forwardModel,
                 this::onUserChange, Math.max(2, Runtime.getRuntime().availableProcessors() - 2));
@@ -514,6 +519,38 @@ public final class Application {
                 blockOverrideWorld, blockPlacing, this::saveSettings, this::onBlockOverridesChanged));
         overlayManager.register(new de.legoshi.parkourcalc.core.ui.RecorderWindow(recorder, settings, this::toggleRecording,
                 this::saveSettings, systemBridge));
+        startActivityLog();
+    }
+
+    private void startActivityLog() {
+        FileSystemSaveStore saveStore = saveController.getSaveStore();
+        if (saveStore == null) return;
+        activity.start(saveStore, modVersion, settings);
+        activity.watch()
+                .job("solver", () -> solverEngine.isSolving() || runTicks.isRunning(),
+                        () -> ActivityTexts.solve(angleSolverState), () -> ActivityTexts.solved(angleSolverState.getResult()))
+                .job("route", () -> routeSearch.isRunning() || routeKeys.status() != null,
+                        () -> ActivityTexts.route(routeSpan, settings), () -> routeKeys.panel().toString())
+                .progress(routeSearch::foundTicks, ticks -> "has " + ticks + " ticks")
+                .job("strats", noTurnSearch::isBusy, () -> "search started", () -> ActivityTexts.strats(noTurnSearch))
+                .progress(() -> noTurnSearch.results().size(), count -> count + " Strats")
+                .job("sense", senseSearch::isBusy, () -> "search started", senseSearch::outcome)
+                .longJob("sim", runner::isProgressiveActive, () -> "path of " + inputData.size() + " ticks complete", 500_000_000L)
+                .selection(selection::revision, selection::getSelected);
+    }
+
+    public void onHotkey(String name) {
+        activity.key(name, isControlPanelOpen(), mc);
+    }
+
+    public void onUnusedKey(String name) {
+        activity.unusedKey(name);
+    }
+
+    public void markMoment() {
+        if (!mc.isReady()) return;
+        int number = activity.mark(saveController, mc, selection.getSelected());
+        if (number > 0) pushHudMessage("Marked as " + number + " in the activity log", HudMessageStyle.COLOR_OK);
     }
 
     public de.legoshi.parkourcalc.core.record.HumanRecorder getRecorder() {
@@ -584,6 +621,7 @@ public final class Application {
 
     public void saveSettings() {
         SettingsIO.saveAsync(settingsPath, settings);
+        activity.settingsSaved(settings);
     }
 
     public void toggleShowPath() {
@@ -888,6 +926,7 @@ public final class Application {
 
     /** Fired by the loader on disconnect / world join. */
     public void onWorldChange() {
+        activity.left(startInitialized);
         blockPlacing.reset();
         blockOverrideWorld.releaseAll();
         playback.stop();
@@ -1061,6 +1100,7 @@ public final class Application {
         if (!startInitialized) {
             runner.setStartPosition(mc.getPlayerPosition());
             startInitialized = true;
+            activity.joined(saveController.getSaveStore());
             saveController.tryReopenLastSave();
         }
         tickProgressiveSimulation();
@@ -1078,6 +1118,7 @@ public final class Application {
             routeKeys.poll();
         }
         showStatus();
+        activity.watch().frame();
         boolean pathInert = isControlPanelOpen() || !settings.showPath;
         if (pathInert && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             dragController.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, 0.0, 0.0, true, false);
@@ -1347,6 +1388,7 @@ public final class Application {
     }
 
     public void setControlPanelOpen(boolean open) {
+        activity.panel(overlayManager.isControlPanelOpen(), open);
         overlayManager.setControlPanelOpen(open);
     }
 
@@ -1458,6 +1500,7 @@ public final class Application {
     }
 
     public void tickPlayback() {
+        activity.replay(playback, boxController, mc);
         playback.tick();
         if (constraintSource != null) constraintSource.onClientTick();
         if (angleSolverTable != null) angleSolverTable.onClientTick();

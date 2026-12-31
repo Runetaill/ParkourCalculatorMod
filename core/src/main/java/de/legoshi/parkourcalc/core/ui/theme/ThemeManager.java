@@ -1,7 +1,7 @@
 package de.legoshi.parkourcalc.core.ui.theme;
 
 import imgui.ImDrawList;
-import imgui.ImGui;
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import imgui.ImGuiStyle;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
@@ -472,6 +472,9 @@ public final class ThemeManager {
         ImVec2 cellOrigin = ImGui.getCursorScreenPos();
         float cellW = ImGui.getContentRegionAvail().x;
         ImGui.alignTextToFramePadding();
+        if (label != null && !label.isEmpty()) {
+            ImGui.name(label);
+        }
         boolean clicked = ImGui.selectable("##" + idSuffix, selected, flags);
         if (label != null && !label.isEmpty()) {
             ImVec2 textSize = ImGui.calcTextSize(label);
@@ -499,6 +502,9 @@ public final class ThemeManager {
             ImGui.alignTextToFramePadding();
             textOffsetY = ImGui.getStyle().getFramePadding().y;
         }
+        if (label != null && !label.isEmpty()) {
+            ImGui.name(label);
+        }
         boolean clicked = ImGui.selectable("##" + idSuffix, selected, flags, sizeX, sizeY);
         if (label != null && !label.isEmpty()) {
             float tx = cellOrigin.x + tableEdgeCellInset();
@@ -516,6 +522,9 @@ public final class ThemeManager {
         ImVec2 cellOrigin = ImGui.getCursorScreenPos();
         float cellW = ImGui.getContentRegionAvail().x;
         ImGui.alignTextToFramePadding();
+        if (label != null && !label.isEmpty()) {
+            ImGui.name(label);
+        }
         boolean clicked = ImGui.selectable("##" + idSuffix, selected, flags, sizeX, sizeY);
         if (label != null && !label.isEmpty()) {
             ImVec2 textSize = ImGui.calcTextSize(label);

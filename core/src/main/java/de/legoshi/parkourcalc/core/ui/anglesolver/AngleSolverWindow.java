@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.ui.anglesolver;
 
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverEngine;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.BudgetText;
@@ -27,7 +28,6 @@ import de.legoshi.parkourcalc.core.ui.theme.Fonts;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
-import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.ImGuiListClipper;
 import imgui.ImVec2;
@@ -308,6 +308,7 @@ public final class AngleSolverWindow implements RenderInterface {
         ImDrawList dl = ImGui.getWindowDrawList();
         float rowH = ImGui.getTextLineHeight();
         ImVec2 origin = ImGui.getCursorScreenPos();
+        ImGui.name("section " + title);
         if (ImGui.invisibleButton("##" + id + "_toggle", ImGui.getContentRegionAvail().x, rowH)) {
             expanded = !expanded;
         }
@@ -1383,6 +1384,7 @@ public final class AngleSolverWindow implements RenderInterface {
         ImDrawList dl = ImGui.getWindowDrawList();
         float rowH = ImGui.getTextLineHeight();
         ImVec2 origin = ImGui.getCursorScreenPos();
+        ImGui.name("section " + title);
         if (ImGui.invisibleButton(id, ImGui.getContentRegionAvail().x, rowH)) expanded = !expanded;
         int col = ImGui.isItemHovered() ? ThemeManager.textColor() : ThemeManager.textMutedColor();
         float cy = origin.y + rowH * 0.5f;

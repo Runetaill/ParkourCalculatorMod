@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.ui;
 
 import de.legoshi.parkourcalc.core.PlaybackController;
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
@@ -16,7 +17,6 @@ import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TeleportCommand;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
-import imgui.ImGui;
 import imgui.ImGuiInputTextCallbackData;
 import imgui.ImGuiStyle;
 import imgui.ImVec2;
@@ -1093,6 +1093,7 @@ public final class InputOverlay {
         float itemSpacingY = ImGui.getStyle().getItemSpacing().y;
         float gutterItemH = rowH - itemSpacingY;
         int flags = ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap;
+        ImGui.name("the Start row");
         if (ThemeManager.rightAlignedSelectable("startrowsel", "", selection.isSelected(0), flags, 0f, gutterItemH)) {
             selection.handleClick(0);
         }
@@ -1109,6 +1110,7 @@ public final class InputOverlay {
         if (withChevron) {
             float chevW = 12f * s;
             ImGui.setCursorScreenPos(origin.x, origin.y);
+            ImGui.name("the arrow that opens the row");
             boolean chevClicked = ImGui.invisibleButton("startchev", chevW, gutterItemH);
             boolean open = startState != null && startState.isExpanded();
             int chevCol = open ? ThemeManager.accentColor() : ThemeManager.textDimColor();
@@ -1132,6 +1134,7 @@ public final class InputOverlay {
 
     private void renderRow(int index, InputRow row, DragDropState dragDrop, boolean solverActive) {
         ImGui.pushID(row.getId());
+        ImGui.row(index + 1);
         float baseRowH = ThemeManager.tableRowHeight();
         // Wrapping constraint/state chips grow the row; size it to last frame's content so single-line
         // cells can be centered within the taller row instead of clinging to the top.
@@ -1207,6 +1210,7 @@ public final class InputOverlay {
             }
         }
 
+        ImGui.row(0);
         ImGui.popID();
     }
 
@@ -1340,6 +1344,7 @@ public final class InputOverlay {
         float cellPadY = ImGui.getStyle().getCellPadding().y;
         float hitH = rowH - ImGui.getStyle().getItemSpacing().y;
         ImGui.alignTextToFramePadding();
+        ImGui.name(flag.label);
         ImGui.selectable("##flag" + flag.label, value, 0, 0f, hitH);
         if (ImGui.isItemClicked(0)) keyDragSelect.startDrag(flag, rowIndex, actual, flag::set);
         if (flag.altToggle != null && ImGui.isItemHovered()) {
@@ -1379,6 +1384,7 @@ public final class InputOverlay {
         // Sized rowH - ItemSpacing.y so the fixed-height item doesn't inflate the row.
         float hitH = rowH - ImGui.getStyle().getItemSpacing().y;
         ImGui.alignTextToFramePadding();
+        ImGui.name(key.name());
         ImGui.selectable("##key" + key.name(), displayValue, 0, 0f, hitH);
         boolean onejump = rowFlagsVisible.getAsBoolean() && rowFlags.length > 0;
         if (ImGui.isItemClicked(0)) {
@@ -1639,6 +1645,7 @@ public final class InputOverlay {
         String key = effectChipKey(effect);
         String value = effectChipValue(effect, level);
 
+        ImGui.name("effect " + effect.id);
         ImGui.invisibleButton("fxchip" + effect.id, effectChipWidth(effect, level), h);
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();
@@ -1699,6 +1706,7 @@ public final class InputOverlay {
         float h = ImGui.getFrameHeight();
         float textW = ImGui.calcTextSize(EFFECTS_ADD_CHIP).x;
         ImDrawList dl = ImGui.getWindowDrawList();
+        ImGui.name("add an effect");
         ImGui.invisibleButton("fxadd", effectAddChipWidth(), h);
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();
@@ -2238,6 +2246,7 @@ public final class InputOverlay {
         String label = "TP " + fmtChip(row.getTeleportX()) + ", " + fmtChip(row.getTeleportY()) + ", " + fmtChip(row.getTeleportZ());
         float w = pad + ImGui.calcTextSize(label).x + pad;
 
+        ImGui.name("teleport");
         ImGui.invisibleButton("tpchip" + rowIndex, w, h);
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();
@@ -2274,6 +2283,7 @@ public final class InputOverlay {
         float textW = ImGui.calcTextSize(TELEPORT_ADD_LABEL).x;
         float w = pad + textW + pad;
 
+        ImGui.name("add a teleport");
         ImGui.invisibleButton("tpadd" + rowIndex, w, h);
         ImVec2 mn = ImGui.getItemRectMin();
         ImVec2 mx = ImGui.getItemRectMax();

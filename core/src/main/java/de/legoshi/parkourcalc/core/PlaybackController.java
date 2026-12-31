@@ -131,6 +131,14 @@ public final class PlaybackController {
         return running;
     }
 
+    public int startTick() {
+        return startTick;
+    }
+
+    public int stopTick() {
+        return stopTick;
+    }
+
     public int currentTick() {
         if (!running) return -1;
         if (warmupRemaining > 0) return -1;

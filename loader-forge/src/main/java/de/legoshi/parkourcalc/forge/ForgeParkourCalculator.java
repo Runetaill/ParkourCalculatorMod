@@ -18,6 +18,7 @@ import de.legoshi.parkourcalc.forge.sim.ForgeSimulator;
 import net.minecraft.client.Minecraft;
 //? if <1.12
 //import net.minecraft.client.settings.GameSettings;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -111,6 +112,7 @@ public class ForgeParkourCalculator {
     private KeyBinding routeGoalKeyBinding;
     private KeyBinding routeStartKeyBinding;
     private KeyBinding routeEndKeyBinding;
+    private KeyBinding markMomentKeyBinding;
     private boolean blockCaptureEnabled;
     private Path configPath;
     private Path saveDir;
@@ -204,6 +206,8 @@ public class ForgeParkourCalculator {
         ClientRegistry.registerKeyBinding(routeSearchKeyBinding);
         routeGoalKeyBinding = new KeyBinding("key.parkourcalculator.route_goal", Keyboard.KEY_COMMA, "key.categories.parkourcalculator");
         ClientRegistry.registerKeyBinding(routeGoalKeyBinding);
+        markMomentKeyBinding = new KeyBinding("key.parkourcalculator.mark_moment", Keyboard.KEY_F9, "key.categories.parkourcalculator");
+        ClientRegistry.registerKeyBinding(markMomentKeyBinding);
         if (blockCaptureEnabled) {
             captureMomentumBlockKeyBinding = new KeyBinding("key.parkourcalculator.capture_momentum_block", Keyboard.KEY_M, "key.categories.parkourcalculator");
             ClientRegistry.registerKeyBinding(captureMomentumBlockKeyBinding);
@@ -459,34 +463,35 @@ public class ForgeParkourCalculator {
 
         // Drain queued presses; only act when no MC screen owns input. Close path and
         // in-UI handling live in the GuiScreen.
-        boolean toggled = clicked(toggleKeyBinding);
-        boolean deselectPressed = clicked(deselectKeyBinding);
-        boolean playbackPressed = clicked(playbackKeyBinding);
-        boolean landingConstraintsPressed = clicked(landingConstraintsKeyBinding);
-        boolean removeConstraintsPressed = clicked(removeConstraintsKeyBinding);
-        boolean extendPathAndSolvePressed = clicked(extendPathAndSolveKeyBinding);
-        boolean applySurfaceStatePressed = clicked(applySurfaceStateKeyBinding);
-        boolean solvePressed = clicked(solveKeyBinding);
-        boolean solverStartPressed = clicked(solverStartTickKeyBinding);
-        boolean solverEndPressed = clicked(solverEndTickKeyBinding);
-        boolean solverGoalFromLookPressed = clicked(solverGoalFromLookKeyBinding);
-        boolean routeSearchPressed = clicked(routeSearchKeyBinding);
-        boolean routeGoalPressed = clicked(routeGoalKeyBinding);
-        boolean routeStartPressed = clicked(routeStartKeyBinding);
-        boolean routeEndPressed = clicked(routeEndKeyBinding);
-        boolean rerunSimulationPressed = clicked(rerunSimulationKeyBinding);
-        boolean togglePathPressed = clicked(togglePathKeyBinding);
-        boolean copyTeleportPressed = clicked(copyTeleportKeyBinding);
-        boolean placeBlockPressed = clicked(placeBlockKeyBinding);
+        boolean toggled = pressed(toggleKeyBinding);
+        boolean deselectPressed = pressed(deselectKeyBinding);
+        boolean playbackPressed = pressed(playbackKeyBinding);
+        boolean landingConstraintsPressed = pressed(landingConstraintsKeyBinding);
+        boolean removeConstraintsPressed = pressed(removeConstraintsKeyBinding);
+        boolean extendPathAndSolvePressed = pressed(extendPathAndSolveKeyBinding);
+        boolean applySurfaceStatePressed = pressed(applySurfaceStateKeyBinding);
+        boolean solvePressed = pressed(solveKeyBinding);
+        boolean solverStartPressed = pressed(solverStartTickKeyBinding);
+        boolean solverEndPressed = pressed(solverEndTickKeyBinding);
+        boolean solverGoalFromLookPressed = pressed(solverGoalFromLookKeyBinding);
+        boolean routeSearchPressed = pressed(routeSearchKeyBinding);
+        boolean routeGoalPressed = pressed(routeGoalKeyBinding);
+        boolean routeStartPressed = pressed(routeStartKeyBinding);
+        boolean routeEndPressed = pressed(routeEndKeyBinding);
+        boolean rerunSimulationPressed = pressed(rerunSimulationKeyBinding);
+        boolean togglePathPressed = pressed(togglePathKeyBinding);
+        boolean copyTeleportPressed = pressed(copyTeleportKeyBinding);
+        boolean placeBlockPressed = pressed(placeBlockKeyBinding);
+        boolean markMomentPressed = pressed(markMomentKeyBinding);
         boolean captureMomentum = false;
         boolean captureCollision = false;
         boolean captureLand = false;
         boolean clearBlocks = false;
         if (blockCaptureEnabled) {
-            captureMomentum = clicked(captureMomentumBlockKeyBinding);
-            captureCollision = clicked(captureCollisionBlockKeyBinding);
-            captureLand = clicked(captureLandBlockKeyBinding);
-            clearBlocks = clicked(clearBlocksKeyBinding);
+            captureMomentum = pressed(captureMomentumBlockKeyBinding);
+            captureCollision = pressed(captureCollisionBlockKeyBinding);
+            captureLand = pressed(captureLandBlockKeyBinding);
+            clearBlocks = pressed(clearBlocksKeyBinding);
         }
         if (mc.currentScreen == null) {
             boolean chordFree = !isCtrlHeld();
@@ -547,6 +552,9 @@ public class ForgeParkourCalculator {
             if (copyTeleportPressed && chordFree) {
                 application.copyTeleportCommand();
             }
+            if (markMomentPressed) {
+                application.markMoment();
+            }
             if (placeBlockPressed && chordFree) {
                 application.togglePlacing();
             }
@@ -589,6 +597,11 @@ public class ForgeParkourCalculator {
 
     private boolean dispatchHotkey(int keyCode) {
         if (keyCode == Keyboard.KEY_NONE) return false;
+        logOverlayKey(keyCode);
+        if (keyCode == markMomentKeyBinding.getKeyCode()) {
+            application.markMoment();
+            return true;
+        }
         if (isCtrlHeld() && keyCode != landingConstraintsKeyBinding.getKeyCode()) return false;
         if (keyCode == landingConstraintsKeyBinding.getKeyCode()) {
             boolean enter = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
@@ -739,6 +752,35 @@ public class ForgeParkourCalculator {
         //?} else {
         /*return GameSettings.getKeyDisplayString(key.getKeyCode());
         *///?}
+    }
+
+    private boolean pressed(KeyBinding key) {
+        boolean pressed = clicked(key);
+        if (pressed && Minecraft.getMinecraft().currentScreen == null) application.onHotkey(I18n.format(key.getKeyDescription()));
+        return pressed;
+    }
+
+    private KeyBinding ownKey(int keyCode) {
+        for (KeyBinding key : Minecraft.getMinecraft().gameSettings.keyBindings) {
+            if (key.getKeyCode() == keyCode && key.getKeyDescription().startsWith("key.parkourcalculator.")) return key;
+        }
+        return null;
+    }
+
+    private void logOverlayKey(int keyCode) {
+        if (isCtrlHeld() && keyCode != landingConstraintsKeyBinding.getKeyCode()) return;
+        KeyBinding key = ownKey(keyCode);
+        if (key != null) {
+            application.onHotkey(I18n.format(key.getKeyDescription()));
+        } else if (keyCode > 0 && keyCode < Keyboard.KEYBOARD_SIZE && !isModifier(keyCode)) {
+            application.onUnusedKey(String.valueOf(Keyboard.getKeyName(keyCode)));
+        }
+    }
+
+    private static boolean isModifier(int keyCode) {
+        return keyCode == Keyboard.KEY_LSHIFT || keyCode == Keyboard.KEY_RSHIFT || keyCode == Keyboard.KEY_LMENU
+                || keyCode == Keyboard.KEY_RMENU || keyCode == Keyboard.KEY_DELETE || keyCode == Keyboard.KEY_INSERT
+                || keyCode == Keyboard.KEY_RETURN;
     }
 
     private static boolean clicked(KeyBinding key) {

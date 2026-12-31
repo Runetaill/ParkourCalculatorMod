@@ -1,7 +1,7 @@
 package de.legoshi.parkourcalc.core.ui.theme;
 
 import imgui.ImFont;
-import imgui.ImGui;
+import de.legoshi.parkourcalc.core.activity.ImGui;
 
 /** Loader-published bold font, null-safe before the loader registers. */
 public final class Fonts {

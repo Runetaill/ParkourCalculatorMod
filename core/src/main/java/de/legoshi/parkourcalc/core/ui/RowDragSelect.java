@@ -1,6 +1,6 @@
 package de.legoshi.parkourcalc.core.ui;
 
-import imgui.ImGui;
+import de.legoshi.parkourcalc.core.activity.ImGui;
 
 import java.util.Collection;
 import java.util.Map;

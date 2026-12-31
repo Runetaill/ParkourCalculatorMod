@@ -1,6 +1,6 @@
 package de.legoshi.parkourcalc.core.ui.theme;
 
-import imgui.ImGui;
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import imgui.ImVec2;
 import imgui.callback.ImGuiInputTextCallback;
 import imgui.flag.ImGuiInputTextFlags;

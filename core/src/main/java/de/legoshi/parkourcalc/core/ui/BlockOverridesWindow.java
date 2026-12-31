@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.ui;
 
 import de.legoshi.parkourcalc.core.BlockOverrideWorld;
 import de.legoshi.parkourcalc.core.BlockPlacing;
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.BlockHit;
@@ -12,7 +13,6 @@ import de.legoshi.parkourcalc.core.ui.theme.Controls;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
 import de.legoshi.parkourcalc.core.ui.util.TooltipUtil;
 import imgui.ImDrawList;
-import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.ImVec2;
 import imgui.flag.ImGuiCol;
@@ -213,6 +213,7 @@ public final class BlockOverridesWindow implements RenderInterface {
             if (!editing && pickerRow != i && !ImGui.isRectVisible(1f, rowH)) continue;
             ThemeManager.paintTableRowBg(i);
             ImGui.pushID(i);
+            ImGui.entry(i + 1);
             BlockOverride b = blocks.get(i);
             if (b == selected) ThemeManager.paintTableRowTint(ThemeManager.rgbaTintColor(settings.blockOverrideSelectedRow));
             boolean problem = world.hasProblem(b);
@@ -225,6 +226,7 @@ public final class BlockOverridesWindow implements RenderInterface {
             if (dim || problem) ThemeManager.popTextColor();
             if (pickerRow == i) picker(blocks, i);
             if (remove) removeAt = i;
+            ImGui.row(0);
             ImGui.popID();
         }
         ThemeManager.endStandardTable();
@@ -443,6 +445,7 @@ public final class BlockOverridesWindow implements RenderInterface {
         float scale = ThemeManager.uiScale();
         float h = ImGui.getFrameHeight();
         float w = ImGui.getContentRegionAvailX();
+        ImGui.name("the Block field, " + b.block);
         boolean clicked = ImGui.invisibleButton("##block", Math.max(1f, w), h);
         boolean hover = ImGui.isItemHovered();
         ImVec2 mn = ImGui.getItemRectMin();
@@ -592,6 +595,7 @@ public final class BlockOverridesWindow implements RenderInterface {
     private boolean pickerEntry(String id, String label, String tag, boolean selected, float rowH) {
         float scale = ThemeManager.uiScale();
         float w = ImGui.getContentRegionAvailX();
+        ImGui.name(label);
         boolean clicked = ImGui.invisibleButton("##e" + id, Math.max(1f, w), rowH);
         boolean hover = ImGui.isItemHovered();
         ImVec2 mn = ImGui.getItemRectMin();

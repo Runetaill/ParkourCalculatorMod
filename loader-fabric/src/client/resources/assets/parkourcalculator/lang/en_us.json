@@ -17,6 +17,7 @@
     "key.parkourcalculator.place_block": "Place block override",
     "key.parkourcalculator.route_search": "Search or stop (Route)",
     "key.parkourcalculator.route_goal": "Set route goal",
+    "key.parkourcalculator.mark_moment": "Mark a problem in the activity log",
     "key.parkourcalculator.route_start_tick": "Set route start tick",
     "key.parkourcalculator.route_end_tick": "Set route end tick",
     "key.parkourcalculator.capture_momentum_block": "Capture Momentum block",

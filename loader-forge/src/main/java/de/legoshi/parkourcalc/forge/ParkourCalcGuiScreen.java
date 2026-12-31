@@ -82,10 +82,12 @@ public final class ParkourCalcGuiScreen extends GuiScreen {
                 return;
             }
             if (keyCode == deselectKeyCode && !ctrlHeld) {
+                application.onHotkey("Deselect all");
                 selection.clear();
                 return;
             }
             if (keyCode == playbackKeyCode && !ctrlHeld) {
+                application.onHotkey("Toggle playback");
                 togglePlayback.run();
                 return;
             }

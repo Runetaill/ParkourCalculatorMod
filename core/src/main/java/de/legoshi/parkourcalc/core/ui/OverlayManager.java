@@ -1,10 +1,10 @@
 package de.legoshi.parkourcalc.core.ui;
 
+import de.legoshi.parkourcalc.core.activity.ImGui;
 import de.legoshi.parkourcalc.core.imgui.RenderInterface;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ui.theme.Modal;
 import de.legoshi.parkourcalc.core.ui.theme.ThemeManager;
-import imgui.ImGui;
 import imgui.ImGuiIO;
 import imgui.flag.ImGuiConfigFlags;
 import imgui.flag.ImGuiPopupFlags;
@@ -64,6 +64,7 @@ public class OverlayManager implements RenderInterface {
     public void render(ImGuiIO io, boolean allowDetached) {
         if (!ThemeManager.isApplied()) ThemeManager.apply(1.0f);
         Perf.frame();
+        ImGui.beginTrace();
         for (int i = 0; i < overlays.size(); i++) {
             RenderInterface overlay = overlays.get(i);
             if (uiOpen) {
@@ -76,6 +77,7 @@ public class OverlayManager implements RenderInterface {
         }
         escapeClosesPopups(io);
         Modal.endFrame();
+        ImGui.endTrace();
         if (!uiOpen) {
             needsClosePass = false;
         }

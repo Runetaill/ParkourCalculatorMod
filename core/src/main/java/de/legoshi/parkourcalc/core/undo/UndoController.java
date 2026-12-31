@@ -23,6 +23,12 @@ public final class UndoController<T> {
     public static final long DEFAULT_BYTE_BUDGET = 16L << 20;
     public static final int DEFAULT_MAX_ENTRIES = 4096;
 
+    public enum Change { EDITED, UNDONE, REPLACED }
+
+    public interface Watcher<T> {
+        void changed(Change change, T value, String json);
+    }
+
     private static ExecutorService worker;
 
     private final Supplier<String> signatureSource;
@@ -48,6 +54,7 @@ public final class UndoController<T> {
     private Function<String, T> reader;
     private Consumer<T> readRestorer;
     private Ahead<T> ahead;
+    private Watcher<T> watcher = (change, value, json) -> { };
 
     private static final class Ahead<T> {
         final byte[] record;
@@ -112,6 +119,10 @@ public final class UndoController<T> {
     public void readsAhead(Function<String, T> reader, Consumer<T> restorer) {
         this.reader = reader;
         this.readRestorer = restorer;
+    }
+
+    public void setWatcher(Watcher<T> watcher) {
+        this.watcher = watcher;
     }
 
     public void tick(long nowNanos) {
@@ -204,6 +215,7 @@ public final class UndoController<T> {
         if (sig == null) return;
         T dto = snapshotSource.get();
         if (dto == null) return;
+        watcher.changed(Change.REPLACED, dto, null);
         String live = serializer.apply(dto);
         if (live == null) return;
         if (currentJson != null && live.equals(currentJson)) {
@@ -219,6 +231,7 @@ public final class UndoController<T> {
         resetState(newJournal);
         final String sig = signatureSource.get();
         final T dto = sig != null ? snapshotSource.get() : null;
+        if (dto != null) watcher.changed(Change.REPLACED, dto, null);
         final UndoJournal target = newJournal;
         final long budget = byteBudget;
         final int max = maxEntries;
@@ -314,6 +327,7 @@ public final class UndoController<T> {
     private boolean beginCapture(String sig) {
         T dto = snapshotSource.get();
         if (dto == null) return false;
+        watcher.changed(Change.EDITED, dto, null);
         String topJson = currentJson;
         pendingCaptureSignature = sig;
         pendingCapture = worker().submit(() -> {
@@ -347,6 +361,7 @@ public final class UndoController<T> {
     }
 
     private void applyRestore(Read<T> read) {
+        watcher.changed(Change.UNDONE, read.value, read.json);
         if (read.value != null) readRestorer.accept(read.value);
         else restorer.accept(read.json);
         currentJson = read.json;
