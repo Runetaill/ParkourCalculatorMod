@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
@@ -902,6 +903,7 @@ final class HopGuide {
         for (boolean moved = true; moved; ) {
             moved = false;
             for (int i = 0; i < n; i++) {
+                RunGroup.check();
                 moved |= spots.get(i).climbs ? climbs(i) : leaves(i);
             }
         }
@@ -928,6 +930,7 @@ final class HopGuide {
         calms[to] = new int[n];
         if (map != null && origin[to] >= 0) {
             for (int i = 0; i < n; i++) {
+                RunGroup.check();
                 Spot from = spots.get(i);
                 boolean own = origin[i] < 0 || from.slime;
                 quicks[to][i] = i == to ? NEVER : own ? between(from, b, quick) : shared(i, to, false);
@@ -936,6 +939,7 @@ final class HopGuide {
             return;
         }
         for (int i = 0; i < n; i++) {
+            RunGroup.check();
             Spot from = spots.get(i);
             quicks[to][i] = i == to ? NEVER : between(from, b, quick);
             calms[to][i] = quicks[to][i] == NEVER || from.climbs ? NEVER : LATER;

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 
@@ -28,6 +29,7 @@ final class StepCrew {
         AtomicInteger next = new AtomicInteger();
         Runnable takes = () -> {
             for (int i = next.getAndIncrement(); i < count; i = next.getAndIncrement()) {
+                RunGroup.check();
                 work.accept(i);
             }
         };

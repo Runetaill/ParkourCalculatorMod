@@ -86,7 +86,7 @@ final class RouteJob {
     private static final long GAINS_COME_NANOS = 300_000_000L;
     private static final long CALM_ENDS_NANOS = 25_000_000_000L;
     private static final long LONG_CALM_ENDS_NANOS = 45_000_000_000L;
-    private static final long STOP_MILLIS = 1000L;
+    private static final long STOP_MILLIS = 400L;
     private static final long LOOK_MILLIS = 10L;
     private static final int PRESS_SHARE = 2;
     private static final int CALMERS = 3;
@@ -393,6 +393,8 @@ final class RouteJob {
         synchronized (looking) {
             try {
                 if (ticks == 0) shows(viewer.looks(roams ? null : presser));
+            } catch (CancellationException stopped) {
+                return;
             } catch (RuntimeException e) {
                 e.printStackTrace();
             }

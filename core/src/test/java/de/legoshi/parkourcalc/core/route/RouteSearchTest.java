@@ -256,6 +256,26 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void stopEndsASearchThatStillReadsTheBlocksAndTheNextPressWorks() throws InterruptedException {
+        Rig rig = new Rig(1);
+        rig.goal(PLATFORM);
+        CountDownLatch reads = new CountDownLatch(1);
+        rig.slow = reads;
+        rig.press();
+        rig.reading.await();
+        rig.search.cancel();
+        rig.search.poll();
+        assertEquals(Phase.FAILED, rig.search.phase());
+        assertEquals("Stopped", rig.search.failure());
+        rig.slow = new CountDownLatch(0);
+        rig.press();
+        reads.countDown();
+        rig.finish();
+        assertEquals(Phase.FOUND, rig.search.phase());
+        rig.standsOn(rig.inputs.size() - 1, PLATFORM);
+    }
+
+    @Test
     public void anotherWorldEndsTheSearchAndTheNextPressWorks() throws InterruptedException {
         for (boolean route : new boolean[]{false, true}) {
             Rig rig = new Rig(1);
