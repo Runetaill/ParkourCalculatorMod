@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.forge.render;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.ArgbColor;
 import de.legoshi.parkourcalc.core.render.BoxGeometry;
+import de.legoshi.parkourcalc.core.render.CornerWriter;
 import de.legoshi.parkourcalc.core.sim.AABB;
 //? if >=1.12 {
 import net.minecraft.client.renderer.BufferBuilder;
@@ -17,7 +18,9 @@ import org.lwjgl.opengl.GL11;
 @SuppressWarnings("DuplicatedCode")
 public final class ForgeBoxRenderer implements BoxRenderer {
 
-    private static final int MOST_VERTICES = 1 << 17;
+    private static final int MOST_VERTICES = 1 << 15;
+    private static final int LARGEST_SHAPE = 36;
+    private static final int BYTES_PER_VERTEX = 4 * CornerWriter.INTS_PER_VERTEX;
 
     private final Tessellator tess = Tessellator.getInstance();
     //? if >=1.12 {
@@ -51,7 +54,8 @@ public final class ForgeBoxRenderer implements BoxRenderer {
     }
 
     private void makeRoom() {
-        if (buf.getVertexCount() < MOST_VERTICES) return;
+        int vertices = buf.getVertexCount() + LARGEST_SHAPE;
+        if (vertices <= MOST_VERTICES && vertices * BYTES_PER_VERTEX <= buf.getByteBuffer().capacity()) return;
         finish();
         begin();
     }
