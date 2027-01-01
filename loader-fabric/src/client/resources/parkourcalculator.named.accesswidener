@@ -55,6 +55,8 @@ accessible method net/minecraft/util/thread/BlockableEventLoop runAllTasks ()V
 
 accessible method net/minecraft/world/entity/Entity updateInWaterStateAndDoFluidPushing ()Z
 accessible field net/minecraft/world/entity/Entity wasEyeInWater Z
+accessible field net/minecraft/world/entity/Entity onGround Z
+accessible field net/minecraft/world/entity/Entity onGroundNoBlocks Z
 accessible method net/minecraft/world/entity/player/Player updateIsUnderwater ()Z
 accessible method net/minecraft/world/entity/player/Player updatePlayerPose ()V
 accessible method net/minecraft/client/player/LocalPlayer updateIsUnderwater ()Z

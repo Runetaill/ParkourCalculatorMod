@@ -7,6 +7,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Optional;
+
 public final class PairedCheckpoint implements Checkpoint {
 
     public final SimulatorEntity.Checkpoint client;
@@ -83,7 +85,11 @@ public final class PairedCheckpoint implements Checkpoint {
             *///?}
             sp.hurtTime = paired.server.hurtTime;
             sp.fallDistance = paired.server.fallDistance;
-            sp.setOnGround(paired.server.onGround);
+            sp.onGround = paired.server.onGround;
+            sp.mainSupportingBlockPos = paired.server.mainSupportingBlockPos == null
+                    ? Optional.empty()
+                    : paired.server.mainSupportingBlockPos;
+            sp.onGroundNoBlocks = paired.server.onGroundNoBlocks;
             sp.verticalCollisionBelow = paired.server.verticalCollisionBelow;
             sp.setDeltaMovement(paired.server.velX, paired.server.velY, paired.server.velZ);
             sp.setSprinting(paired.server.sprinting);
