@@ -47,6 +47,7 @@ final class PlanCalmModel {
     static final double SAME = 1.0e-7;
     static final double SAFE = 3.0e-5;
     static final double HAIR = 1.0e-5;
+    private static final double PLATE = 1.0;
     private static final double PUSH = 1.0e-4;
     private static final double MORE = 1.0e-4;
     private static final double NEAR = 2.0;
@@ -743,6 +744,13 @@ final class PlanCalmModel {
         }
     }
 
+    private void faces(int i, int t) {
+        if (t == 0 || hit[i][t - 1] != 0) {
+            return;
+        }
+        within(i, t, hit[i][t] < 0 ? wall[i][t] - SAFE : -FAR, hit[i][t] > 0 ? wall[i][t] + SAFE : FAR);
+    }
+
     private void shut(int t, double[][] place, boolean first) {
         for (double[] box : caps.get(t)) {
             avoid(box, t, t, place, first);
@@ -967,6 +975,7 @@ final class PlanCalmModel {
         double from = p;
         double to = p;
         boolean found = false;
+        boolean thin = false;
         for (boolean grows = true; grows; ) {
             grows = false;
             for (double[] r : bodies.get(t)) {
@@ -975,6 +984,7 @@ final class PlanCalmModel {
                     continue;
                 }
                 found = true;
+                thin |= r[2 * i + 1] - r[2 * i] < PLATE;
                 if (r[2 * o] < from - SAME) {
                     from = r[2 * o];
                     grows = true;
@@ -987,6 +997,9 @@ final class PlanCalmModel {
         }
         if (found) {
             within(o, at, from, to);
+        }
+        if (thin) {
+            faces(i, t);
         }
     }
 

@@ -82,7 +82,7 @@ public final class RouteShake implements RouteSmoother {
             if (!plays(from)) {
                 continue;
             }
-            double worth = RouteStyle.whole(at[0], nextYaws, nextKeys, seen, task.behind);
+            double worth = RouteStyle.whole(at[0], nextYaws, nextKeys, seen, task.behind, task.came);
             if (worth >= now && random.nextDouble() >= Math.exp((now - worth) / heat)) {
                 continue;
             }

@@ -25,7 +25,7 @@ public final class RouteCalmed implements RouteCalmer {
     @Override
     public void calm(RouteEngine.Task asked, Path path, boolean quick, RouteEngine.Found calmer) {
         RouteEngine.Task task = spinning(asked, path);
-        if (path.keys.length > RouteStretches.LONG) {
+        if (isInParts(path.keys.length)) {
             if (!quick) new RouteStretches(task, path, calmer, round).calm();
             return;
         }
@@ -88,6 +88,10 @@ public final class RouteCalmed implements RouteCalmer {
         return task.to(task.goal, worlds, origin, () -> 0, () -> false).on(task.threads);
     }
 
+    public static boolean isInParts(int ticks) {
+        return ticks > RouteStretches.LONG;
+    }
+
     static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
         new RouteShake(seed).smooth(on(task, path, SHAKE_NANOS), better);
     }
@@ -126,6 +130,7 @@ public final class RouteCalmed implements RouteCalmer {
         double[] via = path.middle == null ? null : RouteSmoother.Task.rect(path.middle, origin);
         RouteSmoother.Task out = new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
                 (long) (nanos * Math.max(1.0, keys.length / TICKS)), task::over);
+        if (path.came != null) out = out.from(path.came);
         if (path.behind != null) out = out.ending(path.behind, nanos == 0L ? null : RouteSmoother.Task.rect(path.behind.before, origin));
         if (nanos == 0L) return out;
         return path.views == null ? out : out.keeping(path.views);

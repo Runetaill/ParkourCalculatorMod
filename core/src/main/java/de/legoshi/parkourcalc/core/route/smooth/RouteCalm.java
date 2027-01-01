@@ -188,6 +188,7 @@ public final class RouteCalm implements RouteSmoother {
             model.vias = task.vias;
             step = new ThrustStep(model, origin.yaw, origin.turnRate);
             step.follows(task.behind);
+            step.came = task.came;
             step.looks = task.looks == null ? null : task;
             path = model.new Path();
             next = model.new Path();
@@ -226,7 +227,7 @@ public final class RouteCalm implements RouteSmoother {
                 pressed[t] = keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, way.set[t]);
             }
             double[] bent = new double[1];
-            way.style = RouteStyle.near(origin.yaw, origin.turnRate, held(way), pressed, way.place, way.bent ? null : bent, task.behind);
+            way.style = RouteStyle.near(origin.yaw, origin.turnRate, held(way), pressed, way.place, way.bent ? null : bent, task.behind, task.came);
             way.missed = at.missed + bent[0];
             for (int t = 0; t < n && task.looks != null; t++) {
                 way.style += ThrustStep.ASTRAY * ThrustStep.square(task.astray(t, way.yaw[t]));
@@ -236,7 +237,7 @@ public final class RouteCalm implements RouteSmoother {
         boolean camera(Way way, int first, int last) {
             refine(way, 1);
             if (camera == null) {
-                camera = new ThrustCamera(model, origin.yaw, way.place, desk);
+                camera = new ThrustCamera(model, origin.yaw, way.place, task.came, desk);
             }
             double[][] pull = step.pull(way.yaw, way.set);
             double[][] aim = step.thrust();
@@ -342,7 +343,7 @@ public final class RouteCalm implements RouteSmoother {
 
         Way split(Way from, double hold, int turns, int first, int last) {
             if (camera == null) {
-                camera = new ThrustCamera(model, origin.yaw, from.place, desk);
+                camera = new ThrustCamera(model, origin.yaw, from.place, task.came, desk);
             }
             window(from, first, last);
             step.window(Math.max(0, first - EDGE), Math.min(n, last + EDGE));

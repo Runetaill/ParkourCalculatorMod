@@ -56,6 +56,10 @@ final class RouteStretches {
             this.to = to;
             this.rough = rough;
         }
+
+        double share(double tried) {
+            return rough * (to - from) / (2.0 + tried);
+        }
     }
 
     private final RouteEngine.Task task;
@@ -82,13 +86,13 @@ final class RouteStretches {
 
     void calm() {
         for (int pass = Math.min(round, NANOS.length - 1); pass < NANOS.length && !task.over(); pass++) {
-            List<Stretch> stretches = stretches((round + pass) * (SIZE + TAIL) / 2 % (SIZE + TAIL));
+            List<Stretch> tries = tries(stretches((round + pass) * (SIZE + TAIL) / 2 % (SIZE + TAIL)), task.threads);
             long nanos = NANOS[pass];
             int seed = (round * NANOS.length + pass) * n;
             AtomicInteger next = new AtomicInteger();
             Runnable lane = () -> {
-                for (int at = next.getAndIncrement(); at < stretches.size() && !task.over(); at = next.getAndIncrement()) {
-                    calm(stretches.get(at), nanos, seed + at);
+                for (int at = next.getAndIncrement(); at < tries.size() && !task.over(); at = next.getAndIncrement()) {
+                    calm(tries.get(at), nanos, seed + at);
                 }
             };
             List<Thread> beside = new ArrayList<Thread>();
@@ -100,6 +104,20 @@ final class RouteStretches {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private static List<Stretch> tries(List<Stretch> stretches, int threads) {
+        List<Stretch> out = new ArrayList<Stretch>(stretches);
+        double[] tried = new double[stretches.size()];
+        while (!stretches.isEmpty() && out.size() < threads) {
+            int most = 0;
+            for (int k = 0; k < tried.length; k++) {
+                most = stretches.get(k).share(tried[k]) > stretches.get(most).share(tried[most]) ? k : most;
+            }
+            tried[most]++;
+            out.add(stretches.get(most));
+        }
+        return out;
     }
 
     private List<Stretch> stretches(int first) {
@@ -131,7 +149,7 @@ final class RouteStretches {
         RouteEngine.Task on = task.to(goal, seen, way.states[s.from], () -> 0, () -> false);
         boolean middle = path.middle != null && path.middleTick > s.from && path.middleTick <= s.to;
         Path part = new Path(Arrays.copyOfRange(way.keys, s.from, s.to), Arrays.copyOfRange(way.yaws, s.from, s.to), turnBefore(way, s.from),
-                middle ? path.middleTick - s.from : 0, middle ? path.middle : null, Views.of(path.views, way, s), last ? path.behind : behind(way, s.to));
+                middle ? path.middleTick - s.from : 0, middle ? path.middle : null, Views.of(path.views, way, s), last ? path.behind : behind(way, s.to), came(way, s.from));
         List<Path> found = new ArrayList<Path>();
         double[] best = {RouteCalmed.worth(on, part)};
         RouteSwings tame = new RouteSwings(way.states[s.from].yaw, part);
@@ -256,12 +274,23 @@ final class RouteStretches {
     private double worth(Way way, int from, int to) {
         FastPlayer origin = way.states[from].copy();
         origin.turnRate = turnBefore(way, from);
-        return RouteStyle.whole(origin, Arrays.copyOfRange(way.yaws, from, to), Arrays.copyOfRange(way.keys, from, to), Arrays.copyOfRange(way.states, from, to + 1), null);
+        return RouteStyle.whole(origin, Arrays.copyOfRange(way.yaws, from, to), Arrays.copyOfRange(way.keys, from, to), Arrays.copyOfRange(way.states, from, to + 1), null, came(way, from));
     }
 
     private float turnBefore(Way way, int at) {
         if (at == 0) return path.turnBefore;
         return way.yaws[at - 1] - (at == 1 ? way.states[0].yaw : way.yaws[at - 2]);
+    }
+
+    private double[][] came(Way way, int to) {
+        if (to == 0) return path.came;
+        int from = Math.max(0, to - RouteStyle.STRAIGHT_TICKS);
+        double[][] out = new double[2][to - from];
+        for (int t = from; t < to; t++) {
+            out[0][t - from] = way.states[t].posX;
+            out[1][t - from] = way.states[t].posZ;
+        }
+        return out;
     }
 
     private Behind behind(Way way, int from) {

@@ -17,6 +17,7 @@ public class PlanCalmModelTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind EDGE = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+    private static final BlockKind PLATE = BlockKind.of("minecraft:stone", 2, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
     private static final double EDGE_FROM = 0.7;
     private static final double CEILING_TO = 0.3;
@@ -117,6 +118,41 @@ public class PlanCalmModelTest {
         place[1][1] += 5.0e-5;
         model.freeze(place);
         assertTrue(staysOver(model.rows(), 1, -0.3));
+    }
+
+    @Test
+    public void aThinWallIsOnlyPressedFromTheSideThePlayerCameFrom() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -5; x < 6; x++) {
+            for (int z = -5; z < 6; z++) world.set(x, 0, z, STONE);
+        }
+        world.set(0, 1, 0, PLATE);
+        FastPlayer player = new FastPlayer();
+        new Movement189(world).setPosition(player, 0.8, 1.0, 0.5);
+        player.motionY = -0.0784000015258789;
+        player.onGround = true;
+        int[] keys = new int[8];
+        float[] yaws = new float[keys.length];
+        Arrays.fill(keys, FastMovement.W);
+        Arrays.fill(yaws, 90.0F);
+        FastPlayer[] trace = played(world, player, keys, yaws);
+        int pressed = 1;
+        while (!trace[pressed].collidedHorizontally) pressed++;
+        assertTrue(pressed > 1);
+
+        PlanCalmModel model = new PlanCalmModel(world, null, trace, keys, yaws, new double[]{-5.0, 5.0, -5.0, 5.0}, false, null);
+        PlanCalmModel.Path path = model.new Path();
+        double[] turned = new double[keys.length];
+        int[] sets = new int[keys.length];
+        Arrays.fill(turned, 90.0);
+        model.freeze(places(trace));
+        model.run(turned, sets, path);
+        assertTrue(path.missed < 1.0e-3);
+
+        double[][] behind = places(trace);
+        for (int t = 1; t < pressed; t++) behind[0][t] = -1.0;
+        model.freeze(behind);
+        assertTrue(staysOver(model.rows(), pressed - 1, 0, 0.425));
     }
 
     @Test
