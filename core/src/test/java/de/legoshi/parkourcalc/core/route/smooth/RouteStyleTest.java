@@ -112,8 +112,9 @@ public class RouteStyleTest {
     public void aFlickCostsMoreTheMoreTheCourseBendsThere() {
         double straight = flicked(0.0, null);
         assertEquals(straight, flicked(12.0, null), 0.5);
-        assertTrue(flicked(18.0, null) > straight + 0.5);
-        assertTrue(flicked(21.0, null) > flicked(18.0, null) + 0.5);
+        assertTrue(flicked(17.0, null) > straight + 10.0);
+        assertTrue(flicked(18.0, null) > flicked(17.0, null) + 0.5);
+        assertEquals(flicked(18.0, null), flicked(21.0, null), 1.0);
         assertTrue(flicked(24.0, null) > flicked(21.0, null) + 2.0);
         double[] bent = new double[1];
         flicked(18.0, bent);

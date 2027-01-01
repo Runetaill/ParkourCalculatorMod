@@ -44,12 +44,15 @@ public final class RouteCalmed implements RouteCalmer {
         List<Path> starts = starts(task, path);
         double[] best = {worth(task, path)};
         Path[] calmest = {path};
+        RouteSwings swings = new RouteSwings(task.origin().yaw, path);
         RouteSmoother.Better better = (keys, yaws) -> {
             synchronized (best) {
                 double worth = worth(task, path.with(keys, yaws));
-                if (worth >= best[0] || !calmer.take(keys, yaws)) return false;
+                Path next = path.with(keys, yaws);
+                if (worth >= best[0] || !swings.allows(next) || !calmer.take(keys, yaws)) return false;
                 best[0] = worth;
-                calmest[0] = path.with(keys, yaws);
+                calmest[0] = next;
+                swings.shows(next);
                 return true;
             }
         };

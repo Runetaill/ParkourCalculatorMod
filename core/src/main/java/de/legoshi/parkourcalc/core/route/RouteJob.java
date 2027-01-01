@@ -31,6 +31,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
+import de.legoshi.parkourcalc.core.route.smooth.RouteSwings;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -146,6 +147,7 @@ final class RouteJob {
     private volatile BooleanSupplier lost = () -> false;
     private int quickFor;
     private volatile int calmings;
+    private RouteSwings swings;
     private volatile long gainedAt;
     private long searchedUntil;
     private volatile RowsBack.Fit fit;
@@ -452,6 +454,7 @@ final class RouteJob {
         if (offer == null) return;
         offer.takes();
         path = raw = way;
+        swings = new RouteSwings(origin.yaw, way);
         gains(way.keys.length);
     }
 
@@ -1125,13 +1128,15 @@ final class RouteJob {
     private boolean calms(int size, Path calm) {
         synchronized (calming) {
             boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), calmings == 0);
-            if (ticks != size || pressed || worse) return false;
+            boolean rougher = ask.smooths && !swings.allows(calm);
+            if (ticks != size || pressed || worse || rougher) return false;
             Offer offer = offer(calm);
             if (offer == null) return false;
             synchronized (this) {
                 if (ticks != size || pressed || offer.isOutdone()) return false;
                 path = calm;
                 calmings++;
+                if (ask.smooths) swings.shows(calm);
                 shows(offer);
             }
             return true;

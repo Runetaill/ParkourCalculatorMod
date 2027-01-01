@@ -65,6 +65,7 @@ final class RouteStretches {
     private final int n;
     private final FastWorld[] worlds;
     private final int[] spins;
+    private final RouteSwings swings;
     private volatile Way now;
 
     RouteStretches(RouteEngine.Task task, Path path, RouteEngine.Found calmer, int round) {
@@ -76,6 +77,7 @@ final class RouteStretches {
         worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
         spins = task.origin().follows ? new int[0] : FacingTurn.spins(task.origin().yaw, path.yaws);
         now = played(path.keys, path.yaws, true);
+        swings = new RouteSwings(task.origin().yaw, path);
     }
 
     void calm() {
@@ -132,12 +134,14 @@ final class RouteStretches {
                 middle ? path.middleTick - s.from : 0, middle ? path.middle : null, Views.of(path.views, way, s), last ? path.behind : behind(way, s.to));
         List<Path> found = new ArrayList<Path>();
         double[] best = {RouteCalmed.worth(on, part)};
+        RouteSwings tame = new RouteSwings(way.states[s.from].yaw, part);
         RouteSmoother.Task calms = RouteCalmed.on(on, part, nanos);
         RouteSmoother.Better better = (keys, yaws) -> {
             Path next = part.with(keys, FacingTurn.unwound(way.states[s.from].yaw, yaws));
             double worth = RouteCalmed.worth(on, next);
-            if (worth >= best[0] || !calms.lands(keys, next.yaws)) return false;
+            if (worth >= best[0] || !tame.allows(next) || !calms.lands(keys, next.yaws)) return false;
             best[0] = worth;
+            tame.shows(next);
             found.add(next);
             return true;
         };
@@ -190,7 +194,9 @@ final class RouteStretches {
         if (next == null) return false;
         int seen = Math.min(n, to + SEEN_BEHIND);
         if (worth(next, from, seen) > worth(old, from, seen) - LEAST || path.views != null && !path.views.holds(next.keys, next.states, next.yaws)) return false;
-        if (!RouteCalmed.on(task, path.with(next.keys, next.yaws), 0L).lands(next.keys, next.yaws) || !calmer.take(next.keys, next.yaws)) return false;
+        Path calm = path.with(next.keys, next.yaws);
+        if (!swings.allows(calm) || !RouteCalmed.on(task, calm, 0L).lands(next.keys, next.yaws) || !calmer.take(next.keys, next.yaws)) return false;
+        swings.shows(calm);
         now = next;
         return true;
     }
