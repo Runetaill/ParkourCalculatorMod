@@ -72,6 +72,7 @@ final class RouteJob {
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
     private static final int SMOOTH_ROUNDS = 4;
+    private static final int LONG_SMOOTH_ROUNDS = 12;
     private static final long LATE_CALM_NANOS = 2_000_000_000L;
     private static final long LATE_ROW_NANOS = 60_000_000L;
     private static final long FIRST_VIEW_MILLIS = 300L;
@@ -99,8 +100,10 @@ final class RouteJob {
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH_ROUTE = 1.0;
     private static final double CALM_ROUTE = 0.05;
-    static final double NOTICED = 0.99;
+    private static final double NOTICED = 0.01;
+    private static final double NOTICED_TICKS = 80.0;
     private static final int IDLE_ROUNDS = 2;
+    private static final int LONG_IDLE_ROUNDS = 4;
     private static final int AHEAD_SHARE = 4;
     private static final long AHEAD_NANOS = 1_500_000_000L;
     private static final long MAPS_NANOS = 3_000_000_000L;
@@ -1099,7 +1102,9 @@ final class RouteJob {
             calm(now, quick);
             if (quick || !ask.smooths) continue;
             idle = calmings > before ? 0 : idle + 1;
-            if (++round < SMOOTH_ROUNDS && idle < IDLE_ROUNDS && RouteCalmed.worth(task(now), now) > CALM_ROUTE * ticks) fullFor = 0;
+            boolean inParts = RouteCalmed.isInParts(ticks);
+            boolean gaveUp = ++round >= (inParts ? LONG_SMOOTH_ROUNDS : SMOOTH_ROUNDS) || idle >= (inParts ? LONG_IDLE_ROUNDS : IDLE_ROUNDS);
+            if (!gaveUp && RouteCalmed.worth(task(now), now) > CALM_ROUTE * ticks) fullFor = 0;
         }
     }
 
@@ -1121,13 +1126,17 @@ final class RouteJob {
         }
     }
 
-    static boolean isCalmer(double worth, double before, boolean first) {
-        return worth < (first ? NOTICED : 1.0) * before;
+    static double noticed(double before, int ticks) {
+        return before * (1.0 - NOTICED * Math.min(1.0, NOTICED_TICKS / ticks));
+    }
+
+    static boolean isCalmer(double worth, double before, int ticks, boolean first) {
+        return worth < (first ? noticed(before, ticks) : before);
     }
 
     private boolean calms(int size, Path calm) {
         synchronized (calming) {
-            boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), calmings == 0);
+            boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), size, calmings == 0);
             boolean rougher = ask.smooths && !swings.allows(calm);
             if (ticks != size || pressed || worse || rougher) return false;
             Offer offer = offer(calm);

@@ -155,7 +155,7 @@ final class RowsBack {
         double[] best = {RouteCalmed.worth(task, all)};
         if (ask.smooths) {
             Played were = whole(new Fit(ask.old, ask.later.subList(0, 1), 0.0, 0), whole.worlds);
-            best[0] = Math.min(best[0], RouteJob.NOTICED * RouteCalmed.worth(task, all.with(were.keys, were.yaws)));
+            best[0] = Math.min(best[0], RouteJob.noticed(RouteCalmed.worth(task, all.with(were.keys, were.yaws)), n));
         }
         if (swings == null) swings = new RouteSwings(from.yaw, all);
         for (int room : ROOMS) {

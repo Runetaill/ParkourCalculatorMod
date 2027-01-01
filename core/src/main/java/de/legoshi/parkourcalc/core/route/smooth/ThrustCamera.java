@@ -206,7 +206,7 @@ final class ThrustCamera {
     private int done;
     private boolean rough;
 
-    ThrustCamera(PlanCalmModel model, double start, double[][] place, Desk desk) {
+    ThrustCamera(PlanCalmModel model, double start, double[][] place, double[][] came, Desk desk) {
         this.desk = desk;
         around = grid.around;
         states = grid.states;
@@ -259,7 +259,7 @@ final class ThrustCamera {
                 kind[t] = kind[same] == same && Arrays.deepEquals(push[same], push[t]) ? same : t;
             }
             middle[t] = RouteStyle.heading(place, t);
-            flicks[t] = model.jumps[t] && RouteStyle.straightens(place, t);
+            flicks[t] = model.jumps[t] && RouteStyle.straightens(place, t, came);
         }
         for (int a = 0; a < SETS; a++) {
             for (int b = 0; b < SETS; b++) {

@@ -73,6 +73,7 @@ final class ThrustStep {
     private double after;
     private double turnAfter;
     RouteSmoother.Task looks;
+    double[][] came;
 
     ThrustStep(PlanCalmModel model, double start, double turnRate) {
         this.model = model;
@@ -377,7 +378,7 @@ final class ThrustStep {
             }
         }
         for (int t = 0; t < n && kept < most; t++) {
-            if (bends[t] && RouteStyle.bent(path.place, t) > -NEAR) {
+            if (bends[t] && RouteStyle.bent(path.place, t, came) > -NEAR) {
                 straighten(t, kept++);
             }
         }
@@ -385,8 +386,8 @@ final class ThrustStep {
     }
 
     private void straighten(int t, int kept) {
-        int[] at = RouteStyle.bends(n, t);
-        double[][] by = RouteStyle.leans(path.place, at);
+        int[] at = RouteStyle.bends(n, t, came);
+        double[][] by = RouteStyle.leans(path.place, at, came);
         double[] to = line[kept];
         Arrays.fill(to, 0.0);
         for (int i = 0; i < 2; i++) {
@@ -405,12 +406,12 @@ final class ThrustStep {
         stop[kept] = this.to;
         row[kept] = model.count + 2 * n + t;
         price[kept] = known[row[kept]];
-        over[kept] = RouteStyle.bent(path.place, t);
+        over[kept] = RouteStyle.bent(path.place, t, came);
     }
 
     private void bending() {
         for (int t = 0; t < n; t++) {
-            bends[t] = straight && model.jumps[t] && flick[t] && flick[t + 1] && RouteStyle.bends(n, t) != null && RouteStyle.straightens(path.place, t);
+            bends[t] = straight && model.jumps[t] && flick[t] && flick[t + 1] && RouteStyle.bends(n, t, came) != null && RouteStyle.straightens(path.place, t, came);
         }
     }
 
@@ -650,7 +651,7 @@ final class ThrustStep {
             sum += give > GIVE ? off * off / (2.0 * give * STRICT) : off;
         }
         for (int t = 0; t < n; t++) {
-            sum += bends[t] ? Math.max(0.0, RouteStyle.bent(of.place, t)) : 0.0;
+            sum += bends[t] ? Math.max(0.0, RouteStyle.bent(of.place, t, came)) : 0.0;
         }
         return sum + STRAY * strays(of);
     }
