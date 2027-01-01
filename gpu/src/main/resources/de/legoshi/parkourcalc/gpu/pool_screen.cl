@@ -49,6 +49,7 @@
 #ifndef COARSE_CUT
 #define COARSE_CUT 0.35f
 #endif
+#define FAR 1.0e30f
 #define SLOTS 36
 #define PI_F 3.14159265358979f
 #define TWO_PI_F 6.28318530717959f
@@ -71,18 +72,18 @@
 #define SH_END3 15
 #define SH_LIST 16
 
-inline int isRun(int c) {
+static inline int isRun(int c) {
     return c == 1 || c == 2 || c == 3;
 }
 
-inline int sprintOf(int t, int run, int v, int firstRun) {
+static inline int sprintOf(int t, int run, int v, int firstRun) {
     if (!run) return 0;
     if (v == 1 && t == firstRun) return 0;
     if (v == 2 && t < firstRun + 2) return 0;
     return 1;
 }
 
-inline int variantValid(int v, int firstRun, int n) {
+static inline int variantValid(int v, int firstRun, int n) {
     if (v == 1) return firstRun >= 0;
     if (v == 2) return firstRun >= 0 && firstRun + 2 < n;
     return 1;
@@ -112,7 +113,7 @@ typedef struct {
     int nfree;
 } St;
 
-inline float needsOf(const float* shift, int end0, int end1, int end2, int end3, float4 box, float4* out) {
+static inline float needsOf(const float* shift, int end0, int end1, int end2, int end3, float4 box, float4* out) {
     float lox = box.x, hix = box.y, loz = box.z, hiz = box.w;
     for (int w = 0; w < end0; w++) hix = fmin(hix, shift[w]);
     for (int w = end0; w < end1; w++) hiz = fmin(hiz, shift[w]);
@@ -122,13 +123,13 @@ inline float needsOf(const float* shift, int end0, int end1, int end2, int end3,
     return fmax(0.0f, fmax(lox - hix, loz - hiz));
 }
 
-inline float violAtBelow(const float* shiftNoU, const float* Ag, const float* Bg, float c, float s,
+static inline float violAtBelow(const float* shiftNoU, const float* Ag, const float* Bg, float c, float s,
                          int end0, int end1, int end2, int end3, float4 box, float bound) {
     float lox = box.x, hix = box.y;
     for (int w = 0; w < end0; w++) hix = fmin(hix, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
     for (int w = end1; w < end2; w++) lox = fmax(lox, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
     float vx = lox - hix;
-    if (vx >= bound) return INFINITY;
+    if (vx >= bound) return FAR;
     float loz = box.z, hiz = box.w;
     for (int w = end0; w < end1; w++) hiz = fmin(hiz, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
     for (int w = end2; w < end3; w++) loz = fmax(loz, shiftNoU[w] - Ag[w] * c - Bg[w] * s);
@@ -136,7 +137,7 @@ inline float violAtBelow(const float* shiftNoU, const float* Ag, const float* Bg
     return fmax(0.0f, fmax(vx, vz));
 }
 
-inline void recomputeShift(St* st) {
+static inline void recomputeShift(St* st) {
     int nw = st->nw;
     int ng = st->ng;
     for (int w = 0; w < nw; w++) {
@@ -146,7 +147,7 @@ inline void recomputeShift(St* st) {
     }
 }
 
-inline float jointCoarse(St* st, float curViol) {
+static inline float jointCoarse(St* st, float curViol) {
     if (curViol <= 0.0f) return curViol;
     int g1 = st->freeList[0];
     int g2 = st->freeList[1];
@@ -192,7 +193,7 @@ inline float jointCoarse(St* st, float curViol) {
     return bestV;
 }
 
-inline int sweepOnce(St* st, int glob, int levels, float* curViol) {
+static inline int sweepOnce(St* st, int glob, int levels, float* curViol) {
     int moved = 0;
     float viol = *curViol;
     if (viol <= 0.0f) return 0;
@@ -250,7 +251,7 @@ inline int sweepOnce(St* st, int glob, int levels, float* curViol) {
     return moved;
 }
 
-inline float solveFrom(St* st, float theta, float startC, float startS, const float* fromCs, const float* fromSn,
+static inline float solveFrom(St* st, float theta, float startC, float startS, const float* fromCs, const float* fromSn,
                        int glob, int fine) {
     float cT, sT;
     sT = sincos(theta, &cT);
@@ -278,14 +279,14 @@ inline float solveFrom(St* st, float theta, float startC, float startS, const fl
     return viol;
 }
 
-inline void keepFacings(const St* st, float* cs, float* sn) {
+static inline void keepFacings(const St* st, float* cs, float* sn) {
     for (int g = 0; g < st->ng; g++) {
         cs[g] = st->cs[g];
         sn[g] = st->sn[g];
     }
 }
 
-inline float polish(St* st, float theta, float step, float* bestCs, float* bestSn) {
+static inline float polish(St* st, float theta, float step, float* bestCs, float* bestSn) {
     float v = solveFrom(st, theta, 0.0f, 0.0f, st->cs, st->sn, 1, 1);
     keepFacings(st, bestCs, bestSn);
     float maxStep = step;
@@ -310,7 +311,7 @@ inline float polish(St* st, float theta, float step, float* bestCs, float* bestS
     return theta;
 }
 
-inline void accumulate(__global const uchar* c, int v, int firstRun, __global const float* tab,
+static inline void accumulate(__global const uchar* c, int v, int firstRun, __global const float* tab,
                        __global const float* coefW, __global const int* groupOf, __global const float* objCoef,
                        int objAxisX, St* st) {
     int n = st->n;
@@ -368,7 +369,7 @@ inline void accumulate(__global const uchar* c, int v, int firstRun, __global co
     }
 }
 
-inline void loadShape(__global const int* shape, __global const float* shift0, St* st) {
+static inline void loadShape(__global const int* shape, __global const float* shift0, St* st) {
     st->n = shape[SH_N];
     st->nw = shape[SH_W];
     st->end0 = shape[SH_END0];
@@ -409,7 +410,7 @@ __kernel void disk(const int count, __global const int* shape, __global const uc
         }
     }
     if (!variantValid(v, firstRun, n)) {
-        outViol[gid] = INFINITY;
+        outViol[gid] = FAR;
         outTheta[gid] = 0.0f;
         return;
     }
@@ -460,7 +461,7 @@ __kernel void disk(const int count, __global const int* shape, __global const uc
 
     float4 box = (float4)(params[0], params[1], params[2], params[3]);
     float earlyOut = params[7];
-    float minV = INFINITY;
+    float minV = FAR;
     int minC = -1;
     for (int pass = 0; pass < 3; pass++) {
         int lo, hi, stride, center;
@@ -547,9 +548,9 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
     }
     for (int k = 0; k < count; k++) {
         float theta = thetas[k];
-        float best = INFINITY;
+        float best = FAR;
         int from = -1;
-        float bestDist = INFINITY;
+        float bestDist = FAR;
         for (int j = 0; j < k; j++) {
             float dist = fabs(thetas[j] - theta);
             if (dist < bestDist) {
@@ -586,7 +587,7 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
         done[k] = 0;
     }
 
-    float coarseBest = INFINITY;
+    float coarseBest = FAR;
     int coarseK = 0;
     for (int k = 0; k < count; k++) {
         if (coarseV[k] < coarseBest) {
@@ -603,7 +604,7 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
         outObj[i] = params[4];
         return;
     }
-    float bestAll = INFINITY;
+    float bestAll = FAR;
     float bestTheta = refRad;
     int any = 0;
     float winCs[MAX_G];
@@ -612,7 +613,7 @@ __kernel void screen(const int m, __global const int* shape, __global const int*
     float bestSn[MAX_G];
     for (int r = 0; r < REFINE_BEST; r++) {
         int bk = -1;
-        float bv = INFINITY;
+        float bv = FAR;
         for (int k = 0; k < count; k++) {
             if (!done[k] && coarseV[k] < bv) {
                 bv = coarseV[k];

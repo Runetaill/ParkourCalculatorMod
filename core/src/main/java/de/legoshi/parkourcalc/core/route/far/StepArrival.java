@@ -44,6 +44,7 @@ final class StepArrival implements KeptLines.Owner {
         final Map<Integer, Integer> liked = new ConcurrentHashMap<Integer, Integer>();
         final Set<Integer> vain = ConcurrentHashMap.newKeySet();
         final Map<Integer, Integer> glided = new ConcurrentHashMap<Integer, Integer>();
+        final Map<Integer, Integer> soaked = new ConcurrentHashMap<Integer, Integer>();
         final Set<List<Integer>> vainBefore = ConcurrentHashMap.newKeySet();
         final Map<Integer, Boolean> direct = new ConcurrentHashMap<Integer, Boolean>();
         final Set<Long> dead = ConcurrentHashMap.newKeySet();
@@ -74,6 +75,7 @@ final class StepArrival implements KeptLines.Owner {
     volatile HopLine line;
     volatile StepDarts.Held held;
     Double webs;
+    int glides;
     Boolean wet;
     List<StepLand.Node> around;
     List<StepArrival> pieces;

@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.FlowVector;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.MovingBlock;
 import de.legoshi.parkourcalc.core.sim.ServerSimEvent;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.ServerTickSample;
@@ -25,6 +26,9 @@ public interface Simulator {
     void tick();
 
     default void setBlockPatches(List<BlockPatch> patches) {
+    }
+
+    default void setMovingBlocks(List<MovingBlock> blocks) {
     }
 
     Vec3dCore getCurrentPosition();

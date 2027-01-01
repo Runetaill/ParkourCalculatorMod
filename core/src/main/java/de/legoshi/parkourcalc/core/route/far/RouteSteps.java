@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RoutePresser;
 import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
+import de.legoshi.parkourcalc.core.route.model.Skips;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -385,6 +386,7 @@ public final class RouteSteps implements RouteEngine {
         private StepAhead ahead;
         private final StepProbe probe;
         private final boolean far;
+        private final Skips skips = new Skips();
         private int hands;
         private double nearest = Double.POSITIVE_INFINITY;
         private long nearedAt = System.nanoTime();
@@ -432,6 +434,8 @@ public final class RouteSteps implements RouteEngine {
                         kicks.searchSoaked();
                     }
                     work(job);
+                } catch (RuntimeException e) {
+                    skips.adds(e);
                 } finally {
                     board.done(job);
                     if (board.why != null) {
@@ -441,13 +445,22 @@ public final class RouteSteps implements RouteEngine {
                         ahead.searched(StepClock.nanos() - job.began);
                     }
                 }
-                while (!stops.getAsBoolean() && !board.opensNext() && (hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand))) {
+                while (!stops.getAsBoolean() && !board.opensNext() && weighs(hand)) {
                 }
                 if (stops.getAsBoolean()) {
                     return true;
                 }
             }
             return false;
+        }
+
+        private boolean weighs(int hand) {
+            try {
+                return hand % 2 == 1 && board.best() == Integer.MAX_VALUE && !board.task.over() && board.weigh.weighs() || checks(hand);
+            } catch (RuntimeException e) {
+                skips.adds(e);
+                return false;
+            }
         }
 
         private StepBoard.Job next() {
@@ -534,6 +547,10 @@ public final class RouteSteps implements RouteEngine {
                 if (!first) {
                     steps.search(job.from, job.step);
                 }
+                return;
+            }
+            if (job.glide != null) {
+                steps.glidesOut(job.from, job.glide, job.round);
                 return;
             }
             try {

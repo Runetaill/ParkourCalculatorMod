@@ -135,6 +135,27 @@ public class UndoIntegrationTest {
     }
 
     @Test
+    public void aZeroStartVelocitySurvivesLoadAndUndo() throws Exception {
+        Path dir = Files.createTempDirectory("pkc-undo-velocity");
+        Rig rig = new Rig(dir);
+        rig.runner.setStartVelocity(Vec3dCore.ZERO);
+        rig.data.getRows().add(new InputRow());
+        rig.settle();
+        rig.data.getRows().add(new InputRow());
+        rig.settle();
+        assertTrue(rig.controller.save("run").ok);
+
+        Rig reloaded = new Rig(dir);
+        assertTrue(reloaded.controller.load("run").ok);
+        assertEquals(Vec3dCore.ZERO, reloaded.runner.getStartVelocity());
+
+        reloaded.runner.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
+        reloaded.settle();
+        assertTrue(reloaded.undo.undo());
+        assertEquals(Vec3dCore.ZERO, reloaded.runner.getStartVelocity());
+    }
+
+    @Test
     public void deleteRemovesTheJournalFile() throws Exception {
         Path dir = Files.createTempDirectory("pkc-undo-delete");
         Rig rig = new Rig(dir);
@@ -183,7 +204,7 @@ public class UndoIntegrationTest {
         Rig rig = new Rig(Files.createTempDirectory("pkc-undo-button"));
         String shut = "minecraft:trapdoor[open=false]";
         String[] inTheWorld = {shut};
-        rig.runner.setWorldBlocks((x, y, z) -> inTheWorld[0]);
+        rig.runner.setWorldBlocks((x, y, z, spec) -> spec.equals(inTheWorld[0]));
         while (rig.data.size() < 20) rig.data.getRows().add(new InputRow());
         rig.settle();
         rig.runner.simulate(rig.data);

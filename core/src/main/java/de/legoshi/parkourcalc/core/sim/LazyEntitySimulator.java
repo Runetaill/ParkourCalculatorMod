@@ -24,6 +24,7 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
     private StartResumeState startResume;
     private int debugTickIndex;
     private List<BlockPatch> blockPatches = Collections.emptyList();
+    private List<MovingBlock> movingBlocks = Collections.emptyList();
     private boolean hadActiveEffects = true;
 
     @Override
@@ -60,6 +61,12 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
     @Override
     public final void setBlockPatches(List<BlockPatch> patches) {
         blockPatches = patches == null ? Collections.<BlockPatch>emptyList() : patches;
+        movingBlocks = Collections.emptyList();
+    }
+
+    @Override
+    public final void setMovingBlocks(List<MovingBlock> blocks) {
+        movingBlocks = blocks == null ? Collections.<MovingBlock>emptyList() : blocks;
     }
 
     @Override
@@ -67,7 +74,11 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
         E e = ensureEntity();
         Runnable restore = blockPatches.isEmpty() ? null : placeBlockPatches(e, blockPatches);
         try {
-            tickEntity(e);
+            if (restore == null || movingBlocks.isEmpty()) {
+                tickEntity(e);
+            } else {
+                tickBesideMovingBlocks(e, movingBlocks);
+            }
         } finally {
             if (restore != null) restore.run();
         }
@@ -86,6 +97,10 @@ public abstract class LazyEntitySimulator<E> implements Simulator {
 
     protected Runnable placeBlockPatches(E entity, List<BlockPatch> patches) {
         return null;
+    }
+
+    protected void tickBesideMovingBlocks(E entity, List<MovingBlock> blocks) {
+        tickEntity(entity);
     }
 
     @Override

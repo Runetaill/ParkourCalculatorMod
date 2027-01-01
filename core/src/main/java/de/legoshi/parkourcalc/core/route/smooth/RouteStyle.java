@@ -25,15 +25,16 @@ public final class RouteStyle {
     private static final double LEAD_TICKS = 3.0;
     private static final int PAUSE = 6;
     private static final int REST = 12;
-    private static final double FLICK_LEAST = 30.0;
+    static final double FLICK_LEAST = 30.0;
     private static final double FLICK_MOST = 54.0;
     private static final double FLICK_OFF = 12.0;
     private static final double FLICK_CALM = 15.0;
     private static final double FLICK_FULL = 43.0;
     private static final double STRAIGHT = 14.0;
-    private static final int STRAIGHT_TICKS = 8;
+    static final int STRAIGHT_TICKS = 8;
     private static final double BENT = 8.5;
-    private static final double SLANTED = 1.0;
+    private static final double SLANTED = 4.0;
+    private static final double SLANTED_MOST = 13.0;
     private static final double SPUN = 0.06;
     private static final int SPUN_TICKS = 5;
     private static final double BENT_OFF = 0.1;
@@ -66,7 +67,7 @@ public final class RouteStyle {
         return v - 360.0 * Math.floor((v + 180.0) / 360.0);
     }
 
-    static double whole(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played, RouteCalmer.Behind behind) {
+    static double whole(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played, RouteCalmer.Behind behind, double[][] came) {
         double[] facing = new double[yaws.length];
         double[][] place = new double[2][yaws.length + 1];
         for (int t = 0; t <= yaws.length; t++) {
@@ -76,11 +77,11 @@ public final class RouteStyle {
             place[0][t] = played[t].posX;
             place[1][t] = played[t].posZ;
         }
-        return near(origin.yaw, origin.turnRate, facing, keys, place, null, behind);
+        return near(origin.yaw, origin.turnRate, facing, keys, place, null, behind, came);
     }
 
-    static double near(double from, double lead, double[] yaw, int[] keys, double[][] place, double[] bent, RouteCalmer.Behind behind) {
-        if (behind == null) return cost(from, lead, yaw, keys, place, bent);
+    static double near(double from, double lead, double[] yaw, int[] keys, double[][] place, double[] bent, RouteCalmer.Behind behind, double[][] came) {
+        if (behind == null) return cost(from, lead, yaw, keys, place, bent, came);
         int n = yaw.length;
         int more = behind.keys.length;
         double[] yaws = Arrays.copyOf(yaw, n + more);
@@ -92,10 +93,10 @@ public final class RouteStyle {
             places[0][n + 1 + t] = behind.place[0][t];
             places[1][n + 1 + t] = behind.place[1][t];
         }
-        return cost(from, lead, yaws, pressed, places, bent);
+        return cost(from, lead, yaws, pressed, places, bent, came);
     }
 
-    private static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place, double[] bent) {
+    private static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place, double[] bent, double[][] came) {
         int n = yaw.length;
         double[] turn = new double[n];
         double before = from;
@@ -106,15 +107,15 @@ public final class RouteStyle {
         double out = drive(keys, n) + away(yaw, place);
         boolean[] flick = new boolean[n + 1];
         for (int t = 0; t + 1 < n; t++) {
-            if (flicks(lead, turn, keys, t) && bend(place, t) < STRAIGHT + BENT) {
+            if (flicks(lead, turn, keys, t) && bend(place, t, came) < STRAIGHT + BENT) {
                 flick[t] = true;
                 flick[t + 1] = true;
                 double weaker = Math.min(Math.abs(turn[t]), Math.abs(turn[t + 1]));
                 double after = turned(turn, t + 2, t + 2 + SPUN_TICKS);
                 out += SPUN * (t < SPUN_TICKS ? after : Math.min(after, turned(turn, t - SPUN_TICKS, t)));
-                out += 0.4 + Math.max(0.0, FLICK_FULL - weaker) * 0.12 + Math.abs(turn[t] + turn[t + 1]) * 0.05 + SLANTED * Math.max(0.0, bend(place, t) - STRAIGHT);
+                out += 0.4 + Math.max(0.0, FLICK_FULL - weaker) * 0.12 + Math.abs(turn[t] + turn[t + 1]) * 0.05 + Math.min(SLANTED_MOST, SLANTED * Math.max(0.0, bend(place, t, came) - STRAIGHT));
                 if (bent != null) {
-                    bent[0] += Math.max(0.0, bent(place, t));
+                    bent[0] += Math.max(0.0, bent(place, t, came));
                 }
             }
         }
@@ -174,26 +175,30 @@ public final class RouteStyle {
                 && (t + 2 >= turn.length || Math.abs(turn[t + 2]) <= FLICK_CALM);
     }
 
-    static boolean straightens(double[][] place, int t) {
-        return bend(place, t) < STRAIGHT + BENT;
+    static boolean straightens(double[][] place, int t, double[][] came) {
+        return bend(place, t, came) < STRAIGHT + BENT;
     }
 
-    static double bent(double[][] place, int t) {
-        return (bend(place, t) - STRAIGHT + BENT_OFF) * BENT_SIZE;
+    static double bent(double[][] place, int t, double[][] came) {
+        return (bend(place, t, came) - STRAIGHT + BENT_OFF) * BENT_SIZE;
     }
 
-    static int[] bends(int n, int t) {
-        int from = Math.max(0, t - STRAIGHT_TICKS);
+    static int[] bends(int n, int t, double[][] came) {
+        int from = Math.max(came == null ? 0 : -came[0].length, t - STRAIGHT_TICKS);
         int to = Math.min(n, t + STRAIGHT_TICKS + 1);
         return t - from < 4 || to - t < 4 ? null : new int[]{from, t, to};
     }
 
-    static double[][] leans(double[][] place, int[] at) {
+    private static double point(double[][] place, double[][] came, int axis, int t) {
+        return t < 0 ? came[axis][came[axis].length + t] : place[axis][t];
+    }
+
+    static double[][] leans(double[][] place, int[] at, double[][] came) {
         double[][] out = new double[2][3];
         double[] way = new double[2];
         for (int leg = 0; leg < 2; leg++) {
-            double x = place[0][at[leg + 1]] - place[0][at[leg]];
-            double z = place[1][at[leg + 1]] - place[1][at[leg]];
+            double x = place[0][at[leg + 1]] - point(place, came, 0, at[leg]);
+            double z = place[1][at[leg + 1]] - point(place, came, 1, at[leg]);
             double by = (leg == 0 ? -1.0 : 1.0) * Angles.deg(BENT_SIZE) / Math.max(1.0e-6, x * x + z * z);
             way[leg] = degrees(z, x);
             out[0][leg + 1] -= by * z;
@@ -209,16 +214,16 @@ public final class RouteStyle {
         return out;
     }
 
-    private static double bend(double[][] place, int t) {
-        int[] at = bends(place[0].length - 1, t);
+    private static double bend(double[][] place, int t, double[][] came) {
+        int[] at = bends(place[0].length - 1, t, came);
         if (at == null) {
             return 0.0;
         }
         int from = at[0];
         int to = at[2];
-        double came = degrees(place[1][t] - place[1][from], place[0][t] - place[0][from]);
+        double in = degrees(place[1][t] - point(place, came, 1, from), place[0][t] - point(place, came, 0, from));
         double goes = degrees(place[1][to] - place[1][t], place[0][to] - place[0][t]);
-        return Math.abs(wrap(goes - came));
+        return Math.abs(wrap(goes - in));
     }
 
     static double degrees(double y, double x) {

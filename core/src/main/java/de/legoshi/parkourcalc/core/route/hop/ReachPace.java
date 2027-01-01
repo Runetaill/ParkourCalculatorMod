@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.hop;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.Movement189;
@@ -129,6 +130,7 @@ public final class ReachPace {
         for (int i = 0; worst[0] > 0.6F && i < worlds.length; i++) {
             boolean[] slippery = slippery(i);
             for (int x = first.minX(); x <= first.maxX(); x++) {
+                RunGroup.check();
                 for (int z = first.minZ(); z <= first.maxZ(); z++) {
                     for (int y = first.minY(); y <= first.maxY(); y++) {
                         if (slippery[y - first.minY()] && worlds[i].at(x, y, z).slipperiness > 0.6F) {
@@ -216,6 +218,7 @@ public final class ReachPace {
             group[i] = i;
         }
         for (int i = 0; i < fast.length; i++) {
+            RunGroup.check();
             for (int k = 0; k < i; k++) {
                 if (gap(fast[i].rect, fast[k].rect) < APART && Math.abs(fast[i].high - fast[k].high) < APART) {
                     int a = root(group, i);
@@ -255,6 +258,7 @@ public final class ReachPace {
             for (int i = 0; i < n; i++) {
                 least[i] = LONGEST;
                 for (Top from : patches.get(i)) {
+                    RunGroup.check();
                     for (Top to : patches.get(i)) {
                         double rise = to.high - from.high;
                         if (rise <= top + TINY && least[i] > 1) {
@@ -268,6 +272,7 @@ public final class ReachPace {
             }
             before = least;
             for (int round = 0; round < ROUNDS; round++) {
+                RunGroup.check();
                 double off = 0.0;
                 for (int i = 0; i < n; i++) {
                     double enters = plain;

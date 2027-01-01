@@ -316,7 +316,7 @@ public final class StratfinderWindow implements RenderInterface {
         ImGui.text(countText(results.size(), busy));
         ThemeManager.popTextColor();
 
-        float reserve = selectedHeight(selected != null) + footerHeight(statusLine(busy, host.stage()) != null);
+        float reserve = selectedHeight(selected != null) + footerHeight(statusHeight(statusLine(busy, host.stage())));
         float tableH = Math.max(ImGui.getTextLineHeightWithSpacing() * 4f, ImGui.getContentRegionAvail().y - reserve);
         if (!ThemeManager.beginStandardClickableRowsTable(TABLE_ID, 5, 0, 0f, tableH)) return;
         ImGui.tableSetupScrollFreeze(0, 1);
@@ -434,13 +434,19 @@ public final class StratfinderWindow implements RenderInterface {
         return 5f * (ImGui.getTextLineHeightWithSpacing() + 2f * cellPadY) + spacing;
     }
 
-    private static float footerHeight(boolean hasStatus) {
+    private static float statusHeight(String status) {
+        if (status == null) return 0f;
+        ImVec2 size = new ImVec2();
+        ImGui.calcTextSize(size, status, false, ImGui.getContentRegionAvail().x);
+        return size.y + ImGui.getStyle().getItemSpacingY();
+    }
+
+    private static float footerHeight(float statusHeight) {
         float spacing = ImGui.getStyle().getItemSpacingY();
         float section = ThemeManager.sectionSpacingHeight() + spacing;
-        float statusLine = hasStatus ? ImGui.getTextLineHeight() + spacing : 0f;
         return section
                 + ImGui.getFrameHeight() + spacing
-                + statusLine
+                + statusHeight
                 + Controls.buttonHeight() + spacing
                 + section + 1f + spacing + section
                 + Controls.buttonHeight() + spacing;

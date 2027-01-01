@@ -31,6 +31,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteSight;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
+import de.legoshi.parkourcalc.core.route.smooth.RouteSwings;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -71,6 +72,7 @@ final class RouteJob {
     private static final long BUDGET_NANOS = 120_000_000_000L;
     private static final int SMOOTH_SHARE = 4;
     private static final int SMOOTH_ROUNDS = 4;
+    private static final int LONG_SMOOTH_ROUNDS = 12;
     private static final long LATE_CALM_NANOS = 2_000_000_000L;
     private static final long LATE_ROW_NANOS = 60_000_000L;
     private static final long FIRST_VIEW_MILLIS = 300L;
@@ -86,7 +88,7 @@ final class RouteJob {
     private static final long GAINS_COME_NANOS = 300_000_000L;
     private static final long CALM_ENDS_NANOS = 25_000_000_000L;
     private static final long LONG_CALM_ENDS_NANOS = 45_000_000_000L;
-    private static final long STOP_MILLIS = 1000L;
+    private static final long STOP_MILLIS = 400L;
     private static final long LOOK_MILLIS = 10L;
     private static final int PRESS_SHARE = 2;
     private static final int CALMERS = 3;
@@ -98,8 +100,10 @@ final class RouteJob {
     private static final double WORTH_IT = 0.8;
     private static final double ROUGH_ROUTE = 1.0;
     private static final double CALM_ROUTE = 0.05;
-    static final double NOTICED = 0.99;
+    private static final double NOTICED = 0.01;
+    private static final double NOTICED_TICKS = 80.0;
     private static final int IDLE_ROUNDS = 2;
+    private static final int LONG_IDLE_ROUNDS = 4;
     private static final int AHEAD_SHARE = 4;
     private static final long AHEAD_NANOS = 1_500_000_000L;
     private static final long MAPS_NANOS = 3_000_000_000L;
@@ -146,6 +150,7 @@ final class RouteJob {
     private volatile BooleanSupplier lost = () -> false;
     private int quickFor;
     private volatile int calmings;
+    private RouteSwings swings;
     private volatile long gainedAt;
     private long searchedUntil;
     private volatile RowsBack.Fit fit;
@@ -172,16 +177,16 @@ final class RouteJob {
         this.told = told;
         goal = ask.goal();
         presser = new PressSearch(ask.threads - 1, ask.hints);
-        worlds = ModelReplay.until(RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : seen.search.timeline(), Math.min(RouteAsk.MOST_TICKS - 1, Math.max(ask.most, ask.old.size()) + 1));
+        worlds = ModelReplay.until(RowsClicks.isIn(ask) ? PistonMove.moving(seen.search.timeline(), ask.blocks, ask.first) : PistonMove.launched(seen.search.timeline(), ask.blocks, ask.first), Math.min(RouteAsk.MOST_TICKS - 1, Math.max(ask.most, ask.old.size()) + 1));
         origin = ask.start.player(worlds[0], ask.template).following();
         viewer = new RouteViewer(goal.region(), origin, worlds[0]);
         if (!views()) viewer.ends();
         InputRow last = ask.before.isEmpty() ? null : ask.before.get(ask.before.size() - 1);
         turnBefore = last == null || last.isYawLocked() || last.getYaw() == null ? 0.0F : last.getYaw();
         spins = ask.shortens || ask.smooths || isKnownWithClicks() ? FacingTurn.spins(origin.yaw, RouteRows.play(ask.old, origin, worlds).yaws) : new int[0];
-        later = seen.later == null ? null : seen.later.timeline();
+        later = seen.later == null ? null : PistonMove.launched(seen.later.timeline(), ask.blocksLater, ask.next());
         clicks = RowsClicks.of(ask, origin, worlds);
-        back = later == null ? null : new RowsBack(ask, goal, origin, seen.now.timeline(), clicks);
+        back = later == null ? null : new RowsBack(ask, goal, origin, PistonMove.launched(seen.now.timeline(), ask.blocksNow, ask.next()), clicks);
     }
 
     private long mostNanos() {
@@ -393,6 +398,8 @@ final class RouteJob {
         synchronized (looking) {
             try {
                 if (ticks == 0) shows(viewer.looks(roams ? null : presser));
+            } catch (CancellationException stopped) {
+                return;
             } catch (RuntimeException e) {
                 e.printStackTrace();
             }
@@ -450,6 +457,7 @@ final class RouteJob {
         if (offer == null) return;
         offer.takes();
         path = raw = way;
+        swings = new RouteSwings(origin.yaw, way);
         gains(way.keys.length);
     }
 
@@ -1094,7 +1102,9 @@ final class RouteJob {
             calm(now, quick);
             if (quick || !ask.smooths) continue;
             idle = calmings > before ? 0 : idle + 1;
-            if (++round < SMOOTH_ROUNDS && idle < IDLE_ROUNDS && RouteCalmed.worth(task(now), now) > CALM_ROUTE * ticks) fullFor = 0;
+            boolean inParts = RouteCalmed.isInParts(ticks);
+            boolean gaveUp = ++round >= (inParts ? LONG_SMOOTH_ROUNDS : SMOOTH_ROUNDS) || idle >= (inParts ? LONG_IDLE_ROUNDS : IDLE_ROUNDS);
+            if (!gaveUp && RouteCalmed.worth(task(now), now) > CALM_ROUTE * ticks) fullFor = 0;
         }
     }
 
@@ -1116,20 +1126,26 @@ final class RouteJob {
         }
     }
 
-    static boolean isCalmer(double worth, double before, boolean first) {
-        return worth < (first ? NOTICED : 1.0) * before;
+    static double noticed(double before, int ticks) {
+        return before * (1.0 - NOTICED * Math.min(1.0, NOTICED_TICKS / ticks));
+    }
+
+    static boolean isCalmer(double worth, double before, int ticks, boolean first) {
+        return worth < (first ? noticed(before, ticks) : before);
     }
 
     private boolean calms(int size, Path calm) {
         synchronized (calming) {
-            boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), calmings == 0);
-            if (ticks != size || pressed || worse) return false;
+            boolean worse = ask.smooths && !isCalmer(RouteCalmed.worth(task(best()), calm), RouteCalmed.worth(task(best()), best()), size, calmings == 0);
+            boolean rougher = ask.smooths && !swings.allows(calm);
+            if (ticks != size || pressed || worse || rougher) return false;
             Offer offer = offer(calm);
             if (offer == null) return false;
             synchronized (this) {
                 if (ticks != size || pressed || offer.isOutdone()) return false;
                 path = calm;
                 calmings++;
+                if (ask.smooths) swings.shows(calm);
                 shows(offer);
             }
             return true;

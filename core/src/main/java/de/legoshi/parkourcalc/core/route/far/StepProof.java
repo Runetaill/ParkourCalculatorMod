@@ -5,13 +5,13 @@ import de.legoshi.parkourcalc.core.route.hop.JumpProof;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Once;
 
 import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,7 +128,7 @@ final class StepProof {
         Stream<StepLand.Node> floor = node.stands() ? part(node).stream().filter(StepLand.Node::stands) : Stream.of(node);
         Set<Integer> places = new HashSet<Integer>();
         floor.flatMap(from -> board.steps.known(from).stream()).filter(step -> isNew(step, MOST_PARTS) && !tried.contains(step) && board.steps.left(step.to) < StepMap.NEVER)
-                .sorted(Comparator.comparingDouble(step -> step.cost() + board.steps.left(step.to)))
+                .sorted(Once.by(step -> step.cost() + board.steps.left(step.to)))
                 .filter(step -> places.contains(step.to.id) || places.size() < MOST_LEAVING && places.add(step.to.id)).forEach(leaving::add);
     }
 
@@ -193,7 +193,7 @@ final class StepProof {
     Stream<StepMap.Step> besides(StepMap.Step step) {
         return part(step.from).stream().flatMap(from -> board.steps.known(from).stream())
                 .filter(other -> other != step && other.to.part == step.to.part && !other.beside)
-                .sorted(Comparator.comparingDouble(StepMap.Step::untriedCost));
+                .sorted(Once.by(StepMap.Step::untriedCost));
     }
 
     boolean rests() {

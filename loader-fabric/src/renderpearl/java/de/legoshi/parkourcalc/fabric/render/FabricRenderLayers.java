@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.GpuFormat;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
@@ -71,13 +72,29 @@ public final class FabricRenderLayers {
     /** Thin 1px wireframe lines for the yaw gizmo's submitCustomGeometry path. */
     public static final RenderType THIN_LINES = RenderType.create(
             "parkourcalc_thin_lines",
-            RenderSetup.builder(THIN_LINES_PIPELINE).createRenderSetup()
+            RenderSetup.builder(THIN_LINES_PIPELINE)
+                    .setOitPipelines(oitPipelines("parkourcalc_thin_lines", PrimitiveTopology.DEBUG_LINES,
+                            new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false)))
+                    .createRenderSetup()
     );
 
     public static final RenderType TRANSLUCENT_FACES = RenderType.create(
             "parkourcalc_translucent_faces",
-            RenderSetup.builder(TRANSLUCENT_BOX_PIPELINE).createRenderSetup()
+            RenderSetup.builder(TRANSLUCENT_BOX_PIPELINE)
+                    .setOitPipelines(oitPipelines("parkourcalc_translucent_faces", PrimitiveTopology.TRIANGLES,
+                            new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false, 1.0F, 10.0F)))
+                    .createRenderSetup()
     );
+
+    private static OitPipelineSet oitPipelines(String name, PrimitiveTopology topology, DepthStencilState depth) {
+        RenderPipeline.Builder base = RenderPipeline.builder(RenderPipelines.OIT_DEBUG_FILLED_SNIPPET)
+                .withPrimitiveTopology(topology);
+        return OitPipelineSet.builder(name, base)
+                .withDepthBoundsModifier(stage -> stage.withDepthStencilState(depth))
+                .withTransmittanceModifier(stage -> stage.withDepthStencilState(depth))
+                .withAccumulateModifier(stage -> stage.withDepthStencilState(depth))
+                .build();
+    }
 
     /** Exposed for CachedBoxGeometry's hand-rolled render passes (persistent GpuBuffer draws). */
     public static RenderPipeline translucentBoxPipeline() {

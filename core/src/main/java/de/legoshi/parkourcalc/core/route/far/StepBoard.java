@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FacingTurn;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
 import de.legoshi.parkourcalc.core.route.model.FastWorld;
+import de.legoshi.parkourcalc.core.route.model.Once;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.WayOut;
 
@@ -61,9 +62,14 @@ final class StepBoard {
     private static final double ASIDE = 1000.0;
     private static final int LATEST = 6;
     private static final int DRIFTS = 2;
+    private static final int MOST_GLIDES = 8;
+    private static final double GLIDED = 20.0;
+    private static final double AGAIN_GLIDES = 10.0;
+    private static final long GLIDES_NANOS = 15_000_000_000L;
     private static final double SOAKS = 0.3;
     private static final double FASTER = 0.08;
     private static final long WADING = 5L;
+    private static final long GLIDING = 2L;
     private static final long PROVING = 4L;
     private static final int LEAVING = 2;
     private static final long CHECKING = 5L;
@@ -139,6 +145,7 @@ final class StepBoard {
         StepMap.Step proves;
         boolean asks;
         boolean leaves;
+        StepMap.Step glide;
         StepArrival by;
         int round;
 
@@ -274,6 +281,7 @@ final class StepBoard {
     private long waded;
     private long webbed;
     private int soaking;
+    private final Set<List<Integer>> hopeless = new HashSet<List<Integer>>();
     private final List<FastPlayer> drifted = new ArrayList<FastPlayer>();
     private StepWebs.Search halfway;
     private int wading;
@@ -508,6 +516,7 @@ final class StepBoard {
             boolean full = active >= hands;
             Job job = full ? null : chosen();
             job = job == null && !full ? looks() : job;
+            job = job == null && !full && presses == null && spreads && best == Integer.MAX_VALUE && scout == null && soaking * 2 < hands ? webs() : job;
             if (job != null) {
                 active++;
                 job.began = StepClock.nanos();
@@ -523,7 +532,13 @@ final class StepBoard {
                 } else if (job.wild()) {
                     return strays(job);
                 } else if (job.drifts()) {
-                    job.from.drifting = true;
+                    job.glide = job.glide == null && job.from.glides <= job.from.drifts ? glide(job.from) : job.glide;
+                    if (job.glide != null) {
+                        job.round = job.from.glides++;
+                        job.from.notes().soaked.merge(job.glide.to.id, 1, Integer::sum);
+                    } else {
+                        job.from.drifting = true;
+                    }
                     drifted.add(job.from.player);
                     soaking++;
                     wading += dry(job.from) ? 1 : 0;
@@ -771,7 +786,7 @@ final class StepBoard {
         if (again != null) {
             return again;
         }
-        Job web = scout == null || !spreads || best < Integer.MAX_VALUE || soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > worked + scouted || !scout.leads() ? null : webs();
+        Job web = !spreads || scout != null && (best < Integer.MAX_VALUE || !scout.leads()) ? null : wades();
         if (web != null) {
             return web;
         }
@@ -892,6 +907,48 @@ final class StepBoard {
         }
         if (out != null) {
             out.first = true;
+        }
+        return out;
+    }
+
+    private StepMap.Step glide(StepArrival from) {
+        StepMap.Step best = null;
+        for (StepMap.Step step : from.glides < MOST_GLIDES ? steps.from(from.node) : Collections.<StepMap.Step>emptyList()) {
+            if (!hopeless.contains(Arrays.asList(step.from.id, step.to.id)) && steps.left(step.to) < StepMap.NEVER && (best == null || soaks(from, step) < soaks(from, best)) && StepGlide.leaves(from, step.to, worlds(from))) {
+                best = step;
+            }
+        }
+        from.glides = best == null ? MOST_GLIDES : from.glides;
+        return best;
+    }
+
+    synchronized void glidesNoMore(StepMap.Step step) {
+        hopeless.add(Arrays.asList(step.from.id, step.to.id));
+    }
+
+    private double soaks(StepArrival from, StepMap.Step step) {
+        return steps.left(step.to) + GLIDED * from.notes().soaked.getOrDefault(step.to.id, 0);
+    }
+
+    private Job wades() {
+        long all = worked + scouted + (scout == null ? strayed : 0L);
+        long share = webbed < GLIDES_NANOS ? GLIDING : WADING;
+        Job glides = scout != null || soaking * share >= workers || webbed * share > all ? null : glides(best < Integer.MAX_VALUE ? map.start : front().node);
+        return glides != null || best < Integer.MAX_VALUE ? glides : soaking * WADING >= workers || (webbed + WEB_NANOS) * WADING > all ? null : webs();
+    }
+
+    private Job glides(StepLand.Node node) {
+        Job out = null;
+        for (StepArrival from : there(node)) {
+            double worth = from.tick + AGAIN_GLIDES * from.glides;
+            if (from.glides >= MOST_GLIDES || out != null && worth >= out.worth || !StepWebs.near(from, worlds(from))) {
+                continue;
+            }
+            StepMap.Step step = glide(from);
+            if (step != null) {
+                out = new Job(from, null, 0, worth);
+                out.glide = step;
+            }
         }
         return out;
     }
@@ -1365,7 +1422,7 @@ final class StepBoard {
     }
 
     private double ahead(StepArrival from) {
-        return scout.left(from);
+        return scout == null ? steps.left(from.node) : scout.left(from);
     }
 
     synchronized boolean lands(StepArrival from, StepMap.Step step) {
@@ -1441,7 +1498,7 @@ final class StepBoard {
                 out.add(step);
             }
         }
-        out.sort(Comparator.comparingDouble(step -> steps.ends(step, from.tick + step.cost())));
+        out.sort(Once.by(step -> steps.ends(step, from.tick + step.cost())));
         return out;
     }
 
@@ -1455,7 +1512,7 @@ final class StepBoard {
 
     synchronized List<StepMap.Step> leading(StepLand.Node pool) {
         List<StepMap.Step> out = new ArrayList<StepMap.Step>(steps.from(pool));
-        out.sort(Comparator.comparingDouble(step -> step.cost() + steps.left(step.to)));
+        out.sort(Once.by(step -> step.cost() + steps.left(step.to)));
         return out;
     }
 

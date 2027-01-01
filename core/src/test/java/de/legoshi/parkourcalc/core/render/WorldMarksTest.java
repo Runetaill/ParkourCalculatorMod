@@ -37,7 +37,7 @@ public class WorldMarksTest {
         assertFalse(marks.glows());
         glows = true;
         assertTrue(marks.glows());
-        assertFalse(marks.shown());
+        assertFalse(marks.hasOutlines());
         marks.renderGlow(faces, 0.0, 66.0, 5.0);
         assertEquals(12, faces.corners.size() / 3);
         long clear = faces.corners.stream().filter(corner -> corner >>> 24 == 0).count();

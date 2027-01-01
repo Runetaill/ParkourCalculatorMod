@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.model;
 
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.sim.MovingBlock;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,8 +24,10 @@ public final class PistonMove {
     private static final Set<String> FIXED = new HashSet<String>(Arrays.asList("obsidian", "bedrock", "barrier", "chest", "trapped_chest", "ender_chest", "furnace", "lit_furnace", "dispenser", "dropper",
             "hopper", "beacon", "enchanting_table", "brewing_stand", "jukebox", "noteblock", "mob_spawner", "command_block", "standing_sign", "wall_sign", "standing_banner", "wall_banner",
             "daylight_detector", "daylight_detector_inverted", "anvil", "end_portal_frame"));
-    private static final Set<String> ODD = new HashSet<String>(Arrays.asList("slime", "sand", "gravel", "concrete_powder", "leaves", "leaves2", "melon_block", "pumpkin", "lit_pumpkin", "tnt", "redstone_block",
+    private static final Set<String> ODD = new HashSet<String>(Arrays.asList("sand", "gravel", "concrete_powder", "leaves", "leaves2", "melon_block", "pumpkin", "lit_pumpkin", "tnt", "redstone_block",
             "piston", "sticky_piston", "observer", "redstone_lamp", "lit_redstone_lamp"));
+
+    private static final Set<String> LOOSE = new HashSet<String>(Arrays.asList("air", "water", "flowing_water", "lava", "flowing_lava", "stone_button", "wooden_button", "lever", "web", "piston_head"));
 
     public final int[] base;
     public final int[] head;
@@ -36,6 +39,7 @@ public final class PistonMove {
     private final int side;
     private final int reach;
     private final boolean pulls;
+    private final boolean launches;
 
     private PistonMove(FastWorld world, List<int[]> line, BlockKind rests) {
         this.cells = line;
@@ -48,6 +52,7 @@ public final class PistonMove {
         this.before = line.stream().map(at -> PressedBlocks.kind(world, at)).toArray(BlockKind[]::new);
         this.reach = before[1].has(BlockKind.AIR) ? 2 : line.size();
         this.places = line.subList(1, reach);
+        this.launches = old && reach > 2 && before[1].has(BlockKind.SLIME);
         this.out = before.clone();
         System.arraycopy(before, 1, out, 2, reach - 2);
         this.after = out.clone();
@@ -100,7 +105,7 @@ public final class PistonMove {
     private static List<int[]> line(FastWorld world, int[] base, int[] way) {
         List<int[]> out = new ArrayList<int[]>(Arrays.asList(base, PressedBlocks.plus(base, way)));
         for (int[] last = out.get(1); !air(world, last); last = out.get(out.size() - 1)) {
-            Boolean moves = moves(world, last);
+            Boolean moves = moves(world, last, way);
             if (moves == null) {
                 return null;
             }
@@ -109,9 +114,12 @@ public final class PistonMove {
             }
             out.add(PressedBlocks.plus(last, way));
         }
+        if (out.size() > 3 && out.stream().anyMatch(at -> PressedBlocks.kind(world, at).has(BlockKind.SLIME))) {
+            return null;
+        }
         int[] beyond = PressedBlocks.plus(out.get(1), way);
         if (out.size() == 2 && PressedBlocks.kind(world, base).id.endsWith("sticky_piston") && !air(world, beyond)) {
-            Boolean moves = moves(world, beyond);
+            Boolean moves = moves(world, beyond, way);
             if (moves == null) {
                 return null;
             }
@@ -127,11 +135,19 @@ public final class PistonMove {
         return k != null && k.has(BlockKind.AIR);
     }
 
-    private static Boolean moves(FastWorld world, int[] at) {
+    private static boolean sticks(FastWorld world, int[] at) {
+        BlockKind k = PressedBlocks.kind(world, at);
+        return k == null || !LOOSE.contains(PressedBlocks.name(k)) && !FIXED.contains(PressedBlocks.name(k)) && !(isPiston(k) && (k.meta & EXTENDED) != 0);
+    }
+
+    private static Boolean moves(FastWorld world, int[] at, int[] way) {
         BlockKind k = PressedBlocks.kind(world, at);
         String name = k == null ? "" : PressedBlocks.name(k);
         if (FIXED.contains(name) || isPiston(k) && (k.meta & EXTENDED) != 0) {
             return false;
+        }
+        if (k != null && k.has(BlockKind.SLIME) && Arrays.stream(PressedBlocks.SIDES).anyMatch(step -> step[0] * way[0] + step[1] * way[1] + step[2] * way[2] == 0 && sticks(world, PressedBlocks.plus(at, step)))) {
+            return null;
         }
         boolean whole = k != null && k.boxCount == 1 && k.boxes[0] == 0.0 && k.boxes[2] == 0.0 && k.boxes[3] == 1.0 && k.boxes[5] == 1.0 && (k.boxes[4] - k.boxes[1] == 1.0 || name.endsWith("_slab"));
         return whole && !ODD.contains(name) && Arrays.stream(PressedBlocks.SIDES).noneMatch(step -> PressedBlocks.hangsOn(world, PressedBlocks.plus(at, step), at)) ? true : null;
@@ -142,16 +158,64 @@ public final class PistonMove {
         return !o.player && same >= 2 && (o.startTick == piston.startTick || o.startTick == piston.endTick + 1);
     }
 
-    public static FastWorld[] moving(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+    public static FastWorld[] launched(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+        return launched(worlds, rows, first, new ArrayList<BlockOverride>());
+    }
+
+    private static FastWorld[] launched(FastWorld[] worlds, List<BlockOverride> rows, int first, List<BlockOverride> cannons) {
         FastWorld[] out = worlds;
         for (BlockOverride piston : rows) {
+            FastWorld[] launched = PressedBlocks.isPiston(piston.block) && !piston.waits() ? launching(out, piston, piston.startTick - OUT - first) : null;
+            if (launched != null) {
+                cannons.add(piston);
+                out = launched;
+            }
+        }
+        return out;
+    }
+
+    public static FastWorld[] moving(FastWorld[] worlds, List<BlockOverride> rows, int first) {
+        List<BlockOverride> cannons = new ArrayList<BlockOverride>();
+        FastWorld[] out = launched(worlds, rows, first, cannons);
+        for (BlockOverride piston : rows) {
+            boolean launches = cannons.stream().anyMatch(cannon -> cannon.startTick == piston.startTick && movesWith(cannon, piston));
             for (BlockOverride o : PressedBlocks.isPiston(piston.block) && !piston.waits() ? rows : Collections.<BlockOverride>emptyList()) {
                 if (o.startTick == piston.startTick && movesWith(piston, o)) {
-                    out = busy(busy(out, o, piston.startTick - OUT - first, OUT - 1), o, piston.endTick == BlockOverride.NO_END ? out.length : piston.endTick - first, MOVING + 1);
+                    out = busy(launches ? out : busy(out, o, piston.startTick - OUT - first, OUT - 1), o, piston.endTick == BlockOverride.NO_END ? out.length : piston.endTick - first, MOVING + 1);
                 }
             }
         }
         return out;
+    }
+
+    private static FastWorld[] launching(FastWorld[] worlds, BlockOverride piston, int from) {
+        int[] base = {piston.x, piston.y, piston.z};
+        if (from + OUT - 1 < 0 || from + OUT - 1 >= worlds.length) {
+            return null;
+        }
+        FastWorld later = worlds[from + OUT - 1];
+        BlockKind body = PressedBlocks.kind(later, base);
+        if (later.rules() != MovementRules.V1_8_9 || !isPiston(body) || (body.meta & 7) >= FACING.length) {
+            return null;
+        }
+        int side = body.meta & 7;
+        List<int[]> line = new ArrayList<int[]>(Collections.singletonList(base));
+        line.add(PressedBlocks.plus(base, PressedBlocks.SIDES[side]));
+        line.add(PressedBlocks.plus(line.get(1), PressedBlocks.SIDES[side]));
+        BlockKind[] kinds = line.stream().map(at -> PressedBlocks.kind(later, at)).toArray(BlockKind[]::new);
+        if (kinds[2] == null || !kinds[2].has(BlockKind.SLIME) || !slimeWaits(worlds[Math.max(0, from)], line.get(1), from)) {
+            return null;
+        }
+        FastWorld[] out = worlds.clone();
+        for (int t = Math.max(0, from); t < from + OUT - 1; t++) {
+            out[t] = t - from < MOVING ? launching(out[t], line, kinds, side, t - from) : later;
+        }
+        return out;
+    }
+
+    private static boolean slimeWaits(FastWorld world, int[] at, int from) {
+        BlockKind k = PressedBlocks.kind(world, at);
+        return from < 0 || k != null && k.has(BlockKind.SLIME);
     }
 
     private static FastWorld[] busy(FastWorld[] worlds, BlockOverride o, int from, int count) {
@@ -186,9 +250,31 @@ public final class PistonMove {
         return with(world, back ? "back" : "going", kinds);
     }
 
+    public boolean launches() {
+        return launches;
+    }
+
+    public int[] way() {
+        return PressedBlocks.SIDES[side];
+    }
+
+    private static FastWorld launching(FastWorld world, List<int[]> cells, BlockKind[] out, int side, int stage) {
+        return world.changed(Arrays.asList(cells.get(0)[0], cells.get(0)[1], cells.get(0)[2], "launch", stage), from -> {
+            FastWorld to = from.copy();
+            put(to, cells.get(0), out[0]);
+            put(to, cells.get(1), BUSY);
+            put(to, cells.get(2), new BlockKind(BUSY.id, 0, 0, BUSY.slipperiness, along(side, 0.0, new MovingBlock(0, 0, 0, "", side, stage).before(), 0.0, 1.0, 0.0, 1.0)));
+            to.pushes(new SlimePush(cells.get(2), PressedBlocks.SIDES[side], stage));
+            return to;
+        });
+    }
+
     FastWorld at(FastWorld world, int since, int ticks) {
         if (since <= 0) {
             return world;
+        }
+        if (launches && since < OUT) {
+            return since > MOVING ? out(world) : launching(world, cells, out, side, since - 1);
         }
         return since < OUT ? moving(world, false) : since < ticks - EARLY ? out(world) : since < ticks + MOVING ? moving(world, true) : Arrays.equals(before, after) ? world : with(world, "after", after);
     }
@@ -206,6 +292,10 @@ public final class PistonMove {
     }
 
     private double[] along(double from, double to, double low, double high, double left, double right) {
+        return along(side, from, to, low, high, left, right);
+    }
+
+    private static double[] along(int side, double from, double to, double low, double high, double left, double right) {
         double a = (side & 1) == 0 ? 1.0 - to : from;
         double b = (side & 1) == 0 ? 1.0 - from : to;
         return side < 2 ? new double[]{left, a, left, right, b, right} : side < 4 ? new double[]{left, low, a, right, high, b} : new double[]{a, low, left, b, high, right};

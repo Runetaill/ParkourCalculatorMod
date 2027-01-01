@@ -25,7 +25,7 @@ public final class RouteCalmed implements RouteCalmer {
     @Override
     public void calm(RouteEngine.Task asked, Path path, boolean quick, RouteEngine.Found calmer) {
         RouteEngine.Task task = spinning(asked, path);
-        if (path.keys.length > RouteStretches.LONG) {
+        if (isInParts(path.keys.length)) {
             if (!quick) new RouteStretches(task, path, calmer, round).calm();
             return;
         }
@@ -44,12 +44,15 @@ public final class RouteCalmed implements RouteCalmer {
         List<Path> starts = starts(task, path);
         double[] best = {worth(task, path)};
         Path[] calmest = {path};
+        RouteSwings swings = new RouteSwings(task.origin().yaw, path);
         RouteSmoother.Better better = (keys, yaws) -> {
             synchronized (best) {
                 double worth = worth(task, path.with(keys, yaws));
-                if (worth >= best[0] || !calmer.take(keys, yaws)) return false;
+                Path next = path.with(keys, yaws);
+                if (worth >= best[0] || !swings.allows(next) || !calmer.take(keys, yaws)) return false;
                 best[0] = worth;
-                calmest[0] = path.with(keys, yaws);
+                calmest[0] = next;
+                swings.shows(next);
                 return true;
             }
         };
@@ -83,6 +86,10 @@ public final class RouteCalmed implements RouteCalmer {
         origin.follows = false;
         FastWorld[] worlds = task.worlds == null ? new FastWorld[]{task.world} : task.worlds;
         return task.to(task.goal, worlds, origin, () -> 0, () -> false).on(task.threads);
+    }
+
+    public static boolean isInParts(int ticks) {
+        return ticks > RouteStretches.LONG;
     }
 
     static void shakes(RouteEngine.Task task, Path path, long seed, RouteSmoother.Better better) {
@@ -123,6 +130,7 @@ public final class RouteCalmed implements RouteCalmer {
         double[] via = path.middle == null ? null : RouteSmoother.Task.rect(path.middle, origin);
         RouteSmoother.Task out = new RouteSmoother.Task(task.world, worlds, origin, task.goal, path.middleTick, via, keys, path.yaws,
                 (long) (nanos * Math.max(1.0, keys.length / TICKS)), task::over);
+        if (path.came != null) out = out.from(path.came);
         if (path.behind != null) out = out.ending(path.behind, nanos == 0L ? null : RouteSmoother.Task.rect(path.behind.before, origin));
         if (nanos == 0L) return out;
         return path.views == null ? out : out.keeping(path.views);

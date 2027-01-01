@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.far;
 import de.legoshi.parkourcalc.core.route.hop.HopGoal;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
+import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.MovementRules;
 import de.legoshi.parkourcalc.core.route.model.RouteTimes;
 import de.legoshi.parkourcalc.core.route.model.RouteWhy;
@@ -906,7 +907,8 @@ final class StepScout {
         p.collidedVertically = true;
         StepArrival out = StepArrival.guess(node, p, tick);
         if (node.moved()) {
-            out.worlds = new StepWorlds(board.map.doors.opened(node.door), null, 0);
+            FastWorld there = node.door == StepDoors.NONE ? board.map.blocks.with(node.when, tick) : board.map.doors.opened(node.door);
+            out.worlds = there == null ? null : new StepWorlds(there, null, 0);
         }
         return out;
     }

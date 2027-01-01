@@ -172,7 +172,7 @@ public final class SaveController {
     public void applySnapshot(SaveFile f) {
         if (f == null || f.start == null) return;
         if (solverEngine != null) solverEngine.onProblemReplaced();
-        boolean incremental = retriggerFrom != null && startMatches(f.start);
+        boolean incremental = retriggerFrom != null && startMatches(f);
         int dirtyTick = incremental ? firstChangedRow(f.rows) : -1;
         boolean sameBlocks = SaveIO.blockOverridesMatch(f, inputData);
         SaveIO.applyRowsTo(f, inputData);
@@ -188,7 +188,7 @@ public final class SaveController {
         if (!incremental) {
             runner.invalidate();
             runner.setStartPosition(SaveIO.posOf(f.start));
-            runner.setStartVelocity(SaveIO.velOf(f.start));
+            runner.setStartVelocity(SaveIO.velOf(f));
             runner.setStartYaw(f.start.yaw);
             runner.setStartPitch(f.start.pitch != null ? f.start.pitch : PlaybackController.DEFAULT_PITCH);
             runner.setStartResumeState(SaveIO.resumeOf(f.start));
@@ -204,9 +204,10 @@ public final class SaveController {
         return blocks < 0 ? row : Math.min(row, blocks);
     }
 
-    private boolean startMatches(SaveFile.Start s) {
+    private boolean startMatches(SaveFile f) {
+        SaveFile.Start s = f.start;
         Vec3dCore pos = SaveIO.posOf(s);
-        Vec3dCore vel = SaveIO.velOf(s);
+        Vec3dCore vel = SaveIO.velOf(f);
         Vec3dCore curPos = runner.getStartPosition();
         Vec3dCore curVel = runner.getStartVelocity();
         float pitch = s.pitch != null ? s.pitch : PlaybackController.DEFAULT_PITCH;
@@ -318,7 +319,7 @@ public final class SaveController {
         // Must precede the setStart* calls: invalidate clears pending*, which they then refill.
         runner.invalidate();
         runner.setStartPosition(SaveIO.posOf(s));
-        runner.setStartVelocity(SaveIO.velOf(s));
+        runner.setStartVelocity(SaveIO.velOf(file));
         runner.setStartYaw(s.yaw);
         runner.setStartPitch(s.pitch != null ? s.pitch : PlaybackController.DEFAULT_PITCH);
         runner.setStartResumeState(SaveIO.resumeOf(s));

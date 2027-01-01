@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.sim;
 
+import de.legoshi.parkourcalc.core.ports.Simulator;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -16,6 +18,7 @@ public final class BlockOverrides {
     private Map<Long, List<BlockOverride>> byPosition;
     private Timeline everyRow;
     private Timeline replayRows;
+    private List<SlimePiston> slimePistons;
 
     public List<BlockOverride> all() {
         return Collections.unmodifiableList(blocks);
@@ -55,6 +58,7 @@ public final class BlockOverrides {
         byPosition = null;
         everyRow = null;
         replayRows = null;
+        slimePistons = null;
     }
 
     public int indexOf(BlockOverride block) {
@@ -123,6 +127,43 @@ public final class BlockOverrides {
         return replayRows.at(row);
     }
 
+    private List<SlimePiston> slimePistons() {
+        if (slimePistons == null) slimePistons = SlimePiston.find(blocks);
+        return slimePistons;
+    }
+
+    public void placeAtRow(Simulator simulator, int row) {
+        simulator.setBlockPatches(simulatedAtRow(row));
+        simulator.setMovingBlocks(movingAtRow(row));
+    }
+
+    public List<BlockPatch> simulatedAtRow(int row) {
+        List<BlockPatch> out = patchesAtRow(row);
+        for (SlimePiston piston : slimePistons()) {
+            if (piston.isEarly(row)) out = piston.replacing(out);
+        }
+        return out;
+    }
+
+    public List<BlockPatch> replayedAtRow(int row) {
+        List<BlockPatch> out = patchesAtRow(row, false);
+        for (SlimePiston piston : slimePistons()) {
+            if (piston.isEarly(row)) out = piston.without(out);
+        }
+        return out;
+    }
+
+    public List<MovingBlock> movingAtRow(int row) {
+        List<MovingBlock> out = Collections.emptyList();
+        for (SlimePiston piston : slimePistons()) {
+            List<MovingBlock> more = piston.movingAtRow(row);
+            if (more.isEmpty()) continue;
+            if (out.isEmpty()) out = new ArrayList<MovingBlock>();
+            out.addAll(more);
+        }
+        return out;
+    }
+
     public List<BlockPatch> patchesBeforeClicksAtRow(int row) {
         if (blocks.isEmpty()) return Collections.emptyList();
         List<BlockPatch> out = new ArrayList<BlockPatch>();
@@ -177,7 +218,7 @@ public final class BlockOverrides {
     }
 
     public interface WorldBlocks {
-        String blockAt(int x, int y, int z);
+        boolean holds(int x, int y, int z, String spec);
     }
 
     public static int firstChangedRow(List<BlockOverride> before, List<BlockOverride> after) {
@@ -193,12 +234,14 @@ public final class BlockOverrides {
         starts.add(Integer.MIN_VALUE);
         addChangeRows(starts, a.blocks);
         addChangeRows(starts, b.blocks);
+        for (SlimePiston piston : a.slimePistons()) piston.addChangeRows(starts);
+        for (SlimePiston piston : b.slimePistons()) piston.addChangeRows(starts);
         if (world != null) {
             a.restWhereTheWorldFits(b, world);
             b.restWhereTheWorldFits(a, world);
         }
         for (int row : starts) {
-            if (!samePatches(a.patchesAtRow(row), b.patchesAtRow(row))) return Math.max(0, row);
+            if (!samePatches(a.simulatedAtRow(row), b.simulatedAtRow(row)) || !a.movingAtRow(row).equals(b.movingAtRow(row))) return Math.max(0, row);
         }
         return -1;
     }
@@ -208,7 +251,7 @@ public final class BlockOverrides {
         for (Map.Entry<Long, BlockOverride> e : other.basesByPosition().entrySet()) {
             BlockOverride base = e.getValue();
             if (byPosition().containsKey(e.getKey())) continue;
-            if (!BlockOverride.Spec.parse(base.atRest()).fits(world.blockAt(base.x, base.y, base.z))) continue;
+            if (!world.holds(base.x, base.y, base.z, base.atRest())) continue;
             resting.add(base.withTicks(Integer.MAX_VALUE, BlockOverride.NO_END));
         }
         if (resting.isEmpty()) return;

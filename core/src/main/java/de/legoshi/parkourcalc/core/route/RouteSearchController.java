@@ -50,6 +50,7 @@ public final class RouteSearchController {
     private static final double SETTLED_SECONDS = 4.0;
     private static final int MOST_KNOWN = 60;
     private static final double HINT_SPAN = 16.0;
+    private static final long STOPS_NANOS = 1_000_000_000L;
     private static final long HELPER_NANOS = 25_000_000_000L;
     private static final int HINT_DEPTH = 32;
     private static final double BODY_HEIGHT = 1.8;
@@ -320,7 +321,7 @@ public final class RouteSearchController {
             simulator.restoreCheckpoint(start);
             seen[0] = RouteProbe.read(simulator);
             try {
-                for (int i = 0; i < a.old.size(); i++) tick(a.old.get(i), now.patchesAtRow(first + i));
+                for (int i = 0; i < a.old.size(); i++) tick(a.old.get(i), now, first + i);
             } finally {
                 simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
             }
@@ -387,8 +388,8 @@ public final class RouteSearchController {
         return out;
     }
 
-    private void tick(InputRow row, List<BlockPatch> patches) {
-        simulator.setBlockPatches(patches);
+    private void tick(InputRow row, BlockOverrides blocks, int at) {
+        blocks.placeAtRow(simulator, at);
         simulator.applyInput(row);
         simulator.tick();
     }
@@ -430,7 +431,8 @@ public final class RouteSearchController {
         if (waitsUntil != 0L) waitForHelper();
         if (run == null) return;
         Progress progress = run.progress();
-        boolean broken = run.broken();
+        boolean late = userStopped && run.lingers(STOPS_NANOS);
+        boolean broken = late || run.broken();
         if (overAt == 0L && (progress.over || broken)) overAt = System.nanoTime();
         if (isRunning()) seconds = ((overAt == 0L ? System.nanoTime() : overAt) - startedAt) / 1.0e9;
         if (signature != signature()) {
@@ -468,6 +470,7 @@ public final class RouteSearchController {
         rough = progress.rough;
         missed = progress.missed;
         String failed = broken && userStopped ? null : run.failure();
+        if (late) run.forget();
         if (shown == null) {
             fail(failed != null ? failed : userStopped ? "Stopped" : "No route found", false);
             return;
@@ -476,7 +479,7 @@ public final class RouteSearchController {
         phase = Phase.FOUND;
         signature = signature();
         tas.remember();
-        if (failed == null && !rough && !run.known && shown.clicks.length == 0 && !((userStopped || hurried) && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
+        if (failed == null && !late && !rough && !run.known && shown.clicks.length == 0 && !((userStopped || hurried) && secondsSinceGain() < SETTLED_SECONDS)) known.put(key, shown);
     }
 
     private void sees(RouteSight now) {
@@ -534,7 +537,7 @@ public final class RouteSearchController {
                         ended = ended();
                         return true;
                     }
-                    tick(route.rows.get(tick), blocks.patchesAtRow(ask.first - route.lead + tick));
+                    tick(route.rows.get(tick), blocks, ask.first - route.lead + tick);
                     tick++;
                     if (tick < route.rows.size() && System.nanoTime() >= until) {
                         at = simulator.saveCheckpoint();
@@ -558,8 +561,9 @@ public final class RouteSearchController {
     private void refuses(Route route, String ended) {
         String changed = run.changedBlocks(ask, mc);
         outdated |= changed != null;
-        System.out.println("[PKC-ROUTE] the game refuses a route of " + route.ticks() + " ticks from tick " + (ask.first + 1) + ", in the game it ended " + ended
-                + ", blocks since the search began: " + (changed == null ? "none changed" : changed));
+        String blocks = "blocks since the search began: " + (changed == null ? "none changed" : changed);
+        System.out.println("[PKC-ROUTE] the game refuses " + (run.known ? "the remembered route of " : "a route of ") + route.ticks() + " ticks from tick " + (ask.first + 1)
+                + ", in the game it ended " + ended + ", " + (run.known ? "a new search starts" : blocks));
     }
 
     boolean isOutdated() {

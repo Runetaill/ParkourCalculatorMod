@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.button;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.route.goal.ConstraintGoal;
 import de.legoshi.parkourcalc.core.route.hop.RouteHops;
+import de.legoshi.parkourcalc.core.route.hop.HopScenes;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.ButtonHint;
 import de.legoshi.parkourcalc.core.route.model.FastMovement;
@@ -300,6 +301,73 @@ public class PressSearchTest {
         for (int t = 0; t + 1 < played.length; t++) {
             assertFalse(PistonMove.touches(timeline[Math.min(t, timeline.length - 1)], played[t], played[t + 1]));
         }
+    }
+
+    @Test
+    public void twoSlimeCannonsThrowThePlayerOntoATower() {
+        for (int x = -4; x <= 9; x++) {
+            for (int z = -4; z <= 4; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        cannon(4, 0, 0, 5);
+        cannon(8, 4, 0, 7);
+        for (int z = -1; z <= 1; z++) {
+            world.set(4, 9, z, STONE);
+        }
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 3.71, 5.29, true, true), Constraint.range(Constraint.Field.Z, -1.29, 2.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 10.0)), 10.0);
+        FastPlayer from = start();
+        List<RoutePresser.Pressed> seen = new ArrayList<RoutePresser.Pressed>();
+        long until = System.nanoTime() + 40_000_000_000L;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, from, goal, 2, () -> 0, () -> !seen.isEmpty() || System.nanoTime() > until, Thread::new);
+        assertTrue(new PressSearch().search(task, 0.0F, false, null, seen::add));
+        RoutePresser.Pressed route = seen.get(0);
+        assertEquals(2, route.clicks.length);
+        FastWorld[] plain = new FastWorld[route.keys.length];
+        Arrays.fill(plain, world);
+        FastPlayer[] played = ModelReplay.states(route.worlds.on(plain, 0), 0, from, route.keys, route.yaws);
+        assertTrue(GoalReach.of(goal).reached(played[played.length - 1]));
+        assertEquals(2L, Arrays.stream(played).filter(p -> p.motionY == 1.0).count());
+    }
+
+    @Test
+    public void aSlimeCannonThatPushesSidewaysThrowsThePlayerOverAWideGap() throws InterruptedException {
+        for (int x = -3; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        world.set(1, 0, -1, BlockKind.EMPTY);
+        world.set(1, 3, -1, STONE);
+        world.set(0, 1, -1, BlockKind.of("minecraft:sticky_piston", 5, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(1, 1, -1, BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(0, 1, -2, STONE);
+        world.set(1, 1, -2, BlockKind.of("minecraft:stone_button", 1, 0.6F, new double[0]));
+        for (int z = -2; z <= 0; z++) {
+            world.set(9, 0, z, STONE);
+        }
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 8.71, 10.29, true, true), Constraint.range(Constraint.Field.Z, -2.29, 1.29, true, true),
+                Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0)), 1.0);
+        FastPlayer from = start();
+        FastWorld[] plain = new FastWorld[100];
+        Arrays.fill(plain, world);
+        List<PressWay> seen = new ArrayList<PressWay>();
+        long until = System.nanoTime() + 20_000_000_000L;
+        PressCannons cannons = new PressCannons(new PressWay(from, plain), goal, PressedBlocks.findSwitches(world, new int[]{-3, 0, -3}, new int[]{3, 3, 3}), HopScenes.withClicks(), () -> plain.length - 1, seen::add);
+        cannons.run(() -> !seen.isEmpty() || System.nanoTime() > until);
+        PressWay way = seen.get(0);
+        assertEquals(1, way.presses());
+        FastPlayer[] played = ModelReplay.states(way.over(plain, 0), 0, from, way.keys, way.yaws);
+        assertTrue(GoalReach.of(goal).reached(played[played.length - 1]));
+        assertTrue(Arrays.stream(played).anyMatch(p -> p.motionX == 1.0));
+    }
+
+    private void cannon(int x, int y, int z, int beside) {
+        world.set(x, y, z, BlockKind.of("minecraft:sticky_piston", 1, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(x, y + 1, z, BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(beside, y, z, STONE);
+        world.set(beside, y + 1, z, BlockKind.of("minecraft:stone_button", 5, 0.6F, new double[0]));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.BlockKind;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -135,6 +136,7 @@ final class StepBlocks {
         List<Top> tops = new ArrayList<Top>();
         List<StepWalls.Box> all = new ArrayList<StepWalls.Box>();
         for (Slice slice : slices) {
+            RunGroup.check();
             tops.addAll(slice.tops);
             all.addAll(slice.boxes);
             shut.addAll(slice.shut);
@@ -334,6 +336,7 @@ final class StepBlocks {
             }
         }
         for (Top first : open) {
+            RunGroup.check();
             if (first.surface >= 0) {
                 continue;
             }
@@ -612,6 +615,12 @@ final class StepBlocks {
             out++;
         }
         return out;
+    }
+
+    FastWorld with(BitSet when, int tick) {
+        int now = version(tick);
+        int next = when.nextSetBit(now);
+        return next == now ? null : worlds.get(next < 0 ? when.previousSetBit(now) : next);
     }
 
     int settled() {

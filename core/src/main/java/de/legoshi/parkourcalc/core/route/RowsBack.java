@@ -13,6 +13,7 @@ import de.legoshi.parkourcalc.core.route.model.RouteCalmer.Path;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
 import de.legoshi.parkourcalc.core.route.model.RowsReturn;
 import de.legoshi.parkourcalc.core.route.smooth.RouteCalmed;
+import de.legoshi.parkourcalc.core.route.smooth.RouteSwings;
 import de.legoshi.parkourcalc.core.route.smooth.RouteSpot;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -47,6 +48,7 @@ final class RowsBack {
     private final Played old;
     private final int most;
     private final RowsClicks clicks;
+    private RouteSwings swings;
 
     RowsBack(RouteAsk ask, RouteGoal goal, FastPlayer from, FastWorld[] now) {
         this(ask, goal, from, now, null);
@@ -99,8 +101,9 @@ final class RowsBack {
         BooleanSupplier late = () -> stopped.getAsBoolean() || System.nanoTime() - began > (patient ? PATIENT_NANOS : 2L * LOOK_NANOS);
         Fit best = null;
         int tried = -1;
+        int free = clicks == null ? behindClicks(rows) : clicks.behind;
         for (int wanted : patient ? MORE_LEADS : LEADS) {
-            int lead = Math.min(wanted, clicks == null ? rows.size() : clicks.behind);
+            int lead = Math.min(wanted, free);
             if (late.getAsBoolean() || best != null && (best.calm() || System.nanoTime() - began > LOOK_NANOS)) break;
             if (lead == tried) continue;
             tried = lead;
@@ -108,6 +111,12 @@ final class RowsBack {
             if (fit != null && fit.beats(best)) best = fit;
         }
         return best == null && ends(route.end(), old.states[0]) ? new Fit(rows, turned(route), 0.0, 0) : best;
+    }
+
+    private static int behindClicks(List<InputRow> rows) {
+        int free = 0;
+        while (free < rows.size() && !RouteRows.clicks(rows.get(rows.size() - 1 - free))) free++;
+        return free;
     }
 
     private static boolean ends(FastPlayer p, FastPlayer q) {
@@ -146,8 +155,9 @@ final class RowsBack {
         double[] best = {RouteCalmed.worth(task, all)};
         if (ask.smooths) {
             Played were = whole(new Fit(ask.old, ask.later.subList(0, 1), 0.0, 0), whole.worlds);
-            best[0] = Math.min(best[0], RouteJob.NOTICED * RouteCalmed.worth(task, all.with(were.keys, were.yaws)));
+            best[0] = Math.min(best[0], RouteJob.noticed(RouteCalmed.worth(task, all.with(were.keys, were.yaws)), n));
         }
+        if (swings == null) swings = new RouteSwings(from.yaw, all);
         for (int room : ROOMS) {
             int rest = Math.min(most, Math.max(1, fit.ticks()) + room);
             RouteEngine.Task on = task.to(new RouteSpot(old.states[rest]), whole.worlds, from, () -> 0, () -> false).on(task.threads);
@@ -157,9 +167,11 @@ final class RowsBack {
                 Fit next = whole.closed(keys, yaws, task::over);
                 if (next == null || next.broken > fit.broken) return false;
                 Played then = whole(next, whole.worlds);
-                double worth = RouteCalmed.worth(task, all.with(then.keys, then.yaws));
-                if (worth >= Math.min(best[0], bar) || !found.test(next)) return false;
+                Path calm = all.with(then.keys, then.yaws);
+                double worth = RouteCalmed.worth(task, calm);
+                if (worth >= Math.min(best[0], bar) || ask.smooths && !swings.allows(calm) || !found.test(next)) return false;
                 best[0] = worth;
+                swings.shows(calm);
                 return true;
             });
         }

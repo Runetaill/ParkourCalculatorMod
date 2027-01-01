@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.route.far;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.hop.HopRects;
 import de.legoshi.parkourcalc.core.route.model.Far;
 import de.legoshi.parkourcalc.core.route.model.FastPlayer;
@@ -1415,6 +1416,7 @@ final class StepLand {
             if (all.size() >= PLENTY * most) {
                 break;
             }
+            RunGroup.check();
             for (int cell = 0; cell < 9; cell++) {
                 for (Node from : near.getOrDefault(cell(to.x, cell / 3 - 1, to.z, cell % 3 - 1), Collections.<Node>emptyList())) {
                     if (from.part == to.part || from.hops.containsKey(to) || Far.of(from.x - to.x, from.z - to.z) > FURTHEST) {

@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 public final class BlockOverrideWorld {
 
@@ -24,6 +25,7 @@ public final class BlockOverrideWorld {
     private final SelectionManager selection;
     private BlockPatcher patcher;
     private BlockReader reader;
+    private UnaryOperator<String> fullStates = UnaryOperator.identity();
     private ShapeSource shapes = new ShapeSource() {
         @Override
         public List<AABB> shape(String spec) {
@@ -92,6 +94,10 @@ public final class BlockOverrideWorld {
 
     public void setBlockReader(BlockReader reader) {
         this.reader = reader;
+    }
+
+    public void setFullStates(UnaryOperator<String> states) {
+        this.fullStates = states;
     }
 
     public void setOnDesync(DesyncListener listener) {
@@ -270,10 +276,13 @@ public final class BlockOverrideWorld {
         return want.id.endsWith("lever") || want.id.endsWith("_button");
     }
 
-    public String restingBlockAt(int x, int y, int z) {
+    public boolean restsAs(int x, int y, int z, String spec) {
         String[] applied = appliedBefore.get(BlockPatch.posKey(x, y, z));
-        if (applied != null) return applied[0];
-        return reader == null ? null : reader.blockAt(x, y, z);
+        String now = applied != null ? applied[0] : reader == null ? null : reader.blockAt(x, y, z);
+        if (now == null) return false;
+        if (BlockOverride.Spec.parse(spec).fits(now)) return true;
+        String full = fullStates.apply(spec);
+        return full != null && BlockOverride.Spec.parse(full).fits(now);
     }
 
     public List<BlockPatch> leavingBlocks() {
@@ -295,7 +304,7 @@ public final class BlockOverrideWorld {
         appliedRow = row;
         appliedModCount = overrides.modCount();
         List<BlockPatch> patches = replayRow >= 0 && !replayStepped
-                ? overrides.patchesBeforeClicksAtRow(row) : overrides.patchesAtRow(row, !replayStepped);
+                ? overrides.patchesBeforeClicksAtRow(row) : replayStepped ? overrides.replayedAtRow(row) : overrides.patchesAtRow(row);
         if (!apply(patches, overrides.basesByPosition())) appliedRow = Integer.MIN_VALUE;
     }
 

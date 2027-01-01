@@ -66,6 +66,26 @@ public class StepWeighTest {
         assertEquals(before, up.cost(speed + 0.1), 0.0);
     }
 
+    @Test(timeout = 60000)
+    public void aSlimeThatComesBackLaterWithoutAClickIsWeighedInTheWorldThatHasIt() {
+        FastWorld later = slimeWorld(8, 6);
+        FastWorld now = later.copy();
+        now.set(3, 0, 0, BlockKind.EMPTY);
+        FastWorld[] timeline = new FastWorld[100];
+        Arrays.fill(timeline, later);
+        Arrays.fill(timeline, 0, 5, now);
+        StepBoard board = board(now, timeline, 8, 7.0);
+        StepMap.Step up = board.step(top(board, 3, 1.0), top(board, 8, 7.0));
+        assertTrue(up.from.moved());
+        double speed = up.weakest() + 0.4;
+        StepArrival early = StepScout.springs(board, up.from, speed, 2);
+        StepArrival late = StepScout.springs(board, up.from, speed, 50);
+        assertTrue(board.worlds(early).at(2) == later);
+        assertTrue(board.worlds(late).at(50) == later);
+        assertFalse(board.weigh.closes(up, early));
+        assertFalse(board.weigh.closes(up, late));
+    }
+
     @Test
     public void aFallAcrossTheSlimeCannotLeaveItSideways() {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
@@ -160,19 +180,27 @@ public class StepWeighTest {
     }
 
     private static StepBoard overASlime(int far, int up) {
+        return board(slimeWorld(far, up), far, up + 1.0);
+    }
+
+    private static FastWorld slimeWorld(int far, int up) {
         FastWorld world = new FastWorld(-20, -10, -20, 30, 50, 20);
         world.set(0, 24, 0, STONE);
         world.set(3, 0, 0, SLIME);
         world.set(far, up, 0, STONE);
-        return board(world, far, up + 1.0);
+        return world;
     }
 
     private static StepBoard board(FastWorld world, int x, double height) {
+        return board(world, null, x, height);
+    }
+
+    private static StepBoard board(FastWorld world, FastWorld[] timeline, int x, double height) {
         FastPlayer start = new FastPlayer();
         int y = world.at(0, 24, 0) == STONE ? 25 : 10;
         Movement189.on(world).reset(start, 0.5, y, 0.5, 0.0, RESTS, 0.0, -90.0F);
         start.onGround = true;
         RouteGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true), Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), height);
-        return RouteSteps.board(new RouteEngine.Task(world, null, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
+        return RouteSteps.board(new RouteEngine.Task(world, timeline, start, goal, 1, () -> 0, () -> false, Thread::new), (keys, yaws) -> false);
     }
 }

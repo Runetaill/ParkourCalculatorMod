@@ -16,9 +16,14 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Queue;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StepWaysTest {
@@ -76,17 +81,61 @@ public class StepWaysTest {
         shortens((ways, shortcuts, task) -> shortcuts.work(task::over));
     }
 
+    @Test
+    public void twoThreadsThatSearchOneJumpInTurnKeepTheirLandings() throws InterruptedException {
+        FastWorld world = world(false);
+        AtomicReference<StepWays.Way> around = around(world);
+        AtomicReference<Runnable> beside = new AtomicReference<Runnable>();
+        long until = System.nanoTime() + NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, origin(world), goal(), 2, () -> around.get().keys.length, () -> System.nanoTime() > until, Thread::new);
+        HopScenes scenes = new HopScenes();
+        scenes.covers(world, around.get().states);
+        StepWays ways = new StepWays(task, scenes, () -> {
+            Runnable next = beside.getAndSet(null);
+            if (next != null) {
+                next.run();
+            }
+            return around.get();
+        }, (keys, yaws) -> false, 1);
+        ways.offers(0, origin(world), new ArrayList<int[]>(), new ArrayList<float[]>());
+        List<StepArrival> line = new ArrayList<StepArrival>(new TreeMap<Integer, StepArrival>(ways.landings).values());
+        StepArrival one = line.get(line.size() - 3);
+        StepArrival other = new StepArrival(one.before, one.node, one.player.copy(), one.keys, one.yaws);
+        StepLand.Node to = line.get(line.size() - 2).node;
+        Queue<Throwable> thrown = new ConcurrentLinkedQueue<Throwable>();
+        Thread second = new Thread(() -> ways.searches(job(ways, other, to), other.before));
+        second.setUncaughtExceptionHandler((thread, e) -> thrown.add(e));
+        beside.set(() -> {
+            second.start();
+            while (second.getState() != Thread.State.BLOCKED && second.isAlive()) {
+                LockSupport.parkNanos(1_000_000L);
+            }
+        });
+        ways.searches(job(ways, one, to), one.before);
+        assertNull("no jump landed", beside.get());
+        second.join();
+        assertTrue(thrown.isEmpty());
+    }
+
+    private static StepWays.Job job(StepWays ways, StepArrival from, StepLand.Node to) {
+        return new StepWays.Job(from, ways.edge(from.node, to), 6, 20, 0.6, 1.0);
+    }
+
     private interface Search {
         void run(StepWays ways, StepShortcuts shortcuts, RouteEngine.Task task);
     }
 
-    private static void shortens(Search search) {
-        FastWorld slow = world(false);
+    private static AtomicReference<StepWays.Way> around(FastWorld slow) {
         AtomicReference<StepWays.Way> best = new AtomicReference<StepWays.Way>();
         long end = System.nanoTime() + NANOS;
         RouteEngine.Task around = new RouteEngine.Task(slow, null, origin(slow), goal(), 2, () -> best.get() == null ? 0 : best.get().keys.length, () -> best.get() != null || System.nanoTime() > end, Thread::new);
         new RouteSteps().search(around, (keys, yaws) -> best.compareAndSet(null, way(slow, keys, yaws)));
         assertNotNull("no way around", best.get());
+        return best;
+    }
+
+    private static void shortens(Search search) {
+        AtomicReference<StepWays.Way> best = around(world(false));
         FastWorld world = world(true);
         int most = best.get().keys.length - FEWER;
         best.set(way(world, best.get().keys, best.get().yaws));

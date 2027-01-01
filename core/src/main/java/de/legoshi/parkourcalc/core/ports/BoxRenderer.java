@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.ports;
 
+import de.legoshi.parkourcalc.core.render.PathVertexLayout;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 /**
@@ -31,5 +32,14 @@ public interface BoxRenderer {
 
     default void drawTriangle(double x1, double y1, double z1, double x2, double y2, double z2, double x3, double y3, double z3, int argb1, int argb2, int argb3) {
         drawTriangle(x1, y1, z1, x2, y2, z2, x3, y3, z3, argb1);
+    }
+
+    default void drawArrow(double[] corners, int argb) {
+        int[] t = PathVertexLayout.ARROW_TRIANGLES;
+        for (int i = 0; i < t.length; i += 3) {
+            int a = 3 * t[i], b = 3 * t[i + 1], c = 3 * t[i + 2];
+            drawTriangle(corners[a], corners[a + 1], corners[a + 2], corners[b], corners[b + 1], corners[b + 2],
+                    corners[c], corners[c + 1], corners[c + 2], argb);
+        }
     }
 }

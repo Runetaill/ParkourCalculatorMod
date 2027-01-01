@@ -238,9 +238,7 @@ final class StepKnown {
         for (StepArrival known : root.ways()) {
             StepArrival from = own.get(known.before);
             boolean ends = StepWorlds.on(known.player, board.task.goal);
-            if (known.node.aim && !ends) {
-                continue;
-            }
+            boolean besideGoal = known.node.aim && !ends;
             StepArrival next = new StepArrival(from, ends ? map.aims.get(0) : known.node, known.player, known.keys, known.yaws);
             next.laid = true;
             if (!known.clicks.isEmpty()) {
@@ -249,7 +247,7 @@ final class StepKnown {
             }
             own.put(known, next);
             legs.put(next, legs.get(known));
-            taken += board.takes(next) ? 1 : 0;
+            taken += !besideGoal && board.takes(next) ? 1 : 0;
         }
         return taken;
     }

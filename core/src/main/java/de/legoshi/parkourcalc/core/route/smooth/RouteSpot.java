@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 public final class RouteSpot implements RouteGoal {
 
     private static final double AIMED = 3.0e-5;
+    private static final double LEVEL = 1.0e-6;
 
     private final FastPlayer p;
 
@@ -19,7 +20,7 @@ public final class RouteSpot implements RouteGoal {
 
     @Override
     public boolean reached(RouteProbe probe) {
-        return probe.onGround == p.onGround && Math.abs(probe.position.x - p.posX) <= Path.LOOSE && Math.abs(probe.position.z - p.posZ) <= Path.LOOSE;
+        return probe.onGround == p.onGround && Math.abs(probe.position.y - p.posY) <= LEVEL && Math.abs(probe.position.x - p.posX) <= Path.LOOSE && Math.abs(probe.position.z - p.posZ) <= Path.LOOSE;
     }
 
     @Override

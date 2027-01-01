@@ -447,9 +447,18 @@ public final class BoxController {
             return;
         }
         for (int i = 0; i < n; i++) {
-            if (!inRange(i, camX, camY, camZ, maxDistanceSq)) continue;
             emitConstraintPlates(renderer, source.platesAt(i), palette, outlinePass, i);
         }
+    }
+
+    public int constraintsInRange(ConstraintBoxSource source, double camX, double camY, double camZ, double maxDistanceSq) {
+        Iterable<Integer> sparse = source.populatedTicks();
+        if (sparse == null || maxDistanceSq == Double.POSITIVE_INFINITY) return 0;
+        int hash = 1;
+        for (int i : sparse) {
+            if (i >= 0 && i < positions.size() && inRange(i, camX, camY, camZ, maxDistanceSq)) hash = 31 * hash + i;
+        }
+        return hash;
     }
 
     private void emitConstraintPlates(BoxRenderer renderer, List<ConstraintPlate> plates,
@@ -474,15 +483,17 @@ public final class BoxController {
         }
     }
 
-    public int constraintFaceVertexCount(ConstraintBoxSource source, ConstraintPalette palette) {
+    public int constraintFaceVertexCount(ConstraintBoxSource source, ConstraintPalette palette,
+                                         double camX, double camY, double camZ, double maxDistanceSq) {
         CountingBoxRenderer counter = new CountingBoxRenderer(BoxRenderer.Mode.FACES);
-        renderConstraints(counter, source, palette, false, 0, 0, 0, Double.POSITIVE_INFINITY);
+        renderConstraints(counter, source, palette, false, camX, camY, camZ, maxDistanceSq);
         return (int) counter.vertexCount();
     }
 
-    public int constraintLineVertexCount(ConstraintBoxSource source, ConstraintPalette palette) {
+    public int constraintLineVertexCount(ConstraintBoxSource source, ConstraintPalette palette,
+                                         double camX, double camY, double camZ, double maxDistanceSq) {
         CountingBoxRenderer counter = new CountingBoxRenderer(BoxRenderer.Mode.LINES);
-        renderConstraints(counter, source, palette, true, 0, 0, 0, Double.POSITIVE_INFINITY);
+        renderConstraints(counter, source, palette, true, camX, camY, camZ, maxDistanceSq);
         return (int) counter.vertexCount();
     }
 
@@ -673,6 +684,15 @@ public final class BoxController {
         }
     }
 
+    public void renderHitDistanceLinesOf(Iterable<Integer> ticks, BoxRenderer renderer, ReachProbe probe, int missArgb, int hitArgb,
+                                         double camX, double camY, double camZ, double maxDistanceSq) {
+        for (int i : ticks) {
+            if (i >= 0 && i < positions.size() && inRange(i, camX, camY, camZ, maxDistanceSq)) {
+                renderHitDistanceLineAt(renderer, probe, i, missArgb, hitArgb);
+            }
+        }
+    }
+
     public void renderHitDistanceLineAt(BoxRenderer renderer, ReachProbe probe, int i, int missArgb, int hitArgb) {
         if (i < 0 || i + 1 >= states.size()) return;
         Vec3dCore p = positions.get(i);
@@ -696,38 +716,26 @@ public final class BoxController {
         double h = ARROW_THICKNESS * 0.5;
         double tipX = cx + dx * ARROW_SHAFT_LEN, tipY = cy + dy * ARROW_SHAFT_LEN, tipZ = cz + dz * ARROW_SHAFT_LEN;
         double baseX = tipX - dx * ARROW_HEAD_LEN, baseY = tipY - dy * ARROW_HEAD_LEN, baseZ = tipZ - dz * ARROW_HEAD_LEN;
-        double ox = ux * h, oy = uy * h, oz = uz * h;
+        double w = ARROW_HEAD_HALF_WIDTH;
+        double[] corners = new double[3 * PathVertexLayout.ARROW_CORNERS];
+        putPair(corners, 0, cx - rx * h, cy - ry * h, cz - rz * h, ux * h, uy * h, uz * h);
+        putPair(corners, 1, cx + rx * h, cy + ry * h, cz + rz * h, ux * h, uy * h, uz * h);
+        putPair(corners, 2, baseX + rx * h, baseY + ry * h, baseZ + rz * h, ux * h, uy * h, uz * h);
+        putPair(corners, 3, baseX - rx * h, baseY - ry * h, baseZ - rz * h, ux * h, uy * h, uz * h);
+        putPair(corners, 4, baseX + rx * w, baseY + ry * w, baseZ + rz * w, ux * h, uy * h, uz * h);
+        putPair(corners, 5, baseX - rx * w, baseY - ry * w, baseZ - rz * w, ux * h, uy * h, uz * h);
+        putPair(corners, 6, tipX, tipY, tipZ, ux * h, uy * h, uz * h);
+        renderer.drawArrow(corners, argb);
+    }
 
-        // Shaft: oriented thin box from box center to the base of the head.
-        double p0x = cx - rx * h, p0y = cy - ry * h, p0z = cz - rz * h;
-        double p1x = cx + rx * h, p1y = cy + ry * h, p1z = cz + rz * h;
-        double p2x = baseX + rx * h, p2y = baseY + ry * h, p2z = baseZ + rz * h;
-        double p3x = baseX - rx * h, p3y = baseY - ry * h, p3z = baseZ - rz * h;
-        renderer.drawTriangle(p0x - ox, p0y - oy, p0z - oz, p1x - ox, p1y - oy, p1z - oz, p2x - ox, p2y - oy, p2z - oz, argb);
-        renderer.drawTriangle(p0x - ox, p0y - oy, p0z - oz, p2x - ox, p2y - oy, p2z - oz, p3x - ox, p3y - oy, p3z - oz, argb);
-        renderer.drawTriangle(p0x + ox, p0y + oy, p0z + oz, p2x + ox, p2y + oy, p2z + oz, p1x + ox, p1y + oy, p1z + oz, argb);
-        renderer.drawTriangle(p0x + ox, p0y + oy, p0z + oz, p3x + ox, p3y + oy, p3z + oz, p2x + ox, p2y + oy, p2z + oz, argb);
-        renderer.drawTriangle(p0x - ox, p0y - oy, p0z - oz, p1x + ox, p1y + oy, p1z + oz, p0x + ox, p0y + oy, p0z + oz, argb);
-        renderer.drawTriangle(p0x - ox, p0y - oy, p0z - oz, p1x - ox, p1y - oy, p1z - oz, p1x + ox, p1y + oy, p1z + oz, argb);
-        renderer.drawTriangle(p1x - ox, p1y - oy, p1z - oz, p2x + ox, p2y + oy, p2z + oz, p1x + ox, p1y + oy, p1z + oz, argb);
-        renderer.drawTriangle(p1x - ox, p1y - oy, p1z - oz, p2x - ox, p2y - oy, p2z - oz, p2x + ox, p2y + oy, p2z + oz, argb);
-        renderer.drawTriangle(p2x - ox, p2y - oy, p2z - oz, p3x + ox, p3y + oy, p3z + oz, p2x + ox, p2y + oy, p2z + oz, argb);
-        renderer.drawTriangle(p2x - ox, p2y - oy, p2z - oz, p3x - ox, p3y - oy, p3z - oz, p3x + ox, p3y + oy, p3z + oz, argb);
-        renderer.drawTriangle(p3x - ox, p3y - oy, p3z - oz, p0x + ox, p0y + oy, p0z + oz, p3x + ox, p3y + oy, p3z + oz, argb);
-        renderer.drawTriangle(p3x - ox, p3y - oy, p3z - oz, p0x - ox, p0y - oy, p0z - oz, p0x + ox, p0y + oy, p0z + oz, argb);
-
-        // Head: filled triangle, drawn as two coincident triangles for a slight Y extent so it reads from above/below.
-        double c1x = baseX + rx * ARROW_HEAD_HALF_WIDTH, c1y = baseY + ry * ARROW_HEAD_HALF_WIDTH, c1z = baseZ + rz * ARROW_HEAD_HALF_WIDTH;
-        double c2x = baseX - rx * ARROW_HEAD_HALF_WIDTH, c2y = baseY - ry * ARROW_HEAD_HALF_WIDTH, c2z = baseZ - rz * ARROW_HEAD_HALF_WIDTH;
-        renderer.drawTriangle(tipX - ox, tipY - oy, tipZ - oz, c1x - ox, c1y - oy, c1z - oz, c2x - ox, c2y - oy, c2z - oz, argb);
-        renderer.drawTriangle(tipX + ox, tipY + oy, tipZ + oz, c2x + ox, c2y + oy, c2z + oz, c1x + ox, c1y + oy, c1z + oz, argb);
-        // Side walls so the head has thickness when viewed edge-on.
-        renderer.drawTriangle(tipX - ox, tipY - oy, tipZ - oz, c1x + ox, c1y + oy, c1z + oz, tipX + ox, tipY + oy, tipZ + oz, argb);
-        renderer.drawTriangle(tipX - ox, tipY - oy, tipZ - oz, c1x - ox, c1y - oy, c1z - oz, c1x + ox, c1y + oy, c1z + oz, argb);
-        renderer.drawTriangle(tipX - ox, tipY - oy, tipZ - oz, tipX + ox, tipY + oy, tipZ + oz, c2x + ox, c2y + oy, c2z + oz, argb);
-        renderer.drawTriangle(tipX - ox, tipY - oy, tipZ - oz, c2x + ox, c2y + oy, c2z + oz, c2x - ox, c2y - oy, c2z - oz, argb);
-        renderer.drawTriangle(c1x - ox, c1y - oy, c1z - oz, c2x + ox, c2y + oy, c2z + oz, c1x + ox, c1y + oy, c1z + oz, argb);
-        renderer.drawTriangle(c1x - ox, c1y - oy, c1z - oz, c2x - ox, c2y - oy, c2z - oz, c2x + ox, c2y + oy, c2z + oz, argb);
+    private static void putPair(double[] corners, int pair, double x, double y, double z, double ox, double oy, double oz) {
+        int at = 6 * pair;
+        corners[at] = x - ox;
+        corners[at + 1] = y - oy;
+        corners[at + 2] = z - oz;
+        corners[at + 3] = x + ox;
+        corners[at + 4] = y + oy;
+        corners[at + 5] = z + oz;
     }
 
     public void renderYawGizmo(BoxRenderer renderer, Vec3dCore center, double yawDegrees, double radius, int circleArgb, int directionArgb) {

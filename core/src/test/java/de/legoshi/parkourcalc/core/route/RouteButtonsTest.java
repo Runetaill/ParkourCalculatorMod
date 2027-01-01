@@ -217,10 +217,13 @@ public class RouteButtonsTest extends RouteBench {
 
     @Test
     public void theFirstGainOfAPressHasToBeOneYouCanSee() {
-        assertFalse(RouteJob.isCalmer(74.70, 74.75, true));
-        assertTrue(RouteJob.isCalmer(74.70, 74.75, false));
-        assertFalse(RouteJob.isCalmer(74.75, 74.75, false));
-        assertTrue(RouteJob.isCalmer(64.9, 74.75, true));
+        assertFalse(RouteJob.isCalmer(74.70, 74.75, 80, true));
+        assertTrue(RouteJob.isCalmer(74.70, 74.75, 80, false));
+        assertFalse(RouteJob.isCalmer(74.75, 74.75, 80, false));
+        assertTrue(RouteJob.isCalmer(64.9, 74.75, 80, true));
+        assertFalse(RouteJob.isCalmer(214.4, 216.2, 80, true));
+        assertTrue(RouteJob.isCalmer(214.4, 216.2, 389, true));
+        assertFalse(RouteJob.isCalmer(216.1, 216.2, 389, true));
     }
 
     @Test

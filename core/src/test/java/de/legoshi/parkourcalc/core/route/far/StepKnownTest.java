@@ -22,6 +22,7 @@ import java.util.Arrays;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class StepKnownTest {
@@ -124,6 +125,40 @@ public class StepKnownTest {
         double furthest = furthest(found);
         assertEquals(10.5, furthest, 0.6);
         assertEquals(null, found[0]);
+    }
+
+    private RouteGoal besideTheOldLanding(double block) {
+        RouteEngine.Task whole = new RouteEngine.Task(world, null, start(), goal(), 1, () -> 0, () -> false, Thread::new);
+        StepKnown known = new StepKnown(ways, RouteSteps.board(whole, (keys, yaws) -> false));
+        double landed = known.root(start()).ways().stream().filter(at -> at.node.x == block + 0.5).mapToDouble(at -> at.player.posX).max().getAsDouble();
+        boolean front = landed > block + 0.5;
+        return new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, front ? block - 0.3 : landed + 0.05, front ? landed - 0.05 : block + 1.3, true, true),
+                Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true)), 1.0);
+    }
+
+    @Test
+    public void landingsBehindAnOldOneOnTheNewGoalBlockKeepTheirWholeWay() {
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), besideTheOldLanding(13), 1, () -> 0, () -> false, Thread::new);
+        StepBoard board = RouteSteps.board(task, (keys, yaws) -> true);
+        StepKnown.starts(ways, board);
+        assertTrue(board.arrivals().stream().anyMatch(at -> at.node.x > 14.0));
+        for (StepArrival at : board.arrivals()) {
+            StepArrival first = at;
+            while (first.before != null) {
+                first = first.before;
+            }
+            assertSame(board.start, first);
+            assertEquals(at.tick, at.allKeys().length);
+        }
+    }
+
+    @Test
+    public void aGoalOnABlockOldWaysCrossedIsStillFound() {
+        int[][] found = new int[1][];
+        long until = System.nanoTime() + MOST_NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(world, null, start(), besideTheOldLanding(13), 2, () -> found[0] == null ? 0 : found[0].length, () -> found[0] != null || System.nanoTime() > until, Thread::new);
+        new RouteSteps(() -> false, () -> true, ways).search(task, (keys, yaws) -> (found[0] = keys) != null);
+        assertNotNull(found[0]);
     }
 
     @Test

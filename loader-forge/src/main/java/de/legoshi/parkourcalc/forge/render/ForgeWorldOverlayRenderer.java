@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
-import de.legoshi.parkourcalc.core.render.ReachProbe;
 import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -14,14 +13,9 @@ import de.legoshi.parkourcalc.core.ui.BoxStyle;
 import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.YawGizmoController;
+import de.legoshi.parkourcalc.forge.core.render.ForgePathGeometry;
 import net.minecraft.client.Minecraft;
-//? if >=1.12
-import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.Tessellator;
-//? if <1.12
-//import net.minecraft.client.renderer.WorldRenderer;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.Entity;
 import org.lwjgl.opengl.GL11;
 
@@ -43,7 +37,7 @@ public final class ForgeWorldOverlayRenderer {
     private final YawGizmoController yawGizmo;
     private final Supplier<AngleSolverState> angleSolver;
     private final WorldMarks marks;
-    private final ForgeCachedBoxGeometry cached = new ForgeCachedBoxGeometry();
+    private final ForgePathGeometry cached = new ForgePathGeometry();
 
     public ForgeWorldOverlayRenderer(BoxController boxController, Settings settings, SelectionManager selection,
                                        YawGizmoController yawGizmo, Supplier<AngleSolverState> angleSolver,
@@ -92,9 +86,10 @@ public final class ForgeWorldOverlayRenderer {
         /*GL11.glLineWidth(BoxStyle.LINE_WIDTH);
         *///?}
 
-        PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection);
         double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+        PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection, camX, camY, camZ, maxDistSq);
         cached.ensureBuilt(boxController, plan, settings, camX, camY, camZ, maxDistSq);
+        cached.keepOutlines(marks, camX, camY, camZ);
 
         GlStateManager.pushMatrix();
         GlStateManager.translate(cached.anchorX() - camX, cached.anchorY() - camY, cached.anchorZ() - camZ);
@@ -109,14 +104,7 @@ public final class ForgeWorldOverlayRenderer {
             double yawDeg = pitchMode ? yawGizmo.getPlaneYawDegrees()
                     : (liveYaw != null ? liveYaw : boxController.getYaw(gizmoIdx));
             if (center != null) {
-                Tessellator tess = Tessellator.getInstance();
-                //? if >=1.12 {
-                BufferBuilder buf = tess.getBuffer();
-                //?} else {
-                /*WorldRenderer buf = tess.getWorldRenderer();
-                *///?}
-                buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
-                ForgeBoxRenderer linesRenderer = new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.LINES);
+                ForgeBoxRenderer linesRenderer = new ForgeBoxRenderer(camX, camY, camZ, BoxRenderer.Mode.LINES);
                 double radius = BoxStyle.yawGizmoRadius(camX - center.x, camY - center.y, camZ - center.z);
                 if (pitchMode) {
                     boxController.renderPitchGizmo(linesRenderer, center, yawDeg, yawGizmo.getGizmoPitchDegrees(), radius,
@@ -127,35 +115,23 @@ public final class ForgeWorldOverlayRenderer {
                             BoxStyle.yawGizmoCircleArgb(settings),
                             BoxStyle.yawGizmoDirectionArgb(settings));
                 }
-                tess.draw();
+                linesRenderer.finish();
             }
         }
 
-        if (marks.shown()) {
-            Tessellator tess = Tessellator.getInstance();
-            //? if >=1.12 {
-            BufferBuilder buf = tess.getBuffer();
-            //?} else {
-            /*WorldRenderer buf = tess.getWorldRenderer();
-            *///?}
-            buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
-            marks.render(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES));
-            tess.draw();
+        if (marks.hasPointers()) {
+            ForgeBoxRenderer faces = new ForgeBoxRenderer(camX, camY, camZ, BoxRenderer.Mode.FACES);
+            marks.renderPointers(faces, camX, camY, camZ);
+            faces.finish();
         }
 
         if (marks.glows()) {
-            Tessellator tess = Tessellator.getInstance();
-            //? if >=1.12 {
-            BufferBuilder buf = tess.getBuffer();
-            //?} else {
-            /*WorldRenderer buf = tess.getWorldRenderer();
-            *///?}
             GlStateManager.depthMask(false);
             GlStateManager.disableAlpha();
             GlStateManager.shadeModel(GL11.GL_SMOOTH);
-            buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
-            marks.renderGlow(new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES), camX, camY, camZ);
-            tess.draw();
+            ForgeBoxRenderer faces = new ForgeBoxRenderer(camX, camY, camZ, BoxRenderer.Mode.FACES);
+            marks.renderGlow(faces, camX, camY, camZ);
+            faces.finish();
             GlStateManager.shadeModel(GL11.GL_FLAT);
             GlStateManager.enableAlpha();
             GlStateManager.depthMask(true);
@@ -164,21 +140,10 @@ public final class ForgeWorldOverlayRenderer {
         if (settings.showHitDistanceLines && settings.hitDistanceSelectedOnly) {
             Set<Integer> selected = selection.getSelectedBoxes();
             if (!selected.isEmpty()) {
-                Tessellator tess = Tessellator.getInstance();
-                //? if >=1.12 {
-                BufferBuilder buf = tess.getBuffer();
-                //?} else {
-                /*WorldRenderer buf = tess.getWorldRenderer();
-                *///?}
-                buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
-                ForgeBoxRenderer linesRenderer = new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.LINES);
-                ReachProbe probe = PathRenderPlan.reachProbe();
-                int miss = BoxStyle.hitDistanceMissArgb(settings);
-                int hit = BoxStyle.hitDistanceHitArgb(settings);
-                for (int i : selected) {
-                    boxController.renderHitDistanceLineAt(linesRenderer, probe, i, miss, hit);
-                }
-                tess.draw();
+                ForgeBoxRenderer linesRenderer = new ForgeBoxRenderer(camX, camY, camZ, BoxRenderer.Mode.LINES);
+                boxController.renderHitDistanceLinesOf(selected, linesRenderer, PathRenderPlan.reachProbe(),
+                        BoxStyle.hitDistanceMissArgb(settings), BoxStyle.hitDistanceHitArgb(settings), camX, camY, camZ, maxDistSq);
+                linesRenderer.finish();
             }
         }
 
@@ -213,25 +178,18 @@ public final class ForgeWorldOverlayRenderer {
         GlStateManager.enableBlend();
         GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-        Tessellator tess = Tessellator.getInstance();
-        //? if >=1.12 {
-        BufferBuilder buf = tess.getBuffer();
-        //?} else {
-        /*WorldRenderer buf = tess.getWorldRenderer();
-        *///?}
-
-        buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
-        emitSelections(st, new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.FACES), true);
-        tess.draw();
+        ForgeBoxRenderer faces = new ForgeBoxRenderer(camX, camY, camZ, BoxRenderer.Mode.FACES);
+        emitSelections(st, faces, true);
+        faces.finish();
 
         //? if >=1.12 {
         GlStateManager.glLineWidth(BoxStyle.LINE_WIDTH);
         //?} else {
         /*GL11.glLineWidth(BoxStyle.LINE_WIDTH);
         *///?}
-        buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
-        emitSelections(st, new ForgeBoxRenderer(buf, camX, camY, camZ, BoxRenderer.Mode.LINES), false);
-        tess.draw();
+        ForgeBoxRenderer lines = new ForgeBoxRenderer(camX, camY, camZ, BoxRenderer.Mode.LINES);
+        emitSelections(st, lines, false);
+        lines.finish();
 
         GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
         GlStateManager.disableBlend();

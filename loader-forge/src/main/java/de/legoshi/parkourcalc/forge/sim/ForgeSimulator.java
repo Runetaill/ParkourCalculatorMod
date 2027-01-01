@@ -7,6 +7,8 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.LazyEntitySimulator;
 import de.legoshi.parkourcalc.core.sim.Hitbox;
+//? if <1.12
+//import de.legoshi.parkourcalc.core.sim.MovingBlock;
 import de.legoshi.parkourcalc.core.sim.ServerSimEvent;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.ServerTickSample;
@@ -303,6 +305,18 @@ public final class ForgeSimulator extends LazyEntitySimulator<SimulatorEntity> {
         preloadChunksAround(e);
         return BlockOverridePlacer.place(e.getEntityWorld(), patches);
     }
+
+    //? if <1.12 {
+    /*@Override
+    protected void tickBesideMovingBlocks(final SimulatorEntity e, List<MovingBlock> blocks) {
+        MovingPistons.tick(e.getEntityWorld(), e, blocks, new Runnable() {
+            @Override
+            public void run() {
+                tickEntity(e);
+            }
+        });
+    }
+    *///?}
 
     @Override
     protected float getEntityPitch(SimulatorEntity e) {

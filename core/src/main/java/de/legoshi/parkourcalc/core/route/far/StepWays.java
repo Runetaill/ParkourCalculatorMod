@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.route.model.FastWorld;
 import de.legoshi.parkourcalc.core.route.model.HeapFloor;
 import de.legoshi.parkourcalc.core.route.model.ModelReplay;
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.model.Skips;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -79,7 +80,7 @@ public final class StepWays implements HeapFloor.Eased {
         }
     }
 
-    private static final class Job {
+    static final class Job {
         private final StepArrival from;
         private final WayEdge edge;
         private final int level;
@@ -87,7 +88,7 @@ public final class StepWays implements HeapFloor.Eased {
         private final double seconds;
         private final double worth;
 
-        private Job(StepArrival from, WayEdge edge, int level, int most, double seconds, double worth) {
+        Job(StepArrival from, WayEdge edge, int level, int most, double seconds, double worth) {
             this.from = from;
             this.edge = edge;
             this.level = level;
@@ -98,6 +99,7 @@ public final class StepWays implements HeapFloor.Eased {
     }
 
     private final RouteEngine.Task task;
+    private final Skips skips = new Skips();
     private final Supplier<Way> now;
     private final RouteEngine.Found found;
     private final FastWorld world;
@@ -198,6 +200,8 @@ public final class StepWays implements HeapFloor.Eased {
             long began = StepClock.nanos();
             try {
                 asks(job);
+            } catch (RuntimeException e) {
+                skips.adds(e);
             } finally {
                 ends(job, (StepClock.nanos() - began) / 1.0e9);
             }
@@ -525,7 +529,7 @@ public final class StepWays implements HeapFloor.Eased {
         job.from.notes().caught.put(job.edge.to.id, 1);
     }
 
-    private void searches(Job job, StepArrival from) {
+    void searches(Job job, StepArrival from) {
         int lead = from == null ? 0 : job.from.tick - from.tick;
         if (from == null || job.most + lead > WayLines.LONGEST) {
             return;
@@ -539,11 +543,12 @@ public final class StepWays implements HeapFloor.Eased {
         long began = StepClock.nanos();
         boolean isSpent = ask.run(job.seconds);
         double seconds = (StepClock.nanos() - began) / 1.0e9;
+        told(job, ask, lead, isSpent, seconds);
+        List<StepArrival> landings = new ArrayList<StepArrival>(ask.fresh);
         if (!isSpent) {
             keeps(key, ask);
         }
-        told(job, ask, lead, isSpent, seconds);
-        for (StepArrival landing : ask.fresh) {
+        for (StepArrival landing : landings) {
             lands(Collections.singletonList(landing));
         }
     }

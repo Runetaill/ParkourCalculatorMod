@@ -176,7 +176,7 @@ public final class YawUnlock {
         try {
             for (int i = 0; i < rows.size(); i++) {
                 InputRow row = rows.get(i);
-                simulator.setBlockPatches(blocks.patchesAtRow(first + i));
+                blocks.placeAtRow(simulator, first + i);
                 if (row.isTeleportEnabled()) {
                     simulator.teleport(new Vec3dCore(row.getTeleportX(), row.getTeleportY(), row.getTeleportZ()), Vec3dCore.GROUND_REST_VELOCITY);
                     row = new InputRow();

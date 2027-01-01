@@ -5,13 +5,14 @@ import org.junit.Test;
 
 import java.util.Arrays;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class RouteStyleTest {
 
     private static double style(double lead, double[] yaws, double[][] place) {
-        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null, null);
+        return RouteStyle.near(0.0, lead, yaws, new int[yaws.length], place, null, null, null);
     }
 
     private static double style(double lead, double... yaws) {
@@ -96,13 +97,13 @@ public class RouteStyleTest {
             place[0][t] = place[0][t - 1] + 0.2;
             place[1][t] = place[1][t - 1] + 0.01 * t;
         }
-        int[] at = RouteStyle.bends(29, 14);
-        double[][] leans = RouteStyle.leans(place, at);
+        int[] at = RouteStyle.bends(29, 14, null);
+        double[][] leans = RouteStyle.leans(place, at, null);
         for (int i = 0; i < 2; i++) {
             for (int k = 0; k < 3; k++) {
-                double before = RouteStyle.bent(place, 14);
+                double before = RouteStyle.bent(place, 14, null);
                 place[i][at[k]] += 1.0e-6;
-                assertEquals((RouteStyle.bent(place, 14) - before) / 1.0e-6, leans[i][k], 1.0e-4);
+                assertEquals((RouteStyle.bent(place, 14, null) - before) / 1.0e-6, leans[i][k], 1.0e-4);
                 place[i][at[k]] -= 1.0e-6;
             }
         }
@@ -112,8 +113,9 @@ public class RouteStyleTest {
     public void aFlickCostsMoreTheMoreTheCourseBendsThere() {
         double straight = flicked(0.0, null);
         assertEquals(straight, flicked(12.0, null), 0.5);
-        assertTrue(flicked(18.0, null) > straight + 0.5);
-        assertTrue(flicked(21.0, null) > flicked(18.0, null) + 0.5);
+        assertTrue(flicked(17.0, null) > straight + 10.0);
+        assertTrue(flicked(18.0, null) > flicked(17.0, null) + 0.5);
+        assertEquals(flicked(18.0, null), flicked(21.0, null), 1.0);
         assertTrue(flicked(24.0, null) > flicked(21.0, null) + 2.0);
         double[] bent = new double[1];
         flicked(18.0, bent);
@@ -147,7 +149,52 @@ public class RouteStyleTest {
         for (int t = 1; t <= 30; t++) {
             place[1][t] = place[1][t - 1] + 0.2;
         }
-        return RouteStyle.near(0.0, 0.0, yaws, keys, place, null, null);
+        return RouteStyle.near(0.0, 0.0, yaws, keys, place, null, null, null);
+    }
+
+    @Test
+    public void aFlickRightAfterTheStartKnowsWhereThePlayerCameFrom() {
+        assertEquals(early(0.0), early(Double.NaN), 1.0e-9);
+        assertTrue(early(180.0) > early(0.0) + 5.0);
+    }
+
+    @Test
+    public void theBendOfAnEarlyJumpLeansOnThePlacesBeforeTheStart() {
+        double[][] place = straight();
+        double[][] came = {{-1.5, -1.0, -0.5}, {-0.6, -0.4, -0.2}};
+        int[] at = RouteStyle.bends(29, 2, came);
+        assertArrayEquals(new int[]{-3, 2, 11}, at);
+        double[][] leans = RouteStyle.leans(place, at, came);
+        for (int i = 0; i < 2; i++) {
+            for (int k = 1; k < 3; k++) {
+                double before = RouteStyle.bent(place, 2, came);
+                place[i][at[k]] += 1.0e-6;
+                assertEquals((RouteStyle.bent(place, 2, came) - before) / 1.0e-6, leans[i][k], 1.0e-4);
+                place[i][at[k]] -= 1.0e-6;
+            }
+        }
+    }
+
+    private static double[][] straight() {
+        double[][] place = new double[2][31];
+        for (int t = 1; t <= 30; t++) {
+            place[1][t] = place[1][t - 1] + 0.2;
+        }
+        return place;
+    }
+
+    private static double early(double turnedAround) {
+        double[] yaws = new double[30];
+        int[] keys = new int[30];
+        yaws[2] = 45.0;
+        keys[2] = FastMovement.JUMP;
+        double[][] came = new double[2][8];
+        double way = Math.toRadians(turnedAround);
+        for (int t = 0; t < 8; t++) {
+            came[0][t] = 0.2 * (8 - t) * Math.sin(way);
+            came[1][t] = -0.2 * (8 - t) * Math.cos(way);
+        }
+        return RouteStyle.near(0.0, 0.0, yaws, keys, straight(), null, null, Double.isNaN(turnedAround) ? null : came);
     }
 
     private static double flicked(double bends, double[] bent) {
@@ -161,6 +208,6 @@ public class RouteStyleTest {
             place[0][t] = place[0][t - 1] - 0.2 * Math.sin(way);
             place[1][t] = place[1][t - 1] + 0.2 * Math.cos(way);
         }
-        return RouteStyle.near(0.0, 0.0, yaws, keys, place, bent, null);
+        return RouteStyle.near(0.0, 0.0, yaws, keys, place, bent, null, null);
     }
 }

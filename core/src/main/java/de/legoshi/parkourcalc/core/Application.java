@@ -183,7 +183,8 @@ public final class Application {
         this.worldMarks = new WorldMarks(settings, blockOverrideWorld, () -> routeGlow);
         this.playback.setOnReplayRow(blockOverrideWorld::setReplayRow);
         this.blockOverrideWorld.setBlockReader(mc::describeBlockState);
-        this.runner.setWorldBlocks(blockOverrideWorld::restingBlockAt);
+        this.blockOverrideWorld.setFullStates(mc::fullBlockState);
+        this.runner.setWorldBlocks(blockOverrideWorld::restsAs);
         this.runner.setLeavingBlocks(blockOverrideWorld::leavingBlocks);
         this.blockOverrideWorld.setShapeSource(mc::blockShape);
         this.blockOverrideWorld.setOnDesync((row, tick, expectedPlaced) -> pushHudMessage(

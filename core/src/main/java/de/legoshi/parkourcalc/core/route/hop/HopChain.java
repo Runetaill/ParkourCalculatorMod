@@ -350,7 +350,7 @@ public final class HopChain {
 
         private void takes(int[] to, LineDesk.Fit better) {
             int all = shift.length * SHIFTS.length;
-            next = (next + all - 1) % all;
+            next = all == 0 ? 0 : (next + all - 1) % all;
             shift = to;
             fit = better;
         }

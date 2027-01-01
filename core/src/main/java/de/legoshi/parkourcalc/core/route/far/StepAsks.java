@@ -443,7 +443,7 @@ final class StepAsks {
 
     static StepArrival glides(FastWorld world, StepArrival from, StepLand.Node to) {
         StepWorlds worlds = new StepWorlds(world, null, 0);
-        return StepGlide.asks(from, to, worlds) ? new StepGlide(worlds, from, to, 0L).lands(GLIDE_NANOS) : null;
+        return StepGlide.asks(from, to, worlds) ? new StepGlide(worlds, from, to, 0L).lands(GLIDE_NANOS, () -> false) : null;
     }
 
     private FastPlayer begins(StepLand.Node edge, double[] spot, double heading, double speed) {

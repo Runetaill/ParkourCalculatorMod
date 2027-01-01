@@ -45,6 +45,7 @@ public interface RouteSmoother {
         public final long coreNanos;
         public final double[][] looks;
         public final RouteCalmer.Behind behind;
+        public final double[][] came;
         private final int loose;
         private final Check check;
         private final FastPlayer origin;
@@ -56,14 +57,14 @@ public interface RouteSmoother {
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int viaTick, double[] via,
                     int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped) {
-            this(world, worlds, origin, goal, rect, via == null ? new int[0] : new int[]{viaTick}, via == null ? new double[0][] : new double[][]{via}, -1, null, keys, yaws, threads, coreNanos, stopped, null, (pressed, states, turned) -> true);
+            this(world, worlds, origin, goal, rect, via == null ? new int[0] : new int[]{viaTick}, via == null ? new double[0][] : new double[][]{via}, -1, null, null, keys, yaws, threads, coreNanos, stopped, null, (pressed, states, turned) -> true);
         }
 
         public Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, int viaTick, double[] via, int[] keys, float[] yaws, long coreNanos, BooleanSupplier stopped) {
             this(world, worlds, origin, GoalReach.of(goal), rect(goal.region(), origin), viaTick, via, keys, yaws, 1, coreNanos, stopped);
         }
 
-        private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int[] viaTicks, double[][] vias, int loose, RouteCalmer.Behind behind,
+        private Task(FastWorld world, FastWorld[] worlds, FastPlayer origin, GoalReach goal, double[] rect, int[] viaTicks, double[][] vias, int loose, RouteCalmer.Behind behind, double[][] came,
                      int[] keys, float[] yaws, int threads, long coreNanos, BooleanSupplier stopped, double[][] looks, Check check) {
             this.looks = looks;
             this.check = check;
@@ -76,6 +77,7 @@ public interface RouteSmoother {
             this.vias = vias;
             this.loose = loose;
             this.behind = behind;
+            this.came = came;
             this.keys = keys.clone();
             this.yaws = yaws.clone();
             this.threads = Math.max(1, threads);
@@ -84,14 +86,18 @@ public interface RouteSmoother {
             meter.get();
         }
 
+        Task from(double[][] came) {
+            return new Task(world, worlds, origin, goal, rect, viaTicks, vias, loose, behind, came, keys, yaws, threads, coreNanos, stopped, looks, check);
+        }
+
         Task ending(RouteCalmer.Behind behind, double[] spot) {
-            if (spot == null) return new Task(world, worlds, origin, goal, rect, viaTicks, vias, loose, behind, keys, yaws, threads, coreNanos, stopped, looks, check);
+            if (spot == null) return new Task(world, worlds, origin, goal, rect, viaTicks, vias, loose, behind, came, keys, yaws, threads, coreNanos, stopped, looks, check);
             int tick = keys.length - 1;
             int[] ticks = Arrays.copyOf(viaTicks, viaTicks.length + 1);
             ticks[viaTicks.length] = tick;
             double[][] spots = Arrays.copyOf(vias, ticks.length);
             spots[vias.length] = spot;
-            return new Task(world, worlds, origin, goal, rect, ticks, spots, vias.length, behind, keys, yaws, threads, coreNanos, stopped, looks, check);
+            return new Task(world, worlds, origin, goal, rect, ticks, spots, vias.length, behind, came, keys, yaws, threads, coreNanos, stopped, looks, check);
         }
 
         public Task keeping(HeldViews views) {
@@ -102,7 +108,7 @@ public interface RouteSmoother {
             System.arraycopy(views.ticks(), 0, ticks, viaTicks.length, ticks.length - viaTicks.length);
             double[][] spots = Arrays.copyOf(vias, ticks.length);
             System.arraycopy(views.spots(played), 0, spots, vias.length, ticks.length - vias.length);
-            return new Task(world, worlds, origin, goal, rect, ticks, spots, loose, behind, keys, yaws, threads, coreNanos, stopped, looks, (pressed, states, turned) -> {
+            return new Task(world, worlds, origin, goal, rect, ticks, spots, loose, behind, came, keys, yaws, threads, coreNanos, stopped, looks, (pressed, states, turned) -> {
                 boolean holds = views.holds(pressed, states, turned);
                 if (!holds) views.aims(looks, states, turned);
                 return holds;
@@ -173,7 +179,7 @@ public interface RouteSmoother {
         }
 
         public double worth(int[] keys, float[] yaws) {
-            return RouteStyle.whole(origin, yaws, keys, play(keys, yaws), behind);
+            return RouteStyle.whole(origin, yaws, keys, play(keys, yaws), behind, came);
         }
 
         FastPlayer[] play(int[] keys, float[] yaws) {

@@ -298,10 +298,11 @@ public final class SimulationRunner {
         boolean overridden = blockOverrides != null && !blockOverrides.isEmpty();
         if (!leaving.isEmpty()) {
             List<BlockPatch> patches = new ArrayList<>(leaving);
-            if (overridden) patches.addAll(blockOverrides.patchesAtRow(rowIndex));
+            if (overridden) patches.addAll(blockOverrides.simulatedAtRow(rowIndex));
             simulator.setBlockPatches(patches);
+            if (overridden) simulator.setMovingBlocks(blockOverrides.movingAtRow(rowIndex));
         } else if (overridden) {
-            simulator.setBlockPatches(blockOverrides.patchesAtRow(rowIndex));
+            blockOverrides.placeAtRow(simulator, rowIndex);
         }
         if (row.isTeleportEnabled()) {
             simulator.teleport(

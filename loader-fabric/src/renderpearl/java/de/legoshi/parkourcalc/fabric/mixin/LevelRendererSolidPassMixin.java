@@ -21,6 +21,13 @@ public class LevelRendererSolidPassMixin {
         FabricParkourCalculator.renderWorldOverlayBeforeTranslucent(renderPass);
     }
 
+    @Inject(method = "executeSolid", require = 1, at = @At("TAIL"))
+    private void pkc$renderBlockOverrideOutlines(ChunkSectionsToRender chunkSectionsToRender,
+                                                 FeatureRenderDispatcher.PreparedFrame featureFrame,
+                                                 RenderPass renderPass, CallbackInfo ci) {
+        FabricParkourCalculator.renderBlockOverrideOutlines(renderPass);
+    }
+
     @Inject(method = "executeClassicTransparency", require = 1, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucentAfterTerrain(Lcom/mojang/renderpearl/api/commands/RenderPass;)V",
             shift = At.Shift.AFTER))

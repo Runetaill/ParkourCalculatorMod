@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.ports.BlockPatcher;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.BlockOverrideOutlines;
+import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.save.FileSystemSaveStore;
 import de.legoshi.parkourcalc.core.save.Result;
 import de.legoshi.parkourcalc.core.save.SaveFile;
@@ -11,6 +12,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.MovingBlock;
 import de.legoshi.parkourcalc.core.sim.SimulationRunner;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.BoxSelectController;
@@ -25,7 +27,9 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -435,7 +439,9 @@ public class BlockOverridesTest {
         Settings settings = new Settings();
         settings.viewBlockOverrides = true;
         final List<AABB> drawn = new ArrayList<AABB>();
-        BlockOverrideOutlines.render(new BoxRenderer() {
+        WorldMarks marks = new WorldMarks(settings, world, () -> null);
+        marks.outlineRevision(10, 64, 10);
+        marks.renderOutlines(new BoxRenderer() {
             @Override
             public void drawBox(AABB box, int argb) {
                 drawn.add(box);
@@ -449,7 +455,7 @@ public class BlockOverridesTest {
             public void drawTriangle(double x1, double y1, double z1, double x2, double y2, double z2,
                                      double x3, double y3, double z3, int argb) {
             }
-        }, settings, world);
+        });
 
         double headTop = Double.NEGATIVE_INFINITY;
         double stoneTop = Double.NEGATIVE_INFINITY;
@@ -500,7 +506,9 @@ public class BlockOverridesTest {
         settings.viewBlockOverrides = true;
         selection.selectOnly(17);
         final List<AABB> drawn = new ArrayList<AABB>();
-        BlockOverrideOutlines.render(new BoxRenderer() {
+        WorldMarks marks = new WorldMarks(settings, world, () -> null);
+        marks.outlineRevision(10, 64, 10);
+        marks.renderOutlines(new BoxRenderer() {
             @Override
             public void drawBox(AABB box, int argb) {
                 drawn.add(box);
@@ -514,7 +522,7 @@ public class BlockOverridesTest {
             public void drawTriangle(double x1, double y1, double z1, double x2, double y2, double z2,
                                      double x3, double y3, double z3, int argb) {
             }
-        }, settings, world);
+        });
         assertEquals(17, world.viewRow() + 1);
         assertEquals(12 * 4, drawn.size());
     }
@@ -767,13 +775,13 @@ public class BlockOverridesTest {
         BlockOverride hatch = new BlockOverride(31, 60, 1, 64, 1, "minecraft:trapdoor[half=top,open=true]", "minecraft:trapdoor[half=top,open=false]");
         List<BlockOverride> none = Collections.emptyList();
         List<BlockOverride> one = Collections.singletonList(hatch);
-        BlockOverrides.WorldBlocks shut = (x, y, z) -> "minecraft:trapdoor[facing=north,half=top,open=false]";
-        BlockOverrides.WorldBlocks open = (x, y, z) -> "minecraft:trapdoor[facing=north,half=top,open=true]";
+        BlockOverrides.WorldBlocks shut = (x, y, z, spec) -> BlockOverride.Spec.parse(spec).fits("minecraft:trapdoor[facing=north,half=top,open=false]");
+        BlockOverrides.WorldBlocks open = (x, y, z, spec) -> BlockOverride.Spec.parse(spec).fits("minecraft:trapdoor[facing=north,half=top,open=true]");
         assertEquals(30, BlockOverrides.firstChangedRow(none, one, shut));
         assertEquals(30, BlockOverrides.firstChangedRow(one, none, shut));
         assertEquals(0, BlockOverrides.firstChangedRow(none, one, open));
         assertEquals(0, BlockOverrides.firstChangedRow(one, none, open));
-        assertEquals(0, BlockOverrides.firstChangedRow(none, one, (x, y, z) -> null));
+        assertEquals(0, BlockOverrides.firstChangedRow(none, one, (x, y, z, spec) -> false));
         assertEquals(0, BlockOverrides.firstChangedRow(none, one));
         BlockOverride later = new BlockOverride(41, BlockOverride.NO_END, 5, 64, 5, "stone", "minecraft:trapdoor[half=top,open=false]");
         assertEquals(40, BlockOverrides.firstChangedRow(one, Arrays.asList(hatch, later), shut));
@@ -805,7 +813,7 @@ public class BlockOverridesTest {
         BlockOverrideWorld world = new BlockOverrideWorld(data, selection);
         world.setPatcher(patcher);
         world.setBlockReader((x, y, z) -> shut);
-        runner.setWorldBlocks(world::restingBlockAt);
+        runner.setWorldBlocks(world::restsAs);
         runner.setLeavingBlocks(world::leavingBlocks);
         runner.simulate(data);
 
@@ -827,6 +835,66 @@ public class BlockOverridesTest {
         seen.clear();
         runner.simulateFrom(25, data);
         assertTrue(seen.get(0).isEmpty());
+    }
+
+    private static List<BlockOverride> pushing(int start, int end, String piston, String pushed) {
+        String rests = "minecraft:" + piston + "[facing=east,extended=false]";
+        String type = piston.startsWith("sticky") ? "sticky" : "normal";
+        return Arrays.asList(
+                new BlockOverride(start, end, 0, 64, 0, "minecraft:" + piston + "[facing=east,extended=true]", rests),
+                new BlockOverride(start, end, 1, 64, 0, "minecraft:piston_head[facing=east,short=false,type=" + type + "]", pushed),
+                new BlockOverride(start, BlockOverride.NO_END, 2, 64, 0, pushed, BlockOverride.AIR),
+                new BlockOverride(end + 1, BlockOverride.NO_END, 1, 64, 0, BlockOverride.AIR, pushed));
+    }
+
+    private static String fullState(String spec) {
+        return spec.equals("minecraft:slime[meta=0]") ? "minecraft:slime" : spec.equals("minecraft:wool[meta=5]") ? "minecraft:wool[color=lime]" : spec;
+    }
+
+    @Test
+    public void aPistonRouteAndItsUndoStartAtTheirOwnRow() {
+        String[][] pushes = {{"piston", "minecraft:wool[meta=5]", "minecraft:wool[color=lime]"},
+                {"sticky_piston", "minecraft:slime[meta=0]", "minecraft:slime"}, {"piston", BlockOverride.AIR, BlockOverride.AIR}};
+        for (String[] push : pushes) {
+            Map<Integer, String> real = new HashMap<>();
+            real.put(0, "minecraft:" + push[0] + "[extended=false,facing=east]");
+            real.put(1, push[2]);
+            InputData data = rows(100);
+            BlockOverrideWorld world = new BlockOverrideWorld(data, new SelectionManager(null));
+            world.setPatcher(new FakePatcher());
+            world.setBlockReader((x, y, z) -> real.getOrDefault(x, BlockOverride.AIR));
+            world.setFullStates(BlockOverridesTest::fullState);
+            int[] ticks = {0};
+            SimulationRunner runner = new SimulationRunner(new FakeSimulator() {
+                @Override
+                public void tick() {
+                    ticks[0]++;
+                }
+            });
+            runner.setWorldBlocks(world::restsAs);
+            runner.setLeavingBlocks(world::leavingBlocks);
+            runner.simulate(data);
+
+            data.getBlockOverrides().replaceAll(pushing(66, 80, push[0], push[1]));
+            int first = runner.firstRowChangedBy(data.getBlockOverrides());
+            assertTrue(push[1] + " " + first, first >= 60 && first <= 65);
+            ticks[0] = 0;
+            runner.simulateFrom(Math.min(55, first), data);
+            assertEquals(45, ticks[0]);
+            data.getBlockOverrides().clear();
+            assertEquals(first, runner.firstRowChangedBy(data.getBlockOverrides()));
+            data.getBlockOverrides().replaceAll(pushing(66, 80, push[0], push[1]));
+            runner.simulateFrom(55, data);
+            world.refresh(true);
+            real.put(0, "minecraft:stone");
+            real.put(1, "minecraft:stone");
+            data.getBlockOverrides().clear();
+            assertEquals(first, runner.firstRowChangedBy(data.getBlockOverrides()));
+            runner.simulateFrom(55, data);
+            world.refresh(true);
+            data.getBlockOverrides().replaceAll(pushing(66, 80, push[0], push[1]));
+            assertEquals(0, runner.firstRowChangedBy(data.getBlockOverrides()));
+        }
     }
 
     @Test
@@ -914,5 +982,45 @@ public class BlockOverridesTest {
         assertEquals(BlockOverride.AIR, blocks.patchesAtRow(24).get(0).block);
         blocks.set(0, blocks.get(0).withBlock(BlockOverride.AIR));
         assertEquals(wool, blocks.patchesAtRow(3).get(0).block);
+    }
+
+    private static List<BlockOverride> cannon(int start) {
+        return Arrays.asList(new BlockOverride(start, start + 13, 0, 64, 0, "minecraft:sticky_piston[facing=up,extended=true]", "minecraft:sticky_piston[facing=up,extended=false]"),
+                new BlockOverride(start, start + 13, 0, 65, 0, "minecraft:piston_head[facing=up,short=false,type=sticky]", "minecraft:slime[meta=0]"),
+                new BlockOverride(start, start + 13, 0, 66, 0, "minecraft:slime[meta=0]", BlockOverride.AIR));
+    }
+
+    @Test
+    public void slimeOnAPistonMovesInTheTicksBeforeItsRowsStart() {
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.replaceAll(cannon(20));
+        for (int row = 0; row < 40; row++) {
+            List<MovingBlock> moving = blocks.movingAtRow(row);
+            assertEquals(row >= 15 && row <= 17 ? 2 : 0, moving.size());
+            for (MovingBlock block : moving) assertEquals(row - 15, block.stage);
+            boolean out = row >= 15 && row < 33;
+            for (BlockPatch patch : blocks.simulatedAtRow(row)) assertEquals(cannon(20).get(patch.y - 64).block.equals(patch.block), out);
+            assertEquals(row >= 15 && row < 19 ? 0 : 3, blocks.replayedAtRow(row).size());
+        }
+        assertEquals(66, blocks.movingAtRow(15).get(0).y);
+    }
+
+    @Test
+    public void aPistonThatMovesNoSlimeKeepsItsRows() {
+        List<BlockOverride> rows = new ArrayList<BlockOverride>(cannon(20));
+        rows.set(1, new BlockOverride(20, 33, 0, 65, 0, rows.get(1).block, "minecraft:wool[meta=0]"));
+        rows.set(2, new BlockOverride(20, 33, 0, 66, 0, "minecraft:wool[meta=0]", BlockOverride.AIR));
+        BlockOverrides blocks = new BlockOverrides();
+        blocks.replaceAll(rows);
+        for (int row = 0; row < 40; row++) {
+            assertTrue(blocks.movingAtRow(row).isEmpty());
+            assertEquals(blocks.patchesAtRow(row), blocks.simulatedAtRow(row));
+        }
+    }
+
+    @Test
+    public void aCannonThatMovesIsSimulatedAgainFromItsFirstMovingTick() {
+        assertEquals(15, BlockOverrides.firstChangedRow(cannon(20), cannon(24)));
+        assertEquals(-1, BlockOverrides.firstChangedRow(cannon(20), cannon(20)));
     }
 }

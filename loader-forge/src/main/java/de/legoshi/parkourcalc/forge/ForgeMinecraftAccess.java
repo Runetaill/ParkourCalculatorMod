@@ -177,6 +177,12 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
     }
 
     @Override
+    public String fullBlockState(String spec) {
+        IBlockState state = BlockOverridePlacer.state(spec);
+        return state == null ? null : BlockOverridePlacer.describe(state);
+    }
+
+    @Override
     public String blockOverrideError(String spec) {
         return BlockOverridePlacer.error(spec);
     }

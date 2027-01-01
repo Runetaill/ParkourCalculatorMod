@@ -5,7 +5,6 @@ import de.legoshi.parkourcalc.core.anglesolver.BlockSelection;
 import de.legoshi.parkourcalc.core.perf.Perf;
 import de.legoshi.parkourcalc.core.ports.BoxRenderer;
 import de.legoshi.parkourcalc.core.render.PathRenderPlan;
-import de.legoshi.parkourcalc.core.render.ReachProbe;
 import de.legoshi.parkourcalc.core.render.WorldMarks;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -57,20 +56,22 @@ public final class FabricWorldOverlayRenderer {
     }
 
     public void prepare(LevelRenderContext context) {
+        CameraRenderState camera = context.levelState().cameraRenderState;
+        Vec3 cameraPos = camera.pos;
+        int outlineRevision = marks.outlineRevision(cameraPos.x, cameraPos.y, cameraPos.z);
         if (boxController.isEmpty()) {
             cached.close();
             return;
         }
         long buildStart = Perf.now();
         boxController.setBoxSize(BoxStyle.tickBoxSize(settings));
-        PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection);
-        CameraRenderState camera = context.levelState().cameraRenderState;
-        Vec3 cameraPos = camera.pos;
         double maxDistSq = BoxStyle.pathMaxDistanceSq(settings);
+        PathRenderPlan plan = PathRenderPlan.build(boxController, settings, selection, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq);
         cached.ensureBuilt(boxController, plan, settings, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq);
+        cached.keepOutlines(marks, outlineRevision);
 
         platesAfterTranslucent = !Minecraft.getInstance().gameRenderer.useImprovedTransparency();
-        cached.prepareFrame(camera.viewRotationMatrix, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq,
+        cached.prepareFrame(camera.viewRotationMatrix, camera.projectionMatrix, cameraPos.x, cameraPos.y, cameraPos.z, maxDistSq,
                 platesAfterTranslucent ? BoxStyle.constraintFillLayerAlphaScale(settings) : 1.0f);
         Perf.stop("worldOverlayPrepare", buildStart);
     }
@@ -93,6 +94,10 @@ public final class FabricWorldOverlayRenderer {
 
         Perf.stop("worldOverlay", renderStart);
         Perf.addBoxes(boxController.size());
+    }
+
+    public void drawOutlines(RenderPass pass) {
+        cached.drawOutlines(pass);
     }
 
     public void drawAfterTranslucent(RenderPass pass) {
@@ -144,9 +149,10 @@ public final class FabricWorldOverlayRenderer {
     }
 
     private void submitMarks(LevelRenderContext context) {
-        boolean outlines = marks.shown();
+        boolean outlines = boxController.isEmpty() && marks.hasOutlines();
+        boolean pointers = marks.hasPointers();
         boolean glows = marks.glows();
-        if (!outlines && !glows) return;
+        if (!outlines && !pointers && !glows) return;
         CameraRenderState camera = context.levelState().cameraRenderState;
         Vec3 cameraPos = camera.pos;
         PoseStack poseStack = new PoseStack();
@@ -154,7 +160,8 @@ public final class FabricWorldOverlayRenderer {
         poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
         context.submitNodeCollector().submitCustomGeometry(poseStack, FabricRenderLayers.TRANSLUCENT_FACES, (pose, buffer) -> {
             FabricBoxRenderer faces = new FabricBoxRenderer(pose.pose(), buffer, BoxRenderer.Mode.FACES);
-            if (outlines) marks.render(faces);
+            if (outlines) marks.renderOutlines(faces);
+            if (pointers) marks.renderPointers(faces, cameraPos.x, cameraPos.y, cameraPos.z);
             if (glows) marks.renderGlow(faces, cameraPos.x, cameraPos.y, cameraPos.z);
         });
         poseStack.popPose();
@@ -173,12 +180,9 @@ public final class FabricWorldOverlayRenderer {
         poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
         context.submitNodeCollector().submitCustomGeometry(poseStack, FabricRenderLayers.THIN_LINES, (pose, buffer) -> {
             FabricBoxRenderer linesRenderer = new FabricBoxRenderer(pose.pose(), buffer, BoxRenderer.Mode.LINES);
-            ReachProbe probe = PathRenderPlan.reachProbe();
-            int miss = BoxStyle.hitDistanceMissArgb(settings);
-            int hit = BoxStyle.hitDistanceHitArgb(settings);
-            for (int i : selected) {
-                boxController.renderHitDistanceLineAt(linesRenderer, probe, i, miss, hit);
-            }
+            boxController.renderHitDistanceLinesOf(selected, linesRenderer, PathRenderPlan.reachProbe(),
+                    BoxStyle.hitDistanceMissArgb(settings), BoxStyle.hitDistanceHitArgb(settings),
+                    cameraPos.x, cameraPos.y, cameraPos.z, BoxStyle.pathMaxDistanceSq(settings));
         });
         poseStack.popPose();
     }

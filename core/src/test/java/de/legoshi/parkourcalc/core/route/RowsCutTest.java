@@ -219,6 +219,34 @@ public class RowsCutTest {
     }
 
     @Test
+    public void oneFailedTryStopsNoThread() {
+        FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
+        FastPlayer start = standing(worlds[0]);
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < 20; i++) rows.add(new InputRow());
+        AtomicInteger calls = new AtomicInteger();
+        RouteHops engine = new RouteHops() {
+            @Override
+            public boolean search(Task task, Found found) {
+                if (calls.incrementAndGet() <= 3) throw new IllegalStateException("made up in a test");
+                return false;
+            }
+        };
+        RowsCut cut = new RowsCut(rows, Collections.<InputRow>emptyList(), start, worlds, worlds, new HopScenes(), () -> engine);
+        RouteRows.Played way = RouteRows.play(rows, start, worlds);
+        Queue<Throwable> thrown = new ConcurrentLinkedQueue<Throwable>();
+        long until = System.nanoTime() + MOST_NANOS;
+        RouteEngine.Task task = new RouteEngine.Task(worlds[0], null, start, new NearGoal(5.0, 0.0, 5.0, 0.1), 2, () -> rows.size(), () -> calls.get() > 3 || System.nanoTime() > until, work -> {
+            Thread t = new Thread(work);
+            t.setUncaughtExceptionHandler((thread, e) -> thrown.add(e));
+            return t;
+        });
+        cut.spans(() -> way, task, (keys, yaws) -> false, () -> { });
+        assertTrue(thrown.isEmpty());
+        assertTrue(calls.get() > 3);
+    }
+
+    @Test
     public void aRouteThatIsReplacedByOneWithClicksStopsNoThread() {
         FastWorld[] worlds = {ArrayWorldAccess.floor(30)};
         FastSimulator game = new FastSimulator(Movement189.on(worlds[0]));
